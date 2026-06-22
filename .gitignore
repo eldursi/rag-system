@@ -1,0 +1,14 @@
+node_modules/
+dist/
+cdk.out/
+*.log
+.DS_Store
+
+# Python (bake-off spike)
+.venv/
+__pycache__/
+*.pyc
+
+# Bake-off spike outputs (throwaway — not committed)
+spikes/bakeoff/questions.json
+spikes/bakeoff/results.csv

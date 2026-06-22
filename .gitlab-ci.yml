@@ -1,0 +1,58 @@
+# GitLab CI — RAG system green checkpoint (docs/06 prompting playbook, ticket #3 CI gates).
+# Enforces: tsc -> eslint (incl. no-AWS-in-core) -> vitest (unit + fitness) -> cdk synth.
+# AWS-FREE: `cdk synth` needs no credentials, so this whole pipeline runs without an AWS
+# account. Deploy stages are intentionally NOT enabled — they touch AWS and stay blocked
+# until the bake-off gate (#2) is green (ADR-0013 / ADR-0011).
+#
+# Repo layout: rag-system/ is its OWN git repo (git root = this directory), so this file sits at
+# the repo root where GitLab auto-discovers it and `npm ci` finds package.json. If this is ever
+# vendored back into a parent monorepo, `include` it from the root config and scope jobs with
+# `rules: changes: [rag-system/**/*]` instead.
+
+default:
+  image: node:24
+
+stages:
+  - validate
+
+# Cache deps across pipelines for speed; keyed on the lockfile so it busts on dependency change.
+cache:
+  key:
+    files:
+      - package-lock.json
+  paths:
+    - node_modules/
+
+check:
+  stage: validate
+  script:
+    - npm ci
+    - npm run check # tsc + eslint + vitest (unit + fitness) + cdk synth
+  artifacts:
+    when: on_failure
+    paths:
+      - cdk.out/
+    expire_in: 1 day
+
+# --- Post-gate deploy sketch (ADR-0013): DO NOT enable until the bake-off (#2) is green. ---
+# Add `deploy` to `stages`, then (per CLAUDE.md "Deployment"): laptop deploys dev only; prod
+# is GitLab-CI-only behind a manual-approval gate that shows `cdk diff`.
+#
+# deploy_dev:
+#   stage: deploy
+#   script:
+#     - npm ci
+#     - npx cdk diff --context env=dev
+#     - npx cdk deploy --context env=dev --require-approval never
+#   environment: dev
+#   rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]
+#
+# deploy_prod:
+#   stage: deploy
+#   script:
+#     - npm ci
+#     - npx cdk diff --context env=prod # show the diff before manual approval
+#     - npx cdk deploy --context env=prod
+#   environment: prod
+#   when: manual # prod is manual-approval only; laptop never deploys prod
+#   rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]

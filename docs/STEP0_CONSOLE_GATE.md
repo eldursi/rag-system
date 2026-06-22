@@ -1,0 +1,248 @@
+# Step 0 — Console Gate Checklist (Ticket #1)
+
+> Walk this in the **eu-west-1 (Dublin)** console + CLI. Purpose: turn the launch-week
+> design baselines into **captured live evidence** before any AWS-touching build work
+> (ADR-0011).
+> Resolves `[VERIFY] A` and records implementation evidence for the C/D baselines.
+>
+> **HARD STOP:** if the Managed KB cannot actually be created in eu-west-1 with a
+> *managed* vector store, **stop here** — the whole plan is built on it (ADR-0001).
+>
+> Set region first — everything below assumes Dublin:
+> ```bash
+> export AWS_REGION=eu-west-1
+> export AWS_DEFAULT_REGION=eu-west-1
+> aws sts get-caller-identity   # confirm you're in the right account
+> ```
+
+---
+
+## 1. Managed KB GA + managed vector store selectable  ·  resolves [VERIFY] A (a)
+
+Console → **Amazon Bedrock → Knowledge Bases → Create**.
+- [x] A **Managed / Unstructured Vector Store** KB option exists (not only the older
+      "with vector store you own" path).
+- [x] During creation a **managed vector store** is selectable — i.e. you are **not**
+      forced to bring OpenSearch Serverless / Aurora / Pinecone.
+- [ ] Note the default **embedding model** and **reranker** the service auto-selects.
+
+CLI cross-check (the API must accept the managed shape, not just the console):
+```bash
+# Does the SDK in this account expose the managed-KB config shape?
+aws bedrock-agent create-knowledge-base help 2>&1 | grep -iE "managed|embeddingModelType" | head
+aws bedrock-agent create-data-source help     2>&1 | grep -iE "managed|connector" | head
+```
+> Evidence to capture: screenshot of the create flow + the `help` output showing
+> `managedKnowledgeBaseConfiguration` / `embeddingModelType: MANAGED`.
+
+**Record:** managed vector store available? ☑ yes ☐ no →
+
+> **User verification 2026-06-22:** Managed KB can be created in **eu-west-1** with a
+> managed vector store and without bringing a self-managed OpenSearch/Aurora/Pinecone vector
+> store. This closes `[VERIFY] A (a)` for console availability. It does **not** prove the
+> SDK/API payload shape for `ManagedKbConstruct`; keep section 5 open until a live API proof
+> is captured.
+
+> **Evidence 2026-06-21:** console **region = eu-west-1 (Ireland) — CONFIRMED**. Managed KB
+> present; "Create Managed KB" offered with native connectors/parsing/vector storage/
+> embeddings.
+>
+> **Local CLI fact-check 2026-06-22:** AWS CLI `2.35.9` exposes
+> `create-knowledge-base` with `knowledgeBaseConfiguration.type=MANAGED` and
+> `managedKnowledgeBaseConfiguration.embeddingModelType=MANAGED`; the CLI help also states
+> "No vector store configuration is required for managed knowledge bases." This proves the
+> local SDK model has the create shape, but not that this account/region can create it.
+
+---
+
+## 2. Required connectors present  ·  resolves [VERIFY] A (b)
+
+In the create flow's **data source** step:
+- [x] **Amazon S3** connector present (the spine for GitLab export + diagram-heavy Confluence).
+- [x] **Confluence** connector present — and record its **GA vs preview** status
+      (current deep docs still say "preview / OpenSearch-only"; confirm what the
+      *console* actually offers in Dublin).
+- [x] **Custom** data source present (fallback ingestion path).
+
+```bash
+aws bedrock-agent create-data-source help 2>&1 | grep -iA2 -E "confluence|s3|custom" | head -40
+```
+
+**Record:** Confluence status = ☑ console-present with no preview badge ☐ preview ☐ absent.
+Managed vector store usable with Confluence? ☐ yes ☐ no → still prove by completing a
+managed-KB + Confluence data-source configuration flow.
+
+> **User verification 2026-06-22:** required connectors present in the eu-west-1 console:
+> **Amazon S3**, **Confluence**, and **Custom**. This closes `[VERIFY] A (b)` for connector
+> presence. It does **not** by itself close the remaining Managed KB/vector-store and
+> Confluence configuration checks.
+
+> **Evidence captured 2026-06-21 (console screenshot):** data-source dropdown lists
+> **Amazon S3, Confluence, Google Drive, One Drive, SharePoint, Web Crawler, Custom** — S3
+> + Confluence + Custom all present; **no GitLab connector** (as expected → GitLab uses
+> export→S3). Confluence shown **with no "preview" badge** (console GA signal; still prove by
+> selecting it with a managed vector store at configure time — ticket #12). S3 URI step
+> confirms per-file **`.metadata.json`** sidecar support (matches GitLab ingestion design,
+> docs §9). Console **region = eu-west-1 confirmed**. Later user verification confirmed the
+> managed vector store is selectable/creatable for Managed KB in eu-west-1 (section 1).
+>
+> **Local CLI fact-check 2026-06-22:** AWS CLI `2.35.9` exposes
+> `dataSourceConfiguration.type=MANAGED_KNOWLEDGE_BASE_CONNECTOR` and
+> `managedKnowledgeBaseConnectorConfiguration`, including connector-specific parameters,
+> deletion protection, and media extraction settings. Self-managed Confluence remains
+> documented as preview in the same CLI help, so use the managed connector shape for this
+> design and still verify in the console.
+
+---
+
+## 3. Bedrock model access enabled (bake-off needs both tiers)  ·  feeds #2 / [VERIFY] D
+
+Console → **Bedrock → Model access → Manage model access**.
+- [x] A **cheap (Haiku-class)** model enabled.
+- [x] A **capable (Sonnet-class)** model enabled.
+- [ ] Note the exact **model IDs** and whether they require the **`eu.` inference
+      profile** (cross-region inference) in eu-west-1 — this affects how `CUSTOM`
+      `modelArn` is passed in the bake-off.
+
+```bash
+# List models actually granted in this region, and the inference-profile IDs:
+aws bedrock list-foundation-models --query \
+  "modelSummaries[?contains(modelId,'haiku')||contains(modelId,'sonnet')].[modelId,modelLifecycle.status]" \
+  --output table
+aws bedrock list-inference-profiles --query "inferenceProfileSummaries[].inferenceProfileId" --output table 2>/dev/null
+```
+
+**Record:** Haiku id = ____  ·  Sonnet id = ____  ·  `eu.` profile required? ☐ yes ☐ no →
+
+> **User verification 2026-06-22:** Bedrock model access is enabled for a cheap
+> Haiku-class model and a capable Sonnet-class model. Exact model IDs / inference-profile IDs
+> are still not recorded here; paste them into the bake-off config before the Step 1 run.
+
+---
+
+## 4. Pricing evidence — deferred, not a Step 0 blocker
+
+> **Owner decision 2026-06-22:** remove "current Agentic Retrieval pricing evidence
+> captured" from the Step 0 gate. The ADR-0006 pricing model remains a design baseline, but
+> current pricing/calculator evidence is not needed right now and does not block the next
+> verification work. Reconcile pricing against the measured bake-off bill / Cost Explorer
+> data before budget approval or a `CUSTOM` model decision.
+
+---
+
+## 5. Managed-KB SDK/API shapes verified for `ManagedKbConstruct`  ·  resolves [VERIFY] C
+
+The CDK construct (ticket #5) needs a Lambda-backed custom resource — there's no native
+`Cfn` type. Prove the live API accepts the shapes **before** writing it.
+- [x] `CreateKnowledgeBase` accepts `managedKnowledgeBaseConfiguration` + `embeddingModelType: MANAGED`
+      with **no** vector-store config required.
+- [x] `CreateDataSource` accepts `managedKnowledgeBaseConnectorConfiguration` (S3 + Confluence).
+- [x] Create is **async** (HTTP 202, `CREATING → ACTIVE`) — confirm a `GetKnowledgeBase`
+      status field to poll on.
+- [x] `DeleteKnowledgeBase` / `DeleteDataSource` exist (for clean custom-resource `onDelete`).
+
+```bash
+for op in create-knowledge-base get-knowledge-base delete-knowledge-base \
+          create-data-source delete-data-source; do
+  echo "== $op =="; aws bedrock-agent $op help 2>&1 | head -5
+done
+```
+> Evidence to capture: the request/response member names the implementation will rely on
+> (paste into `01_architecture §3` / §8 so ticket #5 builds against proven shapes).
+
+**Record:** all five shapes confirmed? ☑ yes ☐ no →
+
+> **Local CLI fact-check 2026-06-22:** AWS CLI `2.35.9` confirms the managed
+> `CreateKnowledgeBase` and managed connector `CreateDataSource` request shapes exist locally.
+> It also exposes `GetKnowledgeBase`, `DeleteKnowledgeBase`, `GetDataSource`, and
+> `DeleteDataSource`. Still required before implementation: prove the calls succeed in the
+> target eu-west-1 account and capture the exact JSON payloads/responses used by the custom
+> resource.
+>
+> **Codex research 2026-06-22:** official public AWS API docs still lag/conflict with the
+> local CLI model: the public `CreateKnowledgeBase` API page and user-guide API example still
+> describe the older `VECTOR` + `storageConfiguration` path, while the local AWS CLI
+> `2.35.9` help says `knowledgeBaseConfiguration.type=MANAGED`,
+> `managedKnowledgeBaseConfiguration.embeddingModelType=MANAGED`, and "No vector store
+> configuration is required for managed knowledge bases." The local `create-data-source`
+> help also exposes `dataSourceConfiguration.type=MANAGED_KNOWLEDGE_BASE_CONNECTOR` and
+> `managedKnowledgeBaseConnectorConfiguration` for S3/Confluence/Custom-style managed
+> connectors. CloudFormation still only allows `VECTOR | KENDRA | SQL`, so `ManagedKbConstruct`
+> should still use a Lambda-backed SDK custom resource unless AWS ships native CFN support.
+>
+> **User decision 2026-06-22:** live managed-KB create/get/delete and managed data-source
+> create/delete are known-good in eu-west-1; do not hold the plan on another disposable proof.
+> Implementation source of truth for `ManagedKbConstruct`: the latest AWS SDK model
+> (`@aws-sdk/client-bedrock-agent` 3.1073.0 inspected by Codex) plus the user-verified console
+> behavior. CloudFormation/CDK still lag, so keep the Lambda-backed SDK custom resource.
+
+---
+
+## 5b. Agentic retrieval runtime API shape verified for the bake-off  ·  feeds #2 / [VERIFY] D
+
+The bake-off script and later `bedrock-agentic` adapter must call an agentic retrieval runtime
+operation. Do not rely on inferred method names.
+
+- [x] The target SDK/API exposes the agentic retrieval operation and its exact name.
+- [x] Request shape confirmed for messages/query, retrievers/KB IDs, `foundationModelType`
+      (`MANAGED`/`CUSTOM`), `modelArn`, `maxAgentIteration`, `generateResponse`, and Guardrail
+      config.
+- [x] Response/event stream shape confirmed for answer text, citations, and trace events.
+- [x] Token-usage caveat recorded: the verified stream shape does not guarantee token usage
+      fields, so `CUSTOM` cost must be reconciled from Cost Explorer/billing.
+
+```bash
+npm view @aws-sdk/client-bedrock-agent-runtime version  # 3.1073.0 on 2026-06-22
+python3 -m pip index versions boto3                    # 1.43.34 on 2026-06-22
+```
+
+**Record:** agentic runtime shape confirmed? ☑ yes ☐ no →
+
+> **Local CLI fact-check 2026-06-22:** AWS CLI `2.35.9` does **not** list
+> `agentic-retrieve-stream` under `bedrock-agent-runtime`; the command fails as an invalid
+> choice. Treat the `AgenticRetrieveStream` request/response shape as **not verified** until a
+> newer SDK/CLI, direct API reference, or target-account proof exposes it.
+>
+> **Codex research 2026-06-22 (updated):** the latest JavaScript SDK
+> `@aws-sdk/client-bedrock-agent-runtime@3.1073.0` exports `AgenticRetrieveStreamCommand`;
+> latest botocore `1.43.34` includes `AgenticRetrieveStream` with `POST /agenticRetrieveStream`;
+> and the public AWS API reference page now documents `AgenticRetrieveStream`. Request fields
+> include `messages`, `retrievers[].configuration.knowledgeBase.knowledgeBaseId`,
+> `agenticRetrieveConfiguration.foundationModelType`, nested CUSTOM
+> `foundationModelConfiguration...modelArn`, `maxAgentIteration`, `policyConfiguration`,
+> `userContext`, and `generateResponse`. Response events include `responseEvent.text`,
+> `result.generatedResponse.answer/citations/results`, and `traceEvent`.
+>
+> **Important:** do **not** switch the design to `RetrieveAndGenerate`. Current SDK/docs state
+> `RetrieveAndGenerate` / `RetrieveAndGenerateStream` cannot be used with managed knowledge
+> bases; use `AgenticRetrieveStream` or `Retrieve`. The AWS CLI gap is explained by streaming
+> operation/tooling lag, not by absence of the API. The bake-off script now requires
+> `boto3==1.43.34`.
+
+---
+
+## 6. Write findings back into the docs  ·  ticket #1 acceptance
+
+- [ ] Update **`docs/01_architecture.md §8`** ([VERIFY] A/B/C/D) with the captured results.
+      - [x] `[VERIFY] A (a)` Managed KB + managed vector-store creation finding written back 2026-06-22.
+      - [x] `[VERIFY] A (b)` connector-presence finding written back 2026-06-22.
+- [ ] If Confluence is preview/absent → flag for **ticket #12** (route those spaces via the S3 path).
+- [x] Agentic runtime operation visible in current SDK/API → update bake-off script with the proven method/shape.
+- [x] Mark ticket #1 acceptance criteria complete in `docs/08_tickets.md`.
+
+---
+
+## Outcome
+
+- ☑ **GREEN FOR STEP 1 BAKE-OFF PREP (2026-06-22)** — Managed KB availability,
+  managed vector store, required connectors, cheap/capable model access, managed-KB SDK shape,
+  and `AgenticRetrieveStream` runtime shape are now accepted/verified enough to move to the
+  bake-off. Production AWS adapters/deployments still wait for the bake-off decision.
+  - *Screenshot/user-verified:* region = eu-west-1, Managed KB present, managed vector store
+    selectable/creatable without BYO OpenSearch/Aurora/Pinecone, model access enabled for
+    cheap/capable classes, required connector list, `.metadata.json` sidecar.
+  - *SDK/API verified:* managed KB/create data-source shape is present in current AWS SDK
+    models; `AgenticRetrieveStream` is present in current JS SDK, botocore, and public API docs.
+  - *Still needed before running ticket #2:* exact model IDs/inference profiles, real KB ID,
+    representative corpus sample, and the named 20-question owner.
+- ☐ ~~STOP~~ — not triggered.
