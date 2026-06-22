@@ -50,7 +50,7 @@ Console or a ~100-line boto3 script — **no CDK yet**. Ingest a representative 
 - `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed, zero AWS)
 - `npm run typecheck`
 - `npm run lint`
-- `npm test` (122 passed, 3 todo; CDK fitness tests bundle the query + managed-KB Lambdas)
+- `npm test` (136 passed, 3 todo; CDK fitness tests bundle the query + managed-KB Lambdas)
 - `npm run synth` (passes outside the local sandbox; sandboxed `tsx` hits an IPC-pipe `EPERM`)
 - `git diff --check`
 

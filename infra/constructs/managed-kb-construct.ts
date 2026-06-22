@@ -17,7 +17,7 @@ import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'managed-kb', 'index.mjs');
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'managed-kb', 'index.ts');
 
 export interface ManagedKbConstructProps {
   readonly knowledgeBaseName: string;
