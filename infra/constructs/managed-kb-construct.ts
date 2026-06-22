@@ -12,6 +12,7 @@ import { CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Role, ServicePrincipal, PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { Provider } from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,11 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'ma
 
 export interface ManagedKbConstructProps {
   readonly knowledgeBaseName: string;
+  // The S3 corpus bucket the managed connector reads (the ingestion spine + dev seed content).
+  readonly corpusBucket: IBucket;
+  // S3 prefixes the data source crawls. Default ['gitlab/'] — keeps the ingestion-state/ manifest
+  // prefix out of the index.
+  readonly inclusionPrefixes?: string[];
   // dev default DESTROY; prod passes RETAIN so the KB survives a stack replacement.
   readonly removalPolicy?: RemovalPolicy;
   // Reserved for when AWS ships a native managed-KB L1 type; must be false today (invariant #9).
@@ -29,6 +35,7 @@ export interface ManagedKbConstructProps {
 
 export class ManagedKbConstruct extends Construct {
   readonly knowledgeBaseId: string;
+  readonly dataSourceId: string;
 
   constructor(scope: Construct, id: string, props: ManagedKbConstructProps) {
     super(scope, id);
@@ -57,6 +64,8 @@ export class ManagedKbConstruct extends Construct {
         resources: [`arn:aws:bedrock:${stack.region}::foundation-model/*`],
       }),
     );
+    // The managed connector reads the corpus bucket as the KB's service role — grant S3 read.
+    props.corpusBucket.grantRead(kbRole);
 
     // The custom-resource handlers — esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
     // (externalModules:[] forces the SDK INTO the bundle rather than using the runtime's older one).
@@ -116,5 +125,54 @@ export class ManagedKbConstruct extends Construct {
     });
 
     this.knowledgeBaseId = cr.getAttString('KnowledgeBaseId');
+
+    // --- S3 data source (a second custom resource; the KB is empty without one) ---------------
+    const dsOnEvent = new NodejsFunction(this, 'KbDsOnEvent', {
+      runtime: Runtime.NODEJS_20_X,
+      entry: ENTRY,
+      handler: 'onDataSourceEvent',
+      timeout: Duration.minutes(2),
+      bundling: { externalModules: [] },
+    });
+    const dsIsComplete = new NodejsFunction(this, 'KbDsIsComplete', {
+      runtime: Runtime.NODEJS_20_X,
+      entry: ENTRY,
+      handler: 'isDataSourceComplete',
+      timeout: Duration.minutes(2),
+      bundling: { externalModules: [] },
+    });
+    dsIsComplete.addToRolePolicy(
+      new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:GetDataSource'], resources: ['*'] }),
+    );
+    dsOnEvent.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'bedrock:CreateDataSource',
+          'bedrock:GetDataSource',
+          'bedrock:DeleteDataSource',
+          'bedrock:UpdateDataSource',
+        ],
+        resources: ['*'], // data-source ARN unknown pre-create; scope at the least-privilege DoD pass
+      }),
+    );
+    const dsProvider = new Provider(this, 'KbDsProvider', {
+      onEventHandler: dsOnEvent,
+      isCompleteHandler: dsIsComplete,
+      queryInterval: Duration.seconds(15),
+      totalTimeout: Duration.minutes(15),
+    });
+    // Passing knowledgeBaseId (a token from the KB CR) makes this depend on the KB existing first.
+    const dsCr = new CustomResource(this, 'ManagedKbDataSource', {
+      serviceToken: dsProvider.serviceToken,
+      removalPolicy,
+      properties: {
+        knowledgeBaseId: this.knowledgeBaseId,
+        name: `${props.knowledgeBaseName}-s3`,
+        bucketArn: props.corpusBucket.bucketArn,
+        inclusionPrefixes: props.inclusionPrefixes ?? ['gitlab/'],
+      },
+    });
+    this.dataSourceId = dsCr.getAttString('DataSourceId');
   }
 }

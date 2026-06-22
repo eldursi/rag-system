@@ -16,6 +16,10 @@ import {
   GetKnowledgeBaseCommand,
   DeleteKnowledgeBaseCommand,
   UpdateKnowledgeBaseCommand,
+  CreateDataSourceCommand,
+  GetDataSourceCommand,
+  DeleteDataSourceCommand,
+  UpdateDataSourceCommand,
 } from '@aws-sdk/client-bedrock-agent';
 
 // Minimal shapes of the CloudFormation custom-resource event + the SDK surface we use, so the core
@@ -128,9 +132,124 @@ export async function checkComplete(
   return { IsComplete: false }; // CREATING → keep polling
 }
 
+// ---------------------------------------------------------------------------
+// S3 data-source lifecycle (a SECOND custom resource, depends on the KB). The managed KB needs a
+// data source or retrieval has nothing to read; for a MANAGED KB the data source is a
+// MANAGED_KNOWLEDGE_BASE_CONNECTOR, not a self-managed s3Configuration.
+// ---------------------------------------------------------------------------
+export interface DataSourceEvent {
+  readonly RequestType: string;
+  readonly RequestId: string;
+  readonly PhysicalResourceId?: string; // = dataSourceId after create
+  readonly ResourceProperties?: {
+    readonly knowledgeBaseId?: string;
+    readonly name?: string;
+    readonly bucketArn?: string;
+    readonly inclusionPrefixes?: string[];
+  };
+}
+interface DataSourceResponse {
+  dataSource?: { dataSourceId?: string; status?: string; failureReasons?: string[] };
+}
+
+// Build the MANAGED connector config. [VERIFY] (ADR-0011): the exact `connectorParameters` keys for
+// the managed S3 connector are an opaque Document in the SDK — confirm `bucketArn`/`inclusionPrefixes`
+// (and any required `prefix`/`bucketOwnerAccountId`) against kb-managed-connect-ds.html / a live
+// create before relying on this. dataDeletionPolicy for managed KBs only supports DELETE (default).
+function dataSourceConfiguration(bucketArn: string, inclusionPrefixes?: string[]) {
+  return {
+    type: 'MANAGED_KNOWLEDGE_BASE_CONNECTOR' as const,
+    managedKnowledgeBaseConnectorConfiguration: {
+      connectorParameters: {
+        bucketArn,
+        ...(inclusionPrefixes && inclusionPrefixes.length ? { inclusionPrefixes } : {}),
+      },
+    },
+  };
+}
+
+export async function handleDataSourceEvent(
+  event: DataSourceEvent,
+  client: KbClient,
+): Promise<{ PhysicalResourceId: string; Data?: { DataSourceId: string } }> {
+  const props = event.ResourceProperties ?? {};
+  const kbId = props.knowledgeBaseId;
+  if (!kbId) throw new Error('data source event missing knowledgeBaseId');
+
+  if (event.RequestType === 'Create') {
+    if (!props.bucketArn) throw new Error('data source Create missing bucketArn');
+    const resp = (await client.send(
+      new CreateDataSourceCommand({
+        clientToken: event.RequestId, // idempotent create across CFN retries
+        knowledgeBaseId: kbId,
+        name: props.name,
+        dataSourceConfiguration: dataSourceConfiguration(props.bucketArn, props.inclusionPrefixes),
+      }),
+    )) as DataSourceResponse;
+    const id = resp.dataSource?.dataSourceId;
+    if (!id) throw new Error('CreateDataSource returned no dataSourceId');
+    return { PhysicalResourceId: id, Data: { DataSourceId: id } };
+  }
+  if (event.RequestType === 'Update') {
+    const id = event.PhysicalResourceId;
+    if (!id) throw new Error('data source Update missing PhysicalResourceId');
+    if (!props.bucketArn) throw new Error('data source Update missing bucketArn');
+    await client.send(
+      new UpdateDataSourceCommand({
+        knowledgeBaseId: kbId,
+        dataSourceId: id,
+        name: props.name,
+        dataSourceConfiguration: dataSourceConfiguration(props.bucketArn, props.inclusionPrefixes),
+      }),
+    );
+    return { PhysicalResourceId: id, Data: { DataSourceId: id } };
+  }
+  if (event.RequestType === 'Delete') {
+    const id = event.PhysicalResourceId;
+    if (!id) throw new Error('data source Delete missing PhysicalResourceId');
+    try {
+      await client.send(new DeleteDataSourceCommand({ knowledgeBaseId: kbId, dataSourceId: id }));
+    } catch (e) {
+      if (errorName(e) !== 'ResourceNotFoundException') throw e; // already gone → idempotent
+    }
+    return { PhysicalResourceId: id };
+  }
+  throw new Error(`unsupported RequestType: ${event.RequestType}`);
+}
+
+export async function checkDataSourceComplete(
+  event: DataSourceEvent,
+  client: KbClient,
+): Promise<{ IsComplete: boolean; Data?: { DataSourceId: string } }> {
+  const kbId = event.ResourceProperties?.knowledgeBaseId;
+  const id = event.PhysicalResourceId;
+  if (!kbId || !id) throw new Error('data source isComplete missing knowledgeBaseId/PhysicalResourceId');
+  if (event.RequestType === 'Delete') {
+    try {
+      const resp = (await client.send(new GetDataSourceCommand({ knowledgeBaseId: kbId, dataSourceId: id }))) as DataSourceResponse;
+      if (resp.dataSource?.status === 'DELETE_UNSUCCESSFUL') {
+        throw new Error(`data source ${id} delete failed: ${(resp.dataSource?.failureReasons ?? []).join('; ')}`);
+      }
+      return { IsComplete: false }; // still deleting
+    } catch (e) {
+      if (errorName(e) === 'ResourceNotFoundException') return { IsComplete: true };
+      throw e;
+    }
+  }
+  const resp = (await client.send(new GetDataSourceCommand({ knowledgeBaseId: kbId, dataSourceId: id }))) as DataSourceResponse;
+  const status = resp.dataSource?.status;
+  if (status === 'AVAILABLE') return { IsComplete: true, Data: { DataSourceId: id } };
+  if (status === 'FAILED' || status === 'DELETE_UNSUCCESSFUL') {
+    throw new Error(`data source ${id} entered ${status}: ${(resp.dataSource?.failureReasons ?? []).join('; ')}`);
+  }
+  return { IsComplete: false }; // CREATING / UPDATING → keep polling
+}
+
 // Region-pinned client built once at cold start (no network at construction, so import stays inert).
 const client = new BedrockAgentClient({ region: REGION });
 
-// Lambda entry points (Provider calls index.onEvent / index.isComplete).
+// Lambda entry points (Provider calls index.<handler>).
 export const onEvent = (event: CustomResourceEvent): Promise<unknown> => handleEvent(event, client);
 export const isComplete = (event: CustomResourceEvent): Promise<unknown> => checkComplete(event, client);
+export const onDataSourceEvent = (event: DataSourceEvent): Promise<unknown> => handleDataSourceEvent(event, client);
+export const isDataSourceComplete = (event: DataSourceEvent): Promise<unknown> => checkDataSourceComplete(event, client);

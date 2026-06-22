@@ -1,0 +1,56 @@
+// Fitness test: locks the end-to-end wiring (corpus bucket → KB data source → ingestion → cost
+// control) so a refactor can't quietly drop a piece and still synth. Synth-level only (no AWS).
+import { describe, it } from 'vitest';
+import { App, RemovalPolicy } from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { RagStack } from '../../infra/app.js';
+
+function template(props: { removalPolicy?: RemovalPolicy; seedSampleCorpus?: boolean } = {}): Template {
+  const app = new App();
+  return Template.fromStack(new RagStack(app, 'WiringStack', { env: { region: 'eu-west-1' }, ...props }));
+}
+
+describe('fitness: corpus → KB data source → ingestion → cost control wiring', () => {
+  it('creates a private, encrypted corpus bucket', () => {
+    const t = template();
+    t.resourceCountIs('AWS::S3::Bucket', 1);
+    t.hasResourceProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicPolicy: true, RestrictPublicBuckets: true }),
+    });
+  });
+
+  it('provisions BOTH the KB and its S3 data source custom resources', () => {
+    // KB + data source = two Lambda-backed custom resources (invariant #9 — KB only via the construct).
+    template().resourceCountIs('AWS::CloudFormation::CustomResource', 2);
+  });
+
+  it('seeds the sample corpus into the bucket in dev (DESTROY) and not when disabled', () => {
+    template().resourceCountIs('Custom::CDKBucketDeployment', 1);
+    const noSeed = template({ seedSampleCorpus: false });
+    noSeed.resourceCountIs('Custom::CDKBucketDeployment', 0);
+  });
+
+  it('wires the nightly ingestion Lambda (python) with a DLQ', () => {
+    const t = template();
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Runtime: 'python3.12',
+      Handler: 'gitlab_export.handler.lambda_handler',
+      DeadLetterConfig: Match.anyValue(),
+    });
+    t.resourceCountIs('AWS::Events::Rule', 1); // the nightly schedule
+    t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQ
+  });
+
+  it('wires the cost backstop: daily budget → SNS → circuit-breaker', () => {
+    const t = template();
+    t.hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: Match.objectLike({ BudgetType: 'COST', TimeUnit: 'DAILY' }),
+    });
+    t.resourceCountIs('AWS::SNS::Topic', 1);
+    t.resourceCountIs('AWS::SNS::Subscription', 1);
+  });
+
+  it('creates a GitLab token secret for ingestion', () => {
+    template().resourceCountIs('AWS::SecretsManager::Secret', 1);
+  });
+});

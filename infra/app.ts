@@ -7,21 +7,36 @@
 import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
+import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import { isIP } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { ManagedKbConstruct } from './constructs/managed-kb-construct.js';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
+import { IngestionConstruct } from './constructs/ingestion-construct.js';
+import { CostControlConstruct } from './constructs/cost-control-construct.js';
 
 const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
 const DEFAULT_DAILY_CAP = 2000;
 // RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
 const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'];
+const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
+const CORPUS_PREFIX = 'gitlab/'; // the KB data source crawls this; ingestion-state/ stays outside it
 
 export interface RagStackProps extends StackProps {
   // dev default is DESTROY; prod passes RETAIN so data/KB survive a stack replacement.
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
   readonly allowedCidrs?: readonly string[];
+  // GitLab ingestion scope (ADR-0010). Empty = ingestion deploys but does nothing until configured.
+  readonly allowedProjects?: readonly string[];
+  readonly gitlabBaseUrl?: string;
+  // Seed sample-corpus/ into the bucket so a dev KB has content without GitLab. Defaults to true
+  // only when removalPolicy is DESTROY (i.e. dev) — never auto-seed a prod corpus.
+  readonly seedSampleCorpus?: boolean;
 }
 
 export class RagStack extends Stack {
@@ -60,9 +75,35 @@ export class RagStack extends Stack {
       removalPolicy,
     });
 
-    // The Managed KB itself (Lambda-backed custom resource — invariant #9). removalPolicy now
-    // reaches the KB too, not just the tables/logs (Codex infra review).
-    const managedKb = new ManagedKbConstruct(this, 'ManagedKb', { knowledgeBaseName: 'rag-managed-kb', removalPolicy });
+    // The S3 corpus spine: ingestion writes here, the managed KB connector reads here.
+    const corpusBucket = new Bucket(this, 'CorpusBucket', {
+      encryption: BucketEncryption.S3_MANAGED,
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      removalPolicy,
+      autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
+    });
+
+    // The Managed KB + its S3 data source (Lambda-backed custom resources — invariant #9). The KB
+    // connector reads `corpusBucket` under the gitlab/ prefix.
+    const managedKb = new ManagedKbConstruct(this, 'ManagedKb', {
+      knowledgeBaseName: 'rag-managed-kb',
+      corpusBucket,
+      inclusionPrefixes: [CORPUS_PREFIX],
+      removalPolicy,
+    });
+
+    // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
+    // Lands under gitlab/ so the data source indexes it; the real nightly ingestion manages its own
+    // gitlab/<repo>/ paths and won't tombstone this (it's not in the ingestion manifest).
+    if (props?.seedSampleCorpus ?? removalPolicy === RemovalPolicy.DESTROY) {
+      new BucketDeployment(this, 'SeedCorpus', {
+        sources: [Source.asset(SAMPLE_CORPUS_DIR)],
+        destinationBucket: corpusBucket,
+        destinationKeyPrefix: `${CORPUS_PREFIX}meridian/handbook`,
+        prune: false, // never delete other objects (e.g. real ingestion output) in the bucket
+      });
+    }
 
     new QueryApiConstruct(this, 'QueryApi', {
       knowledgeBaseId: managedKb.knowledgeBaseId,
@@ -72,7 +113,32 @@ export class RagStack extends Stack {
       dailyCap,
       allowedCidrs: [...allowedCidrs],
     });
+
+    // GitLab token for ingestion (placeholder secret; [VERIFY] populate the real PAT before deploy).
+    const gitlabToken = new Secret(this, 'GitlabToken', {
+      description: 'GitLab personal access token (read_repository) for the export Lambda',
+    });
+
+    const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
+    new IngestionConstruct(this, 'Ingestion', {
+      corpusBucket,
+      exactTable,
+      knowledgeBaseId: managedKb.knowledgeBaseId,
+      dataSourceId: managedKb.dataSourceId,
+      gitlabTokenSecret: gitlabToken,
+      gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
+      allowedProjects,
+    });
+
+    // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
+    new CostControlConstruct(this, 'CostControl', { costTable });
   }
+}
+
+function parseCsv(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const parts = Array.isArray(value) ? value : String(value).split(',');
+  return parts.map((v) => String(v).trim()).filter((v) => v.length > 0);
 }
 
 function parsePositiveInteger(value: unknown, fallback: number): number {

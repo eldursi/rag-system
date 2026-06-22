@@ -5,7 +5,10 @@ import { describe, it, expect } from 'vitest';
 import {
   handleEvent,
   checkComplete,
+  handleDataSourceEvent,
+  checkDataSourceComplete,
   type CustomResourceEvent,
+  type DataSourceEvent,
   type KbClient,
 } from '../infra/lambdas/managed-kb/index.js';
 
@@ -171,5 +174,84 @@ describe('managed-kb checkComplete (isComplete core)', () => {
   it('throws when polling without a PhysicalResourceId', async () => {
     const client = fakeClient(() => ({}));
     await expect(checkComplete({ RequestType: 'Create', RequestId: 'r' }, client)).rejects.toThrow(/PhysicalResourceId/);
+  });
+});
+
+describe('managed-kb data source handleDataSourceEvent', () => {
+  const createDs: DataSourceEvent = {
+    RequestType: 'Create',
+    RequestId: 'req-ds',
+    ResourceProperties: { knowledgeBaseId: 'kb-1', name: 'rag-s3', bucketArn: 'arn:aws:s3:::corpus', inclusionPrefixes: ['gitlab/'] },
+  };
+
+  it('creates a MANAGED_KNOWLEDGE_BASE_CONNECTOR data source and returns its id', async () => {
+    const client = fakeClient((name) => {
+      if (name === 'CreateDataSourceCommand') return { dataSource: { dataSourceId: 'ds-9' } };
+      throw new Error(`unexpected ${name}`);
+    });
+    const res = await handleDataSourceEvent(createDs, client);
+    expect(res).toEqual({ PhysicalResourceId: 'ds-9', Data: { DataSourceId: 'ds-9' } });
+    const input = client.calls[0].input as Record<string, any>;
+    expect(input.knowledgeBaseId).toBe('kb-1');
+    expect(input.clientToken).toBe('req-ds');
+    expect(input.dataSourceConfiguration.type).toBe('MANAGED_KNOWLEDGE_BASE_CONNECTOR');
+    expect(input.dataSourceConfiguration.managedKnowledgeBaseConnectorConfiguration.connectorParameters).toEqual({
+      bucketArn: 'arn:aws:s3:::corpus',
+      inclusionPrefixes: ['gitlab/'],
+    });
+  });
+
+  it('throws if Create has no bucketArn or response has no id', async () => {
+    const noArn = { ...createDs, ResourceProperties: { knowledgeBaseId: 'kb-1', name: 'x' } };
+    await expect(handleDataSourceEvent(noArn, fakeClient(() => ({})))).rejects.toThrow(/bucketArn/);
+    await expect(handleDataSourceEvent(createDs, fakeClient(() => ({ dataSource: {} })))).rejects.toThrow(/no dataSourceId/);
+  });
+
+  it('throws if knowledgeBaseId is missing', async () => {
+    await expect(
+      handleDataSourceEvent({ RequestType: 'Create', RequestId: 'r', ResourceProperties: { bucketArn: 'a' } }, fakeClient(() => ({}))),
+    ).rejects.toThrow(/knowledgeBaseId/);
+  });
+
+  it('deletes the data source idempotently (ResourceNotFound swallowed)', async () => {
+    const client = fakeClient(() => {
+      throw awsError('ResourceNotFoundException');
+    });
+    const res = await handleDataSourceEvent(
+      { RequestType: 'Delete', RequestId: 'r', PhysicalResourceId: 'ds-9', ResourceProperties: { knowledgeBaseId: 'kb-1' } },
+      client,
+    );
+    expect(res).toEqual({ PhysicalResourceId: 'ds-9' });
+  });
+});
+
+describe('managed-kb data source checkDataSourceComplete', () => {
+  const poll = (RequestType: string): DataSourceEvent => ({
+    RequestType,
+    RequestId: 'r',
+    PhysicalResourceId: 'ds-1',
+    ResourceProperties: { knowledgeBaseId: 'kb-1' },
+  });
+
+  it('reports complete when AVAILABLE', async () => {
+    const client = fakeClient(() => ({ dataSource: { status: 'AVAILABLE' } }));
+    expect(await checkDataSourceComplete(poll('Create'), client)).toEqual({ IsComplete: true, Data: { DataSourceId: 'ds-1' } });
+  });
+
+  it('keeps polling while CREATING', async () => {
+    const client = fakeClient(() => ({ dataSource: { status: 'CREATING' } }));
+    expect(await checkDataSourceComplete(poll('Create'), client)).toEqual({ IsComplete: false });
+  });
+
+  it('fails fast on FAILED', async () => {
+    const client = fakeClient(() => ({ dataSource: { status: 'FAILED', failureReasons: ['bad bucket'] } }));
+    await expect(checkDataSourceComplete(poll('Create'), client)).rejects.toThrow(/entered FAILED: bad bucket/);
+  });
+
+  it('reports delete complete on ResourceNotFound', async () => {
+    const client = fakeClient(() => {
+      throw awsError('ResourceNotFoundException');
+    });
+    expect(await checkDataSourceComplete(poll('Delete'), client)).toEqual({ IsComplete: true });
   });
 });

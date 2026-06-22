@@ -11,7 +11,7 @@ import logging
 
 from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
 from .config import Config
-from .gitlab_client import PyGitLabSource
+from .gitlab_client import GitLabHttpSource
 from .sync import run_sync
 
 log = logging.getLogger()
@@ -38,7 +38,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     session = boto3.session.Session(region_name=cfg.region)  # invariant #1: pinned region
 
     token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)
-    gitlab = PyGitLabSource(
+    gitlab = GitLabHttpSource(
         base_url=cfg.gitlab_base_url,
         token=token,
         allowed_projects=cfg.allowed_projects,

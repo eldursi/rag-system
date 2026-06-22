@@ -1,9 +1,12 @@
-# GitLab export ingestion (Lambda) runtime dependencies.
-# boto3 1.43.34 carries the bedrock-agent service model used to trigger the managed-KB sync
-# (matches the bake-off pin; [VERIFY] the managed-KB StartIngest operation at the gate, ADR-0011).
+# GitLab export ingestion.
+#
+# The Lambda itself needs NO third-party packages: it uses the Python stdlib (urllib) for GitLab
+# and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
+# (no Docker) — see infra/constructs/ingestion-construct.ts.
+#
+# This file pins boto3 only for LOCAL development/iteration parity (and matches the bake-off pin);
+# StartIngestionJob (the only managed-KB call ingestion makes) is a stable, long-standing
+# bedrock-agent operation present in the Lambda runtime SDK.
 boto3==1.43.34
-# python-gitlab does the platform work (auth, pagination, tree/file APIs) — invariant #14.
-# [VERIFY] pin the exact patch at build time.
-python-gitlab~=4.0
 
 # Tests use only the stdlib unittest + in-memory fakes — no extra test deps, zero AWS calls.
