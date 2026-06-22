@@ -89,12 +89,27 @@ export class GuardrailsGrounding implements GroundingPort {
       // otherwise be accepted as "grounded" without ever proving support (Codex full review, High).
       // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query —
       // the safe failure mode for the honest-refusal launch gate (grounding never fail-softs).
-      const ranGrounding = filters.some((f) => f.type === 'GROUNDING');
-      if (!ranGrounding) {
+      const groundingFilters = filters.filter((f) => f.type === 'GROUNDING');
+      if (groundingFilters.length === 0) {
         return err({
           kind: 'grounding/backend-unavailable',
           message: 'contextual grounding (GROUNDING filter) did not run — check the guardrail id/version',
         });
+      }
+      // DEFENSE IN DEPTH (Codex full review H3): do NOT trust the top-level action alone. If the
+      // GROUNDING filter ITSELF reports the answer is ungrounded — detected=true, action=BLOCKED,
+      // or score below its threshold — refuse, even if the guardrail's configured filter action is
+      // NONE (detect-but-don't-block) so the top-level action stayed 'NONE'. This makes grounding
+      // correct regardless of how the guardrail's action is provisioned (CfnGuardrail sets BLOCK,
+      // but config can drift).
+      const ungrounded = groundingFilters.some(
+        (f) =>
+          f.detected === true ||
+          f.action === 'BLOCKED' ||
+          (typeof f.score === 'number' && typeof f.threshold === 'number' && f.score < f.threshold),
+      );
+      if (ungrounded) {
+        return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
     } catch (e) {

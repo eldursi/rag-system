@@ -3,20 +3,21 @@
 // (fact-checked 2026-06-22 against AWS::Bedrock::KnowledgeBase), so this is the sanctioned path
 // until AWS ships one — guarded by `useNativeCfn` for that future.
 //
-// DEPLOY-TIME RISK (Codex infra review): the handler is a plain .mjs that imports
-// @aws-sdk/client-bedrock-agent from the Lambda Node 20 runtime (no bundling, to keep synth
-// deterministic). Managed KB is new, so before first deploy verify the runtime's bundled SDK is
-// recent enough to accept the MANAGED shape; if not, ship the client as a Lambda layer / asset
-// dependency. Tracked as a pre-deploy check (we are pre-gate, nothing is deployed yet).
+// SDK BUNDLING (Codex full-review M7): the handler imports @aws-sdk/client-bedrock-agent. Managed
+// KB is brand new, so the Node 20 runtime's *bundled* SDK is very unlikely to carry the MANAGED
+// create/get/delete shapes at deploy time. So we BUNDLE the pinned SDK into the asset (NodejsFunction
+// + esbuild, externalModules:[]) rather than rely on the runtime — the same approach as the query
+// Lambda. This guarantees the verified 3.1073.0 shapes ship. (Still pre-gate: not deployed.)
 import { CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
-import { Function as LambdaFunction, Runtime, Code } from 'aws-cdk-lib/aws-lambda';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Role, ServicePrincipal, PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import { Provider } from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'managed-kb');
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'managed-kb', 'index.mjs');
 
 export interface ManagedKbConstructProps {
   readonly knowledgeBaseName: string;
@@ -40,11 +41,15 @@ export class ManagedKbConstruct extends Construct {
     // confused-deputy use of the bedrock service principal (Codex infra review).
     // NOTE: bedrock:InvokeModel on foundation-model/* is broad; tighten to the exact embedding
     // model at the least-privilege DoD pass once the bake-off pins it.
+    const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
     const kbRole = new Role(this, 'KbServiceRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
         conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
       }),
     });
+    // Retain the service role with the KB (Codex full-review M6): under prod RETAIN, deleting the
+    // stack must not orphan a retained KB by deleting the role it assumes.
+    kbRole.applyRemovalPolicy(removalPolicy);
     kbRole.addToPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -53,18 +58,21 @@ export class ManagedKbConstruct extends Construct {
       }),
     );
 
-    // The custom-resource handlers (plain .mjs; SDK comes from the Node 20 runtime).
-    const onEvent = new LambdaFunction(this, 'KbOnEvent', {
+    // The custom-resource handlers — esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
+    // (externalModules:[] forces the SDK INTO the bundle rather than using the runtime's older one).
+    const onEvent = new NodejsFunction(this, 'KbOnEvent', {
       runtime: Runtime.NODEJS_20_X,
-      handler: 'index.onEvent',
-      code: Code.fromAsset(ASSET),
+      entry: ENTRY,
+      handler: 'onEvent',
       timeout: Duration.minutes(2),
+      bundling: { externalModules: [] },
     });
-    const isComplete = new LambdaFunction(this, 'KbIsComplete', {
+    const isComplete = new NodejsFunction(this, 'KbIsComplete', {
       runtime: Runtime.NODEJS_20_X,
-      handler: 'index.isComplete',
-      code: Code.fromAsset(ASSET),
+      entry: ENTRY,
+      handler: 'isComplete',
       timeout: Duration.minutes(2),
+      bundling: { externalModules: [] },
     });
     // Least privilege (Codex infra review): isComplete only READS; onEvent also creates/deletes.
     isComplete.addToRolePolicy(
@@ -103,7 +111,7 @@ export class ManagedKbConstruct extends Construct {
 
     const cr = new CustomResource(this, 'ManagedKb', {
       serviceToken: provider.serviceToken,
-      removalPolicy: props.removalPolicy ?? RemovalPolicy.DESTROY,
+      removalPolicy,
       properties: { name: props.knowledgeBaseName, roleArn: kbRole.roleArn },
     });
 

@@ -40,7 +40,11 @@ export class QueryApiConstruct extends Construct {
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
-        filtersConfig: [{ type: 'GROUNDING', threshold: 0.7 }],
+        // action BLOCK + enabled are explicit (Codex full-review H3): without action the filter can
+        // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
+        // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
+        // filter, so grounding is enforced even if this config ever drifts — defense in depth.)
+        filtersConfig: [{ type: 'GROUNDING', threshold: 0.7, action: 'BLOCK', enabled: true }],
       },
     });
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
@@ -70,16 +74,29 @@ export class QueryApiConstruct extends Construct {
 
     // Least-privilege data access.
     props.exactTable.grantReadData(queryFn);
-    props.costTable.grantReadWriteData(queryFn); // atomic TransactWrite needs put/update/conditioncheck
+    props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/idem items
+    // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
+    // cap+kill-switch+idempotency as ONE TransactWrite — without this grant the first agentic
+    // authorize AccessDenies (Codex full-review H1).
+    props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
 
-    // Bedrock runtime access. [VERIFY] the exact IAM action for AgenticRetrieveStream at the
-    // console gate (the first live AccessDenied names it); Retrieve + ApplyGuardrail + InvokeModel
-    // are the known ones. Scoped to the KB + guardrail + foundation models, not '*'.
+    // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
+    // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
+    // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
+    // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
+    // [VERIFY] the exact IAM action NAME for AgenticRetrieveStream itself at the console gate — the
+    // first live AccessDenied names it; add it here then. Scoped to the KB + guardrail + FMs, not '*'.
     queryFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: ['bedrock:Retrieve', 'bedrock:ApplyGuardrail', 'bedrock:InvokeModel'],
+        actions: [
+          'bedrock:Retrieve',
+          'bedrock:ApplyGuardrail',
+          'bedrock:InvokeModel',
+          'bedrock:InvokeModelWithResponseStream',
+          'bedrock:GetDocumentContent',
+        ],
         resources: [
           stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
           guardrail.attrGuardrailArn,

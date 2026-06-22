@@ -42,6 +42,16 @@ export class AnswerPolicy {
   // Finalises an answer by checking it against the evidence and returning either a grounded
   // answer or the documented graceful refusal, preventing ungrounded text from shipping.
   async finalise(answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
+    // Nothing to ground or cite -> graceful refusal BEFORE calling Guardrails (R1; Codex full
+    // review H4). An empty answer or zero passages has no support to assess — sending it to
+    // ApplyGuardrail would either 502 on empty content or "pass" vacuously and ship an empty
+    // answer. We also refuse when no citation resolves: a high-accuracy answer that can't be
+    // backed by a real passage must not ship (C1) — honest refusal over an uncited guess.
+    const citations = resolveCitations(evidence);
+    if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
+      return ok({ text: REFUSAL_TEXT, citations: [], refused: true });
+    }
+
     const evidenceText = evidence.passages.map((p) => p.text).join('\n');
     const checked = await this.grounding.check(answerText, evidenceText);
     if (!checked.ok) return checked; // backend failure -> surface as a typed error
@@ -50,6 +60,6 @@ export class AnswerPolicy {
       // Graceful refusal; carry the block trace so the serving/audit layer can log it for tuning.
       return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: checked.value.trace });
     }
-    return ok({ text: answerText, citations: resolveCitations(evidence), refused: false });
+    return ok({ text: answerText, citations, refused: false });
   }
 }

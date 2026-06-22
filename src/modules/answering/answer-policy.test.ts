@@ -3,7 +3,9 @@
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import { ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
+import type { GroundingPort } from '../ports/grounding-port.js';
 
 const evidence: Evidence = {
   passages: [{ text: 'Retention is 90 days.' }],
@@ -56,6 +58,39 @@ describe('AnswerPolicy', () => {
       expect(res.value.text).toBe(REFUSAL_TEXT);
       expect(res.value.citations).toHaveLength(0);
     }
+  });
+
+  // H4: nothing to ground -> graceful refusal BEFORE Guardrails is ever called (an empty answer
+  // would otherwise 502 ApplyGuardrail or ship vacuously "grounded").
+  it('refuses without calling grounding when the answer text is empty', async () => {
+    let called = false;
+    const spy: GroundingPort = {
+      async check() {
+        called = true;
+        return ok({ grounded: true });
+      },
+    };
+    const res = await new AnswerPolicy(spy).finalise('   ', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(true);
+      expect(res.value.text).toBe(REFUSAL_TEXT);
+    }
+    expect(called).toBe(false); // grounding never called — refused at the gate
+  });
+
+  it('refuses when evidence has no passages (nothing to ground)', async () => {
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('something', { passages: [], citations: [] });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.refused).toBe(true);
+  });
+
+  // C1: an answer whose citations all dangle has nothing verifiable to ship -> refuse.
+  it('refuses when no citation resolves to a passage (C1)', async () => {
+    const dangling: Evidence = { passages: [{ text: 'p0' }], citations: [{ startIndex: 0, endIndex: 1, passageRef: 9 }] };
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('answer', dangling);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.refused).toBe(true);
   });
 
   // Verifies refusal traces are preserved for audit logging, because ticket #10 requires every

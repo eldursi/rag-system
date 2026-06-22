@@ -4,16 +4,21 @@ import type { Tier, TraceEvent } from '../../core/entities/entities.js';
 import type { AppError, AuditLogError, RetrievalError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
-export type QueryAuditOutcome = 'answered' | 'refused' | 'error';
+// 'rejected' = the request failed edge validation (bad JSON/body/missing idempotency key) before
+// it reached the Router, so it has no Tier (Codex full-review M9 — ADR-0009 logs EVERY request).
+export type QueryAuditOutcome = 'answered' | 'refused' | 'error' | 'rejected';
 
 export interface QueryAuditEvent {
   readonly timestamp: string;
   readonly sourceIp?: string;
   readonly queryText: string;
-  readonly tier: Tier;
+  // Optional: a 'rejected' edge request never got classified, so it has no Tier.
+  readonly tier?: Tier;
   readonly outcome: QueryAuditOutcome;
   readonly status: number;
   readonly errorKind?: AppError['kind'];
+  // Free-text reason for a 'rejected' request (the edge validation kind isn't an AppError kind).
+  readonly note?: string;
   readonly idempotencyKey: string;
   readonly trace?: readonly TraceEvent[];
   // Records an exact-tier fail-soft: the request was answered from deterministic exact evidence

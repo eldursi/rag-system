@@ -63,6 +63,30 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     }
   });
 
+  // DEFENSE IN DEPTH (Codex full-review H3): the top-level action stayed NONE because the filter is
+  // configured to detect-but-not-block, but the GROUNDING filter itself flags detected=true — the
+  // adapter must still refuse, independent of the configured filter action.
+  it('returns grounded=false when the GROUNDING filter detected ungroundedness despite action=NONE', async () => {
+    const client = mockClient(() => ({
+      action: 'NONE',
+      assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.1, action: 'NONE', detected: true }] } }],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('ungrounded', 'evidence');
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.grounded).toBe(false);
+  });
+
+  // Belt-and-suspenders: a score below threshold means ungrounded even if `detected` is absent.
+  it('returns grounded=false when the GROUNDING score is below its threshold', async () => {
+    const client = mockClient(() => ({
+      action: 'NONE',
+      assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.5, action: 'NONE' }] } }],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('weak', 'evidence');
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.grounded).toBe(false);
+  });
+
   // FAIL CLOSED: action='NONE' but NO contextual-grounding filter ran (misprovisioned guardrail)
   // must NOT be reported as grounded — it surfaces a config error instead of failing open (Codex High).
   it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {

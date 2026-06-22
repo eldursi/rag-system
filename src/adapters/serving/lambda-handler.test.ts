@@ -58,4 +58,24 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     const res = await handlerWith()(event(JSON.stringify({ text: 'x'.repeat(5000) }), { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);
   });
+
+  // M9 (ADR-0009): a request rejected at the edge is still audit-logged, with outcome 'rejected'
+  // and the source IP, so probing from allowlisted networks is still visible.
+  it('audit-logs a malformed request as rejected', async () => {
+    const audit = new FakeAuditLog();
+    const handler = makeApiGatewayHandler(createFakeRouter({}), audit);
+    const res = await handler(event('{not json', { 'x-idempotency-key': 'k1' }));
+    expect(res.statusCode).toBe(400);
+    expect(audit.events).toHaveLength(1);
+    expect(audit.events[0].outcome).toBe('rejected');
+    expect(audit.events[0].sourceIp).toBe('10.0.0.1');
+  });
+
+  // Best-effort: an audit failure on a rejected request must NOT turn the 400 into a 500
+  // (that would let malformed-request floods amplify into an outage).
+  it('still returns 400 (not 500) if auditing a rejected request fails', async () => {
+    const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
+    const res = await handler(event(JSON.stringify({ text: '   ' }), { 'x-idempotency-key': 'k1' }));
+    expect(res.statusCode).toBe(400);
+  });
 });

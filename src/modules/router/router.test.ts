@@ -10,6 +10,7 @@ import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { ok, err } from '../../core/result/result.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
+import type { CostGuardPort } from '../ports/cost-guard-port.js';
 
 // Builds default Router dependencies with override hooks so each test can isolate one branch
 // without duplicating the fake graph.
@@ -167,5 +168,24 @@ describe('Router (on fakes)', () => {
     const res = await router.route({ text: 'how does billing work end to end?' }, 'k4');
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
+  });
+
+  // H2 (cap-bypass guard): the cost-guard key must be bound to the query CONTENT, so reusing one
+  // client idempotency key across DIFFERENT queries does NOT dedupe (each is counted), while a
+  // true retry (same key + same query) still dedupes.
+  it('binds the cost-guard idempotency key to the query content', async () => {
+    const keys: string[] = [];
+    const recording: CostGuardPort = {
+      async authorizeAgenticCall(k) {
+        keys.push(k);
+        return ok({ decision: 'allowed' });
+      },
+    };
+    const router = new Router(deps({ costGuard: recording }));
+    await router.route({ text: 'how does billing work end to end?' }, 'same-key');
+    await router.route({ text: 'a completely different agentic question' }, 'same-key');
+    expect(keys[0]).not.toBe(keys[1]); // different query under same key -> distinct idem keys
+    await router.route({ text: 'how does billing work end to end?' }, 'same-key');
+    expect(keys[2]).toBe(keys[0]); // true retry (same key + same query) -> same idem key
   });
 });

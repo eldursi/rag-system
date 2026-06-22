@@ -4,7 +4,7 @@
 // GATE NOTE (ADR-0011/0013): these resources are built ahead of the bake-off gate on explicit user
 // instruction, against fact-checked shapes. Nothing here is DEPLOYED until the gate is green —
 // `cdk synth` is the checkpoint.
-import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
@@ -27,6 +27,12 @@ export interface RagStackProps extends StackProps {
 export class RagStack extends Stack {
   constructor(scope: Construct, id: string, props?: RagStackProps) {
     super(scope, id, props);
+    // Invariant #1 enforced on the STACK itself, not just buildApp(): the exported RagStack can be
+    // instantiated elsewhere, so fail fast if it's ever pinned to another region (Codex full-review
+    // L10). Only assert when the region is concrete (a token means env-agnostic synth — skip).
+    if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
+      throw new Error(`RagStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
+    }
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props?.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);

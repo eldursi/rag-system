@@ -1,6 +1,7 @@
 // Router module: implements the architecture's port-only orchestration layer for query
 // handling. It chooses exact vs agentic paths, applies the cost guard before agentic calls,
 // and routes every answer through AnswerPolicy so grounding/refusal is centralized.
+import { createHash } from 'node:crypto';
 import { err, type Result } from '../../core/result/result.js';
 import type { Answer, Evidence, ExactMatch, Query, Tier } from '../../core/entities/entities.js';
 import type { AppError, RetrievalError } from '../../core/errors/errors.js';
@@ -17,6 +18,10 @@ export interface RouterDeps {
   readonly exactLookup: ExactLookupPort;
   readonly costGuard: CostGuardPort;
   readonly answerPolicy: AnswerPolicy;
+  // DELIBERATE OMISSION (decision 2026-06-22): no `LiveDataPort` here. Router v1 is agentic-default
+  // + exact only; the Jira live tier is built behind `LiveDataPort` (src/adapters/jira) but NOT
+  // wired in yet — a conscious scope choice (ticket #13), not an oversight. Wiring it means a live
+  // overlay for Jira identifiers merged fail-soft into evidence; revisit when the live tier is in scope.
 }
 
 export interface RouteOutcome {
@@ -121,7 +126,13 @@ export class Router {
     }
 
     // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007).
-    const auth = await this.deps.costGuard.authorizeAgenticCall(idempotencyKey);
+    // Bind the idempotency key to the query CONTENT (Codex full-review H2): the cost-guard treats a
+    // repeated idempotency key as an already-counted retry and allows it WITHOUT incrementing the
+    // org-wide cap. A client reusing one key across DIFFERENT queries could then bypass the cap
+    // entirely. Folding a hash of the query text in means only a true retry (same key + same query)
+    // dedupes; a different query under the same key gets a distinct idem item and is counted.
+    const fingerprint = createHash('sha256').update(query.text).digest('hex').slice(0, 32);
+    const auth = await this.deps.costGuard.authorizeAgenticCall(`${idempotencyKey}#${fingerprint}`);
     if (!auth.ok) return finish(auth);
     if (auth.value.decision === 'blocked') {
       // Distinguish the two block causes so the audit log records the right kind (Codex L5).

@@ -36,10 +36,34 @@ Repo: `rag-system/`.
 - `spikes/bakeoff`: throwaway boto3 spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
 - `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with boto3/python-gitlab adapters and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngest`). 43 stdlib-`unittest` tests green, zero AWS. Still gated: live GitLab/S3/Dynamo, the managed `StartIngest` op, and a CDK construct (Lambda + EventBridge schedule + DLQ).
 
-Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (109 passed, 3 todo),
+Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (117 passed, 3 todo),
 `npm run synth`, and `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed).
 `npm run synth` passes outside the local sandbox; sandboxed `tsx` cannot create its IPC pipe. The
-CDK fitness tests now bundle the query Lambda.
+CDK fitness tests bundle the query Lambda and the managed-KB custom-resource Lambda.
+
+### Hardening pass — Codex full review (2026-06-22)
+A comprehensive Codex review of the TS app + infra found 5 High / 4 Medium / 1 Low; all fixed and
+regression-tested except one deliberate deferral:
+- **H1** cost Lambda now granted `dynamodb:TransactWriteItems` (grantReadWriteData omits it → the
+  first agentic authorize would have AccessDenied'd).
+- **H2** the cost-guard idempotency key is now bound to the query content (`key#sha256(text)`), so a
+  client reusing one key across different queries can no longer bypass the org-wide cap.
+- **H3** Guardrail contextual-grounding filter set to `action: BLOCK` + `enabled` in CDK, and the
+  grounding adapter now fails closed on a GROUNDING filter that reports `detected`/`BLOCKED`/score<threshold
+  (defense in depth — grounding enforced even if the guardrail action config drifts).
+- **H4** AnswerPolicy returns a graceful refusal *before* calling Guardrails when the answer/evidence/
+  citations are empty (was risking a 502 or an empty "answer").
+- **H5** query Lambda granted `bedrock:InvokeModelWithResponseStream` + `bedrock:GetDocumentContent`
+  for the agentic loop (AgenticRetrieveStream action name still `[VERIFY]` at the gate).
+- **M6** the managed-KB service role now shares the KB's removal policy (no orphaned role under RETAIN).
+- **M7** the managed-KB custom-resource Lambda now esbuild-bundles the pinned `@aws-sdk/client-bedrock-agent`
+  (the brand-new MANAGED API won't be in the runtime SDK at deploy time).
+- **M9** rejected `/query` edge requests are now audit-logged (best-effort, outcome `rejected`) — ADR-0009
+  logs every request. **Decision:** best-effort (not fail-closed) for rejects, so a malformed-request flood
+  can't amplify into 500s; the answered path still fails closed.
+- **L10** `RagStack` asserts eu-west-1 in its constructor (not just `buildApp()`).
+- **M8 (deferred by decision):** wiring the Jira live tier into the Router — the adapter is built behind
+  `LiveDataPort` but intentionally not wired (Router v1 = agentic + exact). Recorded in `router.ts`.
 
 ## Where everything lives
 - **`docs/00_README.md`** — index.

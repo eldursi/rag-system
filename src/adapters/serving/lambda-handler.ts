@@ -38,32 +38,62 @@ export function makeApiGatewayHandler(
   auditLog: AuditLogPort,
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
+    const sourceIp = event.requestContext?.identity?.sourceIp;
+    // ADR-0009 logs EVERY /query request, including ones rejected at the edge (Codex full-review
+    // M9). BEST-EFFORT on purpose: a rejected request never reached retrieval/cost, so we do NOT
+    // fail closed if the audit write fails — turning a 400 into a 500 on audit-backend pressure
+    // would let a flood of malformed requests amplify into an outage. (The answered path in
+    // handler.ts still fails closed, because there real data was accessed.)
+    const reject = async (
+      status: number,
+      error: string,
+      note: string,
+      queryText = '',
+      idempotencyKey = '',
+    ): Promise<ApiGatewayProxyResult> => {
+      try {
+        await auditLog.recordQuery({
+          timestamp: new Date().toISOString(),
+          sourceIp,
+          queryText,
+          outcome: 'rejected',
+          status,
+          note,
+          idempotencyKey,
+        });
+      } catch {
+        /* best-effort: never let an audit failure turn a 400 into a 500 */
+      }
+      return json(status, { error, kind: 'request/malformed' });
+    };
+
     // API Gateway may base64-encode the body; decode before parsing.
     let raw: string;
     try {
       raw = event.body == null ? '' : event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body;
     } catch {
-      return json(400, { error: 'invalid body encoding', kind: 'request/malformed' });
+      return reject(400, 'invalid body encoding', 'invalid body encoding');
     }
     // Parse defensively — a malformed body is a 400, not a 500.
     let parsed: unknown;
     try {
       parsed = raw === '' ? {} : JSON.parse(raw);
     } catch {
-      return json(400, { error: 'invalid JSON body', kind: 'request/malformed' });
+      return reject(400, 'invalid JSON body', 'invalid JSON body');
     }
     // Must be a non-null object before reading fields: JSON.parse of "null"/"1"/'"x"' yields a
     // non-object, and `null.text` would throw a 500 (Codex MEDIUM).
     if (typeof parsed !== 'object' || parsed === null) {
-      return json(400, { error: 'body must be a JSON object', kind: 'request/malformed' });
+      return reject(400, 'body must be a JSON object', 'body not a JSON object');
     }
     const fields = parsed as { text?: unknown; idempotencyKey?: unknown };
-    if (typeof fields.text !== 'string' || fields.text.trim() === '') {
-      return json(400, { error: 'missing required field: text', kind: 'request/malformed' });
+    const text = typeof fields.text === 'string' ? fields.text : '';
+    if (text.trim() === '') {
+      return reject(400, 'missing required field: text', 'missing text');
     }
-    if (fields.text.length > MAX_QUERY_CHARS) {
+    if (text.length > MAX_QUERY_CHARS) {
       // Reject oversized input as 400 here rather than letting it hit Bedrock and surface as 502.
-      return json(400, { error: `text exceeds ${MAX_QUERY_CHARS} characters`, kind: 'request/malformed' });
+      return reject(400, `text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long', text.slice(0, MAX_QUERY_CHARS));
     }
 
     // Idempotency key guards the org-wide cost counter against retries (B1). It MUST be a stable,
@@ -74,15 +104,15 @@ export function makeApiGatewayHandler(
       (typeof fields.idempotencyKey === 'string' ? fields.idempotencyKey : '')
     ).trim();
     if (idempotencyKey === '') {
-      return json(400, { error: 'missing idempotency key', kind: 'request/malformed' });
+      return reject(400, 'missing idempotency key', 'missing idempotency key', text);
     }
     if (idempotencyKey.length > 256) {
-      return json(400, { error: 'idempotency key too long', kind: 'request/malformed' });
+      return reject(400, 'idempotency key too long', 'idempotency key too long', text);
     }
 
     const req: QueryRequest = {
-      text: fields.text,
-      sourceIp: event.requestContext?.identity?.sourceIp,
+      text,
+      sourceIp,
       idempotencyKey,
     };
     const response = await handleQuery(router, auditLog, req);
