@@ -32,12 +32,12 @@ Repo: `rag-system/`.
 - `infra/app.ts`: eu-west-1 stack with cost/exact tables, audit log group, `ManagedKbConstruct`, and `QueryApiConstruct`. The API allowlist defaults to the RFC 5737 TEST-NET range (`203.0.113.0/24`) so it is closed by default until real office/VPN CIDRs are provided via CDK context or stack props; invalid CIDRs and global `/0` ranges are rejected before synth.
 - `infra/constructs/managed-kb-construct.ts`: Lambda-backed Managed KB custom resource; synth-tested only, not live-provisioned.
 - `infra/constructs/query-api-construct.ts`: Guardrail + query Lambda + REST API resource-policy IP allowlist; synth-tested only, not deployed.
-- `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration guard, and `/query` REST API/IP-allowlist shape.
+- `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration guard, `/query` REST API/IP-allowlist shape, and `/query` IAM + Guardrail hardening (TransactWriteItems grant, agentic streaming actions, Guardrail BLOCK, KB-role retention).
 - `spikes/bakeoff`: throwaway boto3 spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
 - `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with boto3/python-gitlab adapters and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngest`). 43 stdlib-`unittest` tests green, zero AWS. Still gated: live GitLab/S3/Dynamo, the managed `StartIngest` op, and a CDK construct (Lambda + EventBridge schedule + DLQ).
 
-Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (117 passed, 3 todo),
-`npm run synth`, and `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed).
+Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (122 passed, 3 todo),
+`npm run synth` (clean), and `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed).
 `npm run synth` passes outside the local sandbox; sandboxed `tsx` cannot create its IPC pipe. The
 CDK fitness tests bundle the query Lambda and the managed-KB custom-resource Lambda.
 
@@ -62,6 +62,9 @@ regression-tested except one deliberate deferral:
   logs every request. **Decision:** best-effort (not fail-closed) for rejects, so a malformed-request flood
   can't amplify into 500s; the answered path still fails closed.
 - **L10** `RagStack` asserts eu-west-1 in its constructor (not just `buildApp()`).
+
+All 10 are regression-locked: H2/H4/M9/L10 by unit tests, and the infra fixes (H1/H3/H5/M6) by a new
+`tests/fitness/query-api-iam.fitness.test.ts` (synth-level assertions). Re-reviewed by Codex: clean.
 - **M8 (deferred by decision):** wiring the Jira live tier into the Router — the adapter is built behind
   `LiveDataPort` but intentionally not wired (Router v1 = agentic + exact). Recorded in `router.ts`.
 
