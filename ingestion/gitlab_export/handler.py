@@ -1,0 +1,63 @@
+"""Lambda entry point for the nightly GitLab export (EventBridge Scheduler → this handler).
+
+The composition root for ingestion: the ONE place that names boto3 / python-gitlab and wires the
+real adapters behind the ports, then delegates to the AWS-free orchestrator (sync.run_sync).
+Building clients here has no network side effects; the sync does the I/O.
+"""
+from __future__ import annotations
+
+import json
+import logging
+
+from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
+from .config import Config
+from .gitlab_client import PyGitLabSource
+from .sync import run_sync
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+
+
+def _gitlab_token(secrets_client, secret_arn: str) -> str:
+    resp = secrets_client.get_secret_value(SecretId=secret_arn)
+    secret = resp.get("SecretString") or ""
+    # Allow either a raw token or a JSON blob {"token": "..."}.
+    try:
+        parsed = json.loads(secret)
+        if isinstance(parsed, dict) and "token" in parsed:
+            return str(parsed["token"])
+    except (ValueError, TypeError):
+        pass
+    return secret
+
+
+def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
+    import boto3  # lazy import keeps unit tests boto3-free
+
+    cfg = Config.from_env()
+    session = boto3.session.Session(region_name=cfg.region)  # invariant #1: pinned region
+
+    token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)
+    gitlab = PyGitLabSource(
+        base_url=cfg.gitlab_base_url,
+        token=token,
+        allowed_projects=cfg.allowed_projects,
+        allowed_path_prefixes=cfg.allowed_path_prefixes,
+    )
+    store = S3ObjectStore(session.client("s3"), cfg.s3_bucket)
+    exact = DynamoExactIndex(session.resource("dynamodb").Table(cfg.exact_table))
+    kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
+
+    result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
+    summary = {
+        "written": result.written,
+        "sidecars_written": result.sidecars_written,
+        "tombstoned": result.tombstoned,
+        "unchanged": result.unchanged,
+        "identifiers_written": result.identifiers_written,
+        "identifiers_removed": result.identifiers_removed,
+        "conflicts": result.conflicts,
+        "ingest_triggered": result.ingest_triggered,
+    }
+    log.info("gitlab export sync complete: %s", json.dumps(summary))
+    return summary

@@ -1,0 +1,9 @@
+# GitLab export ingestion (Lambda) runtime dependencies.
+# boto3 1.43.34 carries the bedrock-agent service model used to trigger the managed-KB sync
+# (matches the bake-off pin; [VERIFY] the managed-KB StartIngest operation at the gate, ADR-0011).
+boto3==1.43.34
+# python-gitlab does the platform work (auth, pagination, tree/file APIs) — invariant #14.
+# [VERIFY] pin the exact patch at build time.
+python-gitlab~=4.0
+
+# Tests use only the stdlib unittest + in-memory fakes — no extra test deps, zero AWS calls.
