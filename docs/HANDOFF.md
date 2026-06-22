@@ -30,13 +30,13 @@ Repo: `rag-system/`.
 - `src/adapters/jira`: `JiraLiveData` behind `LiveDataPort` (ticket #13) — read-only, time-boxed (`AbortSignal.timeout`), fail-soft Jira Cloud issue lookup; mock-tested, not yet wired into the Router and no live credentials.
 - `src/adapters/serving`: API Gateway REST Lambda adapter; requires a client-supplied idempotency key.
 - `infra/app.ts`: eu-west-1 stack with cost/exact tables, audit log group, `ManagedKbConstruct`, and `QueryApiConstruct`. The API allowlist defaults to the RFC 5737 TEST-NET range (`203.0.113.0/24`) so it is closed by default until real office/VPN CIDRs are provided via CDK context or stack props; invalid CIDRs and global `/0` ranges are rejected before synth.
-- `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`: Lambda-backed Managed KB custom resource. The handler's Create/Update/Delete + async ACTIVE/FAILED/DELETE polling lifecycle is now unit-tested via client-injected core functions (14 tests, zero AWS); the construct itself is synth-tested. Not live-provisioned.
+- `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`: Lambda-backed Managed KB custom resource. The handler's Create/Update/Delete + async ACTIVE/FAILED/DELETE polling lifecycle is now unit-tested via client-injected core functions (18 tests, zero AWS); the construct itself is synth-tested. Not live-provisioned.
 - `infra/constructs/query-api-construct.ts`: Guardrail + query Lambda + REST API resource-policy IP allowlist; synth-tested only, not deployed.
 - `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration guard, `/query` REST API/IP-allowlist shape, and `/query` IAM + Guardrail hardening (TransactWriteItems grant, agentic streaming actions, Guardrail BLOCK, KB-role retention).
 - `spikes/bakeoff`: throwaway boto3 spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
 - `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with boto3/python-gitlab adapters and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngest`). 43 stdlib-`unittest` tests green, zero AWS. Still gated: live GitLab/S3/Dynamo, the managed `StartIngest` op, and a CDK construct (Lambda + EventBridge schedule + DLQ).
 
-Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (136 passed, 3 todo),
+Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (140 passed, 3 todo),
 `npm run synth` (clean), and `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed).
 `npm run synth` passes outside the local sandbox; sandboxed `tsx` cannot create its IPC pipe. The
 CDK fitness tests bundle the query Lambda and the managed-KB custom-resource Lambda.

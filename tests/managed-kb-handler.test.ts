@@ -46,7 +46,13 @@ describe('managed-kb handleEvent (onEvent core)', () => {
     expect(input.clientToken).toBe('req-1'); // stable across CFN retries -> no orphaned KB
     expect(input.name).toBe('rag-kb');
     expect(input.roleArn).toBe('arn:aws:iam::111122223333:role/kb');
-    expect(input.knowledgeBaseConfiguration).toMatchObject({ type: 'MANAGED' });
+    // Assert the FULL managed config, not just `type`: MANAGED embedding + NO storageConfiguration
+    // (a managed vector store brings its own) — a regression dropping either would break create.
+    expect(input.knowledgeBaseConfiguration).toEqual({
+      type: 'MANAGED',
+      managedKnowledgeBaseConfiguration: { embeddingModelType: 'MANAGED' },
+    });
+    expect(input.storageConfiguration).toBeUndefined();
   });
 
   it('throws if CreateKnowledgeBase returns no id', async () => {
@@ -62,7 +68,15 @@ describe('managed-kb handleEvent (onEvent core)', () => {
     );
     expect(res).toEqual({ PhysicalResourceId: 'kb-9', Data: { KnowledgeBaseId: 'kb-9' } });
     expect(client.calls[0].name).toBe('UpdateKnowledgeBaseCommand');
-    expect(client.calls[0].input.knowledgeBaseId).toBe('kb-9');
+    const input = client.calls[0].input;
+    expect(input.knowledgeBaseId).toBe('kb-9');
+    // Assert name/role/config are actually applied (would pass vacuously if only id were checked).
+    expect(input.name).toBe('n');
+    expect(input.roleArn).toBe('a');
+    expect(input.knowledgeBaseConfiguration).toEqual({
+      type: 'MANAGED',
+      managedKnowledgeBaseConfiguration: { embeddingModelType: 'MANAGED' },
+    });
   });
 
   it('deletes the KB and treats ResourceNotFound as already-deleted (idempotent)', async () => {
@@ -113,6 +127,28 @@ describe('managed-kb checkComplete (isComplete core)', () => {
   it('fails fast on a terminal FAILED status with its failure reasons', async () => {
     const client = fakeClient(() => ({ knowledgeBase: { status: 'FAILED', failureReasons: ['bad model'] } }));
     await expect(checkComplete(poll('Create'), client)).rejects.toThrow(/entered FAILED: bad model/);
+  });
+
+  it('reports complete when an updated KB is ACTIVE', async () => {
+    const client = fakeClient(() => ({ knowledgeBase: { status: 'ACTIVE' } }));
+    expect(await checkComplete(poll('Update'), client)).toEqual({ IsComplete: true, Data: { KnowledgeBaseId: 'kb-1' } });
+  });
+
+  it('keeps polling while an update is UPDATING', async () => {
+    const client = fakeClient(() => ({ knowledgeBase: { status: 'UPDATING' } }));
+    expect(await checkComplete(poll('Update'), client)).toEqual({ IsComplete: false });
+  });
+
+  it('fails fast on a terminal UPDATE_UNSUCCESSFUL status', async () => {
+    const client = fakeClient(() => ({ knowledgeBase: { status: 'UPDATE_UNSUCCESSFUL', failureReasons: ['conflict'] } }));
+    await expect(checkComplete(poll('Update'), client)).rejects.toThrow(/entered UPDATE_UNSUCCESSFUL: conflict/);
+  });
+
+  it('rethrows a non-NotFound error while polling a delete (never reports a failed poll as done)', async () => {
+    const client = fakeClient(() => {
+      throw awsError('ThrottlingException');
+    });
+    await expect(checkComplete(poll('Delete'), client)).rejects.toThrow(/ThrottlingException/);
   });
 
   it('reports delete complete when the KB is gone (ResourceNotFound)', async () => {
