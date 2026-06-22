@@ -1,0 +1,37 @@
+// compose tests: the production wiring must fail fast on missing config and otherwise build the
+// app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
+import { describe, it, expect } from 'vitest';
+import { createFakeRouter, createProductionApp } from './compose.js';
+
+const FULL_ENV = {
+  KNOWLEDGE_BASE_ID: 'kb-1',
+  EXACT_TABLE_NAME: 'exact',
+  COST_TABLE_NAME: 'cost',
+  DAILY_CAP: '2000',
+  GUARDRAIL_ID: 'gr-1',
+  GUARDRAIL_VERSION: 'DRAFT',
+  AUDIT_LOG_GROUP: '/rag/audit',
+  AUDIT_LOG_STREAM: 'stream-1',
+} as NodeJS.ProcessEnv;
+
+describe('composition root', () => {
+  it('builds the fake router graph with zero AWS', () => {
+    expect(createFakeRouter()).toBeDefined();
+  });
+
+  it('fails fast when a required env var is missing', () => {
+    const { KNOWLEDGE_BASE_ID: _omit, ...partial } = FULL_ENV;
+    expect(() => createProductionApp(partial)).toThrow(/KNOWLEDGE_BASE_ID/);
+  });
+
+  it('builds the production app graph from full env (no network)', () => {
+    const app = createProductionApp(FULL_ENV);
+    expect(app.router).toBeDefined();
+    expect(app.auditLog).toBeDefined();
+  });
+
+  it('fails fast when DAILY_CAP is not a positive integer', () => {
+    expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: 'abc' })).toThrow(/DAILY_CAP/);
+    expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: '0' })).toThrow(/DAILY_CAP/);
+  });
+});

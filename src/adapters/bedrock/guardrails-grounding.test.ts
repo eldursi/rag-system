@@ -1,0 +1,98 @@
+// GuardrailsGrounding tests: exercise the production GroundingPort adapter against a MOCK client
+// so the ApplyGuardrail mapping + error handling are proven with ZERO live AWS calls (ADR-0013).
+// Live guardrail provisioning + threshold calibration are gate/eval-blocked and not tested here.
+import { describe, it, expect } from 'vitest';
+import { GuardrailsGrounding, type GuardrailClient } from './guardrails-grounding.js';
+
+function mockClient(handler: (input: any) => unknown): GuardrailClient & { inputs: any[] } {
+  const inputs: any[] = [];
+  return {
+    inputs,
+    async send(command: any) {
+      inputs.push(command.input);
+      return handler(command.input);
+    },
+  };
+}
+
+const CFG = { guardrailIdentifier: 'gr-1', guardrailVersion: 'DRAFT' };
+
+describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
+  // action NONE + a grounding filter that PASSED => grounded; the request carries the evidence as
+  // grounding_source and the answer as guard_content (the contextual-grounding wiring).
+  it('returns grounded=true when the guardrail does not intervene and grounding ran', async () => {
+    const client = mockClient(() => ({
+      action: 'NONE',
+      assessments: [
+        { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.95, action: 'NONE', detected: false }] } },
+      ],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.grounded).toBe(true);
+    // verify the contextual-grounding request shape
+    const input = client.inputs[0];
+    expect(input.source).toBe('OUTPUT');
+    expect(input.content[0].text.qualifiers).toEqual(['grounding_source']);
+    expect(input.content[0].text.text).toBe('evidence');
+    expect(input.content[1].text.qualifiers).toEqual(['guard_content']);
+    expect(input.content[1].text.text).toBe('answer');
+  });
+
+  // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
+  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ticket #10).
+  it('returns grounded=false with trace when the guardrail intervenes', async () => {
+    const client = mockClient(() => ({
+      action: 'GUARDRAIL_INTERVENED',
+      assessments: [
+        {
+          contextualGroundingPolicy: {
+            filters: [
+              { type: 'GROUNDING', threshold: 0.8, score: 0.2, action: 'BLOCKED', detected: true },
+            ],
+          },
+        },
+      ],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('ungrounded answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.grounded).toBe(false);
+      expect(res.value.trace?.length).toBe(1);
+      expect(res.value.trace?.[0].type).toBe('grounding:GROUNDING');
+    }
+  });
+
+  // FAIL CLOSED: action='NONE' but NO contextual-grounding filter ran (misprovisioned guardrail)
+  // must NOT be reported as grounded — it surfaces a config error instead of failing open (Codex High).
+  it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {
+    const client = mockClient(() => ({ action: 'NONE', assessments: [] }));
+    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
+  });
+
+  // A guardrail returning only a RELEVANCE filter (no GROUNDING) must NOT be accepted as grounded —
+  // this port can't drive RELEVANCE, so GROUNDING must have actually run (Codex full review).
+  it('fails closed when only a RELEVANCE filter ran (no GROUNDING)', async () => {
+    const client = mockClient(() => ({
+      action: 'NONE',
+      assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'RELEVANCE', threshold: 0.5, score: 0.9, action: 'NONE' }] } }],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
+  });
+
+  // Invariant #4: a Guardrails failure becomes a typed GroundingError, never throws across the port.
+  it('maps an SDK failure to grounding/backend-unavailable without throwing', async () => {
+    const client: GuardrailClient = {
+      async send() {
+        throw Object.assign(new Error('guardrail down'), { name: 'InternalServerException' });
+      },
+    };
+    const res = await new GuardrailsGrounding(client, CFG).check('a', 'e');
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
+  });
+});

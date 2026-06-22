@@ -1,0 +1,95 @@
+// Ubiquitous-language types (docs/04_domain_model.md + CONTEXT.md). No AWS types here —
+// the managed backend's shapes never leak into core (invariant #2). Several concepts that
+// were "ours" in the self-managed design (chunking, merge, sufficiency) are now managed,
+// so this models routing, evidence handling, and answer policy — not retrieval internals.
+
+export type Tier = 'simple' | 'exact' | 'agentic' | 'live';
+export type RetrievalMode = 'simple' | 'agentic';
+
+// Identifiers the exact-lookup tier resolves deterministically (semantic search is weak here).
+export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';
+export interface Identifier {
+  readonly kind: IdentifierKind;
+  readonly value: string;
+}
+
+export interface Query {
+  readonly text: string;
+  // Logged for the IP-allowlist audit control (ADR-0009); no per-user identity in MVP.
+  readonly sourceIp?: string;
+  readonly filters?: Readonly<Record<string, string>>;
+  // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).
+  readonly userId?: string;
+}
+
+export interface QueryClassification {
+  readonly tier: Tier;
+  readonly mode: RetrievalMode;
+  readonly identifiers: readonly Identifier[];
+}
+
+// A retrieved passage backing an answer. For managed sources the KB owns chunking/ranking;
+// we only wrap the returned passage plus its citation pointer.
+export interface Passage {
+  readonly text: string;
+  readonly sourceUri?: string;
+  readonly title?: string;
+}
+
+// Thin INTERNAL pointer: managed citations are index spans into the returned results. Used inside
+// Evidence; resolved to a ResponseCitation before it leaves the system.
+export interface Citation {
+  readonly startIndex: number;
+  readonly endIndex: number;
+  readonly passageRef: number; // index into Evidence.passages
+}
+
+// A citation as returned to the CALLER: the resolved supporting passage, so C1 ("every citation
+// references a real passage") is verifiable at the API boundary — unlike the internal Citation,
+// which is just an index that means different things per tier (passage-span vs answer-span).
+// Answer-text highlight offsets are a deliberate v2 (their meaning differs across tiers).
+export interface ResponseCitation {
+  readonly snippet: string;
+  readonly title?: string;
+  readonly sourceUri?: string;
+}
+
+// Per-step record of the agentic loop, surfaced by us for diagnosis (managed-owned).
+export interface TraceEvent {
+  readonly step: number;
+  readonly type: string;
+  readonly detail?: string;
+}
+
+export interface Evidence {
+  readonly passages: readonly Passage[];
+  readonly citations: readonly Citation[];
+  readonly trace?: readonly TraceEvent[];
+  // The managed agentic answer, synthesised over `passages` when the agentic runtime is called
+  // with generateResponse=true. Absent on the simple/exact paths (which return raw passages).
+  // The Router's synthesise() prefers it when present, else falls back to the top passage. This
+  // keeps managed generation in the evidence path so AnswerPolicy stays the single grounding
+  // gate — there is no separate GenerationPort (ADR-0012).
+  readonly generatedAnswer?: string;
+}
+
+export interface Answer {
+  readonly text: string;
+  // Resolved, caller-facing citations (provenance), NOT internal index pointers.
+  readonly citations: readonly ResponseCitation[];
+  // Graceful refusal when evidence is insufficient/ungrounded (invariants R1/G1, ADR-0008).
+  readonly refused: boolean;
+  // Internal diagnostic trace for refusals; not returned to callers, but logged for tuning.
+  readonly trace?: readonly TraceEvent[];
+}
+
+export interface ExactMatch {
+  readonly identifier: Identifier;
+  readonly passage: Passage;
+}
+
+export interface LiveContext {
+  readonly issueKey: string;
+  readonly summary: string;
+  readonly status: string;
+}

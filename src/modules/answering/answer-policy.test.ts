@@ -1,0 +1,73 @@
+// AnswerPolicy tests: prove grounding/refusal behavior is centralized and independent of
+// Bedrock Guardrails before the real GroundingPort adapter exists.
+import { describe, it, expect } from 'vitest';
+import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
+import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import type { Evidence } from '../../core/entities/entities.js';
+
+const evidence: Evidence = {
+  passages: [{ text: 'Retention is 90 days.' }],
+  citations: [{ startIndex: 0, endIndex: 10, passageRef: 0 }],
+};
+
+// Groups finalization behavior around the two possible grounding outcomes.
+describe('AnswerPolicy', () => {
+  // Verifies grounded answers return RESOLVED citations (snippet provenance), because successful
+  // answers must stay cited with something the caller can verify (C1 at the boundary).
+  it('returns a grounded answer with resolved citations when the grounding check passes', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true));
+    const res = await policy.finalise('Retention is 90 days.', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(false);
+      expect(res.value.citations).toHaveLength(1);
+      expect(res.value.citations[0].snippet).toBe('Retention is 90 days.');
+    }
+  });
+
+  // C1: a citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to
+  // the same passage collapse to one source.
+  it('drops dangling citation refs and dedupes by passage (C1)', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true));
+    const messy: Evidence = {
+      passages: [{ text: 'p0', sourceUri: 's3://p0' }],
+      citations: [
+        { startIndex: 0, endIndex: 1, passageRef: 0 },
+        { startIndex: 2, endIndex: 3, passageRef: 0 }, // duplicate ref -> deduped
+        { startIndex: 0, endIndex: 1, passageRef: 9 }, // dangling -> dropped
+      ],
+    };
+    const res = await policy.finalise('p0', messy);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.citations).toHaveLength(1);
+      expect(res.value.citations[0].sourceUri).toBe('s3://p0');
+    }
+  });
+
+  // Verifies ungrounded answers become graceful refusals, because ADR-0008 forbids returning
+  // confident guesses or block pages.
+  it('refuses gracefully (not a block) when ungrounded (invariant R1/G1)', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(false));
+    const res = await policy.finalise('a confident guess', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(true);
+      expect(res.value.text).toBe(REFUSAL_TEXT);
+      expect(res.value.citations).toHaveLength(0);
+    }
+  });
+
+  // Verifies refusal traces are preserved for audit logging, because ticket #10 requires every
+  // grounding block to be logged with its trace event for threshold tuning.
+  it('carries grounding trace on graceful refusal for audit logging', async () => {
+    const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
+    const policy = new AnswerPolicy(new FakeGrounding(false, trace));
+    const res = await policy.finalise('a confident guess', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(true);
+      expect(res.value.trace).toEqual(trace);
+    }
+  });
+});

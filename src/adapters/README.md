@@ -1,0 +1,52 @@
+# Adapters
+
+Adapters hold the AWS/SaaS specifics behind the `src/modules/ports` interfaces. **AWS SDK
+types live only here** (invariant #2) — never in `core` or `modules`.
+
+## Present now
+
+- `fake/` — in-memory test doubles for every port. A fake is **not** a production adapter
+  (ADR-0012); it never counts toward the "real seam" rule.
+- `bedrock/` — `BedrockRetrieval` (`RetrievalPort`). **Built ahead of the bake-off gate on
+  explicit user instruction** (the gate normally blocks this — ADR-0011/0013). De-risked: written
+  against the *verified* SDK shapes (`@aws-sdk/client-bedrock-agent-runtime` 3.1073.0, Step 0
+  §5b), `MANAGED`-default + optional `CUSTOM` `modelArn` so it survives either bake-off outcome
+  (#7), bounded `maxAgentIteration` via `buildAgenticConfig` (#5), and tested **only with a mock
+  client — zero live AWS calls** (ADR-0013). The port is mode-parametrised, so this one adapter
+  covers both API paths: `Retrieve` (mode `simple`) and `AgenticRetrieveStream` (mode `agentic`).
+  **Pending (console-gated):** a live integration test against a real KB.
+- `bedrock/` — `GuardrailsGrounding` (`GroundingPort`). Same gate-override + de-risking as above
+  (verified `@aws-sdk/client-bedrock-runtime` 3.1073.0 `ApplyGuardrail` shapes, mock-tested, zero
+  live calls). BLOCK-only (ADR-0008): any intervention → `grounded:false` → AnswerPolicy graceful
+  refusal; fails CLOSED if contextual grounding didn't actually run. **Pending (gate/eval):**
+  provisioning the guardrail + calibrating the grounding threshold (ADR-0002); and RELEVANCE-filter
+  support needs the query threaded through the port.
+- `dynamo/` — `DynamoExactLookup` (`ExactLookupPort`) + `DynamoCostGuard` (`CostGuardPort`). Same
+  gate-override + de-risking (verified `@aws-sdk/lib-dynamodb` 3.1073.0 `BatchGet` / `TransactWrite`,
+  mock-tested, zero live calls). ExactLookup: composite key `kind#value`; a miss is omitted (Router
+  supplements with Retrieve), a backend failure returns `lookup/backend-unavailable` (Router
+  hard-fails — no semantic fallback on failure). CostGuard: ONE atomic transaction (kill-switch
+  ConditionCheck + idempotency Put + capped daily counter) = org-wide query-count cap (ADR-0005/0007),
+  no per-team, no reserve/reconcile; short idem TTL bounds key-reuse. **Pending (gate):** the
+  tables (CDK construct) + the bake-off's real cap number.
+- `cloudwatch/` — `CloudWatchAuditLog` (`AuditLogPort`). Verified `@aws-sdk/client-cloudwatch-logs`
+  3.1073.0 (`PutLogEvents`, no sequence token; lazy stream create), mock-tested, zero live calls.
+  Fails CLOSED — a rejected/failed write surfaces `audit/backend-unavailable` so the handler 502s
+  (ADR-0009 immutable audit substitute for the no-SSO MVP). **Pending (gate):** the log group/IAM.
+- `serving/` — `makeApiGatewayHandler` (API Gateway REST → `handleQuery`) + `entry.ts` (Lambda
+  entrypoint wiring `createProductionApp` from env). The office/VPN IP allowlist is the REST
+  resource policy's job, not the Lambda (ADR-0009, invariant #12). **Pending (gate):** deploy.
+
+## Intentionally absent (blocked by the bake-off gate — ADR-0013 / ADR-0011)
+
+These production adapters call real AWS or bake in pricing/API-shape assumptions, so they
+**must not** be implemented until the console gate (#1) + bake-off (#2) record live evidence:
+
+| Adapter | Port | Ticket | API |
+|---|---|---|---|
+| `jira` | `LiveDataPort` | #13 | Jira REST |
+| `gitlab` | `IngestionSourcePort` | #11 | GitLab export → S3 (Python, in `ingestion/`) |
+
+`RetrievalPort` has **one** production adapter (`BedrockRetrieval`), so it is **not yet a proven
+real seam** (ADR-0012 — a fake never counts, and the two *modes* live in one adapter). A second
+*managed backend* adapter would make it a real seam; until then the fitness check stays `it.todo`.

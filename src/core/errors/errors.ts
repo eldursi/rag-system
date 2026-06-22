@@ -1,0 +1,47 @@
+// Every cross-boundary failure is a tagged union member (CLAUDE.md invariant #4), so
+// callers switch on `kind` exhaustively instead of catching exceptions. One union per
+// port keeps the failure vocabulary local to the seam it belongs to.
+
+export type RetrievalError =
+  // Transient — safe to fail soft on the exact tier (supplementary retrieve may recover later).
+  | { kind: 'retrieval/backend-unavailable'; message: string }
+  | { kind: 'retrieval/timeout'; message: string }
+  // Permanent/contract failures — must SURFACE, never be masked by exact-tier degradation
+  // (Codex review 2026-06-22): a malformed query (our bug) or a denied/missing resource
+  // (IAM / wrong KB id) would otherwise hide indefinitely behind a degraded answer.
+  | { kind: 'retrieval/invalid-query'; message: string }
+  | { kind: 'retrieval/permanent'; message: string };
+
+export type LookupError =
+  | { kind: 'lookup/not-found'; identifier: string }
+  | { kind: 'lookup/backend-unavailable'; message: string };
+
+export type LiveError =
+  // fail-soft: a Jira outage must degrade to doc-only answers, never break them (ticket #13)
+  | { kind: 'live/timeout'; message: string }
+  | { kind: 'live/unavailable'; message: string };
+
+export type CostGuardError =
+  | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
+  | { kind: 'cost/kill-switch'; reason: string } // /rag/kill-switch engaged
+  | { kind: 'cost/backend-unavailable'; message: string };
+
+export type GroundingError =
+  // Guardrail BLOCK surfaces here so the AnswerPolicy can turn it into a graceful refusal (ADR-0008)
+  | { kind: 'grounding/backend-unavailable'; message: string };
+
+export type IngestionError =
+  | { kind: 'ingestion/source-unavailable'; message: string }
+  | { kind: 'ingestion/write-failed'; message: string };
+
+export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
+
+// The application-level union the Router surfaces to the serving layer.
+export type AppError =
+  | RetrievalError
+  | LookupError
+  | LiveError
+  | CostGuardError
+  | GroundingError
+  | IngestionError
+  | AuditLogError;

@@ -1,0 +1,120 @@
+// QueryApiConstruct: the /query edge (tickets #4/#6/#7) — a Bedrock Guardrail (contextual
+// grounding, BLOCK-only, ADR-0008), the query Lambda (the composed app), and an API Gateway REST
+// API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
+// NOT HTTP API + WAF).
+//
+// GATE NOTE: built ahead of the bake-off gate; nothing deployed; cdk synth is the checkpoint.
+import { Duration, Stack } from 'aws-cdk-lib';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
+import { RestApi, LambdaIntegration, AuthorizationType } from 'aws-cdk-lib/aws-apigateway';
+import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
+import { Construct } from 'constructs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
+
+export interface QueryApiConstructProps {
+  readonly knowledgeBaseId: string;
+  readonly costTable: ITable;
+  readonly exactTable: ITable;
+  readonly auditLogGroup: ILogGroup;
+  readonly dailyCap: number;
+  // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
+  readonly allowedCidrs: string[];
+}
+
+export class QueryApiConstruct extends Construct {
+  constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
+    super(scope, id);
+    const stack = Stack.of(this);
+
+    // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
+    // is a moderate-high placeholder — calibrated later with the eval harness (ADR-0002).
+    const guardrail = new CfnGuardrail(this, 'Guardrail', {
+      name: 'rag-grounding-guardrail',
+      blockedInputMessaging: 'This request cannot be processed.',
+      blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
+      contextualGroundingPolicyConfig: {
+        filtersConfig: [{ type: 'GROUNDING', threshold: 0.7 }],
+      },
+    });
+    const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
+      guardrailIdentifier: guardrail.attrGuardrailId,
+    });
+
+    // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
+    // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
+    // than relying on the runtime's bundled version.
+    const queryFn = new NodejsFunction(this, 'QueryFn', {
+      runtime: Runtime.NODEJS_20_X,
+      entry: ENTRY,
+      handler: 'handler',
+      timeout: Duration.seconds(30),
+      bundling: { externalModules: [] },
+      environment: {
+        KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
+        EXACT_TABLE_NAME: props.exactTable.tableName,
+        COST_TABLE_NAME: props.costTable.tableName,
+        DAILY_CAP: String(props.dailyCap),
+        GUARDRAIL_ID: guardrail.attrGuardrailId,
+        GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+        AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
+        AUDIT_LOG_STREAM: 'query',
+      },
+    });
+
+    // Least-privilege data access.
+    props.exactTable.grantReadData(queryFn);
+    props.costTable.grantReadWriteData(queryFn); // atomic TransactWrite needs put/update/conditioncheck
+    props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
+
+    // Bedrock runtime access. [VERIFY] the exact IAM action for AgenticRetrieveStream at the
+    // console gate (the first live AccessDenied names it); Retrieve + ApplyGuardrail + InvokeModel
+    // are the known ones. Scoped to the KB + guardrail + foundation models, not '*'.
+    queryFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['bedrock:Retrieve', 'bedrock:ApplyGuardrail', 'bedrock:InvokeModel'],
+        resources: [
+          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
+          guardrail.attrGuardrailArn,
+          `arn:aws:bedrock:${stack.region}::foundation-model/*`,
+        ],
+      }),
+    );
+
+    // REST API gated by a resource-policy IP allowlist (ADR-0009). Allow invoke, then DENY anything
+    // not from the allowlisted source IPs — this is the MVP access control (no SSO/per-user auth).
+    const policy = new PolicyDocument({
+      statements: [
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          principals: [new AnyPrincipal()],
+          actions: ['execute-api:Invoke'],
+          resources: ['execute-api:/*'],
+        }),
+        new PolicyStatement({
+          effect: Effect.DENY,
+          principals: [new StarPrincipal()],
+          actions: ['execute-api:Invoke'],
+          resources: ['execute-api:/*'],
+          conditions: { NotIpAddress: { 'aws:SourceIp': props.allowedCidrs } },
+        }),
+      ],
+    });
+
+    const api = new RestApi(this, 'QueryApi', {
+      restApiName: 'rag-query-api',
+      policy,
+      deployOptions: { stageName: 'prod' },
+    });
+    api.root.addResource('query').addMethod('POST', new LambdaIntegration(queryFn), {
+      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
+    });
+  }
+}

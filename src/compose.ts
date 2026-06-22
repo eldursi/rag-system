@@ -1,0 +1,113 @@
+// Composition root — the one place wiring is allowed to name concrete adapters (so the rest
+// of the app depends only on ports). This is the FAKE wiring (the "stub router on fakes",
+// slice-0 exit): the whole query path runs with zero AWS (ADR-0013). The production
+// composition root (post-gate) swaps these for the AWS adapters behind the same ports.
+import { Router } from './modules/router/router.js';
+import { AnswerPolicy } from './modules/answering/answer-policy.js';
+import { FakeRetrieval } from './adapters/fake/fake-retrieval.js';
+import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
+import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
+import { FakeGrounding } from './adapters/fake/fake-grounding.js';
+import type { TraceEvent } from './core/entities/entities.js';
+import type { AuditLogPort } from './modules/ports/audit-log-port.js';
+import type { FoundationModel } from './modules/agentic/agentic-config.js';
+import { BedrockRetrieval } from './adapters/bedrock/bedrock-retrieval.js';
+import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
+import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
+import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
+import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
+import { makeDynamoDocumentClient } from './adapters/dynamo/client.js';
+import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
+import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
+
+export interface FakeAppOptions {
+  readonly grounded?: boolean; // false -> exercise the graceful-refusal path
+  readonly groundingTrace?: readonly TraceEvent[]; // carried into refusal audit events
+  readonly dailyCap?: number; // 0 -> exercise the org-wide cost-cap block
+}
+
+// Builds the AWS-free router graph used by tests and the pre-gate skeleton, proving the
+// application layer can run without real adapters before any AWS slice is green.
+export function createFakeRouter(opts: FakeAppOptions = {}): Router {
+  return new Router({
+    retrieval: new FakeRetrieval(),
+    exactLookup: new FakeExactLookup(),
+    costGuard: new FakeCostGuard(opts.dailyCap),
+    answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingTrace)),
+  });
+}
+
+// The fully-wired production app: the Router + the AuditLogPort the serving handler needs. This is
+// the ONE place production adapters are named (everything else depends on ports). Building the
+// SDK clients here has no side effects / no network — calls happen only when a request arrives, so
+// this stays AWS-free until used (ADR-0013). PRE-GATE: not deployed; the bake-off must be green
+// and `foundationModel` may flip to CUSTOM once it picks the FM (ADR-0004/0006).
+export interface ProductionApp {
+  readonly router: Router;
+  readonly auditLog: AuditLogPort;
+}
+
+// Reads config from the environment so the same image runs per-env via CDK-injected variables.
+export function createProductionApp(env: NodeJS.ProcessEnv = process.env): ProductionApp {
+  const required = (name: string): string => {
+    const v = env[name];
+    if (!v) throw new Error(`missing required env var: ${name}`);
+    return v;
+  };
+  // Validate numeric config at cold start so a bad value fails fast here rather than becoming a
+  // runtime 502 (NaN/Infinity/whitespace would otherwise slip through Number()) — Codex MEDIUM.
+  const requiredPositiveInt = (name: string): number => {
+    const v = required(name).trim();
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new Error(`env var ${name} must be a positive integer (got ${JSON.stringify(v)})`);
+    }
+    return n;
+  };
+  const optionalPositiveInt = (name: string): number | undefined => {
+    const v = env[name];
+    return v === undefined || v === '' ? undefined : requiredPositiveInt(name);
+  };
+
+  const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
+  // MANAGED unless a modelArn is pinned (invariant #7) — the bake-off's choice (ADR-0004/0006).
+  const modelArn = env.MODEL_ARN;
+  const foundationModel: FoundationModel | undefined = modelArn
+    ? { type: 'CUSTOM', modelArn }
+    : undefined;
+  const maxAgentIteration = optionalPositiveInt('MAX_AGENT_ITERATION');
+
+  const agentRuntime = makeBedrockAgentRuntimeClient();
+  const docClient = makeDynamoDocumentClient();
+  // One guardrail id/version drives BOTH the in-call agentic guardrail (invariant #6) and the
+  // non-agentic GroundingPort (ApplyGuardrail) — docs/01 §10.
+  const guardrailId = required('GUARDRAIL_ID');
+  const guardrailVersion = required('GUARDRAIL_VERSION');
+
+  const router = new Router({
+    retrieval: new BedrockRetrieval(agentRuntime, {
+      knowledgeBaseId,
+      foundationModel,
+      maxAgentIteration,
+      guardrail: { guardrailId, guardrailVersion },
+    }),
+    exactLookup: new DynamoExactLookup(docClient, { tableName: required('EXACT_TABLE_NAME') }),
+    costGuard: new DynamoCostGuard(docClient, {
+      tableName: required('COST_TABLE_NAME'),
+      dailyCap: requiredPositiveInt('DAILY_CAP'),
+    }),
+    answerPolicy: new AnswerPolicy(
+      new GuardrailsGrounding(makeBedrockRuntimeClient(), {
+        guardrailIdentifier: guardrailId,
+        guardrailVersion,
+      }),
+    ),
+  });
+
+  const auditLog = new CloudWatchAuditLog(makeCloudWatchLogsClient(), {
+    logGroupName: required('AUDIT_LOG_GROUP'),
+    logStreamName: required('AUDIT_LOG_STREAM'),
+  });
+
+  return { router, auditLog };
+}
