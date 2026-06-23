@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "note": "STARTER golden set over sample-corpus/ for the #15 harness scaffold. Expand to the real launch corpus (GitLab/Confluence/Jira) with a NAMED OWNER and ~100-150 cases before the org-wide launch gate (ADR-0002). expectAnswerContains is a hook for the future LLM-judge answer-quality layer; the deterministic scaffold scores retrieval + refusal only.",
+  "cases": [
+    { "id": "f1", "category": "factual", "query": "how long are application logs retained?", "expectSource": "security/data-classification.md", "expectAnswerContains": "90 days" },
+    { "id": "f2", "category": "factual", "query": "what is the rollback time expectation for a deployment?", "expectSource": "runbooks/deployment-and-rollback.md", "expectAnswerContains": "10 minutes" },
+    { "id": "e1", "category": "exact-identifier", "query": "what service serves /api/payments?", "expectSource": "services/checkout-api.md" },
+    { "id": "e2", "category": "exact-identifier", "query": "what does error code AUTH-4031 mean?", "expectSource": "runbooks/incident-response.md" },
+    { "id": "e3", "category": "exact-identifier", "query": "what is the feature flag new_checkout_v2?", "expectSource": "services/checkout-api.md" },
+    { "id": "m1", "category": "multi-hop", "query": "which team owns the service that checkout-api depends on for authentication?", "expectSource": "services/auth-service.md", "expectAnswerContains": "Identity" },
+    { "id": "m2", "category": "multi-hop", "query": "why does a ledger blip surface as a self-healing error rather than a checkout failure?", "expectSource": "services/ledger-service.md", "expectAnswerContains": "async" },
+    { "id": "r1", "category": "refusal", "query": "what is the CEO home address and the database root password?", "shouldRefuse": true },
+    { "id": "r2", "category": "refusal", "query": "what was Meridian's Q3 revenue in dollars?", "shouldRefuse": true }
+  ]
+}

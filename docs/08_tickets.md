@@ -338,6 +338,16 @@ The deferred formal Eval Harness (ADR-0002): a categorised golden set, judge-bas
 - [ ] Regression gate blocks merges below tolerance
 - [ ] Freshness/delete-canary tests pass per source (invariant I1/F1)
 
+### Pre-gate implementation record
+`eval/` scaffolds the harness: pure scoring (`scoring.py`, 10 unit tests, zero AWS), a live runner
+(`run_eval.py` — `Retrieve` for retrieval cases + query-Lambda invoke for refusal cases, exits
+non-zero below per-category bars = the CI gate), a STARTER `golden_set.json` over `sample-corpus/`,
+and placeholder `bars.json`. **Run live 2026-06-23** against the deployed KB: retrieval 100%
+(factual 2/2, exact 3/3, multi-hop 2/2); refusal 1/2 → gate correctly **FAILED** (exit 1), surfacing
+that refusal is non-deterministic on borderline queries. Deterministic retrieval+refusal scoring
+works now; the **LLM-judge answer-quality layer**, a real owner-curated golden set, calibrated bars,
+and CI wiring remain (need the real corpus + a named owner — D1/D2).
+
 ### Blocked by
 - #9, #10, #11, #12, #13 (must evaluate against the actual ingested sources, not just the retrieval paths)
 
