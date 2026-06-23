@@ -1,6 +1,6 @@
 # RAG System — Architecture Diagrams & Data Flows (v3.1)
 
-> Visual companion to `01_architecture.md`. All diagrams updated for **Managed Knowledge Base + agentic retrieval** in eu-west-1. Launch-week docs name the complex path `AgenticRetrieveStream`, but the target runtime API shape remains [VERIFY]. Mermaid — renders in GitHub, most wikis, Cursor preview.
+> Visual companion to `01_architecture.md`. All diagrams updated for **Managed Knowledge Base + agentic retrieval** in eu-west-1. The complex path is `AgenticRetrieveStream` (live-verified 2026-06-23). **Live note:** the in-call Guardrail shown on the agentic call applies only on `CUSTOM`; on `MANAGED` (default) grounding runs **post-retrieval** in the Answer Policy (`ApplyGuardrail`) — see `01_architecture` §10. Mermaid — renders in GitHub, most wikis, Cursor preview.
 
 ---
 
@@ -100,10 +100,10 @@ sequenceDiagram
     L->>DDB: upsert exact-lookup entries (unique ids); delete removed/ambiguous
     L->>S3: delete .md + sidecar for removed docs (tombstone, F1)
     L->>S3: persist new manifest (only if changed)
-    L->>KB: StartIngest (S3 data source) — UNCONDITIONAL (managed sync no-ops on no change)
+    L->>KB: StartIngestionJob (S3 data source) — UNCONDITIONAL (managed sync no-ops on no change)
 ```
 
-**Justification.** Custom work shrinks to fetch → clean → S3 → metadata → trigger; **no embedding/chunking/vector store** (managed). I1 gates on the **content SHA of the cleaned body** (stored in an S3 manifest keyed by `repo+path`, under a separate `ingestion-state/` prefix the connector does not crawl), not the GitLab commit SHA — so a no-op commit, rebase, or whitespace-only change never rewrites an object or re-embeds. Enumeration **fails closed** (a transient GitLab error aborts rather than tombstoning real docs); a file that exists but can't be fetched is preserved. `StartIngest` is **unconditional** — the managed incremental sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on the next nightly run. Source-owner approval gates the selected repos/paths before sync (ADR-0010); only allowlisted employee-readable content is read. Confluence skips this entirely via its native connector. The exact-lookup index is the only custom retrieval asset retained.
+**Justification.** Custom work shrinks to fetch → clean → S3 → metadata → trigger; **no embedding/chunking/vector store** (managed). I1 gates on the **content SHA of the cleaned body** (stored in an S3 manifest keyed by `repo+path`, under a separate `ingestion-state/` prefix the connector does not crawl), not the GitLab commit SHA — so a no-op commit, rebase, or whitespace-only change never rewrites an object or re-embeds. Enumeration **fails closed** (a transient GitLab error aborts rather than tombstoning real docs); a file that exists but can't be fetched is preserved. `StartIngestionJob` is **unconditional** — the managed incremental sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on the next nightly run. Source-owner approval gates the selected repos/paths before sync (ADR-0010); only allowlisted employee-readable content is read. Confluence skips this entirely via its native connector. The exact-lookup index is the only custom retrieval asset retained.
 
 ---
 
@@ -132,18 +132,19 @@ sequenceDiagram
     else complex / multi-hop
         R->>CG: check + increment org-wide query-count cap
         CG-->>R: under cap (else block)
-        R->>KB: verified agentic runtime op (maxAgentIteration=2-3, Guardrail, generateResponse=true)
+        R->>KB: AgenticRetrieveStream (maxAgentIteration=2-3, generateResponse=true; in-call Guardrail only on CUSTOM)
         KB-->>R: stream: traceEvents + result + answer + citations
     end
     opt references live ticket
         R->>JT: fetch Jira (time-boxed, fail-soft)
     end
+    R->>R: AnswerPolicy grounding (ApplyGuardrail: query+evidence+answer) → answer or graceful refusal
     R-->>API: answer + citations (thin pointers)
     API->>AUD: log IP + timestamp + query + tier + outcome
     API-->>U: grounded answer
 ```
 
-**Justification.** Classification happens before invocation — to pick the *appropriate, lowest-latency* path. **Corrected (ADR-0006):** agentic pricing is **mode-dependent** — flat ~$0.006/query on `MANAGED`, token-metered on `CUSTOM`. So on `MANAGED` cost is uniform across paths (router is a latency tool); on `CUSTOM`-capable the cheap lane genuinely saves money. The agentic call carries `maxAgentIteration` (iteration bound, **cost knob on `CUSTOM`**), the Guardrail (grounding; `BLOCK`-only), and returns `traceEvents` (diagnosability) plus citations as index spans after the target API shape is proven. Cost Guard checks/increments an **org-wide query-count cap** (ADR-0005/0007) before the agentic call — no per-call cost reserve/reconcile. Audit logging is mandatory because there is no per-user identity.
+**Justification.** Classification happens before invocation — to pick the *appropriate, lowest-latency* path. **Corrected (ADR-0006):** agentic pricing is **mode-dependent** — flat ~$0.006/query on `MANAGED`, token-metered on `CUSTOM`. So on `MANAGED` cost is uniform across paths (router is a latency tool); on `CUSTOM`-capable the cheap lane genuinely saves money. The agentic call carries `maxAgentIteration` (iteration bound, **cost knob on `CUSTOM`**) and returns `traceEvents` (diagnosability) plus cited results (live: citations carry `_source_uri`/`_document_title`). **Grounding placement (live-corrected):** the in-call Guardrail is attached only on `CUSTOM`; on `MANAGED` the Answer Policy applies grounding **post-retrieval** via `ApplyGuardrail` (it needs query+evidence+answer) — so every path is grounded either way. Cost Guard checks/increments an **org-wide query-count cap** (ADR-0005/0007) before the agentic call — no per-call cost reserve/reconcile. Audit logging is mandatory because there is no per-user identity.
 
 ---
 
@@ -163,8 +164,9 @@ flowchart TD
     RET3 --> EVAL
     EVAL -->|no, iterate| PLAN
     EVAL -->|yes, stop| SYN[Synthesize answer + citations]
-    SYN --> GR[Guardrail grounding check]
-    GR --> OUT[Streamed answer]
+    SYN --> GR[AnswerPolicy grounding via ApplyGuardrail<br/>post-retrieval on MANAGED; in-call only on CUSTOM]
+    GR -->|grounded| OUT[Streamed answer + citations]
+    GR -->|ungrounded| REF[Graceful refusal]
     LIMIT[maxAgentIteration caps the loop] -.bounds.-> EVAL
 ```
 

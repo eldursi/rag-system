@@ -1,11 +1,11 @@
 # Handoff — RAG System (design phase + pre-gate implementation)
 
-> Snapshot 2026-06-22. Reflects the design after adversarial review (Codex), the AWS-free
-> skeleton, pre-gate AWS adapter/infra code, and the Step 0 console/API evidence. Authoritative
-> decisions are the ADRs in `adr/`; this is the orientation doc.
+> Snapshot 2026-06-23 — **deployed & live-verified** in eu-west-1. Reflects the design after
+> adversarial review (Codex), the full implementation, and a live `cdk deploy` that proved the
+> create/runtime shapes. Authoritative decisions are the ADRs in `adr/`; this is the orientation doc.
 
 ## What this is
-An **internal, org-wide, high-accuracy RAG system**: colleagues ask natural-language questions and get grounded, cited answers from internal docs (GitLab, Confluence, Jira). Built on **AWS eu-west-1** with **Amazon Bedrock Managed Knowledge Base + agentic retrieval** as the retrieval core (runtime operation `AgenticRetrieveStream`; current SDK/API shape verified, live account proof still pending), and a **decoupled ports/adapters application layer** (CDK TypeScript; Python ingestion). The managed service owns chunking/embedding/hybrid-search/reranking/agentic retrieval; you own routing, exact-identifier lookup, cost control, ingestion, grounding, and eval.
+An **internal, org-wide, high-accuracy RAG system**: colleagues ask natural-language questions and get grounded, cited answers from internal docs (GitLab, Confluence, Jira). Built on **AWS eu-west-1** with **Amazon Bedrock Managed Knowledge Base + agentic retrieval** as the retrieval core (`AgenticRetrieveStream`; **deployed & live-verified 2026-06-23**), and a **decoupled ports/adapters application layer** (CDK TypeScript; Python ingestion). The managed service owns chunking/embedding/hybrid-search/reranking/agentic retrieval; you own routing, exact-identifier lookup, cost control, ingestion, grounding, and eval.
 
 ## Current state
 **DEPLOYED & verified live — 2026-06-23, eu-west-1 (acct 284455008985).** `cdk bootstrap` + `cdk
@@ -16,7 +16,7 @@ unknowns are resolved with live evidence: `CreateKnowledgeBase`(MANAGED) shape; 
 `connectorParameters` shape (corrected after the first deploy's "Connector type is required" error to
 `type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`);
 and the ingestion op is `StartIngestionJob`. The whole app + infra is also mock/unit/synth-validated
-(157 TS tests, 47 Python, `cdk synth` clean). **Still pre-LAUNCH:** Bedrock model access is an account
+(158 TS tests, 47 Python, `cdk synth` clean). **Still pre-LAUNCH:** Bedrock model access is an account
 toggle, `/query` needs real office/VPN CIDRs, real GitLab ingestion needs the token + projects, and
 the FM bake-off (accuracy/cost) hasn't run. Repo: `rag-system/`. Deploy runbook: `DEPLOY.md`.
 
@@ -28,23 +28,23 @@ the FM bake-off (accuracy/cost) hasn't run. Repo: `rag-system/`. Deploy runbook:
 - `src/modules/agentic`: `buildAgenticConfig` enforces bounded `maxAgentIteration` and defaults to `MANAGED`.
 - `src/modules/ports`: no-AWS interfaces for retrieval, exact lookup, live data, cost guard, grounding, ingestion, and audit logging.
 - `src/adapters/fake`: fake adapters for every port. These are test doubles only; they do not count as production adapters.
-- `src/adapters/bedrock`: `BedrockRetrieval` covers simple `Retrieve` + `AgenticRetrieveStream` behind `RetrievalPort`; agentic calls carry in-call Guardrail policy when configured. `GuardrailsGrounding` wraps `ApplyGuardrail`.
+- `src/adapters/bedrock`: `BedrockRetrieval` covers simple `Retrieve` + `AgenticRetrieveStream` behind `RetrievalPort`; the in-call Guardrail is attached only on `CUSTOM` (rejected on `MANAGED`), with `_source_uri`/`_document_title` extracted into agentic citations. `GuardrailsGrounding` wraps `ApplyGuardrail` (query+evidence+answer) for the post-retrieval grounding all paths use.
 - `src/adapters/dynamo`: exact lookup and org-wide cost cap adapters.
 - `src/adapters/cloudwatch`: query audit logging adapter.
 - `src/adapters/jira`: `JiraLiveData` behind `LiveDataPort` (ticket #13) — read-only, time-boxed (`AbortSignal.timeout`), fail-soft Jira Cloud issue lookup; mock-tested, not yet wired into the Router and no live credentials.
 - `src/adapters/serving`: API Gateway REST Lambda adapter; requires a client-supplied idempotency key.
 - `infra/app.ts`: eu-west-1 stack wiring it all together — cost/exact tables, audit log group, an **S3 corpus bucket** (private/encrypted), `ManagedKbConstruct` (KB + S3 data source), a dev **sample-corpus seed** (BucketDeployment, dev-only), `QueryApiConstruct`, a **GitLab token Secret**, `IngestionConstruct`, and `CostControlConstruct`. The API allowlist defaults to the RFC 5737 TEST-NET range (`203.0.113.0/24`) — closed by default until real office/VPN CIDRs are provided; invalid/global CIDRs rejected before synth.
-- `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`: Lambda-backed Managed KB custom resource **plus a second custom resource for the S3 data source** (`MANAGED_KNOWLEDGE_BASE_CONNECTOR` — `[VERIFY]` the exact `connectorParameters` at the gate). Both lifecycles (KB + data source: Create/Update/Delete + async AVAILABLE/FAILED/DELETE polling) are unit-tested via client-injected core functions; the KB connector is granted read on the corpus bucket. Synth-tested; not live-provisioned.
-- `infra/constructs/query-api-construct.ts`: Guardrail + query Lambda + REST API resource-policy IP allowlist; synth-tested only, not deployed.
+- `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`: Lambda-backed Managed KB custom resource **plus a second custom resource for the S3 data source** (`MANAGED_KNOWLEDGE_BASE_CONNECTOR`; the live-confirmed `connectorParameters` shape — `type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`). Both lifecycles unit-tested + **live-provisioned** (KB ACTIVE, data source AVAILABLE, `cdk destroy` clean).
+- `infra/constructs/query-api-construct.ts`: Guardrail + query Lambda + REST API resource-policy IP allowlist (+ stage throttle, reserved concurrency, configurable grounding threshold); **deployed & live-verified** (`/query` exact+agentic answers, 403 from non-allowlisted IPs).
 - `infra/constructs/ingestion-construct.ts`: the nightly GitLab export Lambda (the Python `ingestion/` package, **stdlib-only so it ships with no Docker/bundling**) + EventBridge schedule + SQS DLQ + least-privilege IAM (S3 rw, exact-table write, `bedrock:StartIngestionJob`, secret read). Writes to the corpus bucket; triggers the KB sync.
 - `infra/constructs/cost-control-construct.ts` + `infra/lambdas/circuit-breaker/index.ts`: daily AWS Budgets alarm → SNS → circuit-breaker Lambda that engages the DynamoDB kill-switch item the cost guard already checks (ADR-0007, #14). Breaker core is unit-tested.
 - `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration guard, `/query` REST API/IP-allowlist shape, and `/query` IAM + Guardrail hardening (TransactWriteItems grant, agentic streaming actions, Guardrail BLOCK, KB-role retention).
 - `spikes/bakeoff`: throwaway boto3 spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
-- `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with a **stdlib-only** GitLab client (urllib — so the Lambda ships with no Docker/bundling), boto3 adapters (runtime SDK), and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngest`). 47 stdlib-`unittest` tests green, zero AWS. **Now deployed by `IngestionConstruct`** (above). Still gated: live GitLab/S3/Dynamo and the managed `StartIngest` op.
+- `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with a **stdlib-only** GitLab client (urllib — so the Lambda ships with no Docker/bundling), boto3 adapters (runtime SDK), and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngestionJob`). 47 stdlib-`unittest` tests green, zero AWS. **Now deployed by `IngestionConstruct`** (above). Still gated: live GitLab/S3/Dynamo and the managed `StartIngestionJob` op.
 - `sample-corpus/`: a fake Meridian-company knowledge base (10 Markdown docs with the ingestion front-matter contract) — dev seed content + ingestion/bake-off fixtures. Verified through the ingestion planner: 12 identifiers, 0 conflicts.
 - `eval/` (ticket #15 scaffold): pure scoring (`scoring.py`, 10 unit tests) + a live runner (`run_eval.py`) + a starter golden set/bars. Runs as the launch-gate CI check (exits non-zero below per-category bars). First live run: retrieval 100%, refusal gate correctly failed (non-deterministic refusal). Needs the real corpus + owner + judge layer to gate a real launch.
 
-Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (156 passed, 3 todo),
+Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (158 passed, 3 todo),
 `npm run synth` (clean), and `cd ingestion && python3 -m unittest discover -s tests -t .` (47 passed).
 `npm run synth` passes outside the local sandbox; sandboxed `tsx` cannot create its IPC pipe. The
 CDK fitness tests bundle the query Lambda and the managed-KB custom-resource Lambda.
@@ -79,7 +79,7 @@ All 10 are regression-locked: H2/H4/M9/L10 by unit tests, and the infra fixes (H
 ### Live deploy & verification (2026-06-23, eu-west-1)
 Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **Health:** stack `CREATE_COMPLETE`, KB ACTIVE, S3 data source AVAILABLE.
-- **Ingestion:** a `StartIngestionJob` indexed the seed corpus 10/10 (resolves the `StartIngest` vs `StartIngestionJob` question — it's `StartIngestionJob`).
+- **Ingestion:** a `StartIngestionJob` indexed the seed corpus 10/10 (resolves the `StartIngestionJob` vs `StartIngestionJob` question — it's `StartIngestionJob`).
 - **Retrieval:** live `Retrieve` returns correct, cited content for factual/exact queries.
 - **IP allowlist:** `/query` from a non-allowlisted IP returns **403** (ADR-0009 control working).
 - **Full app path (Lambda invoke):** classifier → exact tier → DynamoDB lookup → Retrieve → grounding → **200 grounded, cited answer**; the request is recorded in `/rag/audit`.

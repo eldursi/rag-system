@@ -1,6 +1,6 @@
 # CLAUDE.md — RAG System
 
-Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**, built on **Amazon Bedrock Managed Knowledge Base + agentic retrieval** (launch-week name `AgenticRetrieveStream`; target runtime shape still [VERIFY]), with a decoupled application layer (ports/adapters). IaC: AWS CDK (TypeScript). Ingestion: Python.
+Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**, built on **Amazon Bedrock Managed Knowledge Base + agentic retrieval** (`AgenticRetrieveStream`; **deployed & live-verified 2026-06-23**), with a decoupled application layer (ports/adapters). IaC: AWS CDK (TypeScript). Ingestion: Python.
 
 > **Status: DEPLOYED & verified live (2026-06-23, eu-west-1).** A full `cdk deploy` created the stack (`CREATE_COMPLETE`): Managed KB ACTIVE, S3 data source AVAILABLE, ingestion job indexed the seed corpus 10/10, and a live `Retrieve` returned cited content. The three core `[VERIFY]` unknowns are now resolved with live evidence — `CreateKnowledgeBase`(MANAGED) shape, the data-source `connectorParameters` shape (`type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`), and the ingestion op (`StartIngestionJob`). Still pre-LAUNCH: enable Bedrock model access, real CIDRs + GitLab token, and the bake-off. See `DEPLOY.md`. (Prior status, for history: design complete; pre-gate implementation built against verified SDK shapes.) The repo holds the design (`docs/`), the decisions (`docs/adr/`), the glossary (`CONTEXT.md`), the throwaway bake-off spike (`spikes/bakeoff/`), and a hexagonal implementation: `src/` (core/modules + **production adapters** for Bedrock retrieval/Guardrails, DynamoDB exact-lookup/cost-guard, CloudWatch audit, Jira live data, API Gateway serving — each with fakes), `infra/` (eu-west-1 stack: tables, audit log group, `ManagedKbConstruct`, `QueryApiConstruct`), `ingestion/` (Python GitLab export), tests, and CI fitness gates. **On explicit user instruction (overriding the ADR-0011/0013 gate ordering)** the AWS-touching adapters/infra/ingestion were built ahead of the bake-off, de-risked against verified shipped SDK shapes and exercised with **mocks only — zero live AWS/network calls**. Still absent until the console gate (#1) + bake-off (#2): deploy targets, live KB/`/query` proof, the ingestion CDK construct, the cost-control CDK construct (#14), Confluence (#12), and the eval harness (#15). Green checkpoint: `npm run check` (tsc → eslint → vitest → cdk synth) + `cd ingestion && python3 -m unittest discover -s tests -t .`.
 
@@ -35,10 +35,10 @@ Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence
 3. **Boundaries sealed; seams honest (ADR-0012).** External-boundary ports have one production adapter + one fake; a port is a "real seam" only with ≥2 production adapters. A fake never counts as proof of substitutability. Pre-gate, fakes exist and production adapter-count assertions stay visible as `todo`s.
 4. **Errors are discriminated unions in `Result`** — no throwing across module boundaries.
 5. **The agentic runtime call always sets `maxAgentIteration`** (min 2; use 2–3). Never unbounded.
-6. **Guardrails are `BLOCK`-only** with agentic retrieval (`MASK` unsupported) — design block-or-allow + graceful refusal.
+6. **Guardrails are `BLOCK`-only** (`MASK` unsupported) — block-or-allow + graceful refusal. **Live-corrected:** the in-call agentic guardrail works **only on `CUSTOM`** (`AgenticRetrieveStream` rejects it on `MANAGED`); on `MANAGED`, grounding runs **post-retrieval via `AnswerPolicy`/`ApplyGuardrail`**. Contextual grounding requires **all three** inputs — `grounding_source` + `query` + `guard_content` (omitting the query is rejected). `AnswerPolicy` is the real cross-path grounding gate.
 7. **`foundationModelType`: `MANAGED` unless a slice pins a `modelArn`.** The choice is the bake-off's (ADR-0004/0006).
 8. **Cost control is org-wide** (query-count cap) — never reintroduce per-team logic (ADR-0005/0007).
-9. **Provision the managed KB only via `ManagedKbConstruct`** — a Lambda-backed custom resource (no native `Cfn` type yet; ADR-linked, `01 §3`), behind a `useNativeCfn` flag. Never inline ad-hoc.
+9. **Provision the managed KB only via `ManagedKbConstruct`** — Lambda-backed custom resources (no native `Cfn` type; `01 §3`), behind a `useNativeCfn` flag. It provisions the KB **and its S3 data source** (`MANAGED_KNOWLEDGE_BASE_CONNECTOR`; `connectorParameters` needs `type:'S3'`/`version:'1'`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes` — bucket name, not ARN; live-confirmed). Ingestion sync op is `StartIngestionJob`. Never inline ad-hoc.
 10. **GitLab ingestion: SHA-gated idempotent S3 writes** — write only on real content change so unchanged docs are never re-embedded (invariant I1). Tombstone removed/changed docs; never cite a tombstoned doc.
 11. **Tests are author-owned.** Never weaken a test to pass; `*.fitness.test.ts` is off-limits.
 12. **MVP `/query` access is REST API + resource-policy IP allowlist.** Do not use HTTP API + WAF for the IP gate, and do not add SSO/per-user auth unless ADR-0009 changes.
@@ -59,10 +59,13 @@ Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence
 - **Local → dev only:** `cdk synth` → `cdk diff --context env=dev` → `cdk deploy --context env=dev`.
 - **Prod → GitLab CI only**, manual-approval gate showing `cdk diff`. Laptop never deploys prod.
 
-## Open / to-verify
-- **`[VERIFY] A`** — Managed KB can be created with a managed vector store in **eu-west-1**, connector presence is verified (S3, Confluence, Custom; Confluence has no preview badge), and cheap/capable model access is enabled. Still prove selected Confluence spaces/auth/attachments before ingestion.
+## Resolved live (2026-06-23 deploy) — no longer to-verify
+- **Managed KB + S3 data source create/get/delete in eu-west-1** — PROVEN (KB ACTIVE, data source AVAILABLE, `cdk destroy` clean). The data-source `connectorParameters` shape, `StartIngestionJob`, `bedrock:AgenticRetrieveStream` (on `*`), in-call-guardrail-CUSTOM-only, grounding-requires-query, typed sidecars, and "MANAGED needs no model access" are all confirmed and in code.
 - **Confluence skips multimodal** (confirmed) — diagram-heavy spaces take the custom export → S3 path.
-- Agentic Retrieval pricing/calculator and first bake-off bill/Cost Explorer data — not needed for Step 0; reconcile before budget approval or a `CUSTOM` model decision.
-- Managed-KB custom-resource SDK/API shape in eu-west-1 — local CLI exposes managed shapes, but live create/get/delete proof is still required before implementing `ManagedKbConstruct`.
-- Exact eu-west-1 model IDs + the `eu.` inference-profile requirement — record before running the bake-off.
-- Numeric eval bar per category + golden set — land with the eval harness (ADR-0002).
+
+## Still open / to-verify (the real launch gate)
+- **Bake-off (ticket #2):** measured **accuracy + cost** on a real corpus; exact eu-west-1 `CUSTOM` model IDs + `eu.` inference-profile; reconcile pricing against a real bill. This is the main remaining gate.
+- **Eval harness (#15):** `eval/` scaffold exists + runs live; needs an owner-curated golden set, calibrated numeric bars, and the LLM-judge answer-quality layer (ADR-0002).
+- **Confluence (#12):** selected spaces/auth/attachments not yet exercised.
+- **Guardrail threshold (0.7)** uncalibrated; refusal is non-deterministic on borderline queries — calibrate with eval data.
+- **Pre-launch ops (deferred by request):** SSO/per-user auth, observability, multi-account + CI/CD, real GitLab token/corpus + source-owner attestations.

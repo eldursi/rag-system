@@ -1,5 +1,14 @@
 # Step 0 — Console Gate Checklist (Ticket #1)
 
+> **✅ EFFECTIVELY PASSED via a live `cdk deploy` (2026-06-23, eu-west-1, acct 284455008985).**
+> The create/runtime evidence this gate demanded was captured by actually deploying: Managed KB
+> created with a managed vector store (ACTIVE), S3 data source AVAILABLE, `Retrieve` +
+> `AgenticRetrieveStream` return cited answers (no customer model access needed for MANAGED),
+> `StartIngestionJob` indexes. The exact live shapes are in `01_architecture` (top "Live findings")
+> + `DEPLOY.md`. **Still open:** enable Bedrock model access for the bake-off's `CUSTOM` models,
+> Confluence config, and the measured accuracy/cost bake-off itself. The checklist below is retained
+> as the original evidence template / for the still-open items.
+>
 > Walk this in the **eu-west-1 (Dublin)** console + CLI. Purpose: turn the launch-week
 > design baselines into **captured live evidence** before any AWS-touching build work
 > (ADR-0011).

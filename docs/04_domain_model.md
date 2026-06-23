@@ -1,6 +1,6 @@
 # RAG System — Domain Model (v3.1)
 
-> The ubiquitous language and invariants. Updated for Managed KB + agentic retrieval (`AgenticRetrieveStream`; SDK/API shape verified, live behavior pending): several concepts that were *ours* (chunking, merge, sufficiency) are now *managed* — so the domain model shrinks on the retrieval side and sharpens on the application side.
+> The ubiquitous language and invariants. Updated for Managed KB + agentic retrieval (`AgenticRetrieveStream`; **live-verified 2026-06-23**): several concepts that were *ours* (chunking, merge, sufficiency) are now *managed* — so the domain model shrinks on the retrieval side and sharpens on the application side.
 
 ## Method
 Trace the path that matters — colleague asks a question, gets an answer — and name concepts as they appear.
@@ -30,7 +30,7 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 
 ## Invariants (test oracles)
 - **C1 — Citation integrity:** every Citation references a result actually in the Evidence. (Managed citations are index spans into the returned results — verify the span resolves.)
-- **G1 — Grounding:** an Answer passes the Guardrail contextual-grounding check or is refused. (Enforced via `policyConfiguration`; **`BLOCK`-only** — moderate-high threshold, provisional, calibrated with the eval harness — ADR-0008.)
+- **G1 — Grounding:** an Answer passes the Guardrail contextual-grounding check or is refused. **`BLOCK`-only**; threshold provisional, calibrated with the eval harness (ADR-0008). **Live-corrected placement:** enforced **post-retrieval** by `AnswerPolicy` via `ApplyGuardrail` (needs `grounding_source` + `query` + `guard_content`) on the `MANAGED` default — the in-call `policyConfiguration` guardrail is rejected on `MANAGED`, allowed only on `CUSTOM`. Verified live: grounded → cited answer; out-of-corpus → graceful refusal.
 - **R1 — Refusal:** when Evidence is insufficient, the system **refuses gracefully** ("I couldn't find a grounded answer in the docs") rather than guesses, and logs the block with its `traceEvent`. (Agentic loop's stop condition + answer policy + ADR-0008.)
 - **F1 — Freshness:** a tombstoned/removed GitLab doc is not cited. (Ingestion tombstone + connector incremental sync.)
 - **I1 — Incremental ingestion (no wasteful re-embed):** *what we control* — the GitLab export writes an S3 object **only on real content change** (SHA-gated, idempotent — never rewrite an identical object with a fresh timestamp), so we never *trigger* reprocessing of unchanged objects. *What we do not control* — whether the managed KB re-parses/re-embeds, and how fast a delete stops being cited, is the connector's behaviour, not ours to guarantee. So I1 is a claim about our writes, not a proof about the managed sync. Verify with **delete/rename canary tests per source**, a **freshness SLO**, and an app-side **stale-source denylist** for deletion lag. Holds for the nightly path and the future on-merge webhook (push only changed files).

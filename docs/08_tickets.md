@@ -3,6 +3,16 @@
 > Vertical tracer-bullet issues for the build, dependency-ordered. Derived from `03_build_plan.md` (execution order + slices) and the ADRs. Vocabulary follows `CONTEXT.md`; decisions follow `docs/adr/`. Not yet published to a tracker (no GitHub/GitLab remote configured) — this file is the source list.
 >
 > **Legend:** 🧑 = human spike (not an AFK-agent issue) · 🧱 = prefactor/foundation · 🎯 = vertical tracer bullet (demoable).
+>
+> **LIVE-DEPLOY STATUS (2026-06-23):** the stack is deployed to eu-west-1 and verified end-to-end.
+> Proven live: **#5** (KB + S3 data source create/ACTIVE/delete), **#6** (`/query` exact-tier cited
+> answer + IP-allowlist 403 + audit), **#7** (agentic multi-hop synthesized answer + citations,
+> `bedrock:AgenticRetrieveStream`), **#10** (grounding pass + honest refusal), **#11** (ingestion
+> indexed the seed corpus 10/10 via `StartIngestionJob`), **#14** (org-wide cap, kill-switch, and
+> circuit-breaker all live-tested), **#15** (eval harness scaffold runs as the gate). Remaining gate:
+> **#2** bake-off (accuracy/cost), **#12** Confluence, the eval golden set/bars, and the deferred ops
+> tracks (#4 multi-account CI/CD, #16 observability, SSO). Acceptance boxes that require the *real
+> corpus / prod accounts / measured accuracy* stay unchecked; see `docs/HANDOFF.md` for detail.
 
 ---
 
@@ -240,7 +250,7 @@ block logging must be observed on deployed paths.
 ## 11 🎯 GitLab ingestion → S3
 
 ### What to build
-The GitLab export Lambda (Python): list only employee-readable repos/paths approved for org-wide retrieval (ADR-0010), SHA-gated idempotent writes of clean `.md` + `.metadata.json` to S3 (write only on real content change — invariant I1), Tombstone removed/changed docs, write exact-lookup entries, trigger `StartIngest`. Nightly (EventBridge Scheduler).
+The GitLab export Lambda (Python): list only employee-readable repos/paths approved for org-wide retrieval (ADR-0010), SHA-gated idempotent writes of clean `.md` + `.metadata.json` to S3 (write only on real content change — invariant I1), Tombstone removed/changed docs, write exact-lookup entries, trigger `StartIngestionJob`. Nightly (EventBridge Scheduler).
 
 ### Acceptance criteria
 - [ ] GitLab docs are answerable with Citations
@@ -260,10 +270,10 @@ field that `DynamoExactLookup` reads. Tombstones delete the `.md` + sidecar + ex
 after a Codex review: enumeration **fails closed** (a transient GitLab error never tombstones real
 docs; a fetch-failed-but-existing doc is preserved), the manifest is keyed by `repo+path` (no
 cross-repo collision) and lives outside the connector's crawl prefix, ambiguous identifiers
-claimed by >1 doc are dropped, and `StartIngest` is **unconditional** so an asynchronously-failed
+claimed by >1 doc are dropped, and `StartIngestionJob` is **unconditional** so an asynchronously-failed
 ingestion job self-heals on the next nightly run. 43 stdlib-`unittest` tests pass with **zero AWS calls**; modules
 `py_compile` clean. This does **not** complete the ticket: live GitLab read, live S3/Dynamo
-writes, the managed-KB `StartIngest` operation, a CDK construct (Lambda + EventBridge schedule +
+writes, the managed-KB `StartIngestionJob` operation, a CDK construct (Lambda + EventBridge schedule +
 DLQ), least-privilege IAM, and the source-owner approval record are all still gated (ADR-0011).
 
 ---
