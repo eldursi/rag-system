@@ -30,7 +30,7 @@ Console or a ~100-line boto3 script — **no CDK yet**. Ingest a representative 
 - Pre-gate production adapters with mock/unit coverage: Bedrock retrieval (`Retrieve` + `AgenticRetrieveStream`), Bedrock Guardrails (`ApplyGuardrail`), DynamoDB exact lookup/cost cap, CloudWatch audit logging, API Gateway Lambda serving, and a Jira live-data adapter (`LiveDataPort`: read-only, time-boxed, fail-soft — ticket #13; not yet router-wired).
 - `infra/app.ts`: eu-west-1 CDK stack with cost/exact tables, audit log group, `ManagedKbConstruct`, and a wired `QueryApiConstruct` (Guardrail + query Lambda + REST API resource-policy IP allowlist). The API allowlist is closed by default with `203.0.113.0/24` until real office/VPN CIDRs are passed by context or props; invalid CIDRs and global `/0` ranges are rejected at synth time.
 - `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration checks, `/query` REST API/IP-allowlist shape, and `/query` IAM + Guardrail hardening (TransactWriteItems, agentic streaming actions, Guardrail BLOCK, KB-role retention).
-- `ingestion/` (Python, GitLab export, ticket #11): pure I1 core (SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with boto3/python-gitlab adapters + a nightly Lambda handler. 43 stdlib-`unittest` tests green with **zero AWS calls** (ADR-0013); `python3 -m py_compile` clean. Hardened after a Codex review: fail-closed enumeration (a transient GitLab error never tombstones real docs), cross-repo key isolation, ambiguous-identifier conflict-drop, and an **unconditional** nightly `StartIngest` so an asynchronously-failed ingestion job self-heals. Exact-index writes match the `DynamoExactLookup` `kind#value` key scheme; the manifest lives outside the connector's crawl prefix.
+- `ingestion/` (Python, GitLab export, ticket #11): pure I1 core (SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with a **stdlib-only** GitLab client (urllib — no Docker/bundling needed for the Lambda) + boto3 adapters (runtime SDK) + a nightly Lambda handler, now deployed by `IngestionConstruct` (Lambda + EventBridge nightly + SQS DLQ). 47 stdlib-`unittest` tests green with **zero AWS calls** (ADR-0013); `python3 -m py_compile` clean. Hardened across Codex reviews: fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngest`, case-insensitive pagination, malformed-content preservation. Exact-index writes match the `DynamoExactLookup` `kind#value` key scheme; the manifest lives outside the connector's crawl prefix.
 - `spikes/bakeoff`: throwaway boto3 bake-off script using the verified `AgenticRetrieveStream` shape from current SDK/API packages, with placeholders for the real KB id/model ARNs/questions.
 - `spikes/bakeoff/questions.example.json` and `SCORING.md`: 20-question category-balanced
   template plus human scoring rubric for the Step 1 smoke test.
@@ -47,7 +47,7 @@ Console or a ~100-line boto3 script — **no CDK yet**. Ingest a representative 
 
 **Validation snapshot:**
 - `python3 -m py_compile spikes/bakeoff/bakeoff.py` and `ingestion/gitlab_export/*.py`
-- `cd ingestion && python3 -m unittest discover -s tests -t .` (43 passed, zero AWS)
+- `cd ingestion && python3 -m unittest discover -s tests -t .` (47 passed, zero AWS)
 - `npm run typecheck`
 - `npm run lint`
 - `npm test` (156 passed, 3 todo; CDK fitness tests bundle the query + managed-KB Lambdas)

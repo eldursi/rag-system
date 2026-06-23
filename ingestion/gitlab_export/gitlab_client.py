@@ -66,6 +66,11 @@ class GitLabHttpSource:
         allowed_projects: tuple[str, ...],
         allowed_path_prefixes: tuple[str, ...],
     ) -> None:
+        # Validate the base URL (Codex Low/SSRF): require a plain https URL with a host and no
+        # embedded credentials/query/fragment — we only ever hit `<base>/api/v4/...`.
+        parsed = urllib.parse.urlparse(base_url)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.query or parsed.fragment:
+            raise ValueError(f"GITLAB_BASE_URL must be a plain https URL, got {base_url!r}")
         self._api = f"{base_url.rstrip('/')}/api/v4"
         self._token = token
         self._allowed_projects = allowed_projects
@@ -77,11 +82,16 @@ class GitLabHttpSource:
         if params:
             url += "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": self._token, "Accept": "application/json"})
-        return urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS)  # noqa: S310 - fixed https API base
+        return urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS)  # noqa: S310 - validated https base (see __init__)
 
     def _get_json(self, path: str, params: dict[str, str] | None = None):
+        # Return the raw header object (http.client.HTTPMessage) — its `.get()` is CASE-INSENSITIVE,
+        # so pagination works even if a proxy lower-cases `X-Next-Page` (Codex High). A plain dict
+        # would be case-sensitive and silently stop after page 1, tombstoning page>1 docs.
         with self._request(path, params) as resp:
-            return json.loads(resp.read().decode("utf-8")), dict(resp.headers)
+            body = json.loads(resp.read().decode("utf-8"))
+            headers = resp.headers
+        return body, headers
 
     @staticmethod
     def _project_id(project_path: str) -> str:
@@ -128,19 +138,26 @@ class GitLabHttpSource:
         try:
             file_id = urllib.parse.quote(path, safe="")
             payload, _ = self._get_json(f"/projects/{pid}/repository/files/{file_id}", {"ref": ref})
-            raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+            # Require real base64 string content (Codex Medium): a missing/malformed `content` must
+            # PRESERVE the prior doc (fall to the except → None), not overwrite it with empty text.
+            encoded = payload.get("content")
+            if not isinstance(encoded, str):
+                raise ValueError(f"file {path} response has no string content")
+            raw = base64.b64decode(encoded, validate=True).decode("utf-8")  # binascii.Error ⊂ ValueError
         except (urllib.error.URLError, OSError, ValueError, KeyError):
-            # A single unreadable file is preserved (stays in seen_keys), not tombstoned.
+            # A single unreadable/malformed file is preserved (stays in seen_keys), not tombstoned.
             log.exception("failed to read %s:%s; preserving prior state", project_path, path)
             return None
         meta, body = parse_front_matter(raw)
         identifiers = parse_identifiers(meta["identifiers"]) if "identifiers" in meta else ()
+        # Percent-encode ref/path so citation URLs survive spaces, '#', '?' in branch/file names.
+        blob = f"{urllib.parse.quote(ref, safe='')}/{urllib.parse.quote(path, safe='/')}"
         return SourceDoc(
             path=path,
             repo=project_path,
             commit_sha=payload.get("last_commit_id", "") or ref,
             content=raw,
-            url=f"{web_url}/-/blob/{ref}/{path}" if web_url else f"{ref}/{path}",
+            url=f"{web_url}/-/blob/{blob}" if web_url else blob,
             title=_title_for(meta, body, path),
             identifiers=identifiers,
         )

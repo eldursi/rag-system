@@ -72,8 +72,12 @@ export class IngestionConstruct extends Construct {
       },
     });
 
-    // Least-privilege grants.
-    props.corpusBucket.grantReadWrite(this.fn); // read prior manifest; write/delete .md + sidecars
+    // Least-privilege grants. Scope object access to the two prefixes ingestion owns (Codex
+    // Medium): the corpus content under gitlab/ and the manifest under ingestion-state/ — not the
+    // whole bucket. (ListBucket stays bucket-wide via the grant helper; tighten with an s3:prefix
+    // condition at the least-privilege DoD pass.)
+    props.corpusBucket.grantReadWrite(this.fn, 'gitlab/*'); // write/delete .md + sidecars
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
     this.fn.addToRolePolicy(

@@ -1,0 +1,99 @@
+"""Unit tests for GitLabHttpSource (stdlib urllib client) with urlopen mocked — zero network.
+Covers the Codex-flagged paths: case-insensitive pagination, malformed-content preservation,
+and https base-url validation."""
+import base64
+import email.message
+import json
+import unittest
+from unittest import mock
+
+from gitlab_export.gitlab_client import GitLabHttpSource
+
+
+def _resp(body, headers=None):
+    msg = email.message.Message()  # .get() is case-insensitive, like http.client.HTTPMessage
+    for k, v in (headers or {}).items():
+        msg[k] = v
+
+    class FakeResp:
+        def read(self):
+            return json.dumps(body).encode("utf-8")
+
+        headers = msg
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    return FakeResp()
+
+
+def _b64(text):
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def make_router(routes):
+    """routes: function(url) -> FakeResp."""
+    def fake_urlopen(req, timeout=None):  # noqa: ARG001
+        return routes(req.full_url)
+    return fake_urlopen
+
+
+class TestGitLabHttpSource(unittest.TestCase):
+    def _source(self):
+        return GitLabHttpSource("https://gitlab.example.com", "tok", ("team/repo",), ())
+
+    def test_requires_https_base_url(self):
+        with self.assertRaises(ValueError):
+            GitLabHttpSource("http://gitlab.example.com", "t", ("a/b",), ())
+        with self.assertRaises(ValueError):
+            GitLabHttpSource("https://user:pw@gitlab.example.com", "t", ("a/b",), ())
+
+    def test_paginates_with_lowercase_next_page_header(self):
+        # Page 1 returns a LOWERCASE x-next-page header — a case-sensitive lookup would stop here and
+        # drop page 2 (Codex High). Each page has one markdown blob.
+        def routes(url):
+            if "/repository/tree" in url:
+                if "page=2" in url:
+                    return _resp([{"type": "blob", "path": "b.md"}], {"x-next-page": ""})
+                return _resp([{"type": "blob", "path": "a.md"}], {"x-next-page": "2"})
+            if "/repository/files/" in url:
+                name = "a.md" if "a%2Emd" in url or "a.md" in url else "b.md"
+                return _resp({"content": _b64(f"# {name}\nbody"), "last_commit_id": "c1"})
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            listing = self._source().list_documents()
+        self.assertEqual(sorted(d.path for d in listing.docs), ["a.md", "b.md"])  # both pages crawled
+        self.assertEqual(len(listing.seen_keys), 2)
+
+    def test_malformed_content_is_preserved_not_overwritten(self):
+        # File listed in the tree (so it's in seen_keys) but its content is missing → it must be
+        # OMITTED from docs (preserved), never written as an empty doc (Codex Medium).
+        def routes(url):
+            if "/repository/tree" in url:
+                return _resp([{"type": "blob", "path": "x.md"}], {"x-next-page": ""})
+            if "/repository/files/" in url:
+                return _resp({"last_commit_id": "c1"})  # no "content" key
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            listing = self._source().list_documents()
+        self.assertEqual(listing.docs, ())  # omitted, not an empty doc
+        self.assertEqual(len(listing.seen_keys), 1)  # still seen → won't be tombstoned
+
+    def test_enumeration_failure_raises_fail_closed(self):
+        from gitlab_export.gitlab_client import GitLabEnumerationError
+
+        def routes(url):
+            raise OSError("gitlab down")
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            with self.assertRaises(GitLabEnumerationError):
+                self._source().list_documents()
+
+
+if __name__ == "__main__":
+    unittest.main()

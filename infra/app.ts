@@ -51,6 +51,7 @@ export class RagStack extends Stack {
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props?.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
+    const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
     // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). Single 'pk' string key;
     // TTL on 'ttl' auto-expires idem (15 min) and daily-counter (2 day) items.
@@ -94,9 +95,10 @@ export class RagStack extends Stack {
     });
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
-    // Lands under gitlab/ so the data source indexes it; the real nightly ingestion manages its own
-    // gitlab/<repo>/ paths and won't tombstone this (it's not in the ingestion manifest).
-    if (props?.seedSampleCorpus ?? removalPolicy === RemovalPolicy.DESTROY) {
+    // Lands under gitlab/ so the data source indexes it. Default ON only in dev (DESTROY) AND when
+    // NO real GitLab projects are configured (Codex Medium) — so once real ingestion is wired the
+    // seed stops, avoiding any collision with real gitlab/<repo>/ output.
+    if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
       new BucketDeployment(this, 'SeedCorpus', {
         sources: [Source.asset(SAMPLE_CORPUS_DIR)],
         destinationBucket: corpusBucket,
@@ -119,7 +121,6 @@ export class RagStack extends Stack {
       description: 'GitLab personal access token (read_repository) for the export Lambda',
     });
 
-    const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
     new IngestionConstruct(this, 'Ingestion', {
       corpusBucket,
       exactTable,

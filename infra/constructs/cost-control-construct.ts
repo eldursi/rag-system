@@ -42,7 +42,7 @@ export class CostControlConstruct extends Construct {
       bundling: { externalModules: [] }, // bundle the pinned DynamoDB SDK
       environment: { COST_TABLE_NAME: props.costTable.tableName, PARTITION_KEY_NAME: pk, KILL_SWITCH_KEY: killKey },
     });
-    props.costTable.grantWriteData(breaker); // PutItem on the kill-switch item
+    props.costTable.grant(breaker, 'dynamodb:PutItem'); // only needs to write the kill-switch item (Codex Low)
 
     const topic = new Topic(this, 'BudgetAlarmTopic');
     topic.addSubscription(new LambdaSubscription(breaker));

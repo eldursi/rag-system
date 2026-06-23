@@ -64,8 +64,11 @@ export class ManagedKbConstruct extends Construct {
         resources: [`arn:aws:bedrock:${stack.region}::foundation-model/*`],
       }),
     );
-    // The managed connector reads the corpus bucket as the KB's service role — grant S3 read.
-    props.corpusBucket.grantRead(kbRole);
+    // The managed connector reads the corpus bucket as the KB's service role — grant S3 read scoped
+    // to the crawled prefixes only (Codex Medium): the KB must NOT read the ingestion-state/ manifest.
+    for (const prefix of props.inclusionPrefixes ?? ['gitlab/']) {
+      props.corpusBucket.grantRead(kbRole, `${prefix.replace(/\/+$/, '')}/*`);
+    }
 
     // The custom-resource handlers — esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
     // (externalModules:[] forces the SDK INTO the bundle rather than using the runtime's older one).
