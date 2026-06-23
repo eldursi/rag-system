@@ -64,8 +64,13 @@ export class ManagedKbConstruct extends Construct {
         resources: [`arn:aws:bedrock:${stack.region}::foundation-model/*`],
       }),
     );
-    // The managed connector reads the corpus bucket as the KB's service role — grant S3 read scoped
-    // to the crawled prefixes only (Codex Medium): the KB must NOT read the ingestion-state/ manifest.
+    // The managed connector reads the corpus bucket as the KB's service role — grant S3 GetObject
+    // scoped to the crawled prefixes only (Codex Medium): the KB cannot read the ingestion-state/
+    // manifest's object contents. NOTE: grantRead still adds bucket-level s3:List* (Codex Low) — we
+    // deliberately leave listing bucket-wide rather than add an s3:prefix condition, because the
+    // managed connector's exact list behavior is unproven ([VERIFY]) and an over-tight ListBucket
+    // could deny it live; tighten with a prefix condition at the least-privilege DoD pass once the
+    // connector's list pattern is confirmed. No object-content exposure remains either way.
     for (const prefix of props.inclusionPrefixes ?? ['gitlab/']) {
       props.corpusBucket.grantRead(kbRole, `${prefix.replace(/\/+$/, '')}/*`);
     }
