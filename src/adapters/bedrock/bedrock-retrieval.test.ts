@@ -73,6 +73,32 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     }
   });
 
+  // C1: agentic passages must carry the document source from result metadata (_source_uri /
+  // _document_title — the managed-KB metadata keys confirmed live), so agentic citations are
+  // verifiable at the boundary, not snippet-only.
+  it('extracts sourceUri + title from agentic result metadata (C1)', async () => {
+    const client = mockClient(() => ({
+      stream: streamOf({
+        result: {
+          results: [
+            {
+              content: { text: 'auth-service issues JWTs' },
+              metadata: { _source_uri: 'https://b.s3/gitlab/x/auth-service.md', _document_title: 'auth-service.md', _chunk_id: 'c1' },
+              sourceRetriever: { identifier: 'kb' },
+            },
+          ],
+          generatedResponse: { answer: 'auth-service issues JWTs', citations: [{ startIndex: 0, endIndex: 4, references: [{ resultIndex: 0 }] }] },
+        },
+      }),
+    }));
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'auth?' }, 'agentic');
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.passages[0].sourceUri).toBe('https://b.s3/gitlab/x/auth-service.md');
+      expect(res.value.passages[0].title).toBe('auth-service.md');
+    }
+  });
+
   // Invariants #5 + #7: every agentic request carries a bounded maxAgentIteration and defaults
   // to foundationModelType=MANAGED with no model config.
   it('always sets a bounded maxAgentIteration and defaults to MANAGED (#5/#7)', async () => {

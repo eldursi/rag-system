@@ -230,9 +230,18 @@ export class BedrockRetrieval implements RetrievalPort {
           sawResult = true;
           const offset = passages.length; // passageRef base for THIS event's citations
           for (const r of event.result.results ?? []) {
-            // Omit sourceUri: sourceRetriever.identifier is the retriever id (e.g. "kb"), NOT a
-            // document URL (Codex M7). Real doc-URI extraction from metadata is [VERIFY]/post-gate.
-            passages.push({ text: r.content?.text ?? '' });
+            // Extract the document source from the managed-KB result metadata (CONFIRMED live
+            // 2026-06-23): `_source_uri` is the document's S3/HTTPS URI and `_document_title` its
+            // title — so agentic citations are verifiable at the boundary (C1), same as the simple
+            // Retrieve path. (`sourceRetriever.identifier` is just the retriever/KB id, not a doc URL.)
+            const meta = (r.metadata ?? {}) as Record<string, unknown>;
+            const sourceUri = typeof meta._source_uri === 'string' ? meta._source_uri : undefined;
+            const title = typeof meta._document_title === 'string' ? meta._document_title : undefined;
+            passages.push({
+              text: r.content?.text ?? '',
+              ...(sourceUri ? { sourceUri } : {}),
+              ...(title ? { title } : {}),
+            });
           }
           const eventCount = (event.result.results ?? []).length;
           for (const c of event.result.generatedResponse?.citations ?? []) {
