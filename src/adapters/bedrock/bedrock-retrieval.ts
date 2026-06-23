@@ -164,8 +164,12 @@ export class BedrockRetrieval implements RetrievalPort {
             },
           ],
           agenticRetrieveConfiguration,
-          // Invariant #6: guardrail BLOCK-only, applied inside the agentic runtime call.
-          ...(this.config.guardrail
+          // Guardrail BLOCK-only, applied in-call — but ONLY on CUSTOM. Confirmed live 2026-06-23:
+          // AgenticRetrieveStream rejects an in-call guardrail on MANAGED ("Guardrail is only
+          // supported when foundationModelType is CUSTOM"). On MANAGED the planning LLM is AWS's, so
+          // grounding is enforced post-retrieval by AnswerPolicy's ApplyGuardrail instead (the
+          // Router runs every agentic answer through AnswerPolicy too) — no path ships ungrounded.
+          ...(this.config.guardrail && cfg.foundationModel.type === 'CUSTOM'
             ? {
                 policyConfiguration: {
                   bedrockGuardrailConfiguration: {

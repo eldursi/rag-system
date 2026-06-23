@@ -86,15 +86,27 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     expect(client.inputs[0].generateResponse).toBe(true);
   });
 
-  // Invariant #6: when a guardrail is configured, the agentic call carries it IN-CALL via
-  // policyConfiguration.bedrockGuardrailConfiguration (BLOCK-only); absent guardrail → no policy.
-  it('sets the in-call guardrail policyConfiguration when a guardrail is configured', async () => {
-    const client = mockClient(() => ({ stream: streamOf({ result: { results: [{ content: { text: 'p' } }], generatedResponse: { answer: 'a' } } }) }));
-    const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB, guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' } });
-    await adapter.retrieve({ text: 'q' }, 'agentic');
-    expect(client.inputs[0].policyConfiguration.bedrockGuardrailConfiguration).toEqual({ guardrailId: 'gr-1', guardrailVersion: 'DRAFT' });
+  // Invariant #6 (refined live 2026-06-23): the in-call guardrail is attached ONLY on CUSTOM.
+  // AgenticRetrieveStream rejects an in-call guardrail on MANAGED ("Guardrail is only supported when
+  // foundationModelType is CUSTOM"); on MANAGED, grounding is enforced post-retrieval by AnswerPolicy.
+  it('attaches the in-call guardrail only on CUSTOM, never on MANAGED', async () => {
+    const stream = () => ({ stream: streamOf({ result: { results: [{ content: { text: 'p' } }], generatedResponse: { answer: 'a' } } }) });
+    // MANAGED (default) + guardrail → NO in-call policyConfiguration (would be rejected live).
+    const managed = mockClient(stream);
+    await new BedrockRetrieval(managed, { knowledgeBaseId: KB, guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' } }).retrieve({ text: 'q' }, 'agentic');
+    expect(managed.inputs[0].policyConfiguration).toBeUndefined();
 
-    const noGuard = mockClient(() => ({ stream: streamOf({ result: { results: [{ content: { text: 'p' } }], generatedResponse: { answer: 'a' } } }) }));
+    // CUSTOM + guardrail → in-call policyConfiguration IS set (allowed on CUSTOM).
+    const custom = mockClient(stream);
+    await new BedrockRetrieval(custom, {
+      knowledgeBaseId: KB,
+      guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' },
+      foundationModel: { type: 'CUSTOM', modelArn: 'arn:aws:bedrock:eu-west-1::inference-profile/eu.x' },
+    }).retrieve({ text: 'q' }, 'agentic');
+    expect(custom.inputs[0].policyConfiguration.bedrockGuardrailConfiguration).toEqual({ guardrailId: 'gr-1', guardrailVersion: 'DRAFT' });
+
+    // No guardrail → no policy regardless.
+    const noGuard = mockClient(stream);
     await new BedrockRetrieval(noGuard, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'agentic');
     expect(noGuard.inputs[0].policyConfiguration).toBeUndefined();
   });

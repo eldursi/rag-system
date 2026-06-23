@@ -93,7 +93,6 @@ export class QueryApiConstruct extends Construct {
         effect: Effect.ALLOW,
         actions: [
           'bedrock:Retrieve',
-          'bedrock:AgenticRetrieveStream',
           'bedrock:ApplyGuardrail',
           'bedrock:InvokeModel',
           'bedrock:InvokeModelWithResponseStream',
@@ -104,6 +103,17 @@ export class QueryApiConstruct extends Construct {
           guardrail.attrGuardrailArn,
           `arn:aws:bedrock:${stack.region}::foundation-model/*`,
         ],
+      }),
+    );
+    // bedrock:AgenticRetrieveStream does NOT authorize against the knowledge-base ARN (confirmed
+    // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) — the action does not
+    // support resource-level permissions yet, so it must be granted on '*'. [VERIFY] tighten to a
+    // condition key (e.g. a KB tag) if/when AWS adds resource-level support for this action.
+    queryFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['bedrock:AgenticRetrieveStream'],
+        resources: ['*'],
       }),
     );
 
