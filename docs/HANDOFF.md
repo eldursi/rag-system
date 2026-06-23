@@ -84,6 +84,9 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **Full app path (Lambda invoke):** classifier → exact tier → DynamoDB lookup → Retrieve → grounding → **200 grounded, cited answer**; the request is recorded in `/rag/audit`.
 - **Agentic tier (Lambda invoke):** a multi-hop question returned a **200 synthesized answer** reasoning across multiple docs — works on **MANAGED FM with no customer model access** (AWS manages the planning LLM).
 - **Four bugs found & fixed live** (none caught by unit/synth tests): (1) data-source `connectorParameters` shape (ADR-0011); (2) contextual grounding required the **query** (ADR-0008); (3) the agentic IAM action is `bedrock:AgenticRetrieveStream` (no resource-level support → granted on `*`); (4) the in-call guardrail is rejected on MANAGED — grounding runs post-retrieval via `AnswerPolicy` instead (ADR-0008). Each was fixed, redeployed, re-verified 200.
+- **Cost controls verified live (2026-06-23):** org-wide cap → `429 cost/over-cap` at the limit; kill-switch → `429 cost/kill-switch`; the circuit-breaker Lambda engages the kill-switch item (`engagedBy=budget-circuit-breaker`) — the Budgets→SNS→breaker→block chain works (only the real budget *alarm firing* is unsimulated). Reset after; system unblocked.
+- **Grounding refusal (R1) verified live:** an out-of-corpus question returns `200 refused:true` ("I couldn't find a grounded answer in the docs") — honest refusal, not a guess. A grounded query returns a normal cited answer.
+- **Citations verified live on BOTH tiers:** exact + agentic answers carry resolvable title + S3 `sourceUri` (C1).
 - **Still pending for launch:** real CIDRs to open `/query`; real GitLab token+projects for live ingestion; the FM accuracy/cost bake-off; the eval harness (#15).
 
 ## Where everything lives
