@@ -8,13 +8,17 @@
 An **internal, org-wide, high-accuracy RAG system**: colleagues ask natural-language questions and get grounded, cited answers from internal docs (GitLab, Confluence, Jira). Built on **AWS eu-west-1** with **Amazon Bedrock Managed Knowledge Base + agentic retrieval** as the retrieval core (runtime operation `AgenticRetrieveStream`; current SDK/API shape verified, live account proof still pending), and a **decoupled ports/adapters application layer** (CDK TypeScript; Python ingestion). The managed service owns chunking/embedding/hybrid-search/reranking/agentic retrieval; you own routing, exact-identifier lookup, cost control, ingestion, grounding, and eval.
 
 ## Current state
-The design set exists and Ticket #3's skeleton is implemented. Beyond the original AWS-free
-baseline, the repo now also contains **pre-gate production adapter and CDK code**: Bedrock
-retrieval/Guardrails adapters, DynamoDB exact/cost adapters, CloudWatch audit logging, Lambda
-serving, a Lambda-backed `ManagedKbConstruct`, and a wired `/query` REST API construct with an
-IP-allowlist resource policy. These are mock/unit/synth-validated only. There are still **no
-deployed resources, no live KB proof, no live `/query`, and no measured bake-off results**.
-Repo: `rag-system/`.
+**DEPLOYED & verified live — 2026-06-23, eu-west-1 (acct 284455008985).** `cdk bootstrap` + `cdk
+deploy` created the full `RagStack` (`CREATE_COMPLETE`, 85 resources): the Managed KB reached
+**ACTIVE**, the S3 data source **AVAILABLE**, an ingestion job indexed the seeded sample corpus
+**10/10 docs**, and a live `Retrieve` returned the correct cited content. The three core `[VERIFY]`
+unknowns are resolved with live evidence: `CreateKnowledgeBase`(MANAGED) shape; the data-source
+`connectorParameters` shape (corrected after the first deploy's "Connector type is required" error to
+`type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`);
+and the ingestion op is `StartIngestionJob`. The whole app + infra is also mock/unit/synth-validated
+(157 TS tests, 47 Python, `cdk synth` clean). **Still pre-LAUNCH:** Bedrock model access is an account
+toggle, `/query` needs real office/VPN CIDRs, real GitLab ingestion needs the token + projects, and
+the FM bake-off (accuracy/cost) hasn't run. Repo: `rag-system/`. Deploy runbook: `DEPLOY.md`.
 
 ## Actual implementation
 - `src/core`: dependency-free `Result`, typed error unions, domain entities, and `assertNever`.

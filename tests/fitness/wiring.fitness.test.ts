@@ -41,6 +41,17 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQ
   });
 
+  it('disables the nightly schedule with no GitLab projects, enables it with them (Codex Low)', () => {
+    // No projects (dev seed path) → rule exists but DISABLED, so no guaranteed-failing nightly run.
+    template().hasResourceProperties('AWS::Events::Rule', { State: 'DISABLED' });
+    // With real projects configured → ENABLED.
+    const app = new App({ context: { gitlabProjects: 'team/repo-a' } });
+    Template.fromStack(new RagStack(app, 'EnabledStack', { env: { region: 'eu-west-1' } })).hasResourceProperties(
+      'AWS::Events::Rule',
+      { State: 'ENABLED' },
+    );
+  });
+
   it('wires the cost backstop: daily budget → SNS → circuit-breaker', () => {
     const t = template();
     t.hasResourceProperties('AWS::Budgets::Budget', {

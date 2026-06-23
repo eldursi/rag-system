@@ -5,9 +5,11 @@ S3 corpus bucket, the Managed Knowledge Base + its S3 data source, the `/query` 
 the GitLab ingestion Lambda (+ nightly schedule + DLQ), the cost cap tables + Budgets circuit-breaker,
 and (in dev) the seeded sample corpus.
 
-> **Status:** pre-gate. The code is complete and `cdk synth` is clean, but it has **never been run
-> against a live AWS account**. The one step most likely to fail on first deploy is the Managed KB
-> custom resource — see "Known risk" below. This is the console gate (ADR-0011).
+> **Status: DEPLOYED & verified live (2026-06-23, eu-west-1, acct 284455008985).** `cdk bootstrap`
+> + `cdk deploy` created the full stack (`CREATE_COMPLETE`); the Managed KB reached ACTIVE, the S3
+> data source AVAILABLE, an ingestion job indexed the seed corpus (10/10 docs), and a live
+> `Retrieve` returned the right cited content. The three core `[VERIFY]` unknowns are now resolved
+> with live evidence (see "What the first deploy taught us" below).
 
 ## Prerequisites that `cdk deploy` CANNOT create
 These are account-level or credential steps — not CloudFormation resources, so they must be done once
@@ -61,14 +63,25 @@ aws secretsmanager put-secret-value --region eu-west-1 \
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
 - Tear down dev with `npm run destroy` (the corpus bucket auto-empties in dev; prod uses RETAIN).
 
-## Known risk on first deploy ([VERIFY], ADR-0011)
+## What the first deploy taught us (the `[VERIFY]` items, now resolved live)
 The Managed KB has **no native CloudFormation type**, so `ManagedKbConstruct` provisions it (and its
-S3 data source) via a **Lambda-backed custom resource** that calls `CreateKnowledgeBase` /
-`CreateDataSource`. Those request shapes are built against the **verified shipped SDK types**, but the
-**live eu-west-1 API behaviour is unproven**. If the real API differs (e.g. the data-source
-`connectorParameters` keys, or the ingestion op being `StartIngest` vs `StartIngestionJob`), the
-custom resource will error and CloudFormation will roll the stack back. The first live deploy is
-therefore also the console gate — capture the exact error/shape, adjust the handler, redeploy.
+S3 data source) via Lambda-backed custom resources. The first deploy validated the design and gave
+us the exact live shapes:
+- ✅ **`CreateKnowledgeBase` (MANAGED)** — accepted as built (`type: MANAGED`,
+  `embeddingModelType: MANAGED`, no storage config). KB reached **ACTIVE**.
+- ✅ **Data source `connectorParameters`** — the first attempt failed with *"Connector type is
+  required in connector parameters"*; corrected to `{ type:'S3', version:'1',
+  connectionConfiguration:{ bucketName, bucketOwnerAccountId }, filterConfiguration:{ inclusionPrefixes } }`
+  (a bucket **name**, not ARN; prefixes under `filterConfiguration`). Data source now **AVAILABLE**.
+- ✅ **Ingestion op** — it's **`StartIngestionJob`** (our code), not a distinct `StartIngest`. An
+  ingestion job indexed 10/10 seed docs.
+- ✅ **Metadata sidecar** — the connector wants the **typed** `metadataAttributes`
+  (`{value:{type:'STRING',stringValue:…}}`); ingestion emits that.
 
-Everything else (S3, DynamoDB, API Gateway, Lambda, SQS, SNS, Budgets, Secrets, Guardrail) is
-standard CloudFormation and deploys normally.
+Still genuinely pre-launch (not "done"): enable **Bedrock model access** (account toggle), set real
+**office/VPN CIDRs** + the **GitLab token**, and run the **bake-off** (FM/accuracy/cost). Everything
+else (S3, DynamoDB, API Gateway, Lambda, SQS, SNS, Budgets, Secrets, Guardrail) is standard
+CloudFormation and deployed normally.
+
+> **Tip:** run `npm run diff -- --context <same flags as deploy>` — a bare `npm run diff` compares
+> the closed/no-GitLab/seeded default, which can mislead against a real-ingestion stack.

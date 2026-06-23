@@ -103,7 +103,11 @@ export class RagStack extends Stack {
         sources: [Source.asset(SAMPLE_CORPUS_DIR)],
         destinationBucket: corpusBucket,
         destinationKeyPrefix: `${CORPUS_PREFIX}meridian/handbook`,
-        prune: false, // never delete other objects (e.g. real ingestion output) in the bucket
+        prune: false, // never delete OTHER objects (e.g. real ingestion output) on a seed deploy
+        // retainOnDelete:false so when this seed is removed (i.e. gitlabProjects gets configured and
+        // the construct is no longer created), its sample objects are CLEANED UP instead of
+        // lingering in the crawled gitlab/ prefix and polluting retrieval (Codex Medium).
+        retainOnDelete: false,
       });
     }
 
