@@ -85,13 +85,15 @@ export class QueryApiConstruct extends Construct {
     // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
     // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
     // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
-    // [VERIFY] the exact IAM action NAME for AgenticRetrieveStream itself at the console gate — the
-    // first live AccessDenied names it; add it here then. Scoped to the KB + guardrail + FMs, not '*'.
+    // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action — CONFIRMED live 2026-06-23
+    // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
+    // guardrail + FMs, not '*'.
     queryFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: [
           'bedrock:Retrieve',
+          'bedrock:AgenticRetrieveStream',
           'bedrock:ApplyGuardrail',
           'bedrock:InvokeModel',
           'bedrock:InvokeModelWithResponseStream',
