@@ -129,6 +129,9 @@ export class RagStack extends Stack {
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
+      // Only run the nightly export once real GitLab projects are configured (a bare dev deploy uses
+      // the seeded sample corpus instead, so the schedule stays off and the DLQ stays empty).
+      scheduleEnabled: allowedProjects.length > 0,
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

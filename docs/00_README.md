@@ -22,7 +22,8 @@
 7. **`06_prompting_playbook.md`** — Composer prompting + GitLab CI enforcement (lint, fitness tests, `cdk diff`/manual-approval gates).
 8. **`08_tickets.md`** — the 16 dependency-ordered implementation tickets (vertical tracer bullets). *(No `07_` — the slot is intentionally unused.)*
 
-Plus, not numbered: **`STEP0_CONSOLE_GATE.md`** (live AWS evidence checklist),
+Plus, not numbered: **`../DEPLOY.md`** (one-command `cdk deploy` runbook + the non-CDK prerequisites),
+**`STEP0_CONSOLE_GATE.md`** (live AWS evidence checklist),
 **`HANDOFF.md`** (current implementation snapshot), **`CLAUDE_CRITICAL_REVIEW_PROMPT.md`**
 (prompt for the requested Claude review), **`../CONTEXT.md`** (domain glossary),
 **`../CLAUDE.md`** (Claude Code front door + decision ledger), and **`adr/`** (14 ADRs —

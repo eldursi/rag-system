@@ -36,6 +36,10 @@ export interface IngestionConstructProps {
   readonly allowedPathPrefixes?: readonly string[];
   // Nightly by default (03:00 UTC). The MVP deliverable is nightly (on-merge webhook is a follow).
   readonly schedule?: Schedule;
+  // Whether the nightly schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
+  // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
+  // OFF — otherwise the nightly run is guaranteed to fail (no projects) and fill the DLQ.
+  readonly scheduleEnabled?: boolean;
 }
 
 export class IngestionConstruct extends Construct {
@@ -90,9 +94,10 @@ export class IngestionConstruct extends Construct {
       }),
     );
 
-    // Nightly schedule (default 03:00 UTC).
+    // Nightly schedule (default 03:00 UTC) — created always, ENABLED only when configured.
     new Rule(this, 'NightlySchedule', {
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
+      enabled: props.scheduleEnabled ?? true,
       targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
     });
   }

@@ -9,7 +9,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "synth": "cdk synth --quiet",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run synth"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run synth",
+    "bootstrap": "cdk bootstrap",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --require-approval any-change",
+    "destroy": "cdk destroy"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",
