@@ -75,6 +75,17 @@ All 10 are regression-locked: H2/H4/M9/L10 by unit tests, and the infra fixes (H
 - **M8 (deferred by decision):** wiring the Jira live tier into the Router — the adapter is built behind
   `LiveDataPort` but intentionally not wired (Router v1 = agentic + exact). Recorded in `router.ts`.
 
+### Live deploy & verification (2026-06-23, eu-west-1)
+Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
+- **Health:** stack `CREATE_COMPLETE`, KB ACTIVE, S3 data source AVAILABLE.
+- **Ingestion:** a `StartIngestionJob` indexed the seed corpus 10/10 (resolves the `StartIngest` vs `StartIngestionJob` question — it's `StartIngestionJob`).
+- **Retrieval:** live `Retrieve` returns correct, cited content for factual/exact queries.
+- **IP allowlist:** `/query` from a non-allowlisted IP returns **403** (ADR-0009 control working).
+- **Full app path (Lambda invoke):** classifier → exact tier → DynamoDB lookup → Retrieve → grounding → **200 grounded, cited answer**; the request is recorded in `/rag/audit`.
+- **Bug found & fixed live:** the contextual-grounding call 502'd until the **query** was threaded into `ApplyGuardrail` (see ADR-0008 update). Fixed, redeployed, re-verified 200.
+- **Data-source shape corrected live:** first deploy failed on `connectorParameters`; fixed to the `type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes` shape (ADR-0011 update).
+- **Still pending:** Bedrock **model access** (account toggle) for the agentic tier + a live agentic-call proof; real CIDRs to open `/query`; the bake-off.
+
 ## Where everything lives
 - **`docs/00_README.md`** — index.
 - **`docs/01_architecture.md`** — architecture, ports + terminology, CDK reality, accuracy stack, `[VERIFY]` status, references.

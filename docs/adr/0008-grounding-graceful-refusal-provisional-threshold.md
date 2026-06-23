@@ -12,3 +12,14 @@ Guardrails contextual grounding is attached inside the agentic call (`policyConf
 **Why:** the high-accuracy bar means a wrong-but-confident answer is worse than an honest "I don't know." A graceful refusal preserves trust and is a better UX than a block-page. Logging blocks turns every refusal into tuning data. Supports invariants **G1** (grounding) and **R1** (refusal).
 
 **Reversible:** the threshold is a tunable knob; this records the *starting* posture and the *calibration plan*, not a fixed value.
+
+**Update (2026-06-23 — live finding): contextual grounding requires the QUERY.** A live deploy test
+(invoking the deployed query Lambda) showed that on the **non-agentic** path, `ApplyGuardrail` with a
+contextual-grounding policy **rejects** a call that omits the query: *"Grounding source, query and
+content to guard are required for Guardrails contextual grounding policy evaluation."* All three
+inputs are mandatory — `grounding_source` (evidence), `query`, and `guard_content` (answer) — not
+just evidence+answer. `GroundingPort.check(query, answer, evidence)` and the `GuardrailsGrounding`
+adapter now thread the query (with the `query` qualifier); without it every grounded answer 502'd.
+After the fix, a live exact-tier query returned a 200 grounded, cited answer. (The agentic path
+supplies grounding in-call via `policyConfiguration`, so this specifically concerns the
+`ApplyGuardrail` non-agentic path.)
