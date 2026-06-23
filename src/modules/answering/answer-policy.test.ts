@@ -18,7 +18,7 @@ describe('AnswerPolicy', () => {
   // answers must stay cited with something the caller can verify (C1 at the boundary).
   it('returns a grounded answer with resolved citations when the grounding check passes', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true));
-    const res = await policy.finalise('Retention is 90 days.', evidence);
+    const res = await policy.finalise('the user question','Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(false);
@@ -39,7 +39,7 @@ describe('AnswerPolicy', () => {
         { startIndex: 0, endIndex: 1, passageRef: 9 }, // dangling -> dropped
       ],
     };
-    const res = await policy.finalise('p0', messy);
+    const res = await policy.finalise('the user question','p0', messy);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.citations).toHaveLength(1);
@@ -51,7 +51,7 @@ describe('AnswerPolicy', () => {
   // confident guesses or block pages.
   it('refuses gracefully (not a block) when ungrounded (invariant R1/G1)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(false));
-    const res = await policy.finalise('a confident guess', evidence);
+    const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
@@ -70,7 +70,7 @@ describe('AnswerPolicy', () => {
         return ok({ grounded: true });
       },
     };
-    const res = await new AnswerPolicy(spy).finalise('   ', evidence);
+    const res = await new AnswerPolicy(spy).finalise('the user question','   ', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
@@ -80,7 +80,7 @@ describe('AnswerPolicy', () => {
   });
 
   it('refuses when evidence has no passages (nothing to ground)', async () => {
-    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('something', { passages: [], citations: [] });
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('the user question','something', { passages: [], citations: [] });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
   });
@@ -88,7 +88,7 @@ describe('AnswerPolicy', () => {
   // C1: an answer whose citations all dangle has nothing verifiable to ship -> refuse.
   it('refuses when no citation resolves to a passage (C1)', async () => {
     const dangling: Evidence = { passages: [{ text: 'p0' }], citations: [{ startIndex: 0, endIndex: 1, passageRef: 9 }] };
-    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('answer', dangling);
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('the user question','answer', dangling);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
   });
@@ -98,7 +98,7 @@ describe('AnswerPolicy', () => {
   it('carries grounding trace on graceful refusal for audit logging', async () => {
     const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
     const policy = new AnswerPolicy(new FakeGrounding(false, trace));
-    const res = await policy.finalise('a confident guess', evidence);
+    const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);

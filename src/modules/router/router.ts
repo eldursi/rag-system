@@ -99,7 +99,7 @@ export class Router {
       const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
       if (retrieved.ok) {
         const evidence = appendEvidence(exactEvidence, retrieved.value);
-        return finish(await this.deps.answerPolicy.finalise(synthesise(evidence), evidence));
+        return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence));
       }
       // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
       // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
@@ -118,7 +118,7 @@ export class Router {
       // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
       if (transient && looked.value.length > 0) {
         return finish(
-          await this.deps.answerPolicy.finalise(synthesise(exactEvidence), exactEvidence),
+          await this.deps.answerPolicy.finalise(query.text, synthesise(exactEvidence), exactEvidence),
           retrieved.error.kind,
         );
       }
@@ -142,7 +142,7 @@ export class Router {
 
     const retrieved = await this.deps.retrieval.retrieve(query, classification.mode);
     if (!retrieved.ok) return finish(retrieved);
-    return finish(await this.deps.answerPolicy.finalise(synthesise(retrieved.value), retrieved.value));
+    return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value));
   }
 
   // Provides the narrow answer/error API for tests and future callers that do not need audit

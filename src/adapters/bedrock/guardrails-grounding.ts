@@ -14,11 +14,12 @@
 // page. Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no
 // throwing across the boundary — failures become a typed GroundingError in a Result).
 //
-// CONTRACT LIMITATION (flagged for follow-up): Guardrails contextual grounding has two filters —
-// GROUNDING (answer supported by evidence) and RELEVANCE (answer relevant to the query). The
-// GroundingPort.check(answerText, evidenceText) signature carries no query, so only GROUNDING is
-// driven here (grounding_source + guard_content). Enabling RELEVANCE needs the query threaded
-// through AnswerPolicy → GroundingPort; do that before turning on a RELEVANCE filter.
+// CONTEXTUAL GROUNDING REQUIRES ALL THREE inputs (confirmed live 2026-06-23): grounding_source
+// (evidence), query, and guard_content (answer). ApplyGuardrail REJECTS a contextual-grounding
+// call missing any of them ("Grounding source, query and content to guard are required"). The
+// query is now threaded through GroundingPort.check(query, answer, evidence). With the query
+// present, a RELEVANCE filter could also be enabled later (our guardrail currently configures
+// only GROUNDING).
 import {
   ApplyGuardrailCommand,
   type ApplyGuardrailResponse,
@@ -59,7 +60,11 @@ export class GuardrailsGrounding implements GroundingPort {
 
   // Checks the answer against its evidence via ApplyGuardrail. grounded = the guardrail did NOT
   // intervene; any intervention → grounded:false → AnswerPolicy graceful refusal (ADR-0008).
-  async check(answerText: string, evidenceText: string): Promise<Result<GroundingDecision, GroundingError>> {
+  async check(
+    query: string,
+    answerText: string,
+    evidenceText: string,
+  ): Promise<Result<GroundingDecision, GroundingError>> {
     try {
       const resp = (await this.client.send(
         new ApplyGuardrailCommand({
@@ -67,8 +72,10 @@ export class GuardrailsGrounding implements GroundingPort {
           guardrailVersion: this.config.guardrailVersion,
           source: 'OUTPUT', // we are assessing the generated answer, not user input
           content: [
-            // The evidence is the grounding source; the answer is the guarded content.
+            // All three are REQUIRED by the contextual-grounding policy: evidence (grounding
+            // source), the original query, and the answer (guarded content).
             { text: { text: evidenceText, qualifiers: ['grounding_source'] } },
+            { text: { text: query, qualifiers: ['query'] } },
             { text: { text: answerText, qualifiers: ['guard_content'] } },
           ],
         }),

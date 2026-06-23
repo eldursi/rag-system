@@ -27,16 +27,19 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
         { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.95, action: 'NONE', detected: false }] } },
       ],
     }));
-    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.grounded).toBe(true);
     // verify the contextual-grounding request shape
     const input = client.inputs[0];
     expect(input.source).toBe('OUTPUT');
+    // All three contextual-grounding inputs, in order: grounding_source, query, guard_content.
     expect(input.content[0].text.qualifiers).toEqual(['grounding_source']);
     expect(input.content[0].text.text).toBe('evidence');
-    expect(input.content[1].text.qualifiers).toEqual(['guard_content']);
-    expect(input.content[1].text.text).toBe('answer');
+    expect(input.content[1].text.qualifiers).toEqual(['query']);
+    expect(input.content[1].text.text).toBe('the user question');
+    expect(input.content[2].text.qualifiers).toEqual(['guard_content']);
+    expect(input.content[2].text.text).toBe('answer');
   });
 
   // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
@@ -54,7 +57,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
         },
       ],
     }));
-    const res = await new GuardrailsGrounding(client, CFG).check('ungrounded answer', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','ungrounded answer', 'evidence');
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.grounded).toBe(false);
@@ -71,7 +74,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
       action: 'NONE',
       assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.1, action: 'NONE', detected: true }] } }],
     }));
-    const res = await new GuardrailsGrounding(client, CFG).check('ungrounded', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','ungrounded', 'evidence');
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.grounded).toBe(false);
   });
@@ -82,7 +85,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
       action: 'NONE',
       assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.5, action: 'NONE' }] } }],
     }));
-    const res = await new GuardrailsGrounding(client, CFG).check('weak', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','weak', 'evidence');
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.grounded).toBe(false);
   });
@@ -91,7 +94,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   // must NOT be reported as grounded — it surfaces a config error instead of failing open (Codex High).
   it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {
     const client = mockClient(() => ({ action: 'NONE', assessments: [] }));
-    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
@@ -103,7 +106,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
       action: 'NONE',
       assessments: [{ contextualGroundingPolicy: { filters: [{ type: 'RELEVANCE', threshold: 0.5, score: 0.9, action: 'NONE' }] } }],
     }));
-    const res = await new GuardrailsGrounding(client, CFG).check('answer', 'evidence');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
@@ -115,7 +118,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
         throw Object.assign(new Error('guardrail down'), { name: 'InternalServerException' });
       },
     };
-    const res = await new GuardrailsGrounding(client, CFG).check('a', 'e');
+    const res = await new GuardrailsGrounding(client, CFG).check('the user question','a', 'e');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });

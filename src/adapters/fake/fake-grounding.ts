@@ -18,6 +18,7 @@ export class FakeGrounding implements GroundingPort {
   // Returns the configured grounding result, because AnswerPolicy tests need to exercise
   // policy behavior rather than Guardrails scoring.
   async check(
+    _query: string,
     _answerText: string,
     _evidenceText: string,
   ): Promise<Result<GroundingDecision, GroundingError>> {

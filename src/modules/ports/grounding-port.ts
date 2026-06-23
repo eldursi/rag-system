@@ -15,7 +15,13 @@ export interface GroundingDecision {
 export interface GroundingPort {
   // Checks whether an answer is supported by its evidence, because ungrounded answers must be
   // refused gracefully instead of returned. Trace is carried for refusal audit/tuning logs.
+  //
+  // `query` is REQUIRED: the live Bedrock contextual-grounding policy rejects an ApplyGuardrail
+  // call that omits the query ("Grounding source, query and content to guard are required") —
+  // found via a live deploy test 2026-06-23. So all three are threaded: query +
+  // evidence (grounding_source) + answer (guard_content).
   check(
+    query: string,
     answerText: string,
     evidenceText: string,
   ): Promise<Result<GroundingDecision, GroundingError>>;
