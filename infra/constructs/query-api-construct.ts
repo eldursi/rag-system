@@ -26,6 +26,15 @@ export interface QueryApiConstructProps {
   readonly dailyCap: number;
   // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
   readonly allowedCidrs: string[];
+  // Contextual-grounding GROUNDING threshold (0–1). Provisional 0.7; calibrate with the eval
+  // harness (ADR-0008). Configurable so tuning needs no code change.
+  readonly groundingThreshold?: number;
+  // Cap the query Lambda's concurrent executions — bounds blast radius / downstream load / runaway
+  // cost on the cheap path (Codex). Default 20.
+  readonly reservedConcurrency?: number;
+  // API Gateway stage throttle (steady req/s + burst). Defaults 20/40.
+  readonly throttleRateLimit?: number;
+  readonly throttleBurstLimit?: number;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -44,7 +53,7 @@ export class QueryApiConstruct extends Construct {
         // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
         // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
         // filter, so grounding is enforced even if this config ever drifts — defense in depth.)
-        filtersConfig: [{ type: 'GROUNDING', threshold: 0.7, action: 'BLOCK', enabled: true }],
+        filtersConfig: [{ type: 'GROUNDING', threshold: props.groundingThreshold ?? 0.7, action: 'BLOCK', enabled: true }],
       },
     });
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
@@ -59,6 +68,7 @@ export class QueryApiConstruct extends Construct {
       entry: ENTRY,
       handler: 'handler',
       timeout: Duration.seconds(30),
+      reservedConcurrentExecutions: props.reservedConcurrency ?? 20, // bound runaway/cost (Codex)
       bundling: { externalModules: [] },
       environment: {
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -140,7 +150,13 @@ export class QueryApiConstruct extends Construct {
     const api = new RestApi(this, 'QueryApi', {
       restApiName: 'rag-query-api',
       policy,
-      deployOptions: { stageName: 'prod' },
+      // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
+      // the (paid) agentic path — defence in depth with the Lambda reserved concurrency + cost cap.
+      deployOptions: {
+        stageName: 'prod',
+        throttlingRateLimit: props.throttleRateLimit ?? 20,
+        throttlingBurstLimit: props.throttleBurstLimit ?? 40,
+      },
     });
     api.root.addResource('query').addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)

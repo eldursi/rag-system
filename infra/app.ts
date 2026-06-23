@@ -118,6 +118,7 @@ export class RagStack extends Stack {
       auditLogGroup,
       dailyCap,
       allowedCidrs: [...allowedCidrs],
+      groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
     });
 
     // GitLab token for ingestion (placeholder secret; [VERIFY] populate the real PAT before deploy).
@@ -141,6 +142,15 @@ export class RagStack extends Stack {
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
     new CostControlConstruct(this, 'CostControl', { costTable });
   }
+}
+
+function parseOptionalUnitInterval(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(`groundingThreshold must be a number in [0, 1] (got ${JSON.stringify(value)})`);
+  }
+  return n;
 }
 
 function parseCsv(value: unknown): string[] {
@@ -193,7 +203,15 @@ function assertValidCidr(cidr: string): void {
 // Exported so the region fitness test can build the app without synthesising.
 export function buildApp(): App {
   const app = new App();
-  new RagStack(app, 'RagStack', { env: ENV });
+  // `--context env=prod` switches on production safety: RETAIN data/KB on stack replacement and
+  // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
+  // Dev (default) stays DESTROY + auto-clean for cheap teardown.
+  const isProd = app.node.tryGetContext('env') === 'prod';
+  new RagStack(app, 'RagStack', {
+    env: ENV,
+    terminationProtection: isProd,
+    removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+  });
   return app;
 }
 
