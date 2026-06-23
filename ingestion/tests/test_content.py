@@ -81,10 +81,11 @@ class TestKeysAndSidecar(unittest.TestCase):
         self.assertEqual(content.s3_key_for("team/repo", "docs/x.md"), "gitlab/team/repo/docs/x.md")
         self.assertEqual(content.sidecar_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
 
-    def test_sidecar_is_deterministic_bytes(self):
+    def test_sidecar_is_deterministic_typed_bytes(self):
         doc = SourceDoc("p.md", "r", "sha", "x", "http://u", "Title")
         self.assertEqual(content.build_sidecar(doc), content.build_sidecar(doc))
-        self.assertIn('"source":"gitlab"', content.build_sidecar(doc))
+        # Typed metadataAttributes form required by the managed S3 connector (not a flat map).
+        self.assertIn('"source":{"value":{"stringValue":"gitlab","type":"STRING"}}', content.build_sidecar(doc))
 
 
 if __name__ == "__main__":

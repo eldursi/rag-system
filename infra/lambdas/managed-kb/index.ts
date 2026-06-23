@@ -144,7 +144,8 @@ export interface DataSourceEvent {
   readonly ResourceProperties?: {
     readonly knowledgeBaseId?: string;
     readonly name?: string;
-    readonly bucketArn?: string;
+    readonly bucketName?: string;
+    readonly bucketOwnerAccountId?: string;
     readonly inclusionPrefixes?: string[];
   };
 }
@@ -152,17 +153,23 @@ interface DataSourceResponse {
   dataSource?: { dataSourceId?: string; status?: string; failureReasons?: string[] };
 }
 
-// Build the MANAGED connector config. [VERIFY] (ADR-0011): the exact `connectorParameters` keys for
-// the managed S3 connector are an opaque Document in the SDK — confirm `bucketArn`/`inclusionPrefixes`
-// (and any required `prefix`/`bucketOwnerAccountId`) against kb-managed-connect-ds.html / a live
-// create before relying on this. dataDeletionPolicy for managed KBs only supports DELETE (default).
-function dataSourceConfiguration(bucketArn: string, inclusionPrefixes?: string[]) {
+// Build the MANAGED S3 connector config. Shape CONFIRMED against the live eu-west-1 API + AWS docs
+// (kb-managed-ds-s3): connectorParameters needs `type: 'S3'` + `version: '1'`, the bucket via
+// `connectionConfiguration.bucketName` (NOT a bucket ARN), and S3 key prefixes under
+// `filterConfiguration.inclusionPrefixes`. (The first deploy failed with "Connector type is
+// required in connector parameters" — this is the corrected shape.)
+function dataSourceConfiguration(bucketName: string, bucketOwnerAccountId?: string, inclusionPrefixes?: string[]) {
   return {
     type: 'MANAGED_KNOWLEDGE_BASE_CONNECTOR' as const,
     managedKnowledgeBaseConnectorConfiguration: {
       connectorParameters: {
-        bucketArn,
-        ...(inclusionPrefixes && inclusionPrefixes.length ? { inclusionPrefixes } : {}),
+        type: 'S3',
+        version: '1',
+        connectionConfiguration: {
+          bucketName,
+          ...(bucketOwnerAccountId ? { bucketOwnerAccountId } : {}),
+        },
+        ...(inclusionPrefixes && inclusionPrefixes.length ? { filterConfiguration: { inclusionPrefixes } } : {}),
       },
     },
   };
@@ -177,13 +184,13 @@ export async function handleDataSourceEvent(
   if (!kbId) throw new Error('data source event missing knowledgeBaseId');
 
   if (event.RequestType === 'Create') {
-    if (!props.bucketArn) throw new Error('data source Create missing bucketArn');
+    if (!props.bucketName) throw new Error('data source Create missing bucketName');
     const resp = (await client.send(
       new CreateDataSourceCommand({
         clientToken: event.RequestId, // idempotent create across CFN retries
         knowledgeBaseId: kbId,
         name: props.name,
-        dataSourceConfiguration: dataSourceConfiguration(props.bucketArn, props.inclusionPrefixes),
+        dataSourceConfiguration: dataSourceConfiguration(props.bucketName, props.bucketOwnerAccountId, props.inclusionPrefixes),
       }),
     )) as DataSourceResponse;
     const id = resp.dataSource?.dataSourceId;
@@ -193,13 +200,13 @@ export async function handleDataSourceEvent(
   if (event.RequestType === 'Update') {
     const id = event.PhysicalResourceId;
     if (!id) throw new Error('data source Update missing PhysicalResourceId');
-    if (!props.bucketArn) throw new Error('data source Update missing bucketArn');
+    if (!props.bucketName) throw new Error('data source Update missing bucketName');
     await client.send(
       new UpdateDataSourceCommand({
         knowledgeBaseId: kbId,
         dataSourceId: id,
         name: props.name,
-        dataSourceConfiguration: dataSourceConfiguration(props.bucketArn, props.inclusionPrefixes),
+        dataSourceConfiguration: dataSourceConfiguration(props.bucketName, props.bucketOwnerAccountId, props.inclusionPrefixes),
       }),
     );
     return { PhysicalResourceId: id, Data: { DataSourceId: id } };

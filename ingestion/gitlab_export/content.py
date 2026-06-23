@@ -116,13 +116,12 @@ def sidecar_key(s3_key: str) -> str:
 
 
 def build_sidecar(doc: SourceDoc) -> str:
-    """Serialize the KB metadata sidecar. Sorted keys + fixed separators so identical metadata
-    always serializes to identical bytes (I1 — the sidecar SHA must be stable).
+    """Serialize the KB metadata sidecar (``<file>.metadata.json``). Sorted keys + fixed separators
+    so identical metadata always serializes to identical bytes (I1 — the sidecar SHA must be stable).
 
-    [VERIFY] the exact attribute schema the managed-KB S3 connector expects in eu-west-1
-    (flat ``metadataAttributes`` map vs the typed ``{value:{type,stringValue}}`` form) at the
-    console gate (ADR-0011) before relying on metadata filtering. The flat form below is the
-    classic supported shape; values here are also what citations surface.
+    Uses the **typed** ``metadataAttributes`` form the managed-KB S3 connector requires (CONFIRMED
+    against AWS docs kb-managed-ds-s3): each attribute is ``{value:{type:'STRING', stringValue: …}}``,
+    not a flat key→string map. All our attributes are strings.
     """
     attributes = {
         "source": "gitlab",
@@ -132,4 +131,5 @@ def build_sidecar(doc: SourceDoc) -> str:
         "url": doc.url,
         "title": doc.title,
     }
-    return json.dumps({"metadataAttributes": attributes}, sort_keys=True, separators=(",", ":"))
+    typed = {k: {"value": {"type": "STRING", "stringValue": v}} for k, v in attributes.items()}
+    return json.dumps({"metadataAttributes": typed}, sort_keys=True, separators=(",", ":"))

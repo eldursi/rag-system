@@ -177,7 +177,10 @@ export class ManagedKbConstruct extends Construct {
       properties: {
         knowledgeBaseId: this.knowledgeBaseId,
         name: `${props.knowledgeBaseName}-s3`,
-        bucketArn: props.corpusBucket.bucketArn,
+        // The managed S3 connector takes a bucket NAME (+ owner account), not an ARN; prefixes go
+        // under filterConfiguration (confirmed against the live API + AWS docs).
+        bucketName: props.corpusBucket.bucketName,
+        bucketOwnerAccountId: stack.account,
         inclusionPrefixes: props.inclusionPrefixes ?? ['gitlab/'],
       },
     });

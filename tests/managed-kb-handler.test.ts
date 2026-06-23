@@ -181,10 +181,16 @@ describe('managed-kb data source handleDataSourceEvent', () => {
   const createDs: DataSourceEvent = {
     RequestType: 'Create',
     RequestId: 'req-ds',
-    ResourceProperties: { knowledgeBaseId: 'kb-1', name: 'rag-s3', bucketArn: 'arn:aws:s3:::corpus', inclusionPrefixes: ['gitlab/'] },
+    ResourceProperties: {
+      knowledgeBaseId: 'kb-1',
+      name: 'rag-s3',
+      bucketName: 'corpus',
+      bucketOwnerAccountId: '111122223333',
+      inclusionPrefixes: ['gitlab/'],
+    },
   };
 
-  it('creates a MANAGED_KNOWLEDGE_BASE_CONNECTOR data source and returns its id', async () => {
+  it('creates a MANAGED_KNOWLEDGE_BASE_CONNECTOR S3 data source and returns its id', async () => {
     const client = fakeClient((name) => {
       if (name === 'CreateDataSourceCommand') return { dataSource: { dataSourceId: 'ds-9' } };
       throw new Error(`unexpected ${name}`);
@@ -195,21 +201,25 @@ describe('managed-kb data source handleDataSourceEvent', () => {
     expect(input.knowledgeBaseId).toBe('kb-1');
     expect(input.clientToken).toBe('req-ds');
     expect(input.dataSourceConfiguration.type).toBe('MANAGED_KNOWLEDGE_BASE_CONNECTOR');
+    // Live-confirmed S3 connector shape: type/version + connectionConfiguration.bucketName +
+    // filterConfiguration.inclusionPrefixes (NOT a bucketArn, NOT prefixes at the top level).
     expect(input.dataSourceConfiguration.managedKnowledgeBaseConnectorConfiguration.connectorParameters).toEqual({
-      bucketArn: 'arn:aws:s3:::corpus',
-      inclusionPrefixes: ['gitlab/'],
+      type: 'S3',
+      version: '1',
+      connectionConfiguration: { bucketName: 'corpus', bucketOwnerAccountId: '111122223333' },
+      filterConfiguration: { inclusionPrefixes: ['gitlab/'] },
     });
   });
 
-  it('throws if Create has no bucketArn or response has no id', async () => {
-    const noArn = { ...createDs, ResourceProperties: { knowledgeBaseId: 'kb-1', name: 'x' } };
-    await expect(handleDataSourceEvent(noArn, fakeClient(() => ({})))).rejects.toThrow(/bucketArn/);
+  it('throws if Create has no bucketName or response has no id', async () => {
+    const noBucket = { ...createDs, ResourceProperties: { knowledgeBaseId: 'kb-1', name: 'x' } };
+    await expect(handleDataSourceEvent(noBucket, fakeClient(() => ({})))).rejects.toThrow(/bucketName/);
     await expect(handleDataSourceEvent(createDs, fakeClient(() => ({ dataSource: {} })))).rejects.toThrow(/no dataSourceId/);
   });
 
   it('throws if knowledgeBaseId is missing', async () => {
     await expect(
-      handleDataSourceEvent({ RequestType: 'Create', RequestId: 'r', ResourceProperties: { bucketArn: 'a' } }, fakeClient(() => ({}))),
+      handleDataSourceEvent({ RequestType: 'Create', RequestId: 'r', ResourceProperties: { bucketName: 'a' } }, fakeClient(() => ({}))),
     ).rejects.toThrow(/knowledgeBaseId/);
   });
 
