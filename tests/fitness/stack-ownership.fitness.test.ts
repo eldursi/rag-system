@@ -126,4 +126,30 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     retrievalTemplate.resourceCountIs('AWS::Bedrock::DataSource', 0);
     retrievalTemplate.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
   });
+
+  // Verifies sync ownership (docs/11 Part 2): with no exporter configured there is NO state
+  // machine; with exporters configured the Standard workflow exists as the ONE sync owner —
+  // exporter Lambdas run with TRIGGER_INGESTION=false and their schedules stay disabled.
+  it('the Step Functions workflow is the single sync owner when exporters are configured', () => {
+    template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
+
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    configured.resourceCountIs('AWS::StepFunctions::StateMachine', 1);
+    configured.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+      StateMachineType: 'STANDARD', // Express's 5-min cap cannot cover ingestion polling (ADR-0016)
+    });
+    configured.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'gitlab_export.handler.lambda_handler',
+      Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
+    });
+    configured.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'confluence_export.handler.lambda_handler',
+      Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
+    });
+  });
 });

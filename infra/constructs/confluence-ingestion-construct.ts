@@ -30,6 +30,8 @@ export interface ConfluenceIngestionConstructProps {
   readonly allowedSpaces: readonly string[];
   readonly schedule?: Schedule;
   readonly scheduleEnabled?: boolean;
+  // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
+  readonly triggerIngestion?: boolean;
 }
 
 export class ConfluenceIngestionConstruct extends Construct {
@@ -57,6 +59,7 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
+        ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
       },
     });
 

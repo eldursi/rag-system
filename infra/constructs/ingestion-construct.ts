@@ -41,6 +41,9 @@ export interface IngestionConstructProps {
   // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
   // OFF — otherwise the nightly run is guaranteed to fail (no projects) and fill the DLQ.
   readonly scheduleEnabled?: boolean;
+  // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
+  // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
+  readonly triggerIngestion?: boolean;
 }
 
 export class IngestionConstruct extends Construct {
@@ -73,6 +76,7 @@ export class IngestionConstruct extends Construct {
         GITLAB_TOKEN_SECRET_ARN: props.gitlabTokenSecret.secretArn,
         ALLOWED_PROJECTS: props.allowedProjects.join(','),
         ALLOWED_PATH_PREFIXES: (props.allowedPathPrefixes ?? []).join(','),
+        ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         // AWS_REGION is set by the Lambda runtime; config.py reads it (defaults to eu-west-1).
       },
     });

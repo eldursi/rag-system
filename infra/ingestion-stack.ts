@@ -17,6 +17,7 @@ import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
 import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
+import { SyncWorkflowConstruct, type SyncBranch } from './constructs/sync-workflow-construct.js';
 import { CORPUS_PREFIX, INDEXED_PREFIXES, parseCsv } from './config.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
@@ -89,9 +90,14 @@ export class IngestionStack extends Stack {
       description: 'GitLab personal access token (read_repository) for the export Lambda (IngestionStack)',
     });
 
-    // The nightly export. It KEEPS calling StartIngestionJob until the Step Functions sync slice
-    // lands (docs/10 hardening item 1) — indexing must always have an owner (Codex sequencing fix).
-    new IngestionConstruct(this, 'Ingestion', {
+    // Sync ownership (docs/11 Part 2): when ANY exporter is configured, the Standard Step
+    // Functions workflow is the ONE sync owner — it runs the exporters and their ingestion
+    // jobs, so the Lambdas' own schedules stay off and their in-Lambda trigger is disabled.
+    // Unconfigured exporters keep the pre-workflow defaults (everything off anyway).
+    const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
+    const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
+
+    const gitlabIngestion = new IngestionConstruct(this, 'Ingestion', {
       corpusBucket,
       exactTable: this.exactTable,
       knowledgeBaseId: kb.knowledgeBaseId,
@@ -99,25 +105,44 @@ export class IngestionStack extends Stack {
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
-      scheduleEnabled: allowedProjects.length > 0,
+      scheduleEnabled: false, // the workflow (or nothing) drives the export — never a second owner
+      triggerIngestion: !workflowActive,
     });
 
     // Confluence multimodal capture (ADR-0017): pages → confluence/ (indexed), images/PDFs →
-    // confluence-attachments/ (raw, awaiting the BDA text-extraction slice). Closed by default:
-    // no spaces configured = schedule OFF and the Lambda refuses at cold start (ADR-0010).
-    const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
+    // confluence-attachments/ (raw, awaiting BDA text extraction). Closed by default:
+    // no spaces configured = nothing runs and the Lambda refuses at cold start (ADR-0010).
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
     });
-    new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
+    const confluenceIngestion = new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
       corpusBucket,
       knowledgeBaseId: kb.knowledgeBaseId,
       dataSourceId: this.confluenceDataSourceId,
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
-      scheduleEnabled: allowedSpaces.length > 0,
+      scheduleEnabled: false, // the workflow (or nothing) drives the export
+      triggerIngestion: !workflowActive,
     });
+
+    // The Standard sync workflow (docs/11 Part 2): export → StartIngestionJob (deterministic
+    // ClientToken; ConflictException attaches to the running job) → poll to terminal → ops SNS
+    // on failure. Created only when at least one exporter is configured — an empty workflow
+    // would just fail nightly.
+    if (workflowActive) {
+      const branches: SyncBranch[] = [];
+      if (allowedProjects.length > 0) {
+        branches.push({ name: 'gitlab', exportFn: gitlabIngestion.fn, dataSourceId: this.gitlabDataSourceId });
+      }
+      if (allowedSpaces.length > 0) {
+        branches.push({ name: 'confluence', exportFn: confluenceIngestion.fn, dataSourceId: this.confluenceDataSourceId });
+      }
+      new SyncWorkflowConstruct(this, 'SyncWorkflow', {
+        knowledgeBaseId: kb.knowledgeBaseId,
+        branches,
+      });
+    }
 
     // Image understanding (slice 2c): BDA converts captured attachments into indexed text.
     // Runs after the Confluence export; OFF until a real bdaProfileArn is supplied via context.
