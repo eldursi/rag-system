@@ -2,8 +2,12 @@
 
 > Companion to `10_next_phase_vertical_slices.md` (the slice/milestone order). This document
 > designs each part in enough detail to build from. Anything marked `[VERIFY]` must be proven
-> in the dev account (slice 0 or first deploy of the owning slice) before code that depends
-> on it is written — per the working agreement and ADR-0011.
+> in the dev account before dependent behavior is trusted — per the working agreement and
+> ADR-0011. **Build mode (owner direction 2026-07-14): no throwaway code and local-first.**
+> All production code is written and validated by `cdk synth` + unit/fitness tests with zero
+> AWS calls; `[VERIFY]` items are resolved during the **first manual laptop `cdk deploy` to
+> dev** (no CI/CD pipeline exists yet), with evidence recorded in `STEP0_CONSOLE_GATE.md`
+> and fixes landing in the production constructs themselves.
 >
 > **Codex-reviewed 2026-07-14 (session 019f5f95-0cc1-7811-8371-a2e711fd269f); all findings
 > folded in below** — notably: the ingestion-job-ID handoff and single-flight rule in the
@@ -70,7 +74,7 @@ New stack `IngestionStack` (eu-west-1 asserted in constructor, like `RagStack`).
 | Vector bucket (`AWS::S3Vectors::VectorBucket` L1) | Deletable only when empty — dev teardown needs an empty-first step `[VERIFY behavior]`; prod: RETAIN |
 | Vector index (`AWS::S3Vectors::Index` L1) | `dataType: float32`, dimension **1024** (Titan Text Embeddings V2), distance metric **cosine** `[VERIFY all three against the KB's requirements at creation]`. Non-filterable metadata keys (max 10): put the long fields there — source URL, title — so they don't eat the 1 KB filterable budget `[VERIFY cap mechanics in slice 0]` |
 | Knowledge Base (`CfnKnowledgeBase`) | `type: VECTOR`; `storageConfiguration.type: S3_VECTORS` with **`vectorBucketArn` + `indexArn`** (ARNs, not names — per CFN `S3VectorsConfiguration`); embedding model Titan V2 ARN |
-| KB service role (IAM) | Wildcard `s3vectors:*` **in the slice-0 spike only**; production role records the exact least-privilege actions + ARNs proven there (S3 read on corpus prefix, S3 Vectors query/put/delete on the index, `bedrock:InvokeModel` on Titan V2, KMS if used) |
+| KB service role (IAM) | May start permissive on the **first dev deploy only**, then tightened to the exact least-privilege actions + ARNs proven live (S3 read on corpus prefix, S3 Vectors query/put/delete on the index, `bedrock:InvokeModel` on Titan V2, KMS if used) before the slice's commit |
 | Data source (`CfnDataSource`) | S3 connector to the corpus bucket prefix; chunking per D2 |
 | Exact-lookup table (DynamoDB) | Same schema as today; new physical table. Dev DESTROY / prod RETAIN |
 | GitLab token secret | **New secret owned by this stack**; owner populates the token manually (same runbook step as today); rotation is manual with a named owner — automated rotation is out of scope and recorded as such |
@@ -225,7 +229,7 @@ policy — the UI slice must pick a compliant serving path).
 Reconcile against Cost Explorer after the first full month (ADR-0006 discipline); until
 then these are estimates, not commitments.
 
-## Open `[VERIFY]` register (expanded per codex — slice-0 unless noted)
+## Open `[VERIFY]` register (expanded per codex — resolved at the first dev deploy unless noted)
 
 1. S3 Vectors KB full lifecycle via CDK: vector bucket + index (`float32`/1024/cosine) +
    `CfnKnowledgeBase` with `S3VectorsConfiguration` (ARNs) + data source synth → deploy →

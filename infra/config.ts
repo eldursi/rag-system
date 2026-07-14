@@ -1,0 +1,66 @@
+// Shared infra configuration parsing + constants, used by RagStack (legacy single stack) and the
+// ADR-0017 IngestionStack/RetrievalStack pair. Extracted from app.ts so both stack files validate
+// context the same way — a CIDR or cap accepted by one stack must never be rejected by another.
+import { isIP } from 'node:net';
+
+export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
+export const DEFAULT_DAILY_CAP = 2000;
+// RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
+export const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'] as const;
+export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
+
+export function parseOptionalUnitInterval(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(`groundingThreshold must be a number in [0, 1] (got ${JSON.stringify(value)})`);
+  }
+  return n;
+}
+
+export function parseCsv(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const parts = Array.isArray(value) ? value : String(value).split(',');
+  return parts.map((v) => String(v).trim()).filter((v) => v.length > 0);
+}
+
+export function parsePositiveInteger(value: unknown, fallback: number): number {
+  if (value === undefined) return fallback;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`dailyCap config must be a positive integer (got ${JSON.stringify(value)})`);
+  }
+  return n;
+}
+
+export function parseCidrs(value: unknown, fallback: readonly string[]): string[] {
+  if (value === undefined) return [...fallback];
+  const cidrs = Array.isArray(value) ? value : String(value).split(',');
+  const cleaned = cidrs.map((v) => String(v).trim()).filter((v) => v.length > 0);
+  if (cleaned.length === 0) {
+    throw new Error('allowedCidrs config must contain at least one CIDR');
+  }
+  for (const cidr of cleaned) {
+    assertValidCidr(cidr);
+  }
+  return cleaned;
+}
+
+function assertValidCidr(cidr: string): void {
+  const [address, prefix, extra] = cidr.split('/');
+  if (!address || prefix === undefined || extra !== undefined) {
+    throw new Error(`allowedCidrs entries must be CIDR ranges (got ${JSON.stringify(cidr)})`);
+  }
+  const version = isIP(address);
+  if (version === 0 || !/^\d+$/.test(prefix)) {
+    throw new Error(`allowedCidrs entries must be valid CIDR ranges (got ${JSON.stringify(cidr)})`);
+  }
+  const prefixLength = Number(prefix);
+  const maxPrefix = version === 4 ? 32 : 128;
+  if (prefixLength < 0 || prefixLength > maxPrefix) {
+    throw new Error(`allowedCidrs prefix is out of range (got ${JSON.stringify(cidr)})`);
+  }
+  if (prefixLength === 0) {
+    throw new Error(`allowedCidrs must not include a global /0 range (got ${JSON.stringify(cidr)})`);
+  }
+}

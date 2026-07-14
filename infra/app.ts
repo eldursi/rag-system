@@ -11,20 +11,26 @@ import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3'
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
-import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { ManagedKbConstruct } from './constructs/managed-kb-construct.js';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
+import { buildIngestionStack } from './ingestion-stack.js';
+import { buildRetrievalStack } from './retrieval-stack.js';
+import {
+  ENV,
+  DEFAULT_DAILY_CAP,
+  DEFAULT_ALLOWED_CIDRS,
+  CORPUS_PREFIX,
+  parseCsv,
+  parseCidrs,
+  parsePositiveInteger,
+  parseOptionalUnitInterval,
+} from './config.js';
 
-const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
-const DEFAULT_DAILY_CAP = 2000;
-// RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
-const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'];
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
-const CORPUS_PREFIX = 'gitlab/'; // the KB data source crawls this; ingestion-state/ stays outside it
 
 export interface RagStackProps extends StackProps {
   // dev default is DESTROY; prod passes RETAIN so data/KB survive a stack replacement.
@@ -144,62 +150,6 @@ export class RagStack extends Stack {
   }
 }
 
-function parseOptionalUnitInterval(value: unknown): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(n) || n < 0 || n > 1) {
-    throw new Error(`groundingThreshold must be a number in [0, 1] (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-function parseCsv(value: unknown): string[] {
-  if (value === undefined || value === null) return [];
-  const parts = Array.isArray(value) ? value : String(value).split(',');
-  return parts.map((v) => String(v).trim()).filter((v) => v.length > 0);
-}
-
-function parsePositiveInteger(value: unknown, fallback: number): number {
-  if (value === undefined) return fallback;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`dailyCap config must be a positive integer (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-function parseCidrs(value: unknown, fallback: readonly string[]): string[] {
-  if (value === undefined) return [...fallback];
-  const cidrs = Array.isArray(value) ? value : String(value).split(',');
-  const cleaned = cidrs.map((v) => String(v).trim()).filter((v) => v.length > 0);
-  if (cleaned.length === 0) {
-    throw new Error('allowedCidrs config must contain at least one CIDR');
-  }
-  for (const cidr of cleaned) {
-    assertValidCidr(cidr);
-  }
-  return cleaned;
-}
-
-function assertValidCidr(cidr: string): void {
-  const [address, prefix, extra] = cidr.split('/');
-  if (!address || prefix === undefined || extra !== undefined) {
-    throw new Error(`allowedCidrs entries must be CIDR ranges (got ${JSON.stringify(cidr)})`);
-  }
-  const version = isIP(address);
-  if (version === 0 || !/^\d+$/.test(prefix)) {
-    throw new Error(`allowedCidrs entries must be valid CIDR ranges (got ${JSON.stringify(cidr)})`);
-  }
-  const prefixLength = Number(prefix);
-  const maxPrefix = version === 4 ? 32 : 128;
-  if (prefixLength < 0 || prefixLength > maxPrefix) {
-    throw new Error(`allowedCidrs prefix is out of range (got ${JSON.stringify(cidr)})`);
-  }
-  if (prefixLength === 0) {
-    throw new Error(`allowedCidrs must not include a global /0 range (got ${JSON.stringify(cidr)})`);
-  }
-}
-
 // Exported so the region fitness test can build the app without synthesising.
 export function buildApp(): App {
   const app = new App();
@@ -207,11 +157,15 @@ export function buildApp(): App {
   // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
   // Dev (default) stays DESTROY + auto-clean for cheap teardown.
   const isProd = app.node.tryGetContext('env') === 'prod';
+  // Legacy engine (ADR-0017): keeps serving until the cutover soak completes, then is deleted.
   new RagStack(app, 'RagStack', {
     env: ENV,
     terminationProtection: isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
   });
+  // Target engine (ADR-0016/0017): IngestionStack owns the evidence; RetrievalStack owns /query.
+  const ingestion = buildIngestionStack(app, isProd);
+  buildRetrievalStack(app, ingestion, isProd);
   return app;
 }
 

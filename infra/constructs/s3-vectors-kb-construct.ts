@@ -1,0 +1,138 @@
+// S3VectorsKbConstruct: the ADR-0017 production retrieval index — a classic `VECTOR` Bedrock
+// Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda,
+// unlike ManagedKbConstruct). Design: docs/11_s3_vectors_build_design.md Part 1.
+//
+// [VERIFY at first dev deploy — docs/11 register items 1/3/7/8]: the live create lifecycle, the
+// index parameter set (float32/1024/cosine) against the KB's requirements, the metadata caps
+// (1 KB / 35 filterable keys; ≤10 non-filterable), the chunking option set (one-way door: chunking
+// cannot change after data-source creation), and the least-privilege s3vectors:* action names —
+// the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
+// deploy records the exact set. Evidence lands in docs/STEP0_CONSOLE_GATE.md.
+import { RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
+import { CfnVectorBucket, CfnIndex } from 'aws-cdk-lib/aws-s3vectors';
+import { Role, ServicePrincipal, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import type { IBucket } from 'aws-cdk-lib/aws-s3';
+import type { Construct } from 'constructs';
+import { Construct as ConstructBase } from 'constructs';
+
+// Titan Text Embeddings V2 — doc-confirmed for KB embeddings in eu-west-1 (01_architecture
+// Fact-Check Status). 1024 is its default output dimension; float32 is the only S3 Vectors type.
+const EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
+const EMBEDDING_DIMENSION = 1024;
+
+// The sidecar keys written by ingestion (content.py): source/repo/path/commit/url/title. The long
+// free-text ones are non-filterable so they don't consume the 1 KB filterable-metadata budget
+// (docs/11 Part 1; ≤10 non-filterable keys allowed).
+const NON_FILTERABLE_METADATA_KEYS = ['url', 'title', 'commit'];
+
+export interface S3VectorsKbConstructProps {
+  readonly knowledgeBaseName: string;
+  readonly corpusBucket: IBucket;
+  readonly inclusionPrefixes: readonly string[];
+  readonly removalPolicy: RemovalPolicy;
+}
+
+export class S3VectorsKbConstruct extends ConstructBase {
+  readonly knowledgeBaseId: string;
+  readonly dataSourceId: string;
+  readonly knowledgeBaseArn: string;
+
+  constructor(scope: Construct, id: string, props: S3VectorsKbConstructProps) {
+    super(scope, id);
+    const stack = Stack.of(this);
+
+    // Vector bucket + index. NOTE: a vector bucket only deletes when EMPTY — dev teardown after a
+    // real ingestion needs an empty-first step ([VERIFY] docs/11 register item 1/10).
+    const vectorBucket = new CfnVectorBucket(this, 'VectorBucket');
+    vectorBucket.applyRemovalPolicy(props.removalPolicy);
+
+    const index = new CfnIndex(this, 'VectorIndex', {
+      vectorBucketName: vectorBucket.ref,
+      dataType: 'float32',
+      dimension: EMBEDDING_DIMENSION,
+      distanceMetric: 'cosine',
+      metadataConfiguration: { nonFilterableMetadataKeys: [...NON_FILTERABLE_METADATA_KEYS] },
+    });
+    index.applyRemovalPolicy(props.removalPolicy);
+    index.addDependency(vectorBucket);
+
+    const embeddingModelArn = stack.formatArn({
+      service: 'bedrock',
+      account: '', // foundation models are region-scoped, not account-scoped
+      resource: 'foundation-model',
+      resourceName: EMBEDDING_MODEL_ID,
+    });
+
+    // KB service role. Bedrock assumes it to read the corpus, call the embedding model, and
+    // read/write the vector index. s3vectors ACTIONS are a service wildcard scoped to OUR bucket +
+    // index resources only, until the first live deploy records the exact least-privilege set
+    // (docs/11 Part 1 — tighten before the slice's commit that follows that deploy).
+    const role = new Role(this, 'KbRole', {
+      assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
+        conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
+      }),
+    });
+    role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy — no orphaned role under RETAIN (old M6 lesson)
+    props.corpusBucket.grantRead(role);
+    role.addToPolicy(
+      new PolicyStatement({
+        actions: ['s3vectors:*'],
+        resources: [vectorBucket.attrVectorBucketArn, index.attrIndexArn],
+      }),
+    );
+    role.addToPolicy(
+      new PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: [embeddingModelArn],
+      }),
+    );
+
+    const kb = new CfnKnowledgeBase(this, 'KnowledgeBase', {
+      name: props.knowledgeBaseName,
+      roleArn: role.roleArn,
+      knowledgeBaseConfiguration: {
+        type: 'VECTOR',
+        vectorKnowledgeBaseConfiguration: { embeddingModelArn },
+      },
+      storageConfiguration: {
+        type: 'S3_VECTORS',
+        s3VectorsConfiguration: {
+          vectorBucketArn: vectorBucket.attrVectorBucketArn,
+          indexArn: index.attrIndexArn,
+        },
+      },
+    });
+    kb.applyRemovalPolicy(props.removalPolicy);
+    kb.node.addDependency(role);
+
+    // Chunking is a ONE-WAY DOOR (docs/11 D2): changing it means recreating the data source and
+    // re-ingesting. Fixed 512 tokens / 20% overlap — confirm the live option set before the first
+    // deploy ([VERIFY] register item 7).
+    const dataSource = new CfnDataSource(this, 'CorpusDataSource', {
+      name: `${props.knowledgeBaseName}-s3`,
+      knowledgeBaseId: kb.attrKnowledgeBaseId,
+      // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from the
+      // index on the next sync (invariant #10 — never cite a tombstoned doc).
+      dataDeletionPolicy: 'DELETE',
+      dataSourceConfiguration: {
+        type: 'S3',
+        s3Configuration: {
+          bucketArn: props.corpusBucket.bucketArn,
+          inclusionPrefixes: [...props.inclusionPrefixes],
+        },
+      },
+      vectorIngestionConfiguration: {
+        chunkingConfiguration: {
+          chunkingStrategy: 'FIXED_SIZE',
+          fixedSizeChunkingConfiguration: { maxTokens: 512, overlapPercentage: 20 },
+        },
+      },
+    });
+    dataSource.applyRemovalPolicy(props.removalPolicy);
+
+    this.knowledgeBaseId = kb.attrKnowledgeBaseId;
+    this.knowledgeBaseArn = kb.attrKnowledgeBaseArn;
+    this.dataSourceId = dataSource.attrDataSourceId;
+  }
+}

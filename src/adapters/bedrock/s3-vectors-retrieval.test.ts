@@ -1,0 +1,194 @@
+// Unit tests for S3VectorsRetrieval — injected mock client, ZERO live AWS calls. Covers the D3
+// mode mapping (simple=Retrieve / agentic=RetrieveAndGenerate), citation extraction
+// (location-first with metadata fallback), the two refusal-eligible empty-evidence cases (D5),
+// and the shared error mapping.
+import { describe, it, expect } from 'vitest';
+import { RetrieveCommand, RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
+import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
+
+const CONFIG = {
+  knowledgeBaseId: 'kb-s3v',
+  modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model',
+} as const;
+
+function clientReturning(response: unknown, sent: unknown[] = []) {
+  return {
+    sent,
+    async send(command: unknown): Promise<unknown> {
+      sent.push(command);
+      if (response instanceof Error) throw response;
+      return response;
+    },
+  };
+}
+
+function namedError(name: string): Error {
+  const e = new Error(`${name} boom`);
+  e.name = name;
+  return e;
+}
+
+describe('S3VectorsRetrieval — simple mode (plain Retrieve, D3)', () => {
+  it('sends RetrieveCommand with the configured numberOfResults and maps passages', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(
+      clientReturning(
+        {
+          retrievalResults: [
+            {
+              content: { text: 'passage one' },
+              location: { s3Location: { uri: 's3://corpus/doc1.md' } },
+              metadata: { title: 'Doc One' },
+            },
+          ],
+        },
+        sent,
+      ),
+      { ...CONFIG, numberOfResults: 30 },
+    );
+    const result = await adapter.retrieve({ text: 'q' }, 'simple');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.passages).toEqual([
+      { text: 'passage one', sourceUri: 's3://corpus/doc1.md', title: 'Doc One' },
+    ]);
+    expect(result.value.citations).toEqual([{ startIndex: 0, endIndex: 11, passageRef: 0 }]);
+    expect(result.value.generatedAnswer).toBeUndefined(); // no generation on this lane — cost rule D3
+    const cmd = sent[0] as RetrieveCommand;
+    expect(cmd).toBeInstanceOf(RetrieveCommand);
+    expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults).toBe(30);
+  });
+
+  it('falls back to sidecar metadata for sourceUri when location is absent', async () => {
+    const adapter = new S3VectorsRetrieval(
+      clientReturning({
+        retrievalResults: [{ content: { text: 'p' }, metadata: { url: 'https://gitlab/doc' } }],
+      }),
+      CONFIG,
+    );
+    const result = await adapter.retrieve({ text: 'q' }, 'simple');
+    expect(result.ok && result.value.passages[0]?.sourceUri).toBe('https://gitlab/doc');
+  });
+});
+
+describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
+  const happyResponse = {
+    sessionId: 's-1',
+    output: { text: 'The deploy freeze starts Friday.' },
+    citations: [
+      {
+        generatedResponsePart: { textResponsePart: { text: 'freeze', span: { start: 4, end: 16 } } },
+        retrievedReferences: [
+          {
+            content: { text: 'Deploy freeze policy…' },
+            location: { s3Location: { uri: 's3://corpus/policy.md' } },
+            metadata: { title: 'Deploy Policy', url: 'https://gitlab/policy' },
+          },
+          {
+            content: { text: 'Calendar entry…' },
+            metadata: { 'x-amz-bedrock-kb-source-uri': 's3://corpus/cal.md' },
+          },
+        ],
+      },
+    ],
+  };
+
+  it('sends RetrieveAndGenerateCommand with model, top-k, and KNOWLEDGE_BASE type', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), CONFIG);
+    const result = await adapter.retrieve({ text: 'when is the freeze?' }, 'agentic');
+    expect(result.ok).toBe(true);
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(cmd).toBeInstanceOf(RetrieveAndGenerateCommand);
+    const cfg = cmd.input.retrieveAndGenerateConfiguration;
+    expect(cfg?.type).toBe('KNOWLEDGE_BASE');
+    expect(cfg?.knowledgeBaseConfiguration?.knowledgeBaseId).toBe('kb-s3v');
+    expect(cfg?.knowledgeBaseConfiguration?.modelArn).toBe(CONFIG.modelArn);
+    expect(
+      cfg?.knowledgeBaseConfiguration?.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults,
+    ).toBe(12); // the default top-k
+    expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no guardrail configured
+  });
+
+  it('maps citations location-first with metadata fallback, preserving span offsets', async () => {
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse), CONFIG);
+    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.generatedAnswer).toBe('The deploy freeze starts Friday.');
+    expect(result.value.passages).toEqual([
+      { text: 'Deploy freeze policy…', sourceUri: 's3://corpus/policy.md', title: 'Deploy Policy' },
+      { text: 'Calendar entry…', sourceUri: 's3://corpus/cal.md' },
+    ]);
+    expect(result.value.citations).toEqual([
+      { startIndex: 4, endIndex: 16, passageRef: 0 },
+      { startIndex: 4, endIndex: 16, passageRef: 1 },
+    ]);
+  });
+
+  it('attaches the in-call guardrail under generationConfiguration when configured (D5)', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), {
+      ...CONFIG,
+      guardrail: { guardrailId: 'gr-1', guardrailVersion: '2' },
+    });
+    await adapter.retrieve({ text: 'q' }, 'agentic');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(
+      cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration
+        ?.guardrailConfiguration,
+    ).toEqual({ guardrailId: 'gr-1', guardrailVersion: '2' });
+  });
+
+  it('guardrail intervention → refusal-eligible EMPTY evidence with both layers logged (D5)', async () => {
+    const adapter = new S3VectorsRetrieval(
+      clientReturning({ sessionId: 's', output: { text: 'blocked' }, guardrailAction: 'INTERVENED' }),
+      CONFIG,
+    );
+    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.passages).toEqual([]);
+    expect(result.value.generatedAnswer).toBeUndefined(); // never ship a blocked answer
+    expect(result.value.trace?.[0]?.type).toBe('guardrail-intervened');
+  });
+
+  it('answer with zero references → refusal-eligible empty evidence, not an unsupported answer (C1/R1)', async () => {
+    const adapter = new S3VectorsRetrieval(
+      clientReturning({ sessionId: 's', output: { text: 'Sorry, I cannot help with that.' }, citations: [] }),
+      CONFIG,
+    );
+    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.passages).toEqual([]);
+    expect(result.value.generatedAnswer).toBeUndefined();
+    expect(result.value.trace?.[0]?.type).toBe('rag-no-references');
+  });
+
+  it('no output AND no citations → malformed response error, not a silent refusal', async () => {
+    const adapter = new S3VectorsRetrieval(clientReturning({ sessionId: 's' }), CONFIG);
+    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    expect(!result.ok && result.error.kind).toBe('retrieval/backend-unavailable');
+  });
+});
+
+describe('S3VectorsRetrieval — shared error mapping (invariant #4)', () => {
+  const cases = [
+    ['ValidationException', 'retrieval/invalid-query'],
+    ['AccessDeniedException', 'retrieval/permanent'],
+    ['ResourceNotFoundException', 'retrieval/permanent'],
+    ['ServiceQuotaExceededException', 'retrieval/permanent'],
+    ['TimeoutError', 'retrieval/timeout'],
+    ['ThrottlingException', 'retrieval/backend-unavailable'],
+  ] as const;
+  for (const [name, kind] of cases) {
+    it(`${name} → ${kind} on both modes`, async () => {
+      const adapter = new S3VectorsRetrieval(clientReturning(namedError(name)), CONFIG);
+      const agentic = await adapter.retrieve({ text: 'q' }, 'agentic');
+      const simple = await adapter.retrieve({ text: 'q' }, 'simple');
+      expect(!agentic.ok && agentic.error.kind).toBe(kind);
+      expect(!simple.ok && simple.error.kind).toBe(kind);
+    });
+  }
+});

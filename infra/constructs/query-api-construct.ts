@@ -21,6 +21,14 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', '
 
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
+  // Engine selection (ADR-0017): 'managed-kb' (legacy, default — Retrieve + AgenticRetrieveStream)
+  // or 's3-vectors' (target — Retrieve + RetrieveAndGenerate on the classic KB).
+  readonly backend?: 'managed-kb' | 's3-vectors';
+  // s3-vectors only: the generation model — the eu. Haiku inference-profile ARN, proven at the
+  // first dev deploy (working agreement: never invent a model ID). If unset, the env var is
+  // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
+  // instead of failing at Bedrock with a fabricated ARN.
+  readonly modelArn?: string;
   readonly costTable: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
@@ -42,6 +50,7 @@ export class QueryApiConstruct extends Construct {
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
     const stack = Stack.of(this);
+    const backend = props.backend ?? 'managed-kb';
 
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder — calibrated later with the eval harness (ADR-0002).
@@ -80,6 +89,12 @@ export class QueryApiConstruct extends Construct {
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
+        ...(backend === 's3-vectors'
+          ? {
+              RETRIEVAL_BACKEND: 's3-vectors',
+              ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
+            }
+          : {}),
       },
     });
 
@@ -92,41 +107,67 @@ export class QueryApiConstruct extends Construct {
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
 
-    // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
-    // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
-    // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
-    // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
-    // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action — CONFIRMED live 2026-06-23
-    // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
-    // guardrail + FMs, not '*'.
-    queryFn.addToRolePolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: [
-          'bedrock:Retrieve',
-          'bedrock:ApplyGuardrail',
-          'bedrock:InvokeModel',
-          'bedrock:InvokeModelWithResponseStream',
-          'bedrock:GetDocumentContent',
-        ],
-        resources: [
-          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
-          guardrail.attrGuardrailArn,
-          `arn:aws:bedrock:${stack.region}::foundation-model/*`,
-        ],
-      }),
-    );
-    // bedrock:AgenticRetrieveStream does NOT authorize against the knowledge-base ARN (confirmed
-    // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) — the action does not
-    // support resource-level permissions yet, so it must be granted on '*'. [VERIFY] tighten to a
-    // condition key (e.g. a KB tag) if/when AWS adds resource-level support for this action.
-    queryFn.addToRolePolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['bedrock:AgenticRetrieveStream'],
-        resources: ['*'],
-      }),
-    );
+    if (backend === 'managed-kb') {
+      // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
+      // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
+      // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
+      // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
+      // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action — CONFIRMED live 2026-06-23
+      // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
+      // guardrail + FMs, not '*'.
+      queryFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: [
+            'bedrock:Retrieve',
+            'bedrock:ApplyGuardrail',
+            'bedrock:InvokeModel',
+            'bedrock:InvokeModelWithResponseStream',
+            'bedrock:GetDocumentContent',
+          ],
+          resources: [
+            stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
+            guardrail.attrGuardrailArn,
+            `arn:aws:bedrock:${stack.region}::foundation-model/*`,
+          ],
+        }),
+      );
+      // bedrock:AgenticRetrieveStream does NOT authorize against the knowledge-base ARN (confirmed
+      // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) — the action does not
+      // support resource-level permissions yet, so it must be granted on '*'. [VERIFY] tighten to a
+      // condition key (e.g. a KB tag) if/when AWS adds resource-level support for this action.
+      queryFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['bedrock:AgenticRetrieveStream'],
+          resources: ['*'],
+        }),
+      );
+    } else {
+      // s3-vectors engine (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
+      // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
+      // regions, so the underlying foundation-model grant is region-wildcarded — [VERIFY at first
+      // dev deploy] the exact resource set RetrieveAndGenerate authorizes against (docs/11
+      // register), then tighten. No AgenticRetrieveStream on this engine.
+      queryFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: [
+            'bedrock:Retrieve',
+            'bedrock:RetrieveAndGenerate',
+            'bedrock:ApplyGuardrail',
+            'bedrock:InvokeModel',
+            'bedrock:InvokeModelWithResponseStream',
+          ],
+          resources: [
+            stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
+            guardrail.attrGuardrailArn,
+            `arn:aws:bedrock:*::foundation-model/*`,
+            ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
+          ],
+        }),
+      );
+    }
 
     // REST API gated by a resource-policy IP allowlist (ADR-0009). Allow invoke, then DENY anything
     // not from the allowlisted source IPs — this is the MVP access control (no SSO/per-user auth).

@@ -9,6 +9,7 @@ import { FakeGrounding } from '../../src/adapters/fake/fake-grounding.js';
 import { FakeIngestion } from '../../src/adapters/fake/fake-ingestion.js';
 import { FakeAuditLog } from '../../src/adapters/fake/fake-audit-log.js';
 import { BedrockRetrieval, type RuntimeClient } from '../../src/adapters/bedrock/bedrock-retrieval.js';
+import { S3VectorsRetrieval } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding, type GuardrailClient } from '../../src/adapters/bedrock/guardrails-grounding.js';
 import { DynamoExactLookup, type DocClient as ExactDocClient } from '../../src/adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard, type DocClient as CostDocClient } from '../../src/adapters/dynamo/dynamo-cost-guard.js';
@@ -57,5 +58,17 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new JiraLiveData(jiraHttp)).toBeInstanceOf(JiraLiveData);
   });
 
-  it.todo('RetrievalPort becomes a real seam when the S3 Vectors challenger production adapter exists');
+  // Real-seam rule satisfied (ADR-0012/0017): RetrievalPort has TWO production adapters — the
+  // Managed KB engine (BedrockRetrieval) and the S3 Vectors engine (S3VectorsRetrieval). Both
+  // constructible against the same port with injected clients (zero AWS calls).
+  it('RetrievalPort is a real seam: 2 production adapters', () => {
+    const runtimeClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
+    const managed = new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-a' });
+    const s3Vectors = new S3VectorsRetrieval(runtimeClient, {
+      knowledgeBaseId: 'kb-b',
+      modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
+    });
+    expect(managed).toBeInstanceOf(BedrockRetrieval);
+    expect(s3Vectors).toBeInstanceOf(S3VectorsRetrieval);
+  });
 });

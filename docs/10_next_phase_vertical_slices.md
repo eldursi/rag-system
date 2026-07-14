@@ -1,166 +1,130 @@
-# Next-Phase Plan — Build The S3 Vectors Engine In Two Stacks (2026-07-14)
+# Build Plan — S3 Vectors Engine, Production-First (2026-07-14, ADR-0017)
 
-> **Status: active plan (ADR-0017).** Owner decision 2026-07-14: build Option 2 — the
-> S3 Vectors retrieval engine — as the production target, in the ADR-0016 two-stack shape.
-> The live Managed Knowledge Base keeps serving until the new engine passes the cutover
-> spot check; then the old engine's constructs are deleted. Evaluation harness stays parked
-> (still gates org-wide rollout per ADR-0002). This supersedes the 2026-07-13 draft of this
-> file, which is preserved in git history.
+> **Status: active plan.** Owner directions locked 2026-07-14: (1) **no throwaway code** —
+> every slice produces production code that ships; AWS unknowns are verified during the first
+> dev deploy of the real construct that needs them, with evidence recorded in
+> `STEP0_CONSOLE_GATE.md`; (2) **functional requirements first** — a colleague asking a real
+> question and getting a cited answer beats every non-functional concern; (3) evaluation,
+> reranking, and orchestration polish come **after** the system works. Engineering detail per
+> part lives in `11_s3_vectors_build_design.md` (Codex-reviewed; its D1–D6 decisions stand).
 
 ## The goal, concretely
 
-A colleague on the office network opens a web page, types a question, and gets a cited
-answer from real company documents — served by the cheap engine you control end to end:
-S3 Vectors index, Titan V2 embeddings, Haiku writing answers, everything plain CDK, split
-into an ingestion stack and a serving stack.
+A colleague on the office network opens `/query` (later a web page), asks a question, and
+gets a cited answer from real company documents — served by the S3 Vectors engine
+(classic `VECTOR` Knowledge Base on S3 Vectors, Titan V2 embeddings, `RetrieveAndGenerate`
+with an `eu.` Haiku model), owned end to end in two CDK stacks.
 
-## Milestones
+## Functional path (build in this order)
 
-| Milestone | Outcome | You can see it working when… |
-|---|---|---|
-| **M0 — Proofs before building** | The full AWS skeleton proven live, cheaply (see the expanded `[VERIFY]` register in `11_…`) | A throwaway S3 Vectors KB created, loaded, queried via `RetrieveAndGenerate` + Haiku, and destroyed in the dev account |
-| **M1 — IngestionStack** | Corpus, exports, exact table, S3 Vectors KB + sync live in their own stack | An ingestion run indexes docs into the S3 Vectors KB and Step Functions shows it finishing |
-| **M2 — RetrievalStack** | `/query` served by the new engine behind the same allowlist | A real question returns a cited Haiku answer, or an honest refusal |
-| **M3 — Real documents** | Real office/VPN CIDRs + 1–2 approved GitLab repos indexed in **both** engines | A question about a real internal doc answers with working citations |
-| **M4 — Cutover with a rollback** | Reversible endpoint switch; old stack dark for a soak period, then deleted | Clients on the new engine; flipping back is one config change; after stable soak, `RagStack` is gone and the bill drops |
-| **M5 — Richer responses** | Response v2 (citations with dates, refusal status, context-usage %) | The JSON has everything a future UI needs |
+### Slice 1 — IngestionStack: documents become a searchable index
 
-## Vertical slices
+Production stack, first try, no spike. Owns: corpus bucket; S3 Vectors vector bucket +
+index (`float32`, 1024 dims, cosine); the Knowledge Base (`S3_VECTORS` storage, wired by
+ARNs); its S3 data source (chunking: fixed 512 tokens / 20% overlap — confirm the option
+set in-console **before** creation, it cannot be changed after); KB service role (start
+permissive on first dev deploy, tighten to the recorded least-privilege actions **before
+the slice's commit**); exact-lookup table; GitLab token secret; the existing export Lambda
++ schedule + DLQ (it keeps calling `StartIngestionJob` — sync orchestration stays simple
+until the hardening phase). Exports: KB ID, data source ID, exact-table name/ARN.
 
-One slice per session; green checkpoint (`npm run check` + Python tests) before commit;
-`cdk diff` before any deploy; laptop deploys to dev only.
+The first dev deploy *is* the verification: KB lifecycle, index parameters, chunking
+options, metadata caps (1 KB / 35 filterable keys, long URL/title fields as non-filterable,
+max 10), IAM actions — each recorded in `STEP0_CONSOLE_GATE.md` as it is proven. Anything
+that fails gets fixed in the production construct, not in a scratch script.
 
-### M0 — Proofs before building (slice 0)
+*Done when:* deploy in dev indexes the sample corpus into the S3 Vectors KB and a console
+`Retrieve` returns cited chunks; evidence recorded; fitness tests green (region pin,
+two-stack ownership, prod RETAIN policies).
 
-A throwaway spike, not production code, per the working agreement's verify-first rule
-(ADR-0011). The full list is the `[VERIFY]` register in `11_s3_vectors_build_design.md`
-(expanded after the codex review); the headline proofs, in the dev account:
+### Slice 2 — Adapter + RetrievalStack: questions become cited answers
 
-1. **S3 Vectors KB full lifecycle via CDK** — vector bucket + index (`float32`, 1024,
-   cosine) + classic `VECTOR` KB (`S3VectorsConfiguration` with ARNs) + S3 data source;
-   first ingestion succeeds; `Retrieve` and `RetrieveAndGenerate` return cited chunks;
-   update; destroy cleanly (vector bucket must be emptied first).
-2. **The exact `eu.` Haiku inference profile ID** and a successful `RetrieveAndGenerate`
-   call with it — record the ID in `01_architecture.md` (never typed from memory).
-3. **The metadata sidecar fits the caps** — filterable 1 KB / 35 keys; long fields (URL,
-   title) proven workable as non-filterable keys (max 10); trim the contract now if not.
-4. **The request/response shapes** — in-call guardrail placement + `guardrailAction`
-   behavior; `numberOfResults` accepted range; live citation shape
-   (`retrievedReference.location` + actual metadata key names).
-5. **The Step Functions↔Bedrock wiring** — SDK integration names, parameter casing,
-   `ClientToken`, the `IngestionJobId` result path, terminal status strings, and
-   `ConflictException` behavior.
-6. **Least-privilege IAM** — record the exact `s3vectors:` actions the KB role needs
-   (wildcard allowed in the spike only).
-7. **Chunking options** at data-source creation — confirmed before the one-way door (D2).
+First lock the tier semantics (design D3): exact-identifier tier uses plain `Retrieve`
+(no generation — paying Haiku there is waste); everything else uses `RetrieveAndGenerate`
+**behind the cost guard**. Then, production code:
 
-*Done when:* all recorded with command output in `STEP0_CONSOLE_GATE.md`; spike code lives
-in `spikes/` and is not imported by anything.
+- `src/adapters/bedrock/s3-vectors-retrieval.ts` behind `RetrievalPort`: `simple` ⇒
+  `Retrieve`, `agentic` ⇒ `RetrieveAndGenerate` with the `eu.` Haiku inference-profile ARN
+  (read the exact ID from the console/API during this slice — never typed from memory);
+  `numberOfResults` default 12, env-configurable; citations location-first with sidecar
+  metadata as fallback; errors mapped into the existing `RetrievalError` union; guardrail
+  interaction per design D5.
+- `RetrievalStack`: `/query` REST API + IP allowlist, Query Lambda on the new adapter,
+  Guardrail + AnswerPolicy (unchanged refusal gate), cost guard + kill-switch + circuit
+  breaker, audit log group. Imports IngestionStack exports only.
 
-### M1 — IngestionStack (slices 1–2)
+*Done when:* the six live checks pass in dev — grounded cited answer; honest refusal
+(`refused:true`); 403 off-allowlist; 429 over-cap; 429 kill-switch; audit rows written.
 
-**Slice 1 — Stand up `IngestionStack` with the S3 Vectors KB.**
-New stack owning: the corpus bucket, GitLab export Lambda + schedule + DLQ, a **new** GitLab
-token secret (owner populates it manually; manual rotation, named owner), exact-lookup
-table, S3 Vectors vector bucket + index, the classic KB (Titan V2) and its S3 data source.
-Exports (trimmed): KB ID, data source ID, exact-table name/ARN, sync machine ARN — not the
-buckets. **The export Lambda keeps calling `StartIngestionJob` until slice 2 lands**, so
-indexing always has an owner (codex sequencing fix). The existing `RagStack` is left
-untouched and running. Fitness tests updated: two-stack ownership rules, region pin on both
-stacks, prod removal policies.
-*Done when:* `cdk deploy IngestionStack` in dev indexes the sample corpus into the S3
-Vectors KB and a console `Retrieve` returns cited chunks.
+### Slice 3 — Real documents, real access
 
-**Slice 2 — Step Functions sync (Standard).**
-Replace fire-and-forget ingestion: the state machine runs export → `StartIngestionJob` →
-poll to terminal state → alarm/DLQ on failure. (Standard, not Express — polling can exceed
-Express's 5-minute cap; ADR-0016 amendment.)
-*Done when:* a manual run and a scheduled run both show a complete, observable sync; a
-forced failure alarms.
+Real office/VPN CIDRs (`allowedCidrs`); 1–2 employee-readable GitLab repos with the
+source owner's OK (ADR-0010) via `gitlabProjects`; token into the secret; first real sync
+into **both** engines (the old stack still runs its nightly); spot-check answers on both.
 
-### M2 — RetrievalStack (slices 3–4)
+*Done when:* a real question about a real internal doc returns a working cited answer
+from a normal office machine.
 
-**Slice 3 — Tier semantics, then the S3 Vectors retrieval adapter.**
-First, lock the router/cost semantics (design D3, codex high finding): exact tier stays on
-plain `Retrieve` (no generation — today's exact path discards generated answers, so paying
-Haiku there is waste); every `RetrieveAndGenerate` goes through the cost guard. Then build
-`src/adapters/bedrock/s3-vectors-retrieval.ts` behind `RetrievalPort`: `simple` ⇒
-`Retrieve`, `agentic` ⇒ `RetrieveAndGenerate` with the proven Haiku profile; citations
-location-first, normalized to the existing `Evidence` shape; larger top-k via
-`numberOfResults` (default 12, env-configurable); errors mapped into the *existing*
-`RetrievalError` union; guardrail interaction per design D5. Unit tests with fakes; no AWS
-types leak into core.
-*Done when:* `npm run check` green with the new adapter selectable in `compose.ts`, and the
-cost-guard fitness proves the generating call cannot run unguarded.
+### Slice 4 — Cutover: one engine, reversibly
 
-**Slice 4 — Stand up `RetrievalStack`.**
-New stack owning: `/query` REST API + IP allowlist, Query Lambda wired to the new adapter,
-Guardrail + AnswerPolicy grounding (unchanged gate), cost guard (cap now counts
-`RetrieveAndGenerate` calls), kill-switch + Budgets circuit breaker, audit log group with
-explicit retention, stage throttling + reserved concurrency, and the **alarm set** (API
-5xx/throttles, Lambda errors/duration, sync-failure alerts → an `ops-alerts` SNS topic).
-Imports IngestionStack exports only. Deploy to dev; verify live: grounded cited answer,
-honest refusal, 403 off-allowlist, 429 over-cap, 429 kill-switch, audit rows present.
-*Done when:* the six live checks above pass against the new stacks.
-
-### M3 — Real documents (slice 5)
-
-**Slice 5 — Real documents + open the door.** Real office/VPN CIDRs via `allowedCidrs`;
-1–2 employee-readable GitLab repos (source-owner OK per ADR-0010) via `gitlabProjects`;
-token into the new secret; first real sync into **both** engines (the old stack still runs
-its own nightly), so the cutover comparison happens on real content, not the sample corpus
-(codex sequencing fix); spot-check answers on both.
-
-### M4 — Cutover with a rollback (slice 6)
-
-**Slice 6 — Snapshot, side-by-side, reversible switch, soak, then delete.**
-Freeze the corpus and record the snapshot manifest (object SHAs, commit IDs, ingestion job
+Freeze the corpus; record the snapshot manifest (object SHAs, commit IDs, ingestion job
 IDs — both engines provably indexed identical content). Run the ~30 real questions through
 both `/query`s; owner judges answers, citations, refusals; written go/no-go. On go: flip
-the client endpoint config (env var / SSM parameter — one-step reversible; **rollback =
-flip back**); leave `RagStack` deployed but dark for a ~2-week soak with alarms watched;
-after stable soak, run the deletion dry-run on dev copies first, then `cdk destroy
-RagStack` and delete `ManagedKbConstruct`, the custom-resource Lambda, and the old adapter
-paths; update ADR-0017 status + docs. On no-go at any step: stop; failing questions go to
-the owner (likely reopens ADR-0017 risk 3).
-*Done when:* one engine remains, users are on it, and it was reversible the whole way.
+the client endpoint configuration (one-step reversible — **rollback = flip back**);
+`RagStack` stays deployed but dark for a ~2-week soak; after stable soak, deletion
+dry-run on dev copies first, then destroy `RagStack` and delete `ManagedKbConstruct`, the
+custom-resource Lambda, and the old adapter paths; update ADR-0017 status + docs. On
+no-go: stop, failing questions to the owner (likely reopens ADR-0017 risk 3, multi-hop).
 
-### M5 — Richer responses (slice 7)
+*Done when:* users are on the S3 Vectors engine and the old engine is gone.
 
-**Slice 7 — Richer `/query` response.** Citations with title, link, modified date;
-refused/degraded status; trace ID; lane; latency; context-usage percentage (how much of the
-retrieved material the answer cited). Fitness test pins the shape.
+**The system is functionally complete here.** Everything below improves it.
 
-### After that (ordered backlog, not gating)
+## Hardening and quality (after it works, in this order)
 
-- **shadcn/ui web page** (moved here from the build design per the codex review — design it
-  after the engine is proven). Dark-mode static app behind the **same allowlist**, calling
-  only `/query`: question box, citation chips + cards with freshness badges, designed
-  refusal state, context-usage meter, details drawer. Binding constraint recorded now:
-  CloudFront can't sit behind the REST resource policy, so the UI slice must pick a
-  compliant serving path (static route on the API, or an internal host).
-- **Freshness priority** — numeric `modified_at` metadata filters + deprecation suppression
-  (fits inside the metadata cap budget from slice 0).
-- **Chunk metadata in the model's context** — titles/dates in the prompt so answers say
-  where and when facts come from.
-- **Jira live tier wiring** (adapter built, unwired — ticket #13).
-- **Multi-hop fallback decision** — if cutover showed hard questions degrading: custom loop
-  (Strands, pre-sanctioned) vs restoring a managed agentic lane. Needs a new ADR either way.
-- **Evaluation harness + LLM judge** — parked; still required before org-wide rollout
-  (ADR-0002). Check Bedrock's built-in RAG evaluation availability in eu-west-1 first.
-- Confluence (#12), multimodal via standalone Bedrock Data Automation, SSO/per-user auth,
-  observability dashboards.
+1. **Step Functions sync (design Part 2).** Replace the Lambda's fire-and-forget
+   `StartIngestionJob` with the Standard state machine: job-ID handoff, ClientToken,
+   single-flight, poll-to-terminal, `ops-alerts` SNS on failure. Production reliability,
+   not a functional prerequisite.
+2. **Alarms + retention sweep (design Part 4 list).** API 5xx/throttles, Lambda
+   errors/duration, sync failures, log retention everywhere.
+3. **Response v2.** Citations with title/link/modified-date, refused/degraded status,
+   trace ID, lane, latency, context-usage percentage. Fitness test pins the shape.
+4. **shadcn/ui web page.** Dark mode, citation cards with freshness badges, designed
+   refusal state, context-usage meter, details drawer. Same allowlist, calls only
+   `/query` (CloudFront can't sit behind the REST resource policy — pick a compliant
+   serving path in this slice).
+5. **Freshness priority.** Numeric `modified_at` metadata filters + deprecation
+   suppression (metadata budget already reserved in slice 1).
+6. **Chunk metadata in the model's context.** Titles/dates in the prompt so answers say
+   where and when facts come from.
+7. **Jira live tier wiring** (adapter built, unwired — ticket #13).
+8. **First-bill cost reconciliation** against design Part 7 (ADR-0006 discipline).
+
+## Parked (explicitly, per owner direction)
+
+- **Evaluation harness + LLM judge** — not now; still gates *org-wide* rollout per
+  ADR-0002 (the pilot runs on the cutover spot check and manual checks).
+- **Reranking** — no reranker exists in eu-west-1 anyway (ADR-0017 risk 2); revisit only
+  if answer quality demands it, via larger top-k + prompt-side ordering first.
+- **Multi-hop replacement** (Strands custom loop or a managed agentic lane) — only if the
+  cutover check shows hard questions degrading; needs a new ADR.
+- Confluence (#12), multimodal (standalone Bedrock Data Automation), SSO/per-user auth,
+  observability dashboards, multi-account CI/CD.
 
 ## Owner considerations, mapped
 
 | Consideration | Where it landed |
 |---|---|
-| Separate stacks | M1 + M2 (the build vehicle itself) |
-| Increase top-k | Slice 3 — `numberOfResults` is real on the classic KB path |
-| Step Functions | Slice 2 |
-| Prioritising up-to-date information | Backlog (metadata budget reserved in slice 0) |
-| Chunk metadata in LLM context | Backlog |
-| Show percentage of context | Slice 7 (field) + backlog UI (meter) |
-| shadcn UI | Backlog, first item — after the engine is proven (codex review) |
-| Response evaluation by another model | Parked — gates org-wide rollout only |
-| Agentic RAG / LangGraph | Lost with the managed engine (accepted, ADR-0017 risk 3); Strands is the sanctioned route if multi-hop returns; LangChain/LangGraph stay excluded (ADR-0014) |
+| No throwaway code | Every slice is production code; verification happens in the real constructs' first dev deploy |
+| Functional before non-functional | Slices 1–4 = working system; hardening list runs after |
+| Separate stacks | Slices 1–2 |
+| Increase top-k | Slice 2 (`numberOfResults`, env-configurable) |
+| Step Functions | Hardening item 1 (after cutover) |
+| Prioritising up-to-date information | Hardening item 5 |
+| Chunk metadata in LLM context | Hardening item 6 |
+| Show percentage of context | Hardening items 3–4 |
+| shadcn UI | Hardening item 4 |
+| Response evaluation by another model | Parked (gates org-wide rollout only) |
+| Reranking | Parked (unavailable in-region; top-k + prompt ordering first) |
+| LangGraph | Excluded (ADR-0014); Strands is the sanctioned route if multi-hop returns |

@@ -12,6 +12,7 @@ import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import type { FoundationModel } from './modules/agentic/agentic-config.js';
 import { BedrockRetrieval } from './adapters/bedrock/bedrock-retrieval.js';
+import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
@@ -79,18 +80,35 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const agentRuntime = makeBedrockAgentRuntimeClient();
   const docClient = makeDynamoDocumentClient();
-  // One guardrail id/version drives BOTH the in-call agentic guardrail (invariant #6) and the
-  // non-agentic GroundingPort (ApplyGuardrail) — docs/01 §10.
+  // One guardrail id/version drives BOTH the in-call guardrail and the post-answer GroundingPort
+  // (ApplyGuardrail) — docs/01 §10 / docs/11 D5.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
+  // Engine selection (ADR-0017): 'managed-kb' is the legacy live engine; 's3-vectors' is the
+  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate — MODEL_ARN becomes REQUIRED,
+  // holding the eu. Haiku inference-profile ARN proven at the first dev deploy).
+  const backend = env.RETRIEVAL_BACKEND ?? 'managed-kb';
+  if (backend !== 'managed-kb' && backend !== 's3-vectors') {
+    throw new Error(`RETRIEVAL_BACKEND must be 'managed-kb' or 's3-vectors' (got ${JSON.stringify(backend)})`);
+  }
+  const retrieval =
+    backend === 's3-vectors'
+      ? new S3VectorsRetrieval(agentRuntime, {
+          knowledgeBaseId,
+          modelArn: required('MODEL_ARN'),
+          numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
+          guardrail: { guardrailId, guardrailVersion },
+        })
+      : new BedrockRetrieval(agentRuntime, {
+          knowledgeBaseId,
+          foundationModel,
+          maxAgentIteration,
+          guardrail: { guardrailId, guardrailVersion },
+        });
+
   const router = new Router({
-    retrieval: new BedrockRetrieval(agentRuntime, {
-      knowledgeBaseId,
-      foundationModel,
-      maxAgentIteration,
-      guardrail: { guardrailId, guardrailVersion },
-    }),
+    retrieval,
     exactLookup: new DynamoExactLookup(docClient, { tableName: required('EXACT_TABLE_NAME') }),
     costGuard: new DynamoCostGuard(docClient, {
       tableName: required('COST_TABLE_NAME'),

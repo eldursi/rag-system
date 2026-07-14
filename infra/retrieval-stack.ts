@@ -1,0 +1,83 @@
+// RetrievalStack (ADR-0016/0017): owns the judgment — /query REST API + IP allowlist, the query
+// Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
+// kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack
+// (KB id + exact table only — docs/11 Part 1's trimmed export surface).
+import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
+import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { Construct } from 'constructs';
+import { QueryApiConstruct } from './constructs/query-api-construct.js';
+import { CostControlConstruct } from './constructs/cost-control-construct.js';
+import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parsePositiveInteger, parseOptionalUnitInterval } from './config.js';
+import type { IngestionStack } from './ingestion-stack.js';
+
+export interface RetrievalStackProps extends StackProps {
+  // Cross-stack inputs (from IngestionStack): the S3 Vectors KB and the exact-lookup table.
+  readonly knowledgeBaseId: string;
+  readonly exactTable: ITable;
+  readonly removalPolicy?: RemovalPolicy;
+  readonly dailyCap?: number;
+  readonly allowedCidrs?: readonly string[];
+  // The eu. Haiku inference-profile ARN for RetrieveAndGenerate (context `modelArn`). Optional at
+  // synth so the local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at
+  // cold start ("missing required env var: MODEL_ARN") — provide the PROVEN ARN before invoking
+  // (working agreement: never invent a model ID).
+  readonly modelArn?: string;
+}
+
+export class RetrievalStack extends Stack {
+  constructor(scope: Construct, id: string, props: RetrievalStackProps) {
+    super(scope, id, props);
+    if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
+      throw new Error(`RetrievalStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
+    }
+    const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
+    const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
+    const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
+    const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
+
+    // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). The cap now meters
+    // RetrieveAndGenerate calls — same port, widened trigger (docs/11 D4).
+    const costTable = new Table(this, 'CostTable', {
+      partitionKey: { name: 'pk', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy,
+    });
+
+    // Immutable audit sink (ADR-0009 no-SSO substitute). Name differs from the legacy stack's
+    // /rag/audit so both stacks can coexist until cutover deletes RagStack.
+    const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
+      logGroupName: '/rag/audit-retrieval',
+      retention: RetentionDays.ONE_YEAR,
+      removalPolicy,
+    });
+
+    new QueryApiConstruct(this, 'QueryApi', {
+      backend: 's3-vectors',
+      knowledgeBaseId: props.knowledgeBaseId,
+      modelArn,
+      costTable,
+      exactTable: props.exactTable,
+      auditLogGroup,
+      dailyCap,
+      allowedCidrs: [...allowedCidrs],
+      groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
+    });
+
+    // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
+    new CostControlConstruct(this, 'CostControl', { costTable });
+  }
+}
+
+// Kept separate from buildApp() so tests can build the pair cheaply.
+export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd: boolean): RetrievalStack {
+  return new RetrievalStack(app, 'RetrievalStack', {
+    env: { region: 'eu-west-1' },
+    terminationProtection: isProd,
+    removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+    knowledgeBaseId: ingestion.knowledgeBaseId,
+    exactTable: ingestion.exactTable,
+  });
+}
