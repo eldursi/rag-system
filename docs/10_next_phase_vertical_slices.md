@@ -56,6 +56,27 @@ First lock the tier semantics (design D3): exact-identifier tier uses plain `Ret
 *Done when:* the six live checks pass in dev — grounded cited answer; honest refusal
 (`refused:true`); 403 off-allowlist; 429 over-cap; 429 kill-switch; audit rows written.
 
+### Slice 2b — Confluence multimodal capture (BUILT 2026-07-14) + 2c — image understanding
+
+Owner direction: this is a multimodal RAG, and both engines stay deployed for a side-by-side
+test — the owner deletes the loser after testing.
+
+**2b (built):** custom Confluence-to-S3 exporter (`ingestion/confluence_export/`) — pages
+(storage-format XHTML → deterministic clean text with `[image: …]` markers), image/PDF
+attachments captured raw, SHA/version-gated idempotent writes, tombstones, fail-closed
+listing, unconditional KB sync trigger. Wired into **both** engines (RagStack and
+IngestionStack each run the exporter against their own bucket/KB) so the comparison sees
+identical Confluence content; both data sources now index `gitlab/` + `confluence/`.
+Attachments land under `confluence-attachments/` — deliberately NOT indexed (raw binaries
+aren't retrievable text). Config: `confluenceSpaces` + `confluenceBaseUrl` context; secret
+JSON `{"email","token"}` per stack. Closed by default (no spaces = schedule off).
+
+**2c (next functional slice):** image understanding — standalone **Bedrock Data Automation**
+job converts captured images/diagrams/PDFs into text written into the indexed `confluence/`
+prefix with sidecars pointing at the source page (the KB's built-in BDA parser is us-west-2
+preview and must not be used). BDA's API shapes and extraction quality are `[VERIFY]` in the
+dev account before this slice's code is trusted (docs/09 Phase 4).
+
 ### Slice 3 — Real documents, real access
 
 Real office/VPN CIDRs (`allowedCidrs`); 1–2 employee-readable GitLab repos with the

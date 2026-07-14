@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
-import { CORPUS_PREFIX, parseCsv } from './config.js';
+import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
+import { CORPUS_PREFIX, INDEXED_PREFIXES, parseCsv } from './config.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
 
@@ -61,7 +62,7 @@ export class IngestionStack extends Stack {
     const kb = new S3VectorsKbConstruct(this, 'S3VectorsKb', {
       knowledgeBaseName: 'rag-s3v-kb',
       corpusBucket,
-      inclusionPrefixes: [CORPUS_PREFIX],
+      inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
     });
     this.knowledgeBaseId = kb.knowledgeBaseId;
@@ -96,6 +97,23 @@ export class IngestionStack extends Stack {
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
       scheduleEnabled: allowedProjects.length > 0,
+    });
+
+    // Confluence multimodal capture (ADR-0017): pages → confluence/ (indexed), images/PDFs →
+    // confluence-attachments/ (raw, awaiting the BDA text-extraction slice). Closed by default:
+    // no spaces configured = schedule OFF and the Lambda refuses at cold start (ADR-0010).
+    const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
+    const confluenceSecret = new Secret(this, 'ConfluenceToken', {
+      description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
+    });
+    new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
+      corpusBucket,
+      knowledgeBaseId: kb.knowledgeBaseId,
+      dataSourceId: kb.dataSourceId,
+      confluenceSecret,
+      confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
+      allowedSpaces,
+      scheduleEnabled: allowedSpaces.length > 0,
     });
   }
 }

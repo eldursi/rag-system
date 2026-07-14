@@ -30,15 +30,21 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     noSeed.resourceCountIs('Custom::CDKBucketDeployment', 0);
   });
 
-  it('wires the nightly ingestion Lambda (python) with a DLQ', () => {
+  it('wires BOTH nightly export Lambdas (gitlab + confluence, python) with DLQs', () => {
     const t = template();
     t.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'python3.12',
       Handler: 'gitlab_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
     });
-    t.resourceCountIs('AWS::Events::Rule', 1); // the nightly schedule
-    t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQ
+    // Confluence multimodal capture (ADR-0017): its own exporter, schedule, and DLQ.
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Runtime: 'python3.12',
+      Handler: 'confluence_export.handler.lambda_handler',
+      DeadLetterConfig: Match.anyValue(),
+    });
+    t.resourceCountIs('AWS::Events::Rule', 2); // the two nightly schedules (03:00 + 03:30, offset)
+    t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
   });
 
   it('disables the nightly schedule with no GitLab projects, enables it with them (Codex Low)', () => {
@@ -61,7 +67,7 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     t.resourceCountIs('AWS::SNS::Subscription', 1);
   });
 
-  it('creates a GitLab token secret for ingestion', () => {
-    template().resourceCountIs('AWS::SecretsManager::Secret', 1);
+  it('creates the GitLab and Confluence credential secrets for ingestion', () => {
+    template().resourceCountIs('AWS::SecretsManager::Secret', 2);
   });
 });

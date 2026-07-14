@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { ManagedKbConstruct } from './constructs/managed-kb-construct.js';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
+import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
@@ -24,6 +25,7 @@ import {
   DEFAULT_DAILY_CAP,
   DEFAULT_ALLOWED_CIDRS,
   CORPUS_PREFIX,
+  INDEXED_PREFIXES,
   parseCsv,
   parseCidrs,
   parsePositiveInteger,
@@ -96,7 +98,9 @@ export class RagStack extends Stack {
     const managedKb = new ManagedKbConstruct(this, 'ManagedKb', {
       knowledgeBaseName: 'rag-managed-kb',
       corpusBucket,
-      inclusionPrefixes: [CORPUS_PREFIX],
+      // Both engines index the same prefixes (gitlab/ + confluence/) so the ADR-0017 side-by-side
+      // test compares identical corpora.
+      inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
     });
 
@@ -143,6 +147,22 @@ export class RagStack extends Stack {
       // Only run the nightly export once real GitLab projects are configured (a bare dev deploy uses
       // the seeded sample corpus instead, so the schedule stays off and the DLQ stays empty).
       scheduleEnabled: allowedProjects.length > 0,
+    });
+
+    // Confluence multimodal capture for engine A — same exporter, this stack's bucket/KB, so the
+    // ADR-0017 side-by-side test sees identical Confluence content in both engines.
+    const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
+    const confluenceSecret = new Secret(this, 'ConfluenceToken', {
+      description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (RagStack)',
+    });
+    new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
+      corpusBucket,
+      knowledgeBaseId: managedKb.knowledgeBaseId,
+      dataSourceId: managedKb.dataSourceId,
+      confluenceSecret,
+      confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
+      allowedSpaces,
+      scheduleEnabled: allowedSpaces.length > 0,
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

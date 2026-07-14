@@ -70,7 +70,16 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    template.resourceCountIs('AWS::SQS::Queue', 1);
+    template.resourceCountIs('AWS::SQS::Queue', 2); // gitlab + confluence export DLQs
+    // Confluence multimodal capture is present, and the data source indexes both source prefixes.
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'confluence_export.handler.lambda_handler',
+    });
+    template.hasResourceProperties('AWS::Bedrock::DataSource', {
+      DataSourceConfiguration: Match.objectLike({
+        S3Configuration: Match.objectLike({ InclusionPrefixes: ['gitlab/', 'confluence/'] }),
+      }),
+    });
   });
 
   // Verifies the serving stack runs the s3-vectors engine: /query REST API present, the query

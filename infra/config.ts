@@ -8,6 +8,9 @@ export const DEFAULT_DAILY_CAP = 2000;
 // RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
 export const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'] as const;
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
+// Everything the KB data sources index. confluence-attachments/ (raw images/PDFs awaiting BDA
+// text extraction) and ingestion-state/ (manifests) deliberately stay OUTSIDE this list.
+export const INDEXED_PREFIXES = ['gitlab/', 'confluence/'] as const;
 
 export function parseOptionalUnitInterval(value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
