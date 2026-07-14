@@ -1,11 +1,13 @@
 node_modules/
 dist/
 cdk.out/
+site/
 *.log
 .DS_Store
 
 # Python (bake-off spike)
 .venv/
+.venv-docs/
 __pycache__/
 *.pyc
 

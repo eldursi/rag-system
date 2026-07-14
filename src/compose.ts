@@ -26,8 +26,8 @@ export interface FakeAppOptions {
   readonly dailyCap?: number; // 0 -> exercise the org-wide cost-cap block
 }
 
-// Builds the AWS-free router graph used by tests and the pre-gate skeleton, proving the
-// application layer can run without real adapters before any AWS slice is green.
+// Builds the AWS-free router graph used by tests and local checks, proving the application layer
+// can run without real adapters or AWS calls.
 export function createFakeRouter(opts: FakeAppOptions = {}): Router {
   return new Router({
     retrieval: new FakeRetrieval(),
@@ -40,8 +40,8 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
 // The fully-wired production app: the Router + the AuditLogPort the serving handler needs. This is
 // the ONE place production adapters are named (everything else depends on ports). Building the
 // SDK clients here has no side effects / no network — calls happen only when a request arrives, so
-// this stays AWS-free until used (ADR-0013). PRE-GATE: not deployed; the bake-off must be green
-// and `foundationModel` may flip to CUSTOM once it picks the FM (ADR-0004/0006).
+// this stays AWS-free until used. The single-stack proof is deployed; the bake-off may still flip
+// `foundationModel` to CUSTOM once it picks the FM (ADR-0004/0006).
 export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;

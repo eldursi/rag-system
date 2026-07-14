@@ -6,8 +6,9 @@
 // NO bundling step (no Docker): the Lambda is stdlib-only (urllib for GitLab) + the runtime's boto3,
 // so `Code.fromAsset` zips the source directly. See ingestion/gitlab_export/gitlab_client.py.
 //
-// GATE NOTE: pre-gate; not deployed. Live GitLab creds + the managed StartIngestionJob op are
-// [VERIFY] at the gate (ADR-0011).
+// Current proof: this construct is part of the deployed single RagStack. Real GitLab credentials
+// and source-owner-approved project scopes remain pre-launch configuration; StartIngestionJob is
+// live-proven for the managed KB sync path.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';

@@ -1,9 +1,9 @@
 // CDK app entry point. Defines the RAG data/KB stack (ticket #5/#6). Region is pinned to
 // eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
 //
-// GATE NOTE (ADR-0011/0013): these resources are built ahead of the bake-off gate on explicit user
-// instruction, against fact-checked shapes. Nothing here is DEPLOYED until the gate is green —
-// `cdk synth` is the checkpoint.
+// Current state: this single RagStack was deployed and live-verified on 2026-06-23. ADR-0015/0016
+// define the next target split into IngestionStack/RetrievalStack; that split is not implemented
+// here yet.
 import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';

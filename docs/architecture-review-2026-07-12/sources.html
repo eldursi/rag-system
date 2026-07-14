@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="styles.css">
+    <title>RAG Architecture Review - Sources</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="index.html">
+          <strong>RAG Architecture Review</strong>
+          <span>2026-07-12 rethink</span>
+        </a>
+        <nav class="top-nav" aria-label="Report pages">
+          <a href="../index.html">Docs Home</a>
+          <a href="planes.html">Four Planes</a>
+          <a href="current.html">Current State</a>
+          <a href="options.html">Architecture Options</a>
+          <a href="target.html">Target State</a>
+          <a href="technology.html">Technology Review</a>
+          <a href="sources.html" aria-current="page">Sources</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero" aria-labelledby="sources-title">
+        <div class="hero-text">
+          <p class="eyebrow">Evidence</p>
+          <h1 class="page-title" id="sources-title">Sources</h1>
+          <p class="lead">The report links back to the repository documentation and the AWS guidance used for the architecture review. Use this page to refresh the evidence before making build decisions.</p>
+        </div>
+        <aside class="panel warn">
+          <h2 class="aside-title">Freshness Note</h2>
+          <p class="muted">AWS Bedrock, Knowledge Bases, Bedrock Data Automation, and S3 Vectors are moving quickly. Keep claims marked as verified only when the target AWS account and region have proven them.</p>
+        </aside>
+      </section>
+
+      <section class="state-callout" aria-labelledby="source-status-title">
+        <div class="state-line" aria-hidden="true"></div>
+        <article class="state-card">
+          <h2 id="source-status-title">Use Sources By Status</h2>
+          <p>Current docs and active ADRs drive implementation. Historic docs are useful for why decisions changed, but they are not build instructions.</p>
+        </article>
+        <article class="state-card">
+          <h3>Current Evidence</h3>
+          <p><code>00_README</code>, <code>01_architecture</code>, <code>HANDOFF</code>, <code>CLAUDE.md</code>, <code>AGENTS.md</code>, and active ADRs describe what is current, proposed, excluded, and still verify.</p>
+        </article>
+        <article class="state-card">
+          <h3>Historic Evidence</h3>
+          <p>Older pre-gate plans, early architecture drafts, old connector assumptions, and rejected retrieval paths are background only unless reconciled with current status tables.</p>
+        </article>
+      </section>
+
+      <section class="section" aria-labelledby="repo-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Local documentation</p>
+            <h2 id="repo-title">Repository Docs</h2>
+          </div>
+        </div>
+        <div class="source-list">
+          <a href="../00_README.html"><strong>Documentation Index</strong><br><span class="muted">Current status, reading order, verified facts, and open gates.</span></a>
+          <a href="../01_architecture.html"><strong>Architecture</strong><br><span class="muted">Core architecture, four planes, caveats, ingestion, retrieval, and references.</span></a>
+          <a href="../02_architecture_diagrams.html"><strong>Architecture Diagrams</strong><br><span class="muted">Mermaid diagrams for source sync, processing, retrieval, and serving.</span></a>
+          <a href="../HANDOFF.html"><strong>Handoff</strong><br><span class="muted">Implementation snapshot and remaining launch work.</span></a>
+          <a href="../adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.html"><strong>ADR-0015</strong><br><span class="muted">Measured comparison between the Managed Knowledge Base path and S3 Vectors challenger.</span></a>
+          <a href="../adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.html"><strong>ADR-0016</strong><br><span class="muted">Split `RagStack` into `IngestionStack` and `RetrievalStack`.</span></a>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="aws-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">AWS guidance</p>
+            <h2 id="aws-title">Official Sources To Refresh</h2>
+          </div>
+        </div>
+        <div class="source-list">
+          <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-source-connectors.html"><strong>Amazon Bedrock Data Source Connectors</strong><br><span class="muted">Confirms supported connectors and that multimodal content is supported only with S3 and custom data sources.</span></a>
+          <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/confluence-data-source-connector.html"><strong>Amazon Bedrock Confluence Connector</strong><br><span class="muted">Confirms Confluence connector support, preview status, supported features, and multimodal limitation.</span></a>
+          <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-multimodal.html"><strong>Amazon Bedrock Multimodal Knowledge Bases</strong><br><span class="muted">Explains multimodal ingestion and retrieval with Bedrock Knowledge Bases.</span></a>
+          <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-multimodal-choose-approach.html"><strong>Choosing A Multimodal Processing Approach</strong><br><span class="muted">Compares Nova Multimodal Embeddings and Bedrock Data Automation, including limitations.</span></a>
+          <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html"><strong>Amazon S3 Vectors</strong><br><span class="muted">Confirms vector buckets, vector indexes, similarity queries, metadata filtering, and Bedrock Knowledge Bases integration.</span></a>
+          <a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-datasource-datasourceconfiguration.html"><strong>CloudFormation: Bedrock DataSourceConfiguration</strong><br><span class="muted">Confirms `ManagedKnowledgeBaseConnectorConfiguration` and `MANAGED_KNOWLEDGE_BASE_CONNECTOR` are documented CloudFormation shapes.</span></a>
+          <a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-knowledgebase-storageconfiguration.html"><strong>CloudFormation: Bedrock KnowledgeBase StorageConfiguration</strong><br><span class="muted">Confirms `S3_VECTORS` is documented as a Knowledge Base storage type.</span></a>
+          <a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-knowledgebase-knowledgebaseconfiguration.html"><strong>CloudFormation: Bedrock KnowledgeBaseConfiguration</strong><br><span class="muted">Shows current Knowledge Base configuration types, which is why native managed-KB creation still needs target-account proof.</span></a>
+          <a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/retrieval-augmented-generation-options/introduction.html"><strong>AWS Prescriptive Guidance: RAG Options And Architectures</strong><br><span class="muted">AWS overview for choosing between managed and custom RAG architectures.</span></a>
+          <a href="https://aws.amazon.com/blogs/architecture/secure-multi-tenant-rag-with-amazon-bedrock-and-verified-permissions/"><strong>AWS Architecture Blog: Secure Multi-Tenant RAG</strong><br><span class="muted">Metadata filtering, Verified Permissions, defense in depth, and access-control tradeoffs.</span></a>
+          <a href="https://aws.amazon.com/blogs/machine-learning/building-a-multimodal-rag-based-application-using-amazon-bedrock-data-automation-and-amazon-bedrock-knowledge-bases/"><strong>AWS ML Blog: Multimodal RAG With Bedrock Data Automation</strong><br><span class="muted">Processing multimodal content into Bedrock Knowledge Bases.</span></a>
+          <a href="https://aws.amazon.com/blogs/machine-learning/build-powerful-rag-pipelines-with-llamaindex-and-amazon-bedrock/"><strong>AWS ML Blog: LlamaIndex And Bedrock</strong><br><span class="muted">Advanced RAG pipeline examples and where framework tools can help.</span></a>
+          <a href="https://aws.amazon.com/bedrock/pricing/"><strong>Amazon Bedrock Pricing</strong><br><span class="muted">Refresh before cost decisions, especially for managed retrieval, custom model use, guardrails, and embedding costs.</span></a>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="status-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Documentation health</p>
+            <h2 id="status-title">What This Report Can And Cannot Prove</h2>
+          </div>
+        </div>
+        <div class="grid two">
+          <article class="panel good">
+            <h3>Up To Date In This Pass</h3>
+            <p class="muted">The report reflects the four-plane architecture, the two-stack CDK split, Jira as a secondary live lookup, the S3-first multimodal recommendation, explicit names for each retrieval candidate, and the current AWS docs for S3/custom multimodal support and S3 Vectors integration.</p>
+          </article>
+          <article class="panel warn">
+            <h3>Still Needs Live Verification</h3>
+            <p class="muted">The deployed proof remains a local/live-account claim. Final AWS service availability, pricing, S3 Vectors behavior, Confluence connector behavior, CDK coverage, Bedrock Data Automation quality, and retrieval quality must be proven in the target AWS account and region before launch.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Back to <a href="index.html">Report Home</a>.</p>
+    </footer>
+  </body>
+</html>

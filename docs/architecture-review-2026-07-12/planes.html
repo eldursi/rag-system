@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net">
+    <link rel="stylesheet" href="styles.css">
+    <title>RAG Architecture Review - Four Planes</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="index.html">
+          <strong>RAG Architecture Review</strong>
+          <span>2026-07-12 rethink</span>
+        </a>
+        <nav class="top-nav" aria-label="Report pages">
+          <a href="../index.html">Docs Home</a>
+          <a href="planes.html" aria-current="page">Four Planes</a>
+          <a href="current.html">Current State</a>
+          <a href="options.html">Architecture Options</a>
+          <a href="target.html">Target State</a>
+          <a href="technology.html">Technology Review</a>
+          <a href="sources.html">Sources</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero" aria-labelledby="planes-title">
+        <div class="hero-text">
+          <p class="eyebrow">Proposed target model</p>
+          <h1 class="page-title" id="planes-title">Proposed Target: Four Planes</h1>
+          <p class="lead">This page describes the recommended target architecture, not the current deployed proof. The target splits the RAG system into 4 separate planes: source sync, document processing, retrieval strategy, and serving.</p>
+        </div>
+        <aside class="panel">
+          <h2 class="aside-title">Plain Terms</h2>
+          <p class="muted">A plane is a major system area with one job. The boundary matters because source freshness, document parsing, retrieval quality, and frontend serving fail in different ways.</p>
+        </aside>
+      </section>
+
+      <section class="state-callout" aria-labelledby="state-callout-title">
+        <div class="state-line" aria-hidden="true"></div>
+        <article class="state-card">
+          <h2 id="state-callout-title">This Page Is Proposed</h2>
+          <p>The current deployed system is one <code>RagStack</code> that proves the Bedrock path works. The four-plane model shown here is the target architecture to implement next.</p>
+          <p><a href="current.html">Open the current deployed state</a></p>
+        </article>
+        <article class="state-card">
+          <h3>Current Proof</h3>
+          <p>Single <code>RagStack</code>: Managed Knowledge Base, S3 data source, GitLab export, exact lookup, API Gateway REST, Query Lambda, cost guard, audit, and Jira live adapter.</p>
+        </article>
+        <article class="state-card">
+          <h3>Proposed Target</h3>
+          <p>Two stacks across four planes: <code>IngestionStack</code> owns evidence and indexing; <code>RetrievalStack</code> owns query serving, retrieval strategy, citations, refusal, audit, and cost controls.</p>
+        </article>
+        <article class="state-card">
+          <h3>Historic / Superseded</h3>
+          <p>Older pre-gate plans and earlier architecture drafts are context only. They should not be used as build instructions unless reconciled with the current docs and active ADRs.</p>
+        </article>
+      </section>
+
+      <section class="section" aria-labelledby="together-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Proposed target end-to-end flow</p>
+            <h2 id="together-title">The Planes Together</h2>
+          </div>
+          <a href="sources.html">Evidence Links</a>
+        </div>
+        <div class="diagram-shell" role="img" aria-label="End-to-end architecture across four planes">
+          <pre class="mermaid">
+flowchart LR
+  subgraph P1["Source Sync Plane"]
+    GL[GitLab]
+    CF[Custom Confluence-to-S3 export for diagram-heavy spaces]
+    NCF[Native text Confluence proof-only candidate]
+    JSNAP[Curated Jira snapshots only]
+    SYNC[Custom exporters]
+    GL --> SYNC
+    CF --> SYNC
+    NCF -.separate KB connector path.-> KB
+    JSNAP -. stable postmortems and runbooks only .-> SYNC
+  end
+
+  subgraph P2["Document Processing Plane"]
+    RAW[(S3 raw files and manifests)]
+    BDA[Bedrock Data Automation]
+    NORM[Normalized text and metadata]
+    EXACT[(DynamoDB exact index)]
+    KB[Bedrock Knowledge Bases]
+    SYNC --> RAW
+    RAW --> BDA
+    BDA --> NORM
+    NORM --> EXACT
+    NORM --> KB
+  end
+
+  subgraph P3["Retrieval Strategy Plane"]
+    CLASSIFY[Query classification]
+    RETRIEVE[Retrieve evidence]
+    JIRA[Jira live lookup]
+    RERANK[Rerank and prioritize]
+    POLICY[Answer policy and citations]
+    CLASSIFY --> RETRIEVE --> RERANK --> POLICY
+    CLASSIFY -. changing tickets .-> JIRA
+    JIRA --> POLICY
+  end
+
+  subgraph P4["Serving Plane"]
+    UI[Frontend]
+    API[API Gateway REST]
+    LAMBDA[Query Lambda]
+    UI --> API --> LAMBDA
+  end
+
+  LAMBDA --> CLASSIFY
+  EXACT --> RETRIEVE
+  KB --> RETRIEVE
+  POLICY --> LAMBDA
+          </pre>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="plane-architecture-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Proposed target architecture summary</p>
+            <h2 id="plane-architecture-title">Architecture Of Each Plane</h2>
+          </div>
+        </div>
+        <div class="grid four">
+          <article class="panel">
+            <h3>Plane 1: Source Sync Architecture</h3>
+            <p class="muted"><code>IngestionStack</code> runs scheduled or event-driven exporters. EventBridge starts Lambda by default, Fargate is reserved for long-running exports, Secrets Manager stores source tokens, S3 stores raw evidence, and DynamoDB stores source manifests, change state, and tombstones.</p>
+          </article>
+          <article class="panel">
+            <h3>Plane 2: Processing And Indexing Architecture</h3>
+            <p class="muted"><code>IngestionStack</code> uses Step Functions to process raw S3 evidence, call Bedrock Data Automation for useful multimodal extraction, write normalized S3 objects and metadata sidecars, update the DynamoDB exact index, and sync both retrieval candidates from the same evidence.</p>
+          </article>
+          <article class="panel">
+            <h3>Plane 3: Retrieval Strategy Architecture</h3>
+            <p class="muted"><code>RetrievalStack</code> owns the retrieval policy module and production adapters. Query Lambda calls the strategy, which checks DynamoDB exact matches, queries the Managed Knowledge Base path or S3 Vectors challenger, reranks results, applies freshness and deprecation rules, then grounds and cites the answer.</p>
+          </article>
+          <article class="panel">
+            <h3>Plane 4: Serving Architecture</h3>
+            <p class="muted"><code>RetrievalStack</code> exposes one controlled <code>/query</code> API through API Gateway REST and Lambda. The frontend may be static S3 + CloudFront or later App Runner, but the browser never calls Bedrock or the vector store directly.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="separate-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Proposed target plane-by-plane architecture</p>
+            <h2 id="separate-title">Each Plane, Spelled Out</h2>
+          </div>
+        </div>
+        <div class="plane-stack">
+          <article class="plane-detail">
+            <header>
+              <div>
+                <p class="kicker">Plane 1</p>
+                <h3>Source Sync Plane</h3>
+                <p class="muted">This plane gets the latest approved source material from GitLab and custom Confluence-to-S3 exports. Native text Confluence, if tested, is a separate connector path and is not the default while OpenSearch is excluded for cost. Jira is handled as live lookup for changing tickets, with optional curated snapshots only for stable postmortems or runbooks.</p>
+              </div>
+              <span class="plane-number">1</span>
+            </header>
+            <div class="detail-grid">
+              <div class="detail-cell wide">
+                <h3>Plane Architecture</h3>
+                <p class="muted">This is an <code>IngestionStack</code> architecture. EventBridge triggers source sync jobs. Lambda runs the GitLab exporter and any custom Confluence-to-S3 exporter. Native text Confluence is proof-only while AWS documents the connector as OpenSearch Serverless-only; it is not the default target path. Fargate is an escalation path for large exports or attachment-heavy spaces. Secrets Manager holds GitLab and Confluence credentials. S3 is the raw evidence store. DynamoDB is the source manifest and tombstone store. Jira changing tickets stay outside the index and are fetched live at query time.</p>
+              </div>
+              <div class="detail-cell full diagram-cell">
+                <h3>Plane Diagram</h3>
+                <pre class="mermaid plane-mermaid">
+flowchart LR
+  EV[EventBridge schedule or webhook]
+  L[Lambda exporters]
+  F[Fargate large export]
+  SM[Secrets Manager]
+  GL[GitLab]
+  CF[Custom Confluence-to-S3 export]
+  S3[(S3 raw evidence)]
+  DDB[(DynamoDB source manifest)]
+  JS[Jira curated snapshots optional]
+  EV --> L
+  EV -.-> F
+  L --> SM
+  F --> SM
+  L --> GL
+  L --> CF
+  F --> CF
+  L --> S3
+  F --> S3
+  L --> DDB
+  F --> DDB
+  JS -. stable docs only .-> S3
+  JS -. manifest only if ingested .-> DDB
+                </pre>
+              </div>
+              <div class="detail-cell">
+                <h3>Functional Requirements</h3>
+                <ul class="muted">
+                  <li>Pull only employee-readable repositories, spaces, and prefixes.</li>
+                  <li>Track owner, source URL, modified date, delete status, and access status.</li>
+                  <li>Detect deletes and renames without accidentally tombstoning valid documents.</li>
+                </ul>
+              </div>
+              <div class="detail-cell">
+                <h3>AWS Services</h3>
+                <div class="tag-list">
+                  <span>EventBridge</span>
+                  <span>Lambda</span>
+                  <span>Fargate optional</span>
+                  <span>Secrets Manager</span>
+                  <span>S3</span>
+                  <span>DynamoDB</span>
+                  <span>CloudWatch</span>
+                </div>
+              </div>
+              <div class="detail-cell">
+                <h3>Technologies</h3>
+                <ul class="muted">
+                  <li>Python exporters for GitLab and custom Confluence-to-S3 API work.</li>
+                  <li>TypeScript CDK for infrastructure.</li>
+                  <li>Source-specific adapters behind ingestion interfaces.</li>
+                </ul>
+              </div>
+              <div class="detail-cell wide">
+                <h3>Data Flow And Process</h3>
+                <ol class="muted flow-steps">
+                  <li>Start the sync from EventBridge on a schedule, or from a future webhook for a targeted source refresh.</li>
+                  <li>Read the approved GitLab repository or custom Confluence-to-S3 export scope with credentials from Secrets Manager.</li>
+                  <li>Check eligibility before export: if the source is not approved for employee-wide retrieval, fail closed and do not index it.</li>
+                  <li>Write raw pages, repository files, attachments, source metadata, and export manifests to S3.</li>
+                  <li>Update DynamoDB with modified dates, checksums, owner, source URL, access status, and tombstone candidates.</li>
+                  <li>Mark deletes only after a controlled comparison with the previous manifest, so a temporary source failure does not remove valid evidence.</li>
+                </ol>
+              </div>
+              <div class="detail-cell">
+                <h3>Output Contract</h3>
+                <p class="muted">S3 raw evidence plus a manifest that says what changed, what was deleted, who owns it, and whether it is eligible for org-wide retrieval.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="plane-detail">
+            <header>
+              <div>
+                <p class="kicker">Plane 2</p>
+                <h3>Document Processing And Indexing Plane</h3>
+                <p class="muted">This plane turns raw files into evidence that Bedrock can retrieve. It is where text cleanup, multimodal extraction, metadata sidecars, embeddings, exact identifiers, and Knowledge Base sync are owned.</p>
+              </div>
+              <span class="plane-number">2</span>
+            </header>
+            <div class="detail-grid">
+              <div class="detail-cell wide">
+                <h3>Plane Architecture</h3>
+                <p class="muted">This is also owned by <code>IngestionStack</code>. Step Functions orchestrates processing from raw S3 evidence into normalized S3 evidence. Bedrock Data Automation extracts useful text and structure where images, tables, diagrams, audio, or video matter; technical diagram quality still needs measurement. DynamoDB stores exact identifiers and freshness state. Bedrock Knowledge Bases and the S3 Vectors challenger are both synced from the same normalized evidence and metadata sidecars.</p>
+              </div>
+              <div class="detail-cell full diagram-cell">
+                <h3>Plane Diagram</h3>
+                <pre class="mermaid plane-mermaid">
+flowchart LR
+  RAW[(S3 raw evidence)]
+  SF[Step Functions processing workflow]
+  TYPE{File type}
+  TXT[Text cleanup]
+  BDA[Bedrock Data Automation]
+  NORM[(S3 normalized evidence)]
+  META[Metadata sidecars]
+  EXACT[(DynamoDB exact index)]
+  KB[Managed Knowledge Base]
+  S3V[S3 Vectors challenger]
+  RAW --> SF --> TYPE
+  TYPE -->|Markdown HTML code| TXT
+  TYPE -->|PDF image table audio video| BDA
+  TXT --> NORM
+  BDA --> NORM
+  NORM --> META
+  META --> EXACT
+  META --> KB
+  META --> S3V
+                </pre>
+              </div>
+              <div class="detail-cell">
+                <h3>Functional Requirements</h3>
+                <ul class="muted">
+                  <li>Normalize Markdown, HTML, PDFs, images, tables, diagrams, audio, and video when relevant.</li>
+                  <li>Create citation-ready chunks with source metadata.</li>
+                  <li>Emit exact identifiers for Jira keys, services, routes, flags, and error codes.</li>
+                </ul>
+              </div>
+              <div class="detail-cell">
+                <h3>AWS Services</h3>
+                <div class="tag-list">
+                  <span>S3</span>
+                  <span>Bedrock Data Automation</span>
+                  <span>Bedrock Knowledge Bases</span>
+                  <span>S3 Vectors</span>
+                  <span>DynamoDB</span>
+                  <span>Step Functions</span>
+                  <span>SNS / DLQ</span>
+                </div>
+              </div>
+              <div class="detail-cell">
+                <h3>Technologies</h3>
+                <ul class="muted">
+                  <li>Python for parsing and source-specific content cleanup.</li>
+                  <li>Lambda for normal jobs; Fargate for heavy or long-running extraction.</li>
+                  <li>TypeScript CDK for buckets, jobs, tables, and Knowledge Bases.</li>
+                </ul>
+              </div>
+              <div class="detail-cell wide">
+                <h3>Data Flow And Process</h3>
+                <ol class="muted flow-steps">
+                  <li>Step Functions reads raw S3 objects from the source sync output and records processing status for each object.</li>
+                  <li>Classify the file type and choose the processing path: direct text cleanup for Markdown, HTML, and code; Bedrock Data Automation for multimodal files.</li>
+                  <li>Extract usable text from diagrams, screenshots, tables, PDFs, audio, and video when that content is needed for answers.</li>
+                  <li>Chunk the normalized content into citation-ready units and attach source URL, owner, modified date, source type, title, and deprecation status.</li>
+                  <li>Write normalized S3 objects and matching <code>.metadata.json</code> sidecars.</li>
+                  <li>Write exact identifiers, aliases, route names, service names, error codes, freshness fields, and tombstones to DynamoDB.</li>
+                  <li>Start Knowledge Base ingestion jobs and the S3 Vectors challenger sync from the same normalized evidence so both retrieval paths can be compared fairly.</li>
+                </ol>
+              </div>
+              <div class="detail-cell">
+                <h3>Output Contract</h3>
+                <p class="muted">KB-ready S3 objects, metadata sidecars, exact-lookup rows, tombstones, sync status, and exported Knowledge Base IDs for retrieval.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="plane-detail">
+            <header>
+              <div>
+                <p class="kicker">Plane 3</p>
+                <h3>Retrieval Strategy Plane</h3>
+                <p class="muted">This plane decides which evidence should answer a user query. It owns query classification, exact-match priority, retrieval path choice, freshness, deprecation, reranking, grounding, citations, and refusal.</p>
+              </div>
+              <span class="plane-number">3</span>
+            </header>
+            <div class="detail-grid">
+              <div class="detail-cell wide">
+                <h3>Plane Architecture</h3>
+                <p class="muted">This is a <code>RetrievalStack</code> architecture. Query Lambda calls a TypeScript retrieval strategy module, not Bedrock directly. The module checks DynamoDB exact matches, calls a Managed Knowledge Base adapter or S3 Vectors challenger adapter, reranks evidence, applies freshness and deprecation rules, and sends the result through <code>AnswerPolicy</code> and Bedrock Guardrails before returning citations or a refusal.</p>
+              </div>
+              <div class="detail-cell full diagram-cell">
+                <h3>Plane Diagram</h3>
+                <pre class="mermaid plane-mermaid">
+flowchart LR
+  Q[User query]
+  C[Query classifier]
+  EX[(DynamoDB exact lookup)]
+  MKB[Managed KB adapter]
+  S3V[S3 Vectors adapter]
+  JIRA[Jira live adapter]
+  R[Rerank and prioritize]
+  AP[AnswerPolicy]
+  G[Bedrock Guardrails]
+  OUT[Answer or refusal with citations]
+  Q --> C
+  C --> EX
+  C --> MKB
+  C --> S3V
+  C -.-> JIRA
+  EX --> R
+  MKB --> R
+  S3V --> R
+  JIRA --> R
+  R --> AP --> G --> OUT
+                </pre>
+              </div>
+              <div class="detail-cell">
+                <h3>Functional Requirements</h3>
+                <ul class="muted">
+                  <li>Prefer exact identifier hits when confidence is high.</li>
+                  <li>Prefer newer and non-deprecated evidence when sources conflict.</li>
+                  <li>Return citations tied to source metadata and refuse unsupported answers.</li>
+                </ul>
+              </div>
+              <div class="detail-cell">
+                <h3>AWS Services</h3>
+                <div class="tag-list">
+                  <span>Bedrock Retrieve</span>
+                  <span>AgenticRetrieveStream</span>
+                  <span>RetrieveAndGenerate</span>
+                  <span>Bedrock Guardrails</span>
+                  <span>DynamoDB</span>
+                  <span>CloudWatch</span>
+                  <span>Verified Permissions later</span>
+                </div>
+              </div>
+              <div class="detail-cell">
+                <h3>Technologies</h3>
+                <ul class="muted">
+                  <li>TypeScript retrieval strategy module.</li>
+                  <li>Production adapters for Managed Knowledge Base and S3 Vectors challenger.</li>
+                  <li>No LangChain in the hot path unless a future multi-tool loop proves it is needed.</li>
+                </ul>
+              </div>
+              <div class="detail-cell wide">
+                <h3>Data Flow And Process</h3>
+                <ol class="muted flow-steps">
+                  <li>Classify the query as exact, simple semantic, multi-hop, Jira-live, or mixed.</li>
+                  <li>Check DynamoDB first for deterministic identifiers such as Jira keys, service names, route names, flags, and error codes.</li>
+                  <li>For changing Jira tickets, call Jira live instead of trusting stale indexed chunks.</li>
+                  <li>Retrieve semantic or hybrid candidates from the Managed Knowledge Base path or the S3 Vectors challenger.</li>
+                  <li>Apply metadata filters for employee-readable sources, tombstones, source type, and deprecation status.</li>
+                  <li>Rerank and prioritize by exactness, source freshness, non-deprecated status, citation strength, and source authority.</li>
+                  <li>Pass the final evidence set through <code>AnswerPolicy</code> and Bedrock Guardrails, then return an answer only when the evidence supports it.</li>
+                </ol>
+              </div>
+              <div class="detail-cell">
+                <h3>Output Contract</h3>
+                <p class="muted">Ranked evidence, chosen retrieval path, citations, refusal status, trace data, and cost/latency metrics for evaluation.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="plane-detail">
+            <header>
+              <div>
+                <p class="kicker">Plane 4</p>
+                <h3>Serving And Interaction Plane</h3>
+                <p class="muted">This plane exposes the system to users through the controlled <code>/query</code> API first. Add a frontend later, after the API response shape is stable.</p>
+              </div>
+              <span class="plane-number">4</span>
+            </header>
+            <div class="detail-grid">
+              <div class="detail-cell wide">
+                <h3>Plane Architecture</h3>
+                <p class="muted">This is the user-facing part of <code>RetrievalStack</code>. API Gateway REST is the controlled entry point for <code>/query</code>. Query Lambda validates input, checks the DynamoDB cost guard and kill switch, records audit data, calls the retrieval strategy, and returns answer text, citations, refusal status, and trace IDs. A frontend can be added later on S3 + CloudFront for a static app or App Runner if it becomes server-backed.</p>
+              </div>
+              <div class="detail-cell full diagram-cell">
+                <h3>Plane Diagram</h3>
+                <pre class="mermaid plane-mermaid">
+flowchart LR
+  UI[Frontend]
+  API[API Gateway REST]
+  L[Query Lambda]
+  CG[(DynamoDB cost guard)]
+  AUD[CloudWatch audit logs]
+  RS[Retrieval strategy]
+  RESP[Answer citations trace]
+  UI --> API --> L
+  L --> CG
+  L --> AUD
+  L --> RS
+  RS --> RESP
+  RESP --> L --> API --> UI
+                </pre>
+              </div>
+              <div class="detail-cell">
+                <h3>Functional Requirements</h3>
+                <ul class="muted">
+                  <li>Expose the controlled <code>/query</code> API first; add the frontend after the response shape is stable.</li>
+                  <li>Keep the browser away from direct Bedrock access.</li>
+                  <li>Audit every request and enforce the org-wide cost cap.</li>
+                </ul>
+              </div>
+              <div class="detail-cell">
+                <h3>AWS Services</h3>
+                <div class="tag-list">
+                  <span>API Gateway REST</span>
+                  <span>Lambda</span>
+                  <span>DynamoDB</span>
+                  <span>CloudWatch Logs</span>
+                  <span>S3 + CloudFront optional</span>
+                  <span>App Runner optional</span>
+                  <span>Cognito later</span>
+                </div>
+              </div>
+              <div class="detail-cell">
+                <h3>Technologies</h3>
+                <ul class="muted">
+                  <li>TypeScript for API handlers and orchestration.</li>
+                  <li>Later static frontend on S3 + CloudFront, or App Runner if the UI becomes server-backed.</li>
+                  <li>CDK for deployment, IAM, throttling, and stage config.</li>
+                </ul>
+              </div>
+              <div class="detail-cell wide">
+                <h3>Data Flow And Process</h3>
+                <ol class="muted flow-steps">
+                  <li>The API client sends the query, user context, and idempotency key to API Gateway REST. Later, the frontend uses the same API contract.</li>
+                  <li>API Gateway applies the MVP resource-policy IP allowlist, throttling, and request-size controls.</li>
+                  <li>Query Lambda validates the request, rejects unsafe inputs, checks the DynamoDB cost guard, and honors the kill switch.</li>
+                  <li>Query Lambda calls the retrieval strategy module and receives ranked evidence, citations, answerability status, and trace data.</li>
+                  <li>The API returns either a grounded answer with citations or a clear refusal when the evidence is not strong enough.</li>
+                  <li>CloudWatch records audit logs, latency, retrieval path, token use, refusals, and errors for evaluation.</li>
+                </ol>
+              </div>
+              <div class="detail-cell">
+                <h3>Output Contract</h3>
+                <p class="muted">A cited answer or graceful refusal, plus audit records, cost records, and user-visible source links.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="requirements-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Requirements</p>
+            <h2 id="requirements-title">What The Architecture Must Prove</h2>
+          </div>
+        </div>
+        <div class="grid two">
+          <article class="panel good">
+            <h3>Functional Requirements</h3>
+            <ul class="muted">
+              <li>Ingest GitLab repositories and Confluence spaces with source-owner approval.</li>
+              <li>Handle text and multimodal content, especially diagrams, images, tables, PDFs, audio, and video where they matter.</li>
+              <li>Keep changing Jira tickets live; ingest only stable curated Jira snapshots.</li>
+              <li>Prioritize exact identifiers, newer sources, non-deprecated sources, and stronger citations.</li>
+              <li>Expose the controlled query API first; add a frontend later.</li>
+            </ul>
+          </article>
+          <article class="panel warn">
+            <h3>Non-Functional Requirements</h3>
+            <ul class="muted">
+              <li>Use AWS CDK as the infrastructure source of truth.</li>
+              <li>Keep ingestion and retrieval deployable as separate stacks.</li>
+              <li>Preserve audit trails for sync jobs, retrieval choices, citations, refusals, and costs.</li>
+              <li>Fail closed for source eligibility and document access decisions.</li>
+              <li>Measure quality and cost on real questions before binding to a retrieval backend.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Next: <a href="current.html">Review The Current State</a>.</p>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+      mermaid.initialize({ startOnLoad: true, securityLevel: "loose", theme: "base" });
+    </script>
+  </body>
+</html>

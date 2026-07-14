@@ -2,10 +2,9 @@
 // cap + kill-switch (ADR-0005/0007) as ONE atomic DynamoDB transaction — no per-team logic, no
 // per-call cost reserve/reconcile (the cap is a flat count because MANAGED pricing is flat).
 //
-// GATE NOTE: built ahead of the bake-off gate on user instruction; de-risked via the verified
-// shipped SDK (@aws-sdk/lib-dynamodb 3.1073.0 TransactWrite), mock-tested, zero live calls
-// (ADR-0013). The real cap NUMBER is set by the bake-off; the table is provisioned by the CDK
-// construct (ticket #6). Live integration is pending console access.
+// Current proof: the cost table is provisioned by the single RagStack, and the cap + kill-switch
+// path is live-verified. The final daily cap number should still be reconciled after measured
+// usage and billing.
 //
 // The transaction has three items, so authorize+record is atomic and race-free:
 //   1. ConditionCheck the kill-switch item is not engaged   -> fail => blocked (kill-switch)

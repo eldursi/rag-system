@@ -1,13 +1,9 @@
 // BedrockRetrieval: the production RetrievalPort adapter over the Managed Knowledge Base.
 //
-// GATE NOTE (read this): production AWS adapters are normally blocked until the bake-off (#2)
-// is green (ADR-0011/0013, adapters/README). This adapter is built ahead of that gate on
-// explicit user instruction, de-risked as follows: it is written against the *verified* SDK
-// shapes (@aws-sdk/client-bedrock-agent-runtime 3.1073.0 — the same shapes Step 0 §5b proved
-// and bakeoff.py uses), it defaults to foundationModelType=MANAGED with an optional CUSTOM
-// modelArn so it survives EITHER bake-off outcome (invariant #7), and it is exercised only
-// with an injected mock client — ZERO live AWS calls (ADR-0013). The one DoD item that still
-// needs the console — a live integration test against a real account — remains pending.
+// Current proof: this adapter is live-verified through the single RagStack for `Retrieve` and
+// `AgenticRetrieveStream` on the Managed Knowledge Base path. It is written against the verified
+// SDK shapes (@aws-sdk/client-bedrock-agent-runtime 3.1073.0), defaults to foundationModelType
+// MANAGED, and accepts an optional CUSTOM modelArn for the measured comparison.
 //
 // Invariants honoured: #1 (eu-west-1 client, see client.ts), #2 (AWS types confined to this
 // adapter), #4 (no throwing across the boundary — every failure becomes a RetrievalError in a
@@ -15,8 +11,8 @@
 // (MANAGED unless a modelArn is pinned). The port is mode-parametrised, so a single adapter
 // covers both API paths: `Retrieve` (mode='simple', the bedrock-kb path) and
 // `AgenticRetrieveStream` (mode='agentic', the bedrock-agentic path). RetrievalPort therefore
-// has ONE production adapter — it is NOT yet a proven real seam (a 2nd managed backend would be
-// the second adapter; the fitness todo stays, ADR-0012).
+// has ONE production adapter — it is NOT yet a proven real seam. The S3 Vectors challenger is the
+// planned second production adapter; the fitness todo stays until it exists (ADR-0012/0015).
 import {
   RetrieveCommand,
   AgenticRetrieveStreamCommand,

@@ -32,7 +32,7 @@ class TestRunSync(unittest.TestCase):
 
     def test_second_identical_run_writes_nothing_but_still_triggers_ingest(self):
         # I1 governs our WRITES; the KB sync is unconditional (Codex H3) so a failed async job
-        # self-heals. So: no .md / sidecar / manifest rewrite, but StartIngest is still called.
+        # self-heals. So: no .md / sidecar / manifest rewrite, but StartIngestionJob is still called.
         store = FakeStore()
         sync([doc("a.md", body="hello")], store=store)
         store.put_calls.clear()
@@ -50,8 +50,8 @@ class TestRunSync(unittest.TestCase):
         self.assertEqual(result.written, 1)
         self.assertTrue(result.ingest_triggered)
 
-    def test_failed_start_ingest_self_heals_on_next_run(self):
-        # Codex H3: a StartIngest failure must not permanently stall the KB. Because the trigger is
+    def test_failed_start_ingestion_job_self_heals_on_next_run(self):
+        # Codex H3: a StartIngestionJob failure must not permanently stall the KB. Because the trigger is
         # unconditional, the next run re-triggers even with no content change.
         class BoomKb:
             def __init__(self):
@@ -59,7 +59,7 @@ class TestRunSync(unittest.TestCase):
 
             def start_ingest(self):
                 self.calls += 1
-                raise RuntimeError("StartIngest boom")
+                raise RuntimeError("StartIngestionJob boom")
 
         store, boom = FakeStore(), BoomKb()
         with self.assertRaises(RuntimeError):

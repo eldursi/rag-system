@@ -1,8 +1,10 @@
-# The agentic-loop foundation model is chosen by a smoke-test bake-off, not picked up front
+# The agentic-loop foundation model is chosen by measured comparison, not picked up front
+
+> **2026-07-12 amendment:** this ADR now sits inside ADR-0015. The primary comparison is no longer just “which foundation model?” It is the **Managed Knowledge Base path** versus the **S3 Vectors challenger**, using the same corpus, metadata, answer policy, citations, and real queries. The FM choice remains an important dimension inside that measured comparison.
 
 The foundation model that drives the agentic retrieval loop (`AgenticRetrieveStream`; SDK/API shape verified, live behavior pending) is the dominant cost lever at our scale (see ADR-0003/0006 and the build-plan cost target: ~11,000 queries/month, £600 budget ⇒ ~$0.069/query ceiling). It is also a dominant *accuracy* lever, because the loop's quality depends on the model's reasoning. These collide: the cheap (Haiku-class) model is the only tier that fits the budget for agentic-by-default, but only a capable (Sonnet-class) model may clear the high-accuracy launch bar.
 
-**Decision:** do not pre-commit the model. The week-one smoke test (ADR-0002) runs the same ~20 representative questions through the agentic loop on **both** a cheap and a capable FM, recording **accuracy and cost** for each. Then select by rule: **pick the cheapest model that clears the accuracy bar.**
+**Decision:** do not pre-commit the model. The measured comparison (ADR-0002/0015) runs the same representative questions through the relevant retrieval candidates and model modes, recording **accuracy and cost** for each. Then select by rule: **pick the cheapest model/path that clears the accuracy bar.**
 
 **Consequences:**
 - *Cheap model clears the bar* → use it; ship the 2-lane router (agentic-by-default + exact lookup); budget holds. (Best case.)

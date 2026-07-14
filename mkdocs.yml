@@ -1,0 +1,80 @@
+site_name: RAG System Docs
+site_description: Architecture, build plan, ADRs, and visual review for the RAG system.
+docs_dir: docs
+use_directory_urls: false
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_javascript:
+  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
+
+nav:
+  - Home: index.md
+  - Documentation Index: 00_README.md
+  - Architecture:
+      - Core Architecture: 01_architecture.md
+      - Diagrams And Data Flows: 02_architecture_diagrams.md
+      - Visual Architecture Review: architecture-review-2026-07-12/index.html
+  - Build:
+      - Build Plan: 03_build_plan.md
+      - Implementation Tickets: 08_tickets.md
+      - Implementation Action Plan: 09_implementation_action_plan.md
+      - Next-Phase Vertical Slices: 10_next_phase_vertical_slices.md
+      - S3 Vectors Build Design: 11_s3_vectors_build_design.md
+  - Domain:
+      - Glossary: CONTEXT.md
+      - Domain Model: 04_domain_model.md
+      - Agents Rules: 05_agents_md.md
+      - Prompting Playbook: 06_prompting_playbook.md
+  - Operations:
+      - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
+      - Handoff: HANDOFF.md
+      - Claude Critical Review Prompt: CLAUDE_CRITICAL_REVIEW_PROMPT.md
+  - ADRs:
+      - ADR 0001: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
+      - ADR 0002: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
+      - ADR 0003: adr/0003-flat-agentic-pricing-claim-retracted.md
+      - ADR 0004: adr/0004-agentic-foundation-model-chosen-by-smoke-test-bakeoff.md
+      - ADR 0005: adr/0005-org-wide-cost-cap-only-no-per-team-breakdown.md
+      - ADR 0006: adr/0006-agentic-pricing-clarified-managed-flat-custom-token-metered.md
+      - ADR 0007: adr/0007-cost-control-mechanism-query-count-cap.md
+      - ADR 0008: adr/0008-grounding-graceful-refusal-provisional-threshold.md
+      - ADR 0009: adr/0009-no-sso-ip-allowlist-for-query.md
+      - ADR 0010: adr/0010-index-only-employee-readable-corpus.md
+      - ADR 0011: adr/0011-aws-claims-require-implementation-verification.md
+      - ADR 0012: adr/0012-split-adapter-rule-boundary-vs-real-seam.md
+      - ADR 0013: adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
+      - ADR 0014: adr/0014-library-strategy-handroll-only-the-tiny-result-core.md
+      - ADR 0015: adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
+      - ADR 0016: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
+      - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn

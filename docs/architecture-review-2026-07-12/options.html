@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="styles.css">
+    <title>RAG Architecture Review - Architecture Options</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="index.html">
+          <strong>RAG Architecture Review</strong>
+          <span>2026-07-12 rethink</span>
+        </a>
+        <nav class="top-nav" aria-label="Report pages">
+          <a href="../index.html">Docs Home</a>
+          <a href="planes.html">Four Planes</a>
+          <a href="current.html">Current State</a>
+          <a href="options.html" aria-current="page">Architecture Options</a>
+          <a href="target.html">Target State</a>
+          <a href="technology.html">Technology Review</a>
+          <a href="sources.html">Sources</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero" aria-labelledby="options-title">
+        <div class="hero-text">
+          <p class="eyebrow">Alternatives</p>
+          <h1 class="page-title" id="options-title">Architecture Options</h1>
+          <p class="lead">The best choice is not "managed or custom" in the abstract. The real choice is how much control you need over source processing, retrieval rules, access control, and cost measurement.</p>
+        </div>
+        <aside class="panel info">
+          <h2 class="aside-title">Recommended Path</h2>
+          <p class="muted">Default to Proposal 2: S3-first multimodal ingestion with the Managed Knowledge Base path as baseline. Add Proposal 3, the S3 Vectors challenger, for measured comparison.</p>
+        </aside>
+      </section>
+
+      <section class="state-callout" aria-labelledby="options-status-title">
+        <div class="state-line" aria-hidden="true"></div>
+        <article class="state-card">
+          <h2 id="options-status-title">This Page Compares Proposed Choices</h2>
+          <p>The proposals below are target options, not all current implementation. Proposal 2 is the recommended target. Proposal 3 is a measured challenger, not a default.</p>
+        </article>
+        <article class="state-card">
+          <h3>Current Baseline</h3>
+          <p>Proposal 1 starts from the deployed Managed Knowledge Base proof. It is the baseline for comparison because it already works end to end.</p>
+        </article>
+        <article class="state-card">
+          <h3>Historic Or Rejected</h3>
+          <p>Fully custom retrieval and OpenSearch-based options are not the proposed architecture. Treat older references to those paths as historic unless new evidence changes the cost or ownership decision.</p>
+        </article>
+      </section>
+
+      <section class="section" aria-labelledby="candidates-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Candidate shapes</p>
+            <h2 id="candidates-title">Three Proposed Architectures</h2>
+          </div>
+        </div>
+        <div class="grid three">
+          <article class="panel">
+            <h3>Proposal 1: Managed Knowledge Base Hardening</h3>
+            <p class="muted">Keep the current Managed Knowledge Base as the main retrieval backend. Harden metadata, evaluation, exact lookup, and answer policy. This is the least disruptive path.</p>
+          </article>
+          <article class="panel good">
+            <h3>Proposal 2: S3-First Multimodal Managed Knowledge Base</h3>
+            <p class="muted">Export GitLab and custom Confluence-to-S3 content for diagram-heavy or multimodal spaces into S3, process with Bedrock Data Automation where useful, then feed Bedrock Knowledge Bases from the same evidence spine. This is the recommended target.</p>
+          </article>
+          <article class="panel">
+            <h3>Proposal 3: Classic Knowledge Base With S3 Vectors Challenger</h3>
+            <p class="muted">Build a second Bedrock Knowledge Base backed by S3 Vectors and compare it against the Managed Knowledge Base path using the same corpus and answer policy.</p>
+          </article>
+          <article class="panel warn">
+            <h3>Proof-Only: Native Confluence Connector</h3>
+            <p class="muted">Test this only for text-heavy spaces. Current AWS docs mark Confluence preview, non-multimodal, and OpenSearch Serverless-only, so it conflicts with the default cost constraint.</p>
+          </article>
+          <article class="panel risk">
+            <h3>Rejected For MVP: Fully Custom Retrieval Platform</h3>
+            <p class="muted">Own parsing, chunking, embeddings, vector storage, reranking, generation, citation assembly, access filtering, and evaluation. This is powerful, but it is too much ownership for the stated MVP.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="matrix-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Comparison</p>
+            <h2 id="matrix-title">Options Matrix</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Option</th>
+                <th>Best Fit</th>
+                <th>Main Risk</th>
+                <th>Clean Architecture Fit</th>
+                <th>Recommendation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Proposal 1: Managed Knowledge Base Hardening</strong></td>
+                <td>Fastest path from current deployed proof to usable internal RAG.</td>
+                <td>Less control over parsing, chunking, ranking internals, and connector multimodal behavior.</td>
+                <td>Good if wrapped behind `RetrievalPort` and kept out of core modules.</td>
+                <td>Keep as the baseline.</td>
+              </tr>
+              <tr>
+                <td><strong>Proposal 2: S3-First Multimodal Managed Knowledge Base</strong></td>
+                <td>GitLab plus Confluence with diagrams, images, tables, and replayable evidence.</td>
+                <td>More ingestion work and more metadata discipline.</td>
+                <td>Strong. Source processing and retrieval stay separate.</td>
+                <td><strong>Recommended target.</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Proposal 3: S3 Vectors Challenger</strong></td>
+                <td>Measuring whether cheaper, CDK-native vector storage is good enough.</td>
+                <td>Vector similarity retrieval can underperform on exact identifiers and rare terms unless metadata filters and exact lookup compensate.</td>
+                <td>Strong if it is a second production adapter behind the same retrieval interface.</td>
+                <td>Build for a measured side-by-side test.</td>
+              </tr>
+              <tr>
+                <td><strong>Fully Custom Retrieval Platform</strong></td>
+                <td>Teams with search platform ownership and specialized ranking needs.</td>
+                <td>Large maintenance burden and slower path to value.</td>
+                <td>Can be clean, but expensive to keep clean.</td>
+                <td>Reject for MVP.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="fact-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Fact-check</p>
+            <h2 id="fact-title">What AWS Documentation Supports</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Architecture</th>
+                <th>Documented Support</th>
+                <th>Still Prove</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Proposal 1: Managed Knowledge Base Hardening</strong></td>
+                <td>Managed Knowledge Bases, standard retrieval, managed reranking, managed parsing, and agentic retrieval pricing are documented by AWS.</td>
+                <td>Quality on the real corpus, citation behavior, cost under real query volume, and target-account runtime behavior.</td>
+              </tr>
+              <tr>
+                <td><strong>Proposal 2: S3-First Multimodal Managed Knowledge Base</strong></td>
+                <td>AWS documents S3 and custom data sources as the supported path for multimodal files. Bedrock Data Automation is documented for extracting useful structure from multimodal content.</td>
+                <td>Extraction quality for technical diagrams, metadata quality, delete behavior, and Step Functions sync reliability.</td>
+              </tr>
+              <tr>
+                <td><strong>Proposal 3: S3 Vectors Challenger</strong></td>
+                <td>AWS documents S3 Vectors similarity queries, metadata filtering, and Bedrock Knowledge Bases integration. CloudFormation documents <code>S3_VECTORS</code> storage configuration.</td>
+                <td>Target-region availability, CDK library support, pricing, delete behavior, and whether semantic-only retrieval handles exact identifiers well enough.</td>
+              </tr>
+              <tr>
+                <td><strong>Proof-Only: Native Confluence Connector</strong></td>
+                <td>AWS documents the Confluence connector, but marks it preview, says it does not support multimodal data, and currently ties it to OpenSearch Serverless.</td>
+                <td>Do not make this the default while OpenSearch is excluded for cost. Test only as a text-heavy proof spike.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="challenge-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Challenge to status quo</p>
+            <h2 id="challenge-title">The Deepening Opportunity</h2>
+          </div>
+        </div>
+        <div class="callout">
+          <p><strong>Do not treat the Knowledge Base as the architecture.</strong> The Knowledge Base is one implementation detail inside the document processing and retrieval planes. The durable architecture is the evidence spine, metadata contract, retrieval strategy, evaluation harness, and CDK stack ownership.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Next: <a href="target.html">Review The Target State</a>.</p>
+    </footer>
+  </body>
+</html>

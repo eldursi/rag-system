@@ -3,7 +3,8 @@
 // API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
 // NOT HTTP API + WAF).
 //
-// GATE NOTE: built ahead of the bake-off gate; nothing deployed; cdk synth is the checkpoint.
+// Current proof: this construct is deployed in the single RagStack. ADR-0016 later moves /query
+// ownership into RetrievalStack; that split is not implemented here yet.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';

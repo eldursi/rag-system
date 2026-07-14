@@ -1,8 +1,8 @@
-"""boto3-backed implementations of the ports. Imported only by handler.py / live runs — NOT by
-tests (which use fakes), so test collection needs no boto3 and makes zero AWS calls (ADR-0013).
+"""boto3-backed implementations of the ports.
 
-GATE NOTE (ADR-0011): the S3/DynamoDB shapes are standard and stable; the KB ``start_ingest``
-operation name/shape for the *managed* KB is [VERIFY] — proven at the console gate before live use.
+Imported only by handler.py / live runs, not by tests (which use fakes), so test collection needs
+no boto3 and makes zero AWS calls. The managed KB sync operation is live-confirmed as
+StartIngestionJob; real GitLab projects and target-account IAM remain pre-launch configuration.
 """
 from __future__ import annotations
 
@@ -75,8 +75,8 @@ class BedrockKbSync:
 
     def start_ingest(self) -> None:
         # [VERIFY] operation name/shape for the managed KB at the gate (ADR-0011). The standard
-        # Bedrock Agent operation is StartIngestionJob(knowledgeBaseId, dataSourceId); docs/01 §9
-        # records the launch-week name StartIngest. Wired against the standard name; confirm live.
+        # Bedrock Agent operation is StartIngestionJob(knowledgeBaseId, dataSourceId).
+        # Wired against the standard name; confirm live in the target account.
         #
         # The trigger is UNCONDITIONAL nightly (sync.py / Codex H3). If a previous job is still
         # running, the API raises ConflictException — that is benign here (a sync is already in

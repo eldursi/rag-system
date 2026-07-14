@@ -2,7 +2,7 @@
 
 Mirrors the hexagonal discipline of the TS side (ports/adapters, ADR-0012): the orchestrator
 depends only on these Protocols; real implementations (boto3 S3/DynamoDB, python-gitlab,
-Bedrock StartIngest) live in aws_adapters.py / gitlab_client.py and are wired in handler.py.
+Bedrock StartIngestionJob) live in aws_adapters.py / gitlab_client.py and are wired in handler.py.
 Tests pass in-memory fakes (tests/fakes.py) so the I1 logic runs with zero AWS calls (ADR-0013).
 """
 from __future__ import annotations
@@ -52,6 +52,6 @@ class KbSync(Protocol):
         """Trigger the managed KB's incremental sync of the S3 data source after writes/deletes.
 
         [VERIFY] (ADR-0011) the exact operation name/shape for the *managed* KB at the gate —
-        the standard Bedrock Agent API is StartIngestionJob; docs/01 §9 records the launch-week
-        name as StartIngest. The adapter, not the orchestrator, owns that detail."""
+        the standard Bedrock Agent API is StartIngestionJob. The adapter, not the orchestrator,
+        owns that detail."""
         ...

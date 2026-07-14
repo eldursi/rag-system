@@ -1,4 +1,4 @@
-# Handoff — RAG System (design phase + pre-gate implementation)
+# Handoff — RAG System (deployed proof + target architecture plan)
 
 > Snapshot 2026-06-23 — **deployed & live-verified** in eu-west-1. Reflects the design after
 > adversarial review (Codex), the full implementation, and a live `cdk deploy` that proved the
@@ -16,9 +16,33 @@ unknowns are resolved with live evidence: `CreateKnowledgeBase`(MANAGED) shape; 
 `connectorParameters` shape (corrected after the first deploy's "Connector type is required" error to
 `type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`);
 and the ingestion op is `StartIngestionJob`. The whole app + infra is also mock/unit/synth-validated
-(158 TS tests, 47 Python, `cdk synth` clean). **Still pre-LAUNCH:** Bedrock model access is an account
+(159 TS tests + 2 todo, 47 Python, `cdk synth` clean). **Still pre-LAUNCH:** Bedrock model access is an account
 toggle, `/query` needs real office/VPN CIDRs, real GitLab ingestion needs the token + projects, and
-the FM bake-off (accuracy/cost) hasn't run. Repo: `rag-system/`. Deploy runbook: `DEPLOY.md`.
+the measured FM accuracy/cost comparison hasn't run. Repo: `rag-system/`. Deploy runbook: `DEPLOY.md`.
+
+**Rethink (2026-07-12 — ADR-0015/0016, decided, not yet implemented):** the launch comparison is
+the live **Managed Knowledge Base path** measured against a **classic `VECTOR` KB + S3 Vectors
+challenger** (native `CfnKnowledgeBase`/`S3VectorsConfiguration`, Titan V2, `RetrieveAndGenerate`
++ eu. Haiku-class, same `AnswerPolicy` gate) on the same corpus and real queries. The losing retrieval
+path's constructs are deleted. `RagStack` splits into **IngestionStack** (corpus
+bucket, export, exact-lookup table, both retrieval candidates, Step Functions sync polling both `StartIngestionJob`s)
+and **RetrievalStack** (`/query` REST + allowlist, cost guard, Guardrail, audit), one-way dependency.
+Serving stays framework-free (Strands pre-sanctioned for future loops only; amended ADR-0014); Gate-2's
+instrument becomes an LLM-judge over real queries with a ~30-question manual side-by-side smoke pass
+first (amended ADR-0002; judge query-source + calibration still open). Everything below this line
+describes the deployed single-stack system until the split lands.
+
+**Fact-check (2026-07-13, against current AWS docs — recorded as ADR-0015/0016 amendments):** S3
+Vectors is **GA in eu-west-1** and the native CFN/CDK shapes exist (`S3_VECTORS` storage type;
+`AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0, installed) — the challenger is buildable natively.
+Constraints now on record: KB-on-S3-Vectors is **semantic-only** with a **1 KB / 35-key**
+custom-metadata cap; **no Bedrock reranker is available in eu-west-1** (Managed KB keeps its built-in
+reranker — accepted challenger handicap); the `eu.` Haiku profile routes across EU regions (residency
+decision pending); the sync state machine is **Standard** Step Functions (Express's 5-minute cap can't
+cover ingestion-job polling); standalone BDA is GA in eu-west-1 but the KB's BDA parser option is
+us-west-2 preview only. New nuance for #12: the Managed KB now documents **7 native connectors
+including Confluence with a built-in multimodal parser** — verify it before building a custom
+Confluence exporter. Pre-implementation checks live in `docs/09` Phase 0.
 
 ## Actual implementation
 - `src/core`: dependency-free `Result`, typed error unions, domain entities, and `assertNever`.
@@ -39,12 +63,12 @@ the FM bake-off (accuracy/cost) hasn't run. Repo: `rag-system/`. Deploy runbook:
 - `infra/constructs/ingestion-construct.ts`: the nightly GitLab export Lambda (the Python `ingestion/` package, **stdlib-only so it ships with no Docker/bundling**) + EventBridge schedule + SQS DLQ + least-privilege IAM (S3 rw, exact-table write, `bedrock:StartIngestionJob`, secret read). Writes to the corpus bucket; triggers the KB sync.
 - `infra/constructs/cost-control-construct.ts` + `infra/lambdas/circuit-breaker/index.ts`: daily AWS Budgets alarm → SNS → circuit-breaker Lambda that engages the DynamoDB kill-switch item the cost guard already checks (ADR-0007, #14). Breaker core is unit-tested.
 - `tests/fitness`: region pin, no-AWS-in-core, adapter-rule visibility, max-agent-iteration guard, `/query` REST API/IP-allowlist shape, and `/query` IAM + Guardrail hardening (TransactWriteItems grant, agentic streaming actions, Guardrail BLOCK, KB-role retention).
-- `spikes/bakeoff`: throwaway boto3 spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
-- `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with a **stdlib-only** GitLab client (urllib — so the Lambda ships with no Docker/bundling), boto3 adapters (runtime SDK), and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngestionJob`). 47 stdlib-`unittest` tests green, zero AWS. **Now deployed by `IngestionConstruct`** (above). Still gated: live GitLab/S3/Dynamo and the managed `StartIngestionJob` op.
-- `sample-corpus/`: a fake Meridian-company knowledge base (10 Markdown docs with the ingestion front-matter contract) — dev seed content + ingestion/bake-off fixtures. Verified through the ingestion planner: 12 identifiers, 0 conflicts.
+- `spikes/bakeoff`: throwaway boto3 comparison spike script with placeholders and fail-fast checks until Step 0 proves live runtime/API shapes; includes a 20-question template and `SCORING.md` human scoring rubric.
+- `ingestion/` (Python, GitLab export — ticket #11): pure I1 core (content-SHA-gated idempotent writes, manifest diff keyed by `repo+path`, tombstoning) behind injected Protocol ports, with a **stdlib-only** GitLab client (urllib — so the Lambda ships with no Docker/bundling), boto3 adapters (runtime SDK), and a nightly Lambda handler. Codex-hardened (fail-closed enumeration, cross-repo key isolation, ambiguous-identifier conflict-drop, unconditional self-healing `StartIngestionJob`). 47 stdlib-`unittest` tests green, zero AWS. **Now deployed by `IngestionConstruct`** (above). Still open: live real-GitLab run against target S3/Dynamo resources with approved projects and target IAM/CMK.
+- `sample-corpus/`: a fake Meridian-company knowledge base (10 Markdown docs with the ingestion front-matter contract) — dev seed content + ingestion/comparison fixtures. Verified through the ingestion planner: 12 identifiers, 0 conflicts.
 - `eval/` (ticket #15 scaffold): pure scoring (`scoring.py`, 10 unit tests) + a live runner (`run_eval.py`) + a starter golden set/bars. Runs as the launch-gate CI check (exits non-zero below per-category bars). First live run: retrieval 100%, refusal gate correctly failed (non-deterministic refusal). Needs the real corpus + owner + judge layer to gate a real launch.
 
-Validation last recorded: `npm run typecheck`, `npm run lint`, `npm test` (158 passed, 3 todo),
+Validation last recorded (2026-07-13): `npm run typecheck`, `npm run lint`, `npm test` (159 passed, 2 todo),
 `npm run synth` (clean), and `cd ingestion && python3 -m unittest discover -s tests -t .` (47 passed).
 `npm run synth` passes outside the local sandbox; sandboxed `tsx` cannot create its IPC pipe. The
 CDK fitness tests bundle the query Lambda and the managed-KB custom-resource Lambda.
@@ -79,7 +103,7 @@ All 10 are regression-locked: H2/H4/M9/L10 by unit tests, and the infra fixes (H
 ### Live deploy & verification (2026-06-23, eu-west-1)
 Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **Health:** stack `CREATE_COMPLETE`, KB ACTIVE, S3 data source AVAILABLE.
-- **Ingestion:** a `StartIngestionJob` indexed the seed corpus 10/10 (resolves the `StartIngestionJob` vs `StartIngestionJob` question — it's `StartIngestionJob`).
+- **Ingestion:** a `StartIngestionJob` indexed the seed corpus 10/10 (resolves the old `StartIngest` vs `StartIngestionJob` question — it's `StartIngestionJob`).
 - **Retrieval:** live `Retrieve` returns correct, cited content for factual/exact queries.
 - **IP allowlist:** `/query` from a non-allowlisted IP returns **403** (ADR-0009 control working).
 - **Full app path (Lambda invoke):** classifier → exact tier → DynamoDB lookup → Retrieve → grounding → **200 grounded, cited answer**; the request is recorded in `/rag/audit`.
@@ -88,44 +112,43 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **Cost controls verified live (2026-06-23):** org-wide cap → `429 cost/over-cap` at the limit; kill-switch → `429 cost/kill-switch`; the circuit-breaker Lambda engages the kill-switch item (`engagedBy=budget-circuit-breaker`) — the Budgets→SNS→breaker→block chain works (only the real budget *alarm firing* is unsimulated). Reset after; system unblocked.
 - **Grounding refusal (R1) verified live:** an out-of-corpus question returns `200 refused:true` ("I couldn't find a grounded answer in the docs") — honest refusal, not a guess. A grounded query returns a normal cited answer.
 - **Citations verified live on BOTH tiers:** exact + agentic answers carry resolvable title + S3 `sourceUri` (C1).
-- **Still pending for launch:** real CIDRs to open `/query`; real GitLab token+projects for live ingestion; the FM accuracy/cost bake-off; the eval harness (#15).
+- **Still pending for launch:** real CIDRs to open `/query`; real GitLab token+projects for live ingestion; the measured FM accuracy/cost comparison; the eval harness (#15).
 
 ## Where everything lives
 - **`docs/00_README.md`** — index.
 - **`docs/01_architecture.md`** — architecture, ports + terminology, CDK reality, accuracy stack, `[VERIFY]` status, references.
-- **`docs/02_architecture_diagrams.md`** — 9 Mermaid diagrams.
+- **`docs/02_architecture_diagrams.md`** — 14 Mermaid diagrams (proposed target, current proof, and legacy views — each labeled).
 - **`docs/03_build_plan.md`** — **START HERE**: execution order, slices, launch bar, cost model, ratify list.
 - **`docs/04_domain_model.md`** — invariants (C1/G1/R1/F1/I1/B1).
 - **`docs/05_agents_md.md`** — becomes the repo-root `AGENTS.md` (ambient agent rules).
 - **`docs/06_prompting_playbook.md`** — Composer prompting + CI enforcement.
 - **`docs/08_tickets.md`** — the **16 dependency-ordered tickets** (the grabbable execution units) + decision tickets.
-- **`docs/adr/0001–0014`** — the authoritative decisions (override prose on conflict).
+- **`docs/adr/0001–0016`** — the authoritative decisions (override prose on conflict).
 - **`CONTEXT.md`** — domain glossary. **`CLAUDE.md`** — front door + decision ledger.
 
 *Plan reading rule:* tickets (`08`) = **order**; slices (`03`) = **done**. They don't map 1:1.
 
 ## How to start (the plan)
-1. **Step 0 — Console gate (~½ day, blocking for AWS work).** In the **eu-west-1 console**, confirm Managed KB is GA, a managed vector store is selectable, and your connectors exist; enable Bedrock model access (Haiku + Sonnet); confirm the managed-KB SDK/API shape and the runtime API used for agentic retrieval. Current pricing evidence is not a Step 0 blocker; reconcile pricing after the bake-off / before budget approval. **If it's not actually available in Dublin, STOP.** (Ticket #1; resolves `[VERIFY] A` + ADR-0011.)
-2. **Step 1 — Bake-off spike (the hinge, week 1).** ~100-line boto3, no CDK. Ingest a real-doc sample, run ~20 categorized real questions through `Retrieve` and the verified agentic-retrieval runtime API in **`MANAGED`** vs **`CUSTOM`(Haiku/Sonnet)**, record **accuracy + cost**. (Ticket #2.)
-3. **Step 2 — Lock decisions** the spike informs: FM mode, router scope, daily cap number.
-4. **Step 3 — Pre-gate implementation exists but is not live.** The AWS-free skeleton exception was used, and some AWS-facing code has also been built ahead of deployment on explicit instruction. Treat it as pre-gate, mock/synth-tested code only. **Live AWS use remains blocked**: deploy targets, real KB provisioning, ingestion against AWS, and live `/query`.
-
-Everything that touches live AWS still pivots on the console gate + bake-off. Do not deploy or
-operate the AWS resources until those are green and documented.
+1. **Start from the deployed proof, not the old pre-gate plan.** The current single `RagStack` has live proof for Managed KB creation, S3 data source, seed ingestion, `/query`, exact lookup, agentic retrieval, IP allowlist, cost cap, kill switch, and circuit breaker.
+2. **Treat ADR-0015/0016 as the next target, not current code.** The repo still has one `RagStack`; the two-stack split, S3 Vectors challenger, and Step Functions sync are not implemented yet.
+3. **Run the measured comparison before deleting or replacing the baseline.** Managed KB remains the live baseline until S3 Vectors wins on the same corpus, questions, answer policy, citations, latency, and measured cost.
+4. **Resolve launch inputs before production use.** Configure real office/VPN CIDRs, GitLab token/projects, selected Confluence path, source-owner approvals, calibrated eval bars, and measured billing.
 
 ## The decisions you're inheriting (ADRs)
 - **0001** Early eval is the risk control — the self-managed fallback is *not* a buildable Plan B.
 - **0002** Defer the formal eval harness; week-one smoke test gates MVP. **Two-gate launch:** pilot on the smoke test, **org-wide only after the eval harness (ticket #15) passes numeric bars.**
-- **0004** Foundation model chosen by the **measured bake-off** (cheapest that clears the accuracy bar).
+- **0004** Foundation model chosen by the **measured accuracy-and-cost comparison** (cheapest that clears the accuracy bar).
 - **0005 / 0007** Cost control is **org-wide only** (no per-team): a real-time **query-count cap (~2,000/day)** + kill-switch + Budgets alarm. No per-call reserve/reconcile.
-- **0006** Agentic pricing is **mode-dependent**: `MANAGED` ≈ **$0.006/query flat** (~$66/mo at 11k q); `CUSTOM` token-metered (Sonnet ≈ $0.068/q ≈ $748/mo — **breaks the £600 budget** once storage/Guardrails/infra/FX are added). **MANAGED is the default unless the bake-off forces CUSTOM.**
+- **0006** Agentic pricing is **mode-dependent**: `MANAGED` uses flat API pricing; the working **$0.006/query** and **$66/mo at 11k q** estimates assume about two underlying retrieves per query. `CUSTOM` is token-metered; the Sonnet-class **$0.068/q** and **$748/mo** figures are estimates that likely break the £600 budget once storage/Guardrails/infra/FX are added. **MANAGED is the default unless the measured comparison forces CUSTOM.**
 - **0008** Grounding via Guardrails (`BLOCK`-only) → **graceful refusal**, provisional threshold, applied on **all** answer paths via one `AnswerPolicy` module.
 - **0009** **No SSO** in MVP; `/query` is an **API Gateway REST API + resource-policy IP allowlist** (office/VPN), **+ request logging** (IP+timestamp+query). Accepted risk: no per-user audit/revocation/throttle.
 - **0010** **Index only employee-readable content** — per-source owner attestation before ingesting. *Confirmed: all MVP content is employee-readable.*
 - **0011** AWS launch-week claims are **design baselines** — verify in-account before building dependent slices.
 - **0012** Split the adapter rule: **external-boundary ports** (1 real + 1 fake) vs **real seams** (≥2 production adapters). Only `RetrievalPort` is a real seam; `GenerationPort` was deleted.
-- **0013** Explicitly permits the AWS-free skeleton before the bake-off gate, but keeps all AWS-touching work blocked.
-- **0014** Use CDK/AWS libraries where they carry real weight; hand-roll only the tiny local `Result` core.
+- **0013** Explicitly permits the AWS-free skeleton before the measured-comparison gate, but keeps all AWS-touching work blocked.
+- **0014** Use CDK/AWS libraries where they carry real weight; hand-roll only the tiny local `Result` core. *(Amended 2026-07-12: Strands Agents pre-sanctioned if a future slice needs a real multi-tool loop; serving stays framework-free until then.)*
+- **0015** Challenger architecture: keep the live Managed KB path; stand up a classic `VECTOR` KB + **S3 Vectors challenger** (native CFN/CDK, Titan V2, `RetrieveAndGenerate` + eu. Haiku-class, same `AnswerPolicy` gate). Measured accuracy + real bills decide; losing constructs are deleted. *(Amended 2026-07-13: S3 Vectors GA in eu-west-1; semantic-only + 1 KB/35-key metadata cap; no Bedrock reranker in eu-west-1 — accepted handicap; `eu.` profile residency decision is Phase 0.)*
+- **0016** Split `RagStack` into **IngestionStack** + **RetrievalStack**, one-way dependency via exported KB IDs; Standard (not Express) Step Functions owns ingestion sync polling. Decided architecture, not yet implemented.
 
 ## Architecture shape
 - **Ports:** `RetrievalPort` (real seam: `Retrieve` + verified agentic runtime operation), `ExactLookupPort`, `LiveDataPort`, `CostGuardPort.authorizeAgenticCall(...)`, `AuditLogPort.recordQuery(...)` (boundary ports). `IngestionSourcePort` = GitLab export/custom Confluence export only (native text Confluence is data-source config on `ManagedKbConstruct`, not an adapter). `AnswerPolicy` module owns grounding/refusal.
@@ -133,9 +156,9 @@ operate the AWS resources until those are green and documented.
 
 ## Open items the next owner must close
 - **Ratify decisions** — now tracked as **decision tickets D1–D4 in `08_tickets.md`** (assign owners): numeric eval bars, golden-set composition+owner, regression tolerance/cadence, nightly-freshness sign-off.
-- **`[VERIFY]`:** A is mostly verified in the eu-west-1 console (Managed KB can be created with a managed vector store; S3, Confluence, Custom present; Confluence has no preview badge; cheap/capable model access enabled), but selected Confluence spaces/auth/attachments still need configuration proof. C is resolved as a design baseline: CloudFormation/CDK still lacks a managed-KB L1, so `ManagedKbConstruct` uses a Lambda-backed SDK custom resource; live create/update/delete proof is still pending. Runtime agentic API shape is verified in current JS SDK/botocore/public API references, but still needs a live bake-off/account run.
-- **Pre-deploy config:** replace the default `allowedCidrs` (`203.0.113.0/24`) with real office/VPN ranges, and decide whether the default `dailyCap=2000` stands after the bake-off. The stack rejects invalid CIDRs and global `/0` ranges. Example synth context: `npx cdk synth --context allowedCidrs=203.0.113.10/32 --context dailyCap=2000`.
-- **Bake-off outputs:** FM mode, whether the simple Tier is needed, the real per-query cost, the daily cap number.
+- **`[VERIFY]`:** A is partially verified in the eu-west-1 console (Managed KB can be created with a managed vector store; S3, Confluence, Custom present; cheap/capable model access enabled), but AWS docs currently mark Confluence preview and selected Confluence spaces/auth/attachments/deletes still need configuration proof. C is now a narrower CDK/CloudFormation gate: managed data-source and S3 Vectors shapes exist, but full native managed-KB workflow coverage must be proven before replacing `ManagedKbConstruct`'s Lambda-backed custom resource. Runtime agentic API shape is verified in current JS SDK/botocore/public API references, but still needs a live measured-comparison/account run.
+- **Pre-deploy config:** replace the default `allowedCidrs` (`203.0.113.0/24`) with real office/VPN ranges, and decide whether the default `dailyCap=2000` stands after the measured comparison. The stack rejects invalid CIDRs and global `/0` ranges. Example synth context: `npx cdk synth --context allowedCidrs=203.0.113.10/32 --context dailyCap=2000`.
+- **Measured comparison outputs:** FM mode, whether the simple Tier is needed, the real per-query cost, the daily cap number.
 - **AgentCore Gateway** — **out of MVP scope** (optional fast-follow; see `08`).
 - **Confluence modality inventory** (diagram-heavy spaces → custom S3 path) — inside ticket #12.
 
@@ -143,7 +166,7 @@ operate the AWS resources until those are green and documented.
 AWS eu-west-1 account access + Bedrock model access (Haiku + Sonnet); a representative corpus sample; a **named owner** for the 20-question golden-set seed.
 
 ## Risk register (top 4)
-1. **Days-old managed service** — unproven on your corpus; mitigated by the early bake-off (abort cheaply if it fails).
+1. **Days-old managed service** — unproven on your corpus; mitigated by the early measured comparison (abort cheaply if it fails).
 2. **`CUSTOM`-capable cost** — breaks the £600 budget; default to `MANAGED`, only go `CUSTOM` if accuracy forces it.
 3. **No per-user identity** — accepted because the corpus is all-employee-readable; revisit (add identity + `userContext` ACL) the moment any restricted source enters scope.
-4. **Runtime API/service maturity** — current JS SDK/botocore/public API references expose `AgenticRetrieveStream`, but the first live bake-off/account run still needs to prove IAM actions, event-stream behavior, and managed-service behavior on this corpus.
+4. **Runtime API/service maturity** — current JS SDK/botocore/public API references expose `AgenticRetrieveStream`, but the first live measured-comparison/account run still needs to prove IAM actions, event-stream behavior, and managed-service behavior on this corpus.

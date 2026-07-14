@@ -2,11 +2,9 @@
 // It resolves detected identifiers (Jira key, feature flag, route, service/repo) to exact passages
 // so the Router's exact tier returns deterministic, cited evidence without agentic spend.
 //
-// GATE NOTE: built ahead of the bake-off gate on explicit user instruction, de-risked the same way
-// as the Bedrock adapters — written against the shipped SDK (@aws-sdk/lib-dynamodb 3.1073.0) and
-// exercised ONLY with an injected mock client (zero live AWS calls, ADR-0013). STILL BLOCKED until
-// the gate: the table itself (provisioned by a CDK construct, ticket #8) and ingestion that
-// populates it. A live integration test against a real table is pending console access.
+// Current proof: the exact table is provisioned by the single RagStack and the exact path is
+// live-verified. Real GitLab population with approved projects is still pre-launch source
+// configuration, not a missing adapter.
 //
 // Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no throwing
 // across the boundary — failures become a typed LookupError in a Result).

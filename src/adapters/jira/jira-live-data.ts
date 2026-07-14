@@ -3,10 +3,9 @@
 // the port contract + ADR: **read-only**, **time-boxed**, **fail-soft** (a Jira outage must
 // degrade to doc-only answers, never break them).
 //
-// GATE NOTE: built ahead of the bake-off on explicit instruction, de-risked like the other
-// adapters — injected `JiraHttp` seam, exercised ONLY with a mock (zero live calls, ADR-0013).
-// The live tier is not yet wired into the Router (v1 is agentic-by-default + exact); this adapter
-// is ready behind LiveDataPort for when it is.
+// Current proof: this production adapter exists behind LiveDataPort with an injected `JiraHttp`
+// seam. The live tier is not yet wired into the Router (v1 is agentic-by-default + exact); this
+// adapter is ready for the secondary Jira-live path.
 //
 // Invariants: #4 — never throw across the boundary; every failure becomes a typed LiveError in a
 // Result. Best-effort enrichment: per-issue problems are absorbed, only a total failure surfaces.

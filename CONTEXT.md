@@ -4,6 +4,32 @@ Internal, org-wide, high-accuracy retrieval-augmented question answering over in
 
 ## Language
 
+### Architecture model
+
+**Current deployed proof**:
+The single deployed `RagStack` verified live on 2026-06-23. It proves the Bedrock Managed Knowledge Base path, `/query`, exact lookup, cost controls, audit, and GitLab ingestion plumbing. It is not the ADR-0016 target split.
+_Avoid_: final architecture, target stack
+
+**Proposed target**:
+The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation.
+_Avoid_: current deployment, deployed split
+
+**Historic / superseded**:
+Older pre-gate plans, earlier architecture drafts, and stale implementation notes kept for context only. They are not build instructions unless reconciled with the current docs, active ADRs, `CLAUDE.md`, and `AGENTS.md`.
+_Avoid_: current plan, implementation source of truth
+
+**Four planes**:
+The main architecture model: source sync, document processing and indexing, retrieval strategy, and serving/interaction.
+_Avoid_: layers, arms, lanes
+
+**S3 evidence spine**:
+The replayable S3 record of raw source files, normalized evidence, attachments, metadata sidecars, manifests, and extracted multimodal content.
+_Avoid_: bucket dump, vector store
+
+**Source sync plane**:
+The part that gets approved content from GitLab and custom Confluence-to-S3 exports. Jira changing tickets stay live and are fetched at query time.
+_Avoid_: ingestion plane when talking only about source fetch
+
 ### Retrieval core
 
 **Knowledge Base**:
@@ -19,11 +45,11 @@ A single-pass hybrid retrieve, no decomposition. The `Retrieve` path.
 _Avoid_: vanilla RAG, basic search
 
 **Managed mode / Custom mode**:
-The two foundation-model choices for the agentic loop. **Managed** uses AWS's selected planning model (flat-priced); **Custom** uses our own model (billed per token). The choice is settled by the bake-off.
-_Avoid_: BYO model, proprietary model
+The two foundation-model choices inside the agentic retrieval path. **Managed** uses AWS's selected planning model; **Custom** uses our own model and is billed per token. This is a pricing/runtime choice inside a retrieval candidate, not the whole architecture decision.
+_Avoid_: architecture winner, BYO model
 
 **Smart Parsing**:
-The managed multimodal document parsing applied at ingestion (images, tables, diagrams). Only S3/Custom sources get it — connectors like Confluence skip it.
+Older Bedrock Managed Knowledge Base wording for managed multimodal parsing. The proposed target treats multimodal processing as part of the document processing plane, using S3/custom data sources and Bedrock Data Automation where useful. Native connectors that skip multimodal files are not the default for diagram-heavy Confluence spaces.
 
 **Evidence**:
 The retrieved passages that back an answer. On the agentic path (`generateResponse=true`) it also carries the managed **generatedAnswer** synthesised over those passages; the simple/exact paths leave it unset and the answer is taken from the top passage.
@@ -82,7 +108,7 @@ _Avoid_: fallback, error, no-answer
 ### Ingestion & freshness
 
 **Spine**:
-The S3 store of re-indexable source documents (GitLab Markdown). Confluence bypasses the Spine by going straight into the managed index.
+Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, manifests, attachments, and multimodal extraction output. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
 _Avoid_: data lake, raw store
 
 **Tombstone**:
@@ -105,12 +131,12 @@ The rule that a source may be indexed only if its owner approves it for org-wide
 A single unit of the org-wide daily query budget, claimed before an Agentic call. Org-wide only — there is no per-team breakdown.
 _Avoid_: quota, per-team reserve, credit
 
-**Bake-off**:
-The week-one comparison of Managed vs Custom mode on measured accuracy and cost, which decides the foundation model.
-_Avoid_: POC, spike
+**Measured comparison**:
+The side-by-side test between the Managed Knowledge Base baseline and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring. `CUSTOM` model mode can be a data point inside that comparison; it is not the primary architecture split.
+_Avoid_: bake-off when it hides what is being compared, POC, spike
 
 **Smoke Test**:
-The cheap, manual week-one accuracy-and-cost check (~20 real questions, judged by eye) that gates the MVP. Distinct from the Eval Harness.
+The cheap, manual accuracy-and-cost check with real questions. It is useful early evidence, but it does not replace the measured comparison or the formal Eval Harness.
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:

@@ -64,9 +64,11 @@ aws secretsmanager put-secret-value --region eu-west-1 \
 - Tear down dev with `npm run destroy` (the corpus bucket auto-empties in dev; prod uses RETAIN).
 
 ## What the first deploy taught us (the `[VERIFY]` items, now resolved live)
-The Managed KB has **no native CloudFormation type**, so `ManagedKbConstruct` provisions it (and its
-S3 data source) via Lambda-backed custom resources. The first deploy validated the design and gave
-us the exact live shapes:
+The current proof provisions the Managed KB through `ManagedKbConstruct` with Lambda-backed custom
+resources. That path remains valid, but the old broad statement "no native CloudFormation support"
+is now too coarse: current AWS docs expose managed data-source pieces and S3 Vectors storage, while
+full native managed-KB create/update/delete coverage still needs target-account proof. The first
+deploy validated the custom-resource path and gave us the exact live shapes:
 - ✅ **`CreateKnowledgeBase` (MANAGED)** — accepted as built (`type: MANAGED`,
   `embeddingModelType: MANAGED`, no storage config). KB reached **ACTIVE**.
 - ✅ **Data source `connectorParameters`** — the first attempt failed with *"Connector type is

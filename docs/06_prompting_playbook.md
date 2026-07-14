@@ -10,7 +10,7 @@ An `AGENTS.md` makes the agent *more likely* to comply; the verification loop *c
 2. `cdk bootstrap aws://<dev-account>/eu-west-1`.
 3. Wire enforcement gates before Slice 1.
 4. Put `AGENTS.md` at repo root.
-5. **VERIFY AWS launch-week facts before implementation (ADR-0011):** eu-west-1 Managed KB/connectors, the managed-KB CDK/API path (native `Cfn` vs Lambda-backed custom resource), and the target agentic runtime operation shape. Pricing evidence is not a Step 0 blocker; reconcile it after the bake-off / before budget approval. Write the chosen provisioning approach into `ManagedKbConstruct` before the agent builds Slice 1.
+5. **VERIFY AWS launch-week facts before implementation (ADR-0011):** eu-west-1 Managed KB/connectors, S3 Vectors support, the managed-KB CDK/API path (native `Cfn` vs Lambda-backed custom resource), and the target agentic runtime operation shape. Pricing evidence is not a Step 0 blocker; reconcile it after the measured comparison / before budget approval. Write the chosen provisioning approach into `ManagedKbConstruct` before the agent builds Slice 1.
 
 ## 2. Per-slice prompt template
 ```

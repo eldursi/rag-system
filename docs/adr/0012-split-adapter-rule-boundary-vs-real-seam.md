@@ -7,7 +7,7 @@ AGENTS.md invariant #3 required "every port ≥2 adapters (real + fake, or two r
 2. **Real seam.** A port is a **real seam** only if it has **≥2 production adapters**. A fake never counts toward this.
 
 **Explicit port classification:**
-- `RetrievalPort` — **real seam** (two production adapters: `Retrieve` + the verified agentic runtime operation; launch-week name `AgenticRetrieveStream`).
+- `RetrievalPort` — **real seam** after ADR-0015: the Managed Knowledge Base path and the S3 Vectors challenger are the production adapters being measured. Within the Managed Knowledge Base path, `Retrieve` and `AgenticRetrieveStream` are lanes of that adapter, not separate architecture candidates.
 - `ExactLookupPort`, `LiveDataPort`, `CostGuardPort`, `AuditLogPort` — **external-boundary ports** (deep modules hiding DynamoDB/Jira/Budgets/CloudWatch or another audit sink; hypothetical seams, not real ones). Keep the interface + fake; do not pretend they are substitution seams. *(The Cost Guard hides DynamoDB — the kill-switch is a DynamoDB item checked atomically with the counter, not SSM; ADR-0007 update 2026-06-22.)*
 - `IngestionSourcePort` — boundary port for **real custom runtime ingestion only** (GitLab export; custom diagram-space Confluence→S3). Native text Confluence is **not** an adapter (ADR-0012) — it's data-source config on `ManagedKbConstruct`.
 - `GenerationPort` — **deleted** until a slice sets `generateResponse=false` (zero real adapters today).

@@ -2,9 +2,8 @@
 // dedicated CloudWatch Logs group/stream — the immutable audit trail that substitutes for
 // per-user audit in the no-SSO MVP (ADR-0009).
 //
-// GATE NOTE: built ahead of the gate on user instruction; verified shipped SDK
-// (@aws-sdk/client-cloudwatch-logs 3.1073.0), mock-tested, zero live calls (ADR-0013). The log
-// group/stream + IAM are provisioned by the CDK stack (ticket #6); live integration pending.
+// Current proof: the log group/stream IAM is provisioned by the single RagStack, and the /query
+// path records audit events. Tests still use injected clients and make zero live AWS calls.
 //
 // Modern CloudWatch Logs PutLogEvents no longer requires a sequenceToken, so there is no token
 // bookkeeping. The only lifecycle concern is a missing stream: we lazily CreateLogStream on the

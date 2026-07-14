@@ -1,6 +1,6 @@
 # Grounding: graceful refusal, moderate-high threshold, calibrated later
 
-Guardrails contextual grounding is attached inside the agentic call (`policyConfiguration.bedrockGuardrailConfiguration`). With agentic retrieval only the **`BLOCK`** action is supported — **`MASK` is not** — so grounding is binary: an answer clears the check or it doesn't.
+Contextual grounding is enforced through one `AnswerPolicy` for every answer-producing path. In the current `MANAGED` baseline this is post-retrieval via `ApplyGuardrail`; in-call `policyConfiguration.bedrockGuardrailConfiguration` is attached only for a verified `CUSTOM` path. For contextual grounding, the decision is block/allow; do not generalize this to every Guardrails policy.
 
 **Decision (MVP stance):**
 - Start the contextual-grounding filter at a **moderate-high** threshold.

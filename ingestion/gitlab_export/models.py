@@ -107,7 +107,7 @@ class SyncPlan:
     @property
     def changed(self) -> bool:
         # Whether any S3 object or exact row changed (controls manifest rewrite + result flags).
-        # NOTE: the StartIngest trigger itself is now UNCONDITIONAL (Codex H3) — see sync.py.
+        # NOTE: the StartIngestionJob trigger itself is now UNCONDITIONAL (Codex H3) — see sync.py.
         return (
             any(not d.unchanged for d in self.docs)
             or bool(self.tombstones)

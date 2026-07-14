@@ -1,13 +1,13 @@
 // ManagedKbConstruct: provisions a Bedrock Managed Knowledge Base via a Lambda-backed custom
-// resource (invariant #9). There is no native CloudFormation type for a *managed* vector-store KB
-// (fact-checked 2026-06-22 against AWS::Bedrock::KnowledgeBase), so this is the sanctioned path
-// until AWS ships one — guarded by `useNativeCfn` for that future.
+// resource (invariant #9). The Lambda-backed path is live-proven. Current AWS docs expose more
+// native data-source/storage shapes than the original proof had, but full native managed-KB
+// create/update/delete coverage still needs target-account proof before this construct switches.
 //
 // SDK BUNDLING (Codex full-review M7): the handler imports @aws-sdk/client-bedrock-agent. Managed
 // KB is brand new, so the Node 20 runtime's *bundled* SDK is very unlikely to carry the MANAGED
 // create/get/delete shapes at deploy time. So we BUNDLE the pinned SDK into the asset (NodejsFunction
 // + esbuild, externalModules:[]) rather than rely on the runtime — the same approach as the query
-// Lambda. This guarantees the verified 3.1073.0 shapes ship. (Still pre-gate: not deployed.)
+// Lambda. This guarantees the verified 3.1073.0 shapes ship.
 import { CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';

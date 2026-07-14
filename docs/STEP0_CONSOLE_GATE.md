@@ -5,8 +5,8 @@
 > created with a managed vector store (ACTIVE), S3 data source AVAILABLE, `Retrieve` +
 > `AgenticRetrieveStream` return cited answers (no customer model access needed for MANAGED),
 > `StartIngestionJob` indexes. The exact live shapes are in `01_architecture` (top "Live findings")
-> + `DEPLOY.md`. **Still open:** enable Bedrock model access for the bake-off's `CUSTOM` models,
-> Confluence config, and the measured accuracy/cost bake-off itself. The checklist below is retained
+> + `DEPLOY.md`. **Still open:** enable Bedrock model access for the measured comparison's `CUSTOM` variants,
+> Confluence config, and the measured accuracy/cost comparison itself. The checklist below is retained
 > as the original evidence template / for the still-open items.
 >
 > Walk this in the **eu-west-1 (Dublin)** console + CLI. Purpose: turn the launch-week
@@ -68,7 +68,7 @@ aws bedrock-agent create-data-source help     2>&1 | grep -iE "managed|connector
 
 In the create flow's **data source** step:
 - [x] **Amazon S3** connector present (the spine for GitLab export + diagram-heavy Confluence).
-- [x] **Confluence** connector present — and record its **GA vs preview** status
+- [x] **Confluence** connector present — and record its **GA vs preview** status. Current AWS docs mark it preview; re-check console status before relying on it.
       (current deep docs still say "preview / OpenSearch-only"; confirm what the
       *console* actually offers in Dublin).
 - [x] **Custom** data source present (fallback ingestion path).
@@ -77,7 +77,7 @@ In the create flow's **data source** step:
 aws bedrock-agent create-data-source help 2>&1 | grep -iA2 -E "confluence|s3|custom" | head -40
 ```
 
-**Record:** Confluence status = ☑ console-present with no preview badge ☐ preview ☐ absent.
+**Record:** Confluence status = ☑ console-present historically ☐ preview ☐ absent. Current AWS docs mark the connector preview, so this must be re-recorded in the target account before implementation.
 Managed vector store usable with Confluence? ☐ yes ☐ no → still prove by completing a
 managed-KB + Confluence data-source configuration flow.
 
@@ -89,7 +89,7 @@ managed-KB + Confluence data-source configuration flow.
 > **Evidence captured 2026-06-21 (console screenshot):** data-source dropdown lists
 > **Amazon S3, Confluence, Google Drive, One Drive, SharePoint, Web Crawler, Custom** — S3
 > + Confluence + Custom all present; **no GitLab connector** (as expected → GitLab uses
-> export→S3). Confluence shown **with no "preview" badge** (console GA signal; still prove by
+> export→S3). Earlier console evidence recorded Confluence without a "preview" badge, but current AWS docs mark it preview; still prove by
 > selecting it with a managed vector store at configure time — ticket #12). S3 URI step
 > confirms per-file **`.metadata.json`** sidecar support (matches GitLab ingestion design,
 > docs §9). Console **region = eu-west-1 confirmed**. Later user verification confirmed the
@@ -104,14 +104,14 @@ managed-KB + Confluence data-source configuration flow.
 
 ---
 
-## 3. Bedrock model access enabled (bake-off needs both tiers)  ·  feeds #2 / [VERIFY] D
+## 3. Bedrock model access enabled (measured comparison needs both tiers)  ·  feeds #2 / [VERIFY] D
 
 Console → **Bedrock → Model access → Manage model access**.
 - [x] A **cheap (Haiku-class)** model enabled.
 - [x] A **capable (Sonnet-class)** model enabled.
 - [ ] Note the exact **model IDs** and whether they require the **`eu.` inference
       profile** (cross-region inference) in eu-west-1 — this affects how `CUSTOM`
-      `modelArn` is passed in the bake-off.
+      `modelArn` is passed in the measured comparison.
 
 ```bash
 # List models actually granted in this region, and the inference-profile IDs:
@@ -125,7 +125,7 @@ aws bedrock list-inference-profiles --query "inferenceProfileSummaries[].inferen
 
 > **User verification 2026-06-22:** Bedrock model access is enabled for a cheap
 > Haiku-class model and a capable Sonnet-class model. Exact model IDs / inference-profile IDs
-> are still not recorded here; paste them into the bake-off config before the Step 1 run.
+> are still not recorded here; paste them into the measured-comparison config before the Step 1 run.
 
 ---
 
@@ -134,7 +134,7 @@ aws bedrock list-inference-profiles --query "inferenceProfileSummaries[].inferen
 > **Owner decision 2026-06-22:** remove "current Agentic Retrieval pricing evidence
 > captured" from the Step 0 gate. The ADR-0006 pricing model remains a design baseline, but
 > current pricing/calculator evidence is not needed right now and does not block the next
-> verification work. Reconcile pricing against the measured bake-off bill / Cost Explorer
+> verification work. Reconcile pricing against the measured comparison bill / Cost Explorer
 > data before budget approval or a `CUSTOM` model decision.
 
 ---
@@ -187,9 +187,9 @@ done
 
 ---
 
-## 5b. Agentic retrieval runtime API shape verified for the bake-off  ·  feeds #2 / [VERIFY] D
+## 5b. Agentic retrieval runtime API shape verified for the measured comparison  ·  feeds #2 / [VERIFY] D
 
-The bake-off script and later `bedrock-agentic` adapter must call an agentic retrieval runtime
+The measured-comparison script and later `bedrock-agentic` adapter must call an agentic retrieval runtime
 operation. Do not rely on inferred method names.
 
 - [x] The target SDK/API exposes the agentic retrieval operation and its exact name.
@@ -225,7 +225,7 @@ python3 -m pip index versions boto3                    # 1.43.34 on 2026-06-22
 > **Important:** do **not** switch the design to `RetrieveAndGenerate`. Current SDK/docs state
 > `RetrieveAndGenerate` / `RetrieveAndGenerateStream` cannot be used with managed knowledge
 > bases; use `AgenticRetrieveStream` or `Retrieve`. The AWS CLI gap is explained by streaming
-> operation/tooling lag, not by absence of the API. The bake-off script now requires
+> operation/tooling lag, not by absence of the API. The measured-comparison script now requires
 > `boto3==1.43.34`.
 
 ---
@@ -236,17 +236,17 @@ python3 -m pip index versions boto3                    # 1.43.34 on 2026-06-22
       - [x] `[VERIFY] A (a)` Managed KB + managed vector-store creation finding written back 2026-06-22.
       - [x] `[VERIFY] A (b)` connector-presence finding written back 2026-06-22.
 - [ ] If Confluence is preview/absent → flag for **ticket #12** (route those spaces via the S3 path).
-- [x] Agentic runtime operation visible in current SDK/API → update bake-off script with the proven method/shape.
+- [x] Agentic runtime operation visible in current SDK/API → update the measured-comparison script with the proven method/shape.
 - [x] Mark ticket #1 acceptance criteria complete in `docs/08_tickets.md`.
 
 ---
 
 ## Outcome
 
-- ☑ **GREEN FOR STEP 1 BAKE-OFF PREP (2026-06-22)** — Managed KB availability,
+- ☑ **GREEN FOR STEP 1 MEASURED-COMPARISON PREP (2026-06-22)** — Managed KB availability,
   managed vector store, required connectors, cheap/capable model access, managed-KB SDK shape,
   and `AgenticRetrieveStream` runtime shape are now accepted/verified enough to move to the
-  bake-off. Production AWS adapters/deployments still wait for the bake-off decision.
+  measured comparison. Production AWS adapters/deployments still wait for the measured comparison decision.
   - *Screenshot/user-verified:* region = eu-west-1, Managed KB present, managed vector store
     selectable/creatable without BYO OpenSearch/Aurora/Pinecone, model access enabled for
     cheap/capable classes, required connector list, `.metadata.json` sidecar.

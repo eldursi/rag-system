@@ -61,7 +61,7 @@ def run_sync(
         store.delete(content.sidecar_key(entry.s3_key))
 
     # Persist the manifest only when something changed (no needless nightly rewrite — I1 hygiene
-    # for the manifest object itself). Done before StartIngest; safe because StartIngest is
+    # for the manifest object itself). Done before StartIngestionJob; safe because StartIngestionJob is
     # unconditional, so a manifest-write failure simply re-runs next time.
     if plan.changed:
         new_manifest = manifest_mod.build_next(plan, prior, listing)

@@ -2,12 +2,10 @@
 // grounding (ApplyGuardrail). AnswerPolicy calls this on the non-agentic answer paths so no path
 // ships ungrounded (docs/01 §10, ADR-0008).
 //
-// GATE NOTE: like BedrockRetrieval, this is built ahead of the bake-off gate on explicit user
-// instruction and de-risked the same way — written against the VERIFIED shipped SDK shapes
-// (@aws-sdk/client-bedrock-runtime 3.1073.0), exercised ONLY with an injected mock client (zero
-// live AWS calls, ADR-0013). STILL BLOCKED until the gate/eval: the actual guardrail must be
-// provisioned, and the grounding THRESHOLD is calibrated later with the eval harness (ADR-0002).
-// This adapter does not own either — it just calls a guardrail it is given.
+// Current proof: this adapter is wired to the deployed Guardrail through the single RagStack and
+// uses the verified shipped SDK shapes (@aws-sdk/client-bedrock-runtime 3.1073.0). The grounding
+// threshold still needs calibration with the eval harness (ADR-0002); this adapter just calls the
+// guardrail it is given.
 //
 // ADR-0008 stance encoded here: BLOCK-only (MASK unsupported). Any guardrail intervention is
 // treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal — never a block
