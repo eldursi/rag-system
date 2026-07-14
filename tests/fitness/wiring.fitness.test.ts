@@ -43,7 +43,13 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
       Handler: 'confluence_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
     });
-    t.resourceCountIs('AWS::Events::Rule', 2); // the two nightly schedules (03:00 + 03:30, offset)
+    // Image understanding (slice 2c): BDA extraction Lambda, schedule OFF until bdaProfileArn.
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Runtime: 'python3.12',
+      Handler: 'attachment_extract.handler.lambda_handler',
+      DeadLetterConfig: Match.anyValue(),
+    });
+    t.resourceCountIs('AWS::Events::Rule', 3); // nightly schedules: 03:00 gitlab, 03:30 confluence, 04:00 extract
     t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
   });
 

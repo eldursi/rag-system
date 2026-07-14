@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
+import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
 import { CORPUS_PREFIX, INDEXED_PREFIXES, parseCsv } from './config.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
@@ -116,6 +117,16 @@ export class IngestionStack extends Stack {
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
       scheduleEnabled: allowedSpaces.length > 0,
+    });
+
+    // Image understanding (slice 2c): BDA converts captured attachments into indexed text.
+    // Runs after the Confluence export; OFF until a real bdaProfileArn is supplied via context.
+    new AttachmentExtractConstruct(this, 'AttachmentExtract', {
+      corpusBucket,
+      knowledgeBaseId: kb.knowledgeBaseId,
+      dataSourceId: this.confluenceDataSourceId,
+      bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
+      bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
     });
   }
 }

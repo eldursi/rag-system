@@ -1,0 +1,96 @@
+// AttachmentExtractConstruct: the nightly Bedrock Data Automation extraction Lambda (docs/10
+// slice 2c). Reads captured binaries under confluence-attachments/, writes extracted text into
+// the indexed confluence/ prefix, triggers the KB sync for that data source.
+//
+// [VERIFY at first live run — the BDA register items]: the bedrock-data-automation-runtime
+// request/response shapes, the IAM action names, and whether the cross-region BDA profile is
+// required in eu-west-1. Closed by default: without a bdaProfileArn the schedule stays OFF and
+// the Lambda fails fast at cold start (never an invented ARN — working agreement).
+import { Duration, Stack } from 'aws-cdk-lib';
+import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
+import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
+import { Queue } from 'aws-cdk-lib/aws-sqs';
+import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import type { IBucket } from 'aws-cdk-lib/aws-s3';
+import { Construct } from 'constructs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
+
+export interface AttachmentExtractConstructProps {
+  readonly corpusBucket: IBucket;
+  readonly knowledgeBaseId: string;
+  readonly dataSourceId: string; // the confluence/ data source — extracted text lands there
+  // The BDA profile ARN, read from the console at first deploy. Optional at synth; without it
+  // the schedule is disabled and the env var is omitted (cold-start KeyError = fail fast).
+  readonly bdaProfileArn?: string;
+  readonly bdaProjectArn?: string;
+  readonly maxAttachmentsPerRun?: number;
+  readonly schedule?: Schedule;
+}
+
+export class AttachmentExtractConstruct extends Construct {
+  readonly fn: LambdaFunction;
+
+  constructor(scope: Construct, id: string, props: AttachmentExtractConstructProps) {
+    super(scope, id);
+    const stack = Stack.of(this);
+
+    const dlq = new Queue(this, 'ExtractDlq', { retentionPeriod: Duration.days(14) });
+
+    this.fn = new LambdaFunction(this, 'ExtractFn', {
+      runtime: Runtime.PYTHON_3_12,
+      code: Code.fromAsset(ASSET, {
+        exclude: ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'],
+      }),
+      handler: 'attachment_extract.handler.lambda_handler',
+      // BDA jobs are polled synchronously (bounded per run) — give the Lambda room.
+      timeout: Duration.minutes(15),
+      memorySize: 512,
+      deadLetterQueue: dlq,
+      environment: {
+        S3_BUCKET: props.corpusBucket.bucketName,
+        KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
+        DATA_SOURCE_ID: props.dataSourceId,
+        MAX_ATTACHMENTS_PER_RUN: String(props.maxAttachmentsPerRun ?? 20),
+        ...(props.bdaProfileArn ? { BDA_PROFILE_ARN: props.bdaProfileArn } : {}),
+        ...(props.bdaProjectArn ? { BDA_PROJECT_ARN: props.bdaProjectArn } : {}),
+      },
+    });
+
+    // The prefixes this job owns: read raw attachments, write extracted text into the indexed
+    // prefix, read/write its manifest and the BDA output area.
+    props.corpusBucket.grantRead(this.fn, 'confluence-attachments/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'bda-output/*');
+    this.fn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        // [VERIFY at first live run]: exact BDA action names + whether they support resource-level
+        // scoping to the profile/project ARNs; tighten from '*' once the live deploy records them.
+        actions: ['bedrock:InvokeDataAutomationAsync', 'bedrock:GetDataAutomationStatus'],
+        resources: ['*'],
+      }),
+    );
+    this.fn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['bedrock:StartIngestionJob'],
+        resources: [
+          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
+        ],
+      }),
+    );
+
+    // Nightly at 04:00 UTC — after the Confluence export (03:30) so new captures are processed
+    // the same night. Enabled only when a real BDA profile ARN is configured.
+    new Rule(this, 'NightlySchedule', {
+      schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '4' }),
+      enabled: Boolean(props.bdaProfileArn),
+      targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
+    });
+  }
+}

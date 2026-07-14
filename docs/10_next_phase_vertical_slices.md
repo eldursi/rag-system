@@ -71,11 +71,17 @@ Attachments land under `confluence-attachments/` — deliberately NOT indexed (r
 aren't retrievable text). Config: `confluenceSpaces` + `confluenceBaseUrl` context; secret
 JSON `{"email","token"}` per stack. Closed by default (no spaces = schedule off).
 
-**2c (next functional slice):** image understanding — standalone **Bedrock Data Automation**
-job converts captured images/diagrams/PDFs into text written into the indexed `confluence/`
-prefix with sidecars pointing at the source page (the KB's built-in BDA parser is us-west-2
-preview and must not be used). BDA's API shapes and extraction quality are `[VERIFY]` in the
-dev account before this slice's code is trusted (docs/09 Phase 4).
+**2c (BUILT 2026-07-14):** image understanding — standalone **Bedrock Data Automation** job
+(`ingestion/attachment_extract/`) converts captured images/diagrams/PDFs into text written
+into the indexed `confluence/` prefix, attributed to the source page (citation lands on the
+page holding the image). Version-gated so a paid BDA call never repeats for unchanged
+content; bounded per nightly run (default 20, manifest carries progress); per-attachment
+fail-soft with natural retry; tombstones extracted text when the source attachment goes;
+manifest corruption fails closed. Wired into **both** engines; nightly 04:00 (after the
+Confluence export); schedule OFF and Lambda fails fast until a real `bdaProfileArn` context
+value is supplied (never invented). BDA request/response/IAM shapes remain `[VERIFY]` at the
+first live run — the output parser is deliberately tolerant, and the KB's built-in BDA
+parser (us-west-2 preview) is not used.
 
 ### Slice 3 — Real documents, real access
 

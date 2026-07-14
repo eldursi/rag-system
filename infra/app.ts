@@ -17,6 +17,7 @@ import { ManagedKbConstruct } from './constructs/managed-kb-construct.js';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
+import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
@@ -166,6 +167,16 @@ export class RagStack extends Stack {
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
       scheduleEnabled: allowedSpaces.length > 0,
+    });
+
+    // Image understanding (slice 2c) for engine A — same extractor against this stack's
+    // bucket/KB, so the side-by-side test sees identical extracted text in both engines.
+    new AttachmentExtractConstruct(this, 'AttachmentExtract', {
+      corpusBucket,
+      knowledgeBaseId: managedKb.knowledgeBaseId,
+      dataSourceId: managedKb.dataSourceId,
+      bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
+      bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
