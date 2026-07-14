@@ -35,8 +35,11 @@ export interface S3VectorsKbConstructProps {
 
 export class S3VectorsKbConstruct extends ConstructBase {
   readonly knowledgeBaseId: string;
-  readonly dataSourceId: string;
   readonly knowledgeBaseArn: string;
+  // One data source PER prefix: the classic S3 data source allows AT MOST ONE inclusion prefix
+  // ("array with a maximum of one item" — CFN docs; Codex review 019f609c, High #2). Keyed by the
+  // prefix so each exporter triggers StartIngestionJob on ITS OWN data source.
+  readonly dataSourceIds: Readonly<Record<string, string>>;
 
   constructor(scope: Construct, id: string, props: S3VectorsKbConstructProps) {
     super(scope, id);
@@ -48,7 +51,9 @@ export class S3VectorsKbConstruct extends ConstructBase {
     vectorBucket.applyRemovalPolicy(props.removalPolicy);
 
     const index = new CfnIndex(this, 'VectorIndex', {
-      vectorBucketName: vectorBucket.ref,
+      // ARN, not name: CfnVectorBucket.ref resolves to the ARN, and CfnIndexProps has a separate
+      // vectorBucketArn field for exactly this link (Codex review 019f609c, High #1).
+      vectorBucketArn: vectorBucket.attrVectorBucketArn,
       dataType: 'float32',
       dimension: EMBEDDING_DIMENSION,
       distanceMetric: 'cosine',
@@ -74,7 +79,11 @@ export class S3VectorsKbConstruct extends ConstructBase {
       }),
     });
     role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy — no orphaned role under RETAIN (old M6 lesson)
-    props.corpusBucket.grantRead(role);
+    // Read ONLY the indexed prefixes — not manifests (ingestion-state/) or raw attachments
+    // (confluence-attachments/), which are outside the KB's evidence surface (Codex Medium #5).
+    for (const prefix of props.inclusionPrefixes) {
+      props.corpusBucket.grantRead(role, `${prefix}*`);
+    }
     role.addToPolicy(
       new PolicyStatement({
         actions: ['s3vectors:*'],
@@ -108,31 +117,37 @@ export class S3VectorsKbConstruct extends ConstructBase {
 
     // Chunking is a ONE-WAY DOOR (docs/11 D2): changing it means recreating the data source and
     // re-ingesting. Fixed 512 tokens / 20% overlap — confirm the live option set before the first
-    // deploy ([VERIFY] register item 7).
-    const dataSource = new CfnDataSource(this, 'CorpusDataSource', {
-      name: `${props.knowledgeBaseName}-s3`,
-      knowledgeBaseId: kb.attrKnowledgeBaseId,
-      // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from the
-      // index on the next sync (invariant #10 — never cite a tombstoned doc).
-      dataDeletionPolicy: 'DELETE',
-      dataSourceConfiguration: {
-        type: 'S3',
-        s3Configuration: {
-          bucketArn: props.corpusBucket.bucketArn,
-          inclusionPrefixes: [...props.inclusionPrefixes],
+    // deploy ([VERIFY] register item 7). One data source per prefix (max-one-inclusion-prefix
+    // CFN constraint — Codex High #2).
+    const dataSourceIds: Record<string, string> = {};
+    for (const prefix of props.inclusionPrefixes) {
+      const suffix = prefix.replace(/\W+/g, '') || 'root';
+      const dataSource = new CfnDataSource(this, `CorpusDataSource-${suffix}`, {
+        name: `${props.knowledgeBaseName}-s3-${suffix}`,
+        knowledgeBaseId: kb.attrKnowledgeBaseId,
+        // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from
+        // the index on the next sync (invariant #10 — never cite a tombstoned doc).
+        dataDeletionPolicy: 'DELETE',
+        dataSourceConfiguration: {
+          type: 'S3',
+          s3Configuration: {
+            bucketArn: props.corpusBucket.bucketArn,
+            inclusionPrefixes: [prefix],
+          },
         },
-      },
-      vectorIngestionConfiguration: {
-        chunkingConfiguration: {
-          chunkingStrategy: 'FIXED_SIZE',
-          fixedSizeChunkingConfiguration: { maxTokens: 512, overlapPercentage: 20 },
+        vectorIngestionConfiguration: {
+          chunkingConfiguration: {
+            chunkingStrategy: 'FIXED_SIZE',
+            fixedSizeChunkingConfiguration: { maxTokens: 512, overlapPercentage: 20 },
+          },
         },
-      },
-    });
-    dataSource.applyRemovalPolicy(props.removalPolicy);
+      });
+      dataSource.applyRemovalPolicy(props.removalPolicy);
+      dataSourceIds[prefix] = dataSource.attrDataSourceId;
+    }
 
     this.knowledgeBaseId = kb.attrKnowledgeBaseId;
     this.knowledgeBaseArn = kb.attrKnowledgeBaseArn;
-    this.dataSourceId = dataSource.attrDataSourceId;
+    this.dataSourceIds = dataSourceIds;
   }
 }

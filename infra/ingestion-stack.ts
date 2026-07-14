@@ -32,7 +32,8 @@ export interface IngestionStackProps extends StackProps {
 
 export class IngestionStack extends Stack {
   readonly knowledgeBaseId: string;
-  readonly dataSourceId: string;
+  readonly gitlabDataSourceId: string;
+  readonly confluenceDataSourceId: string;
   readonly exactTable: Table;
 
   constructor(scope: Construct, id: string, props?: IngestionStackProps) {
@@ -66,7 +67,8 @@ export class IngestionStack extends Stack {
       removalPolicy,
     });
     this.knowledgeBaseId = kb.knowledgeBaseId;
-    this.dataSourceId = kb.dataSourceId;
+    this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];
+    this.confluenceDataSourceId = kb.dataSourceIds['confluence/'];
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
     // Same rules as RagStack: dev only, and only while no real projects are configured.
@@ -92,7 +94,7 @@ export class IngestionStack extends Stack {
       corpusBucket,
       exactTable: this.exactTable,
       knowledgeBaseId: kb.knowledgeBaseId,
-      dataSourceId: kb.dataSourceId,
+      dataSourceId: this.gitlabDataSourceId,
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
@@ -109,7 +111,7 @@ export class IngestionStack extends Stack {
     new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
       corpusBucket,
       knowledgeBaseId: kb.knowledgeBaseId,
-      dataSourceId: kb.dataSourceId,
+      dataSourceId: this.confluenceDataSourceId,
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,

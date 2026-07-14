@@ -44,19 +44,26 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     });
   });
 
-  // Verifies chunking is the pinned one-way-door choice (docs/11 D2) and deletes propagate so a
-  // tombstoned doc leaves the index (invariant #10).
-  it('IngestionStack data source pins fixed chunking and delete propagation', () => {
-    template.hasResourceProperties('AWS::Bedrock::DataSource', {
-      DataDeletionPolicy: 'DELETE',
-      DataSourceConfiguration: Match.objectLike({ Type: 'S3' }),
-      VectorIngestionConfiguration: Match.objectLike({
-        ChunkingConfiguration: Match.objectLike({
-          ChunkingStrategy: 'FIXED_SIZE',
-          FixedSizeChunkingConfiguration: { MaxTokens: 512, OverlapPercentage: 20 },
+  // Verifies the data-source model: ONE data source per prefix (the classic S3 data source
+  // allows at most one inclusion prefix — CFN docs; Codex 019f609c High #2), each pinning the
+  // one-way-door chunking choice (docs/11 D2) and delete propagation (invariant #10).
+  it('IngestionStack has one single-prefix data source per indexed prefix', () => {
+    template.resourceCountIs('AWS::Bedrock::DataSource', 2);
+    for (const prefix of ['gitlab/', 'confluence/']) {
+      template.hasResourceProperties('AWS::Bedrock::DataSource', {
+        DataDeletionPolicy: 'DELETE',
+        DataSourceConfiguration: Match.objectLike({
+          Type: 'S3',
+          S3Configuration: Match.objectLike({ InclusionPrefixes: [prefix] }),
         }),
-      }),
-    });
+        VectorIngestionConfiguration: Match.objectLike({
+          ChunkingConfiguration: Match.objectLike({
+            ChunkingStrategy: 'FIXED_SIZE',
+            FixedSizeChunkingConfiguration: { MaxTokens: 512, OverlapPercentage: 20 },
+          }),
+        }),
+      });
+    }
   });
 
   // Verifies serving resources cannot drift into the evidence stack.
@@ -71,14 +78,9 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
     template.resourceCountIs('AWS::SQS::Queue', 2); // gitlab + confluence export DLQs
-    // Confluence multimodal capture is present, and the data source indexes both source prefixes.
+    // Confluence multimodal capture is present (per-prefix data sources asserted separately).
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'confluence_export.handler.lambda_handler',
-    });
-    template.hasResourceProperties('AWS::Bedrock::DataSource', {
-      DataSourceConfiguration: Match.objectLike({
-        S3Configuration: Match.objectLike({ InclusionPrefixes: ['gitlab/', 'confluence/'] }),
-      }),
     });
   });
 

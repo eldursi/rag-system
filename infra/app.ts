@@ -99,7 +99,10 @@ export class RagStack extends Stack {
       knowledgeBaseName: 'rag-managed-kb',
       corpusBucket,
       // Both engines index the same prefixes (gitlab/ + confluence/) so the ADR-0017 side-by-side
-      // test compares identical corpora.
+      // test compares identical corpora. [VERIFY at next deploy]: the MANAGED connector's
+      // filterConfiguration.inclusionPrefixes is an array (live-confirmed with ONE item); the
+      // classic S3 data source caps it at one item per data source — if the managed connector
+      // rejects two, split into one managed data source per prefix like the S3 Vectors engine.
       inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
     });

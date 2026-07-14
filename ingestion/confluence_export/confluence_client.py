@@ -19,11 +19,26 @@ _PAGE_LIMIT = 50
 _MAX_PAGES = 10_000  # loop guard: a runaway pagination bug must not spin forever
 
 
+def _require_results(payload: dict, what: str) -> list:
+    """A listing response without a well-formed `results` list is MALFORMED, not empty. Treating
+    it as empty would silently produce a partial listing and tombstone real pages (fail closed —
+    Codex review 019f609c, Medium #4)."""
+    results = payload.get("results")
+    if not isinstance(results, list):
+        raise RuntimeError(f"malformed Confluence response for {what}: missing 'results' list")
+    return results
+
+
 class ConfluenceHttpSource:
     def __init__(self, *, base_url: str, email: str, api_token: str, spaces: list[str]) -> None:
         if not spaces:
             raise ValueError("Confluence export requires at least one allowlisted space (ADR-0010: closed by default)")
-        self._base = base_url.rstrip("/")
+        base = base_url.rstrip("/")
+        # Tolerate a base URL configured WITH the /wiki suffix — paths below add /wiki themselves,
+        # and a double /wiki/wiki 404s every call (Codex review 019f609c, Low #6).
+        if base.endswith("/wiki"):
+            base = base[: -len("/wiki")]
+        self._base = base
         self._auth = base64.b64encode(f"{email}:{api_token}".encode("utf-8")).decode("ascii")
         self._spaces = spaces
 
@@ -44,7 +59,7 @@ class ConfluenceHttpSource:
                     }
                 )
                 payload = self._get_json(f"/wiki/rest/api/content?{params}")
-                results = payload.get("results", [])
+                results = _require_results(payload, f"page listing for space {space}")
                 for item in results:
                     web = ((item.get("_links") or {}).get("webui")) or ""
                     pages.append(
@@ -60,6 +75,10 @@ class ConfluenceHttpSource:
                 if len(results) < _PAGE_LIMIT:
                     break
                 start += _PAGE_LIMIT
+            else:
+                # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
+                # would tombstone every page beyond the guard — fail closed instead (Codex #4).
+                raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
         return pages
 
     def list_attachments(self, page: ConfluencePage) -> list[ConfluenceAttachment]:
@@ -68,7 +87,7 @@ class ConfluenceHttpSource:
         for _ in range(_MAX_PAGES // _PAGE_LIMIT):
             params = urllib.parse.urlencode({"expand": "version", "limit": _PAGE_LIMIT, "start": start})
             payload = self._get_json(f"/wiki/rest/api/content/{page.page_id}/child/attachment?{params}")
-            results = payload.get("results", [])
+            results = _require_results(payload, f"attachment listing for page {page.page_id}")
             for item in results:
                 download = ((item.get("_links") or {}).get("download")) or ""
                 attachments.append(
@@ -85,6 +104,8 @@ class ConfluenceHttpSource:
             if len(results) < _PAGE_LIMIT:
                 break
             start += _PAGE_LIMIT
+        else:
+            raise RuntimeError(f"page {page.page_id} exceeded the attachment pagination guard; refusing a partial listing")
         return attachments
 
     def download_attachment(self, att: ConfluenceAttachment) -> bytes:

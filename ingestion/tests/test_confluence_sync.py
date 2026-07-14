@@ -158,6 +158,24 @@ class TestConfluenceSync(unittest.TestCase):
         self.assertIn("[image: arch.png]", text)
         self.assertIn("# Runbook", text)
 
+    def test_corrupt_manifest_aborts_run_and_deletes_nothing(self):
+        # Codex 019f609c Medium #3: a corrupt manifest treated as empty would forget every
+        # tracked object — removed pages would linger and keep being cited. Must fail closed.
+        source = FakeSource(pages=[page()])
+        store, kb = FakeStore(), FakeKb()
+        run_sync(source=source, store=store, kb=kb)
+        store.objects[content.MANIFEST_KEY] = b"{not json"
+        with self.assertRaises(RuntimeError):
+            run_sync(source=source, store=store, kb=kb)
+        self.assertEqual(store.delete_calls, [])
+
+    def test_wrong_shaped_manifest_aborts_run(self):
+        source = FakeSource(pages=[page()])
+        store, kb = FakeStore(), FakeKb()
+        store.objects[content.MANIFEST_KEY] = b'{"pages": "not-a-dict", "attachments": {}}'
+        with self.assertRaises(RuntimeError):
+            run_sync(source=source, store=store, kb=kb)
+
     def test_extraction_is_deterministic(self):
         body = "<h2>Steps</h2><ul><li>one</li><li>two</li></ul><script>evil()</script>"
         a = content.page_text(page(body=body))

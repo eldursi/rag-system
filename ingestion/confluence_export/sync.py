@@ -42,15 +42,17 @@ class KbSync(Protocol):
 def _load_manifest(store: ObjectStore) -> dict:
     raw = store.get(content.MANIFEST_KEY)
     if raw is None:
-        return {"pages": {}, "attachments": {}}
+        return {"pages": {}, "attachments": {}}  # first run: nothing tracked yet
     try:
         parsed = json.loads(raw.decode("utf-8"))
-        if isinstance(parsed, dict):
-            return {"pages": dict(parsed.get("pages", {})), "attachments": dict(parsed.get("attachments", {}))}
-    except (ValueError, UnicodeDecodeError):
-        pass
-    # A corrupt manifest degrades to "everything changed" — safe (rewrites, never deletes wrongly).
-    return {"pages": {}, "attachments": {}}
+    except (ValueError, UnicodeDecodeError) as e:
+        # FAIL CLOSED (Codex review 019f609c, Medium #3): a corrupt manifest must ABORT the run.
+        # Treating it as empty would silently forget every tracked object — removed pages and
+        # attachments would linger in S3 forever and keep being cited (violates F1).
+        raise RuntimeError(f"confluence manifest at {content.MANIFEST_KEY} is corrupt; refusing to sync: {e}") from e
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("pages", {}), dict) or not isinstance(parsed.get("attachments", {}), dict):
+        raise RuntimeError(f"confluence manifest at {content.MANIFEST_KEY} has an unexpected shape; refusing to sync")
+    return {"pages": dict(parsed.get("pages", {})), "attachments": dict(parsed.get("attachments", {}))}
 
 
 def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> SyncResult:
