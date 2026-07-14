@@ -34,6 +34,13 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     session = boto3.session.Session(region_name=region)
     s3 = session.client("s3")
 
+    # The wall-clock guard (Codex 019f60c8 High #2): the core stops STARTING paid jobs when the
+    # remaining Lambda time cannot fit one more, and checkpoints after every success — so a
+    # 15-minute Lambda can never lose or repeat paid work regardless of MAX_ATTACHMENTS_PER_RUN.
+    time_remaining = None
+    if context is not None and hasattr(context, "get_remaining_time_in_millis"):
+        time_remaining = lambda: context.get_remaining_time_in_millis() / 1000.0  # noqa: E731
+
     result = run_extract(
         catalog=S3AttachmentCatalog(s3, bucket),
         extractor=BdaTextExtractor(
@@ -46,10 +53,13 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         store=ConfluenceS3Store(s3, bucket),
         kb=BedrockKbSync(session.client("bedrock-agent"), kb_id, ds_id),
         max_per_run=max_per_run,
+        time_remaining=time_remaining,
     )
     summary = {
         "extracted": result.extracted,
         "unchanged": result.unchanged,
+        "no_text": result.no_text,
+        "deferred": result.deferred,
         "tombstoned": result.tombstoned,
         "failed": result.failed,
         "ingest_triggered": result.ingest_triggered,

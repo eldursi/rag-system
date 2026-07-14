@@ -46,7 +46,10 @@ export class AttachmentExtractConstruct extends Construct {
         exclude: ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'],
       }),
       handler: 'attachment_extract.handler.lambda_handler',
-      // BDA jobs are polled synchronously (bounded per run) — give the Lambda room.
+      // BDA jobs are polled synchronously. Worst case (20 × 240s) exceeds any Lambda timeout —
+      // the HANDLER passes the remaining-time guard into the core, which stops starting jobs
+      // and checkpoints after each success, so a run simply defers the tail to the next night
+      // (Codex 019f60c8 High #2). 15 min ≈ 3 worst-case jobs per night, more in practice.
       timeout: Duration.minutes(15),
       memorySize: 512,
       deadLetterQueue: dlq,
@@ -60,11 +63,12 @@ export class AttachmentExtractConstruct extends Construct {
       },
     });
 
-    // The prefixes this job owns: read raw attachments, write extracted text into the indexed
-    // prefix, read/write its manifest and the BDA output area.
+    // The prefixes this job owns — narrowed to EXACTLY its outputs (Codex 019f60c8 Low #6): it
+    // may write extracted attachment docs (confluence/<space>/attachments/...), its OWN manifest
+    // object, and the BDA output area. It must NOT be able to touch page docs or other manifests.
     props.corpusBucket.grantRead(this.fn, 'confluence-attachments/*');
-    props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
-    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'confluence/*/attachments/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/attachment-extract-manifest.json');
     props.corpusBucket.grantReadWrite(this.fn, 'bda-output/*');
     this.fn.addToRolePolicy(
       new PolicyStatement({

@@ -75,10 +75,10 @@ class TestAttachmentExtract(unittest.TestCase):
         store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
         result = run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
         self.assertEqual(result.extracted, 1)
-        doc = store.objects["confluence/ENG/attachments/a1.md"]
+        doc = store.objects["confluence/ENG/attachments/p1/a1.md"]
         self.assertIn(b"Extracted text of diagram.png", doc)
         self.assertIn(b"pages/p1", doc)  # attribution to the source page
-        sidecar = json.loads(store.objects["confluence/ENG/attachments/a1.md.metadata.json"])
+        sidecar = json.loads(store.objects["confluence/ENG/attachments/p1/a1.md.metadata.json"])
         self.assertEqual(
             sidecar["metadataAttributes"]["title"]["value"]["stringValue"], "diagram.png"
         )
@@ -130,15 +130,15 @@ class TestAttachmentExtract(unittest.TestCase):
         run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
         result = run_extract(catalog=FakeCatalog([]), extractor=ex, store=store, kb=kb)
         self.assertEqual(result.tombstoned, 1)
-        self.assertNotIn("confluence/ENG/attachments/a1.md", store.objects)
-        self.assertNotIn("confluence/ENG/attachments/a1.md.metadata.json", store.objects)
+        self.assertNotIn("confluence/ENG/attachments/p1/a1.md", store.objects)
+        self.assertNotIn("confluence/ENG/attachments/p1/a1.md.metadata.json", store.objects)
 
     def test_catalog_failure_aborts_before_tombstoning(self):
         store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
         run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
         with self.assertRaises(RuntimeError):
             run_extract(catalog=FakeCatalog(fail=True), extractor=ex, store=store, kb=kb)
-        self.assertIn("confluence/ENG/attachments/a1.md", store.objects)
+        self.assertIn("confluence/ENG/attachments/p1/a1.md", store.objects)
         self.assertEqual(store.delete_calls, [])
 
     def test_corrupt_manifest_fails_closed(self):
@@ -146,6 +146,81 @@ class TestAttachmentExtract(unittest.TestCase):
         store.objects[sync.MANIFEST_KEY] = b"{corrupt"
         with self.assertRaises(RuntimeError):
             run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
+
+    def test_malformed_manifest_entry_fails_closed(self):
+        # Codex 019f60c8 Medium #4: an entry without a valid key must abort BEFORE any paid call.
+        store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
+        store.objects[sync.MANIFEST_KEY] = json.dumps({"ENG:p1:a1": {"version": "1"}}).encode()
+        with self.assertRaises(RuntimeError):
+            run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(ex.calls, [])
+
+    def test_page_move_keeps_the_new_extraction(self):
+        # Codex 019f60c8 High #1: attachment a1 moves from p1 to p2 — the old page's tombstone
+        # must not delete the new page's extraction, and the new location must be extracted.
+        store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
+        run_extract(catalog=FakeCatalog([att(page_id="p1")]), extractor=ex, store=store, kb=kb)
+        result = run_extract(catalog=FakeCatalog([att(page_id="p2")]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(result.extracted, 1)
+        self.assertEqual(result.tombstoned, 1)  # the old page's doc goes
+        self.assertIn("confluence/ENG/attachments/p2/a1.md", store.objects)
+        self.assertNotIn("confluence/ENG/attachments/p1/a1.md", store.objects)
+
+    def test_duplicate_extracted_doc_key_is_surfaced_not_overwritten(self):
+        store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
+        items = [att(), att(filename="copy.png")]  # same space/page/attachment_id → same doc key
+        result = run_extract(catalog=FakeCatalog(items), extractor=ex, store=store, kb=kb)
+        self.assertEqual(result.extracted, 1)
+        self.assertEqual(len(result.failed), 1)
+        self.assertIn("duplicate extracted-doc key", result.failed[0])
+
+    def test_manifest_checkpoints_after_every_paid_call(self):
+        # Codex 019f60c8 High #2: a timeout after successful paid calls must not lose them.
+        class CountingStore(FakeStore):
+            def __init__(self):
+                super().__init__()
+                self.manifest_writes = 0
+
+            def put(self, key, body):
+                if key == sync.MANIFEST_KEY:
+                    self.manifest_writes += 1
+                super().put(key, body)
+
+        store, kb, ex = CountingStore(), FakeKb(), FakeExtractor()
+        run_extract(catalog=FakeCatalog([att(att_id="a1"), att(att_id="a2")]), extractor=ex, store=store, kb=kb)
+        self.assertGreaterEqual(store.manifest_writes, 2)  # one checkpoint per success (+ final)
+
+    def test_out_of_wall_clock_defers_without_paid_calls_or_tombstones(self):
+        store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
+        result = run_extract(
+            catalog=FakeCatalog([att()]),
+            extractor=ex,
+            store=store,
+            kb=kb,
+            time_remaining=lambda: 10.0,  # less than one job + safety margin
+        )
+        self.assertEqual(result.deferred, 1)
+        self.assertEqual(ex.calls, [])
+        self.assertEqual(store.delete_calls, [])
+        self.assertTrue(result.ingest_triggered)
+
+    def test_terminal_no_text_is_recorded_and_never_re_billed(self):
+        # Codex 019f60c8 Medium #3: a genuinely text-free image must not cost money every night.
+        class NoTextExtractor(FakeExtractor):
+            def extract(self, attachment):
+                self.calls.append(attachment.attachment_id)
+                raise sync.TerminalExtractionError("no text in image")
+
+        store, kb = FakeStore(), FakeKb()
+        ex = NoTextExtractor()
+        result = run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(result.no_text, 1)
+        result2 = run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(result2.unchanged, 1)
+        self.assertEqual(ex.calls, ["a1"])  # exactly one paid call ever for this version
+        # A version bump re-tries.
+        run_extract(catalog=FakeCatalog([att(version="2")]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(ex.calls, ["a1", "a1"])
 
 
 if __name__ == "__main__":

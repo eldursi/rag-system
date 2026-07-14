@@ -14,12 +14,16 @@ import json
 import time
 import urllib.parse
 
-from .sync import ATTACHMENT_PREFIX, CapturedAttachment
+from .sync import ATTACHMENT_PREFIX, CapturedAttachment, TerminalExtractionError
 
 # Standard-output fields that carry human-readable text across BDA document/image outputs.
 _TEXT_FIELDS = ("markdown", "summary", "text", "content")
 _TERMINAL_SUCCESS = "Success"
-_TERMINAL_FAILURES = ("ServiceError", "ClientError", "ValidationError")
+# ClientError/ValidationError = OUR input can never work (unsupported media, bad request) —
+# terminal, recorded in the manifest, never re-billed for the same version (Codex Medium #3).
+# ServiceError = AWS-side — transient, retried next run.
+_TERMINAL_INPUT_FAILURES = ("ClientError", "ValidationError")
+_TRANSIENT_FAILURES = ("ServiceError",)
 
 
 class S3AttachmentCatalog:
@@ -96,8 +100,13 @@ class BdaTextExtractor:
             if state == _TERMINAL_SUCCESS:
                 output_uri = str(((status.get("outputConfiguration") or {}).get("s3Uri")) or "")
                 return self._read_output(output_uri or f"s3://{self._bucket}/{out_prefix}job_metadata.json")
-            if state in _TERMINAL_FAILURES:
-                raise RuntimeError(f"BDA job failed for {attachment.key}: {state}: {status.get('errorMessage', '')}")
+            if state in _TERMINAL_INPUT_FAILURES:
+                raise TerminalExtractionError(
+                    f"BDA rejected {attachment.key} ({state}): {status.get('errorMessage', '')} — "
+                    "recorded; not retried until the attachment version changes"
+                )
+            if state in _TRANSIENT_FAILURES:
+                raise RuntimeError(f"BDA service error for {attachment.key}: {status.get('errorMessage', '')}")
             if time.monotonic() > deadline:
                 raise RuntimeError(f"BDA job timed out after {self._timeout}s for {attachment.key}")
             time.sleep(self._poll)
@@ -105,6 +114,7 @@ class BdaTextExtractor:
     # -- output parsing ---------------------------------------------------------------------
     def _read_output(self, metadata_uri: str) -> str:
         meta = self._read_json(metadata_uri)
+        segments = 0
         texts: list[str] = []
         # job_metadata points at per-segment standard_output JSON files; read each and harvest
         # text-bearing fields. Tolerant walk — [VERIFY] the exact layout at the first live run.
@@ -112,12 +122,19 @@ class BdaTextExtractor:
             for segment in output.get("segment_metadata", []):
                 path = segment.get("standard_output_path")
                 if isinstance(path, str) and path:
+                    segments += 1
                     texts.append(_collect_text(self._read_json(path)))
-        if not texts and isinstance(meta, dict):
-            texts.append(_collect_text(meta))  # fallback: harvest the metadata doc itself
+        if segments == 0:
+            # No standard-output documents found at all: OUR parser doesn't match the live
+            # layout — a [VERIFY] shape gap, surfaced as transient so it retries after a fix.
+            # (The old fallback that harvested the metadata doc itself is deliberately GONE —
+            # operational metadata must never be indexed as evidence; Codex Low #5.)
+            raise RuntimeError(f"BDA job_metadata at {metadata_uri} referenced no standard output — verify the layout")
         combined = "\n\n".join(t for t in texts if t).strip()
         if not combined:
-            raise RuntimeError(f"BDA output at {metadata_uri} contained no extractable text")
+            # The job succeeded and we parsed real output documents, but they carry no text:
+            # a genuinely text-free attachment. Terminal — never re-billed for this version.
+            raise TerminalExtractionError(f"BDA output at {metadata_uri} contained no extractable text")
         return combined
 
     def _read_json(self, s3_uri: str) -> dict:
