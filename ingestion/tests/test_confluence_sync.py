@@ -187,3 +187,54 @@ class TestConfluenceSync(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
+    """Codex High: a page LABELLED deprecated with no body edit must still rewrite the sidecar."""
+
+    def _page(self, deprecated):
+        return ConfluencePage(
+            space="ENG", page_id="1", title="Runbook", version=1,
+            url="https://x/wiki/1", body_html="<p>Restart the pod.</p>",
+            updated_at="2024-01-01T00:00:00Z", deprecated=deprecated,
+        )
+
+    def test_deprecation_by_label_refreshes_sidecar_without_rewriting_body(self):
+        store, kb = FakeStore(), FakeKb()
+        run_sync(source=FakeSource(pages=[self._page(False)]), store=store, kb=kb)
+        store.put_calls.clear()
+        # Same body, now deprecated (label added, no body edit).
+        result = run_sync(source=FakeSource(pages=[self._page(True)]), store=store, kb=kb)
+        body_key = "confluence/ENG/1.md"
+        sidecar_key = body_key + ".metadata.json"
+        self.assertNotIn(body_key, store.put_calls)  # body unchanged → not rewritten (no re-embed)
+        self.assertIn(sidecar_key, store.put_calls)  # sidecar refreshed
+        self.assertIn(b'"booleanValue":true', store.objects[sidecar_key])
+        self.assertEqual(result.written, 0)
+        self.assertEqual(result.sidecars_written, 1)
+
+
+class TestPageFreshnessSidecar(unittest.TestCase):
+    """Slice 5: the page sidecar carries deprecated (always) + modified_at (from version.when)."""
+
+    def test_sidecar_always_carries_deprecated_false(self):
+        sidecar = content.build_page_sidecar(page())
+        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', sidecar)
+
+    def test_deprecated_page_flows_into_sidecar(self):
+        p = ConfluencePage(
+            space="ENG", page_id="1", title="Old", version=2,
+            url="https://x/wiki/1", body_html="<p>x</p>", updated_at="", deprecated=True,
+        )
+        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_page_sidecar(p))
+
+    def test_version_when_becomes_numeric_modified_at(self):
+        p = ConfluencePage(
+            space="ENG", page_id="1", title="P", version=3,
+            url="https://x/wiki/1", body_html="<p>x</p>", updated_at="2024-06-01T00:00:00.000Z",
+        )
+        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_page_sidecar(p))
+
+    def test_attachment_provenance_inherits_page_deprecation(self):
+        sidecar = content.build_attachment_sidecar(attachment(), "https://x/wiki/1", deprecated=True)
+        self.assertIn('"deprecated":true', sidecar)  # compact separators (provenance payload)

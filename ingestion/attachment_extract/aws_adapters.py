@@ -54,6 +54,7 @@ class S3AttachmentCatalog:
                         media_type=str(meta.get("media_type", "")),
                         version=str(meta.get("version", "")),
                         page_url=str(meta.get("page_url", "")),
+                        deprecated=bool(meta.get("deprecated", False)),  # inherited from the page (slice 5)
                     )
                 )
         return captured

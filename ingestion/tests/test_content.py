@@ -90,3 +90,41 @@ class TestKeysAndSidecar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshnessMetadata(unittest.TestCase):
+    """Slice 5: deprecated (always present) + modified_at (best-effort) sidecar metadata."""
+
+    def test_typed_attributes_maps_bool_number_string_and_drops_none(self):
+        typed = content.typed_attributes(
+            {"s": "x", "flag": True, "n": 123, "missing": None}
+        )
+        self.assertEqual(typed["s"], {"value": {"type": "STRING", "stringValue": "x"}})
+        self.assertEqual(typed["flag"], {"value": {"type": "BOOLEAN", "booleanValue": True}})
+        self.assertEqual(typed["n"], {"value": {"type": "NUMBER", "numberValue": 123}})
+        self.assertNotIn("missing", typed)  # None is dropped, not serialized as null
+
+    def test_parse_epoch_iso_bare_date_and_garbage(self):
+        self.assertEqual(content.parse_epoch("2024-06-01T00:00:00Z"), 1717200000)
+        self.assertEqual(content.parse_epoch("2024-06-01"), 1717200000)  # bare date = midnight UTC
+        self.assertIsNone(content.parse_epoch("not-a-date"))
+
+    def test_sidecar_always_carries_deprecated_false(self):
+        doc = SourceDoc("p.md", "r", "sha", "no front matter", "http://u", "Title")
+        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', content.build_sidecar(doc))
+
+    def test_front_matter_deprecated_true_flows_into_sidecar(self):
+        doc = SourceDoc("p.md", "r", "sha", "---\ndeprecated: true\n---\nbody", "http://u", "Title")
+        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_sidecar(doc))
+
+    def test_status_deprecated_also_marks_deprecated(self):
+        doc = SourceDoc("p.md", "r", "sha", "---\nstatus: deprecated\n---\nbody", "http://u", "Title")
+        self.assertIn('"booleanValue":true', content.build_sidecar(doc))
+
+    def test_front_matter_date_becomes_numeric_modified_at(self):
+        doc = SourceDoc("p.md", "r", "sha", "---\nupdated: 2024-06-01\n---\nbody", "http://u", "Title")
+        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_sidecar(doc))
+
+    def test_absent_date_omits_modified_at(self):
+        doc = SourceDoc("p.md", "r", "sha", "no date here", "http://u", "Title")
+        self.assertNotIn("modified_at", content.build_sidecar(doc))

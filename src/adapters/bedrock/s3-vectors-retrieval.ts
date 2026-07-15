@@ -44,6 +44,13 @@ export interface S3VectorsRetrievalConfig {
   // In-call guardrail (docs/11 D5): applied under generationConfiguration; AnswerPolicy remains the
   // single post-answer grounding gate on every path.
   readonly guardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
+  // Freshness (slice 5): suppress docs flagged `deprecated:true` in their metadata sidecar so a
+  // superseded doc is never retrieved/cited. Default ON. Ingestion emits `deprecated` on EVERY
+  // indexed doc, so the notEquals filter keeps live docs (a missing key could be dropped). Kept
+  // as an env toggle because the exact S3 Vectors filter shape + boolean-metadata behaviour are a
+  // first-deploy [VERIFY] (docs/11 register): if the live filter rejects this, flip it off via env
+  // (no code redeploy) and the model still de-emphasises deprecated docs via slice 6's context.
+  readonly suppressDeprecated?: boolean;
 }
 
 const DEFAULT_NUMBER_OF_RESULTS = 12;
@@ -58,6 +65,14 @@ export class S3VectorsRetrieval implements RetrievalPort {
     return mode === 'agentic' ? this.retrieveAndGenerate(query) : this.retrieveSimple(query);
   }
 
+  // Shared vector-search config: top-k plus, unless disabled, the deprecation-suppression filter
+  // (slice 5). One builder so simple + agentic paths filter identically.
+  private vectorSearchConfiguration(): { numberOfResults: number; filter?: { notEquals: { key: string; value: boolean } } } {
+    const numberOfResults = this.config.numberOfResults ?? DEFAULT_NUMBER_OF_RESULTS;
+    if (this.config.suppressDeprecated === false) return { numberOfResults };
+    return { numberOfResults, filter: { notEquals: { key: 'deprecated', value: true } } };
+  }
+
   // Exact/simple tier: plain Retrieve, no generation (D3). Same pointer-citation shape as the
   // managed adapter so the Router's exact-tier merging works identically across engines.
   private async retrieveSimple(query: Query): Promise<Result<Evidence, RetrievalError>> {
@@ -67,9 +82,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
           knowledgeBaseId: this.config.knowledgeBaseId,
           retrievalQuery: { text: query.text },
           retrievalConfiguration: {
-            vectorSearchConfiguration: {
-              numberOfResults: this.config.numberOfResults ?? DEFAULT_NUMBER_OF_RESULTS,
-            },
+            vectorSearchConfiguration: this.vectorSearchConfiguration(),
           },
         }),
       )) as { retrievalResults?: KnowledgeBaseRetrievalResult[] };
@@ -106,9 +119,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
               knowledgeBaseId: this.config.knowledgeBaseId,
               modelArn: this.config.modelArn,
               retrievalConfiguration: {
-                vectorSearchConfiguration: {
-                  numberOfResults: this.config.numberOfResults ?? DEFAULT_NUMBER_OF_RESULTS,
-                },
+                vectorSearchConfiguration: this.vectorSearchConfiguration(),
               },
               ...(this.config.guardrail
                 ? {

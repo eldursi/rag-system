@@ -93,6 +93,21 @@ class TestAttachmentExtract(unittest.TestCase):
         self.assertEqual(ex.calls, ["a1"])  # exactly one paid BDA call ever
         self.assertEqual(kb.calls, 2)  # trigger stays unconditional
 
+    def test_deprecation_change_refreshes_sidecar_without_re_extraction(self):
+        """Codex High: a page's deprecation flip must reach the extracted-doc sidecar WITHOUT a
+        second paid BDA call (same attachment version)."""
+        store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
+        run_extract(catalog=FakeCatalog([att()]), extractor=ex, store=store, kb=kb)
+        deprecated_att = CapturedAttachment(
+            key="confluence-attachments/ENG/p1/a1-diagram.png", space="ENG", page_id="p1",
+            attachment_id="a1", filename="diagram.png", media_type="image/png", version="1",
+            page_url="https://x.atlassian.net/wiki/spaces/ENG/pages/p1", deprecated=True,
+        )
+        result = run_extract(catalog=FakeCatalog([deprecated_att]), extractor=ex, store=store, kb=kb)
+        self.assertEqual(ex.calls, ["a1"])  # NO second BDA call
+        self.assertEqual(result.sidecars_refreshed, 1)
+        self.assertIn(b'"booleanValue":true', store.objects["confluence/ENG/attachments/p1/a1.md.metadata.json"])
+
     def test_version_bump_re_extracts(self):
         store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
         run_extract(catalog=FakeCatalog([att(version="1")]), extractor=ex, store=store, kb=kb)
@@ -225,3 +240,21 @@ class TestAttachmentExtract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExtractSidecarFreshness(unittest.TestCase):
+    """Slice 5: extracted-text sidecars carry `deprecated` so every indexed doc has it."""
+
+    def test_sidecar_carries_deprecated_false_by_default(self):
+        self.assertIn(
+            '"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}',
+            sync.build_sidecar(att()),
+        )
+
+    def test_sidecar_inherits_page_deprecation(self):
+        deprecated_att = CapturedAttachment(
+            key="confluence-attachments/ENG/p1/a1-x.png", space="ENG", page_id="p1",
+            attachment_id="a1", filename="x.png", media_type="image/png", version="1",
+            page_url="https://x/wiki/1", deprecated=True,
+        )
+        self.assertIn('"booleanValue":true', sync.build_sidecar(deprecated_att))

@@ -99,6 +99,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           modelArn: required('MODEL_ARN'),
           numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
           guardrail: { guardrailId, guardrailVersion },
+          // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
+          // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
+          suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
         })
       : new BedrockRetrieval(agentRuntime, {
           knowledgeBaseId,

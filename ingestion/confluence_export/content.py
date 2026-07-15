@@ -12,6 +12,8 @@ import hashlib
 import json
 from html.parser import HTMLParser
 
+from common.metadata import parse_epoch, typed_attributes  # shared, source-agnostic (slice 5)
+
 from .models import ConfluenceAttachment, ConfluencePage
 
 # Indexed prefix: both engines' data sources crawl confluence/. Attachments live OUTSIDE it —
@@ -84,7 +86,10 @@ def attachment_key(att: ConfluenceAttachment) -> str:
 def build_page_sidecar(page: ConfluencePage) -> str:
     """Typed metadataAttributes sidecar (same live-confirmed form as the GitLab export). Keys are
     shared with GitLab where meanings match (source/url/title) so retrieval filters work across
-    sources; url/title/commit are the non-filterable index keys (docs/11 Part 1)."""
+    sources; url/title/commit are the non-filterable index keys (docs/11 Part 1).
+
+    Freshness metadata (slice 5): deprecated (always present, for retrieval de-emphasis) and
+    modified_at (epoch from the authoritative version.when, dropped if absent)."""
     attributes = {
         "source": "confluence",
         "space": page.space,
@@ -92,14 +97,17 @@ def build_page_sidecar(page: ConfluencePage) -> str:
         "version": str(page.version),
         "url": page.url,
         "title": page.title,
+        "deprecated": page.deprecated,
+        "modified_at": parse_epoch(page.updated_at) if page.updated_at else None,
     }
-    typed = {k: {"value": {"type": "STRING", "stringValue": v}} for k, v in attributes.items()}
-    return json.dumps({"metadataAttributes": typed}, sort_keys=True, separators=(",", ":"))
+    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
 
 
-def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str) -> str:
+def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str, deprecated: bool = False) -> str:
     """Provenance for a captured binary: which page it belongs to and where it came from — the
-    BDA slice reads this to attribute extracted text back to the source page."""
+    BDA slice reads this to attribute extracted text back to the source page. Carries the page's
+    ``deprecated`` flag so the extracted text INHERITS it (slice 5: a deprecated page's diagrams
+    are de-emphasised too)."""
     payload = {
         "source": "confluence-attachment",
         "space": att.space,
@@ -109,5 +117,6 @@ def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str) -> str:
         "media_type": att.media_type,
         "version": str(att.version),
         "page_url": page_url,
+        "deprecated": deprecated,
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))

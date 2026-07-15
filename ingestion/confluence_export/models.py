@@ -25,6 +25,11 @@ class ConfluencePage:
     version: int
     url: str  # absolute web UI URL — the citation target
     body_html: str  # Confluence "storage" format (XHTML)
+    # Freshness metadata (slice 5). updated_at is the version's ISO timestamp (version.when — the
+    # authoritative last-edit time, already returned with the version expand). deprecated is True
+    # when the page carries a 'deprecated' label. Defaulted so older call sites/tests stay valid.
+    updated_at: str = ""
+    deprecated: bool = False
 
 
 @dataclass(frozen=True)

@@ -8,9 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Tuple
+from typing import Optional, Tuple
+
+from common.metadata import parse_epoch, typed_attributes  # shared, source-agnostic (slice 5)
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
+
+# Re-exported so existing callers/tests using content.typed_attributes / content.parse_epoch keep
+# working; the implementations now live in the neutral common.metadata module (Codex Low).
+__all__ = ["parse_epoch", "typed_attributes"]
 
 # Object-key prefix in the S3 spine; the KB's S3 connector is scoped to this prefix.
 S3_PREFIX = "gitlab"
@@ -115,14 +121,44 @@ def sidecar_key(s3_key: str) -> str:
     return s3_key + SIDECAR_SUFFIX
 
 
+# Front-matter tokens that mean "this doc is deprecated" (case-insensitive value match).
+_DEPRECATED_TRUE = {"true", "yes", "1", "deprecated"}
+# Front-matter keys that may carry a last-modified date, most-specific first.
+_DATE_KEYS = ("modified_at", "last_modified", "updated_at", "updated", "date")
+
+
+def _front_matter_deprecated(meta: dict[str, str]) -> bool:
+    """True when the doc declares deprecation in front matter (``deprecated: true`` or
+    ``status: deprecated``). Emitted on EVERY doc (default False) so the retrieval filter keeps
+    live docs — a doc MISSING the attribute could be dropped by a ``notEquals`` filter."""
+    lowered = {k.lower(): str(v).strip().lower() for k, v in meta.items()}
+    if lowered.get("deprecated", "") in _DEPRECATED_TRUE:
+        return True
+    return lowered.get("status", "") == "deprecated"
+
+
+def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
+    """Best-effort last-modified epoch from an author-declared front-matter date. The GitLab files
+    API returns no commit timestamp without an extra call, so this uses a declared date when present
+    and returns None otherwise (never fabricated). [Follow-up: enrich from the commit date.]"""
+    lowered = {k.lower(): str(v).strip() for k, v in meta.items()}
+    for key in _DATE_KEYS:
+        raw = lowered.get(key)
+        if raw:
+            epoch = parse_epoch(raw)
+            if epoch is not None:
+                return epoch
+    return None
+
+
 def build_sidecar(doc: SourceDoc) -> str:
     """Serialize the KB metadata sidecar (``<file>.metadata.json``). Sorted keys + fixed separators
     so identical metadata always serializes to identical bytes (I1 — the sidecar SHA must be stable).
 
-    Uses the **typed** ``metadataAttributes`` form the managed-KB S3 connector requires (CONFIRMED
-    against AWS docs kb-managed-ds-s3): each attribute is ``{value:{type:'STRING', stringValue: …}}``,
-    not a flat key→string map. All our attributes are strings.
+    Freshness metadata (slice 5): ``deprecated`` (always present, for retrieval de-emphasis) and
+    ``modified_at`` (best-effort epoch, for recency filtering + slice 6's in-context dates).
     """
+    meta, _body = parse_front_matter(doc.content)
     attributes = {
         "source": "gitlab",
         "repo": doc.repo,
@@ -130,6 +166,7 @@ def build_sidecar(doc: SourceDoc) -> str:
         "commit": doc.commit_sha,
         "url": doc.url,
         "title": doc.title,
+        "deprecated": _front_matter_deprecated(meta),
+        "modified_at": _front_matter_modified_epoch(meta),
     }
-    typed = {k: {"value": {"type": "STRING", "stringValue": v}} for k, v in attributes.items()}
-    return json.dumps({"metadataAttributes": typed}, sort_keys=True, separators=(",", ":"))
+    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))

@@ -53,7 +53,9 @@ class ConfluenceHttpSource:
                         "type": "page",
                         "spaceKey": space,
                         "status": "current",
-                        "expand": "body.storage,version",
+                        # metadata.labels added for freshness (slice 5): the 'deprecated' label +
+                        # version.when come back inline, so no extra per-page request.
+                        "expand": "body.storage,version,metadata.labels",
                         "limit": _PAGE_LIMIT,
                         "start": start,
                     }
@@ -62,14 +64,19 @@ class ConfluenceHttpSource:
                 results = _require_results(payload, f"page listing for space {space}")
                 for item in results:
                     web = ((item.get("_links") or {}).get("webui")) or ""
+                    version = item.get("version") or {}
+                    labels = (((item.get("metadata") or {}).get("labels") or {}).get("results")) or []
+                    deprecated = any(str((lbl or {}).get("name", "")).lower() == "deprecated" for lbl in labels)
                     pages.append(
                         ConfluencePage(
                             space=space,
                             page_id=str(item["id"]),
                             title=str(item.get("title", "")),
-                            version=int(((item.get("version") or {}).get("number")) or 0),
+                            version=int(version.get("number") or 0),
                             url=f"{self._base}/wiki{web}" if web else f"{self._base}/wiki/pages/{item['id']}",
                             body_html=str((((item.get("body") or {}).get("storage") or {}).get("value")) or ""),
+                            updated_at=str(version.get("when") or ""),
+                            deprecated=deprecated,
                         )
                     )
                 if len(results) < _PAGE_LIMIT:

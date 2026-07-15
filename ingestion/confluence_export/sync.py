@@ -67,17 +67,26 @@ def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> Syn
         key = content.page_key(page)
         text = content.page_text(page)
         sha = content.content_sha(text)
+        # Track the sidecar SHA independently of the body SHA (Codex High): metadata-only changes —
+        # e.g. a page LABELLED deprecated with no body edit — change the sidecar but not the body,
+        # and must still rewrite the sidecar. Mirrors the GitLab exporter's sidecar_sha gate. A
+        # sidecar-only change updates KB metadata WITHOUT re-embedding the (unchanged) body.
+        sidecar = content.build_page_sidecar(page)
+        sidecar_sha = content.content_sha(sidecar)
         page_ref = f"{page.space}:{page.page_id}"
-        next_manifest["pages"][page_ref] = {"sha": sha, "key": key}
-        prior_sha = (prior["pages"].get(page_ref) or {}).get("sha")
-        if prior_sha != sha:
+        next_manifest["pages"][page_ref] = {"sha": sha, "sidecar_sha": sidecar_sha, "key": key}
+        prior_entry = prior["pages"].get(page_ref) or {}
+        body_changed = prior_entry.get("sha") != sha
+        sidecar_changed = prior_entry.get("sidecar_sha") != sidecar_sha
+        if body_changed:
             store.put(key, text.encode("utf-8"))
-            store.put(content.sidecar_key(key), content.build_page_sidecar(page).encode("utf-8"))
             result.written += 1
-            result.sidecars_written += 1
-            changed = True
         else:
             result.unchanged += 1
+        if body_changed or sidecar_changed:
+            store.put(content.sidecar_key(key), sidecar.encode("utf-8"))
+            result.sidecars_written += 1
+            changed = True
 
         for att in source.list_attachments(page):
             if att.media_type not in CAPTURED_MEDIA_TYPES:
@@ -85,15 +94,19 @@ def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> Syn
                 continue
             att_key = content.attachment_key(att)
             att_ref = f"{page_ref}:{att.attachment_id}"
-            next_manifest["attachments"][att_ref] = {"version": att.version, "key": att_key}
-            prior_version = (prior["attachments"].get(att_ref) or {}).get("version")
-            if prior_version != att.version:
+            # The binary is re-downloaded only on a version change; its provenance sidecar (which
+            # carries the page's deprecated flag) is refreshed whenever ITS bytes change, so a
+            # page's deprecation propagates to captured attachments too (Codex High).
+            att_sidecar = content.build_attachment_sidecar(att, page.url, page.deprecated)
+            att_sidecar_sha = content.content_sha(att_sidecar)
+            next_manifest["attachments"][att_ref] = {"version": att.version, "sidecar_sha": att_sidecar_sha, "key": att_key}
+            prior_att = prior["attachments"].get(att_ref) or {}
+            if prior_att.get("version") != att.version:
                 store.put(att_key, source.download_attachment(att))
-                store.put(
-                    content.sidecar_key(att_key),
-                    content.build_attachment_sidecar(att, page.url).encode("utf-8"),
-                )
                 result.attachments_written += 1
+                changed = True
+            if prior_att.get("version") != att.version or prior_att.get("sidecar_sha") != att_sidecar_sha:
+                store.put(content.sidecar_key(att_key), att_sidecar.encode("utf-8"))
                 changed = True
 
     # Tombstones (F1): anything in the prior manifest that is no longer listed.

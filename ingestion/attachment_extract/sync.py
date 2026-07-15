@@ -16,10 +16,13 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
+
+from common.metadata import typed_attributes  # shared, source-agnostic typed-metadata builder (slice 5)
 
 MANIFEST_KEY = "ingestion-state/attachment-extract-manifest.json"
 ATTACHMENT_PREFIX = "confluence-attachments/"
@@ -45,6 +48,7 @@ class CapturedAttachment:
     media_type: str
     version: str
     page_url: str
+    deprecated: bool = False  # inherited from the source page (slice 5); default keeps old sidecars valid
 
 
 @dataclass
@@ -54,6 +58,7 @@ class ExtractResult:
     no_text: int = 0
     tombstoned: int = 0
     deferred: int = 0  # ran out of budget/time; picked up next run
+    sidecars_refreshed: int = 0  # metadata-only sidecar rewrites (no re-extraction / no BDA re-bill)
     failed: list[str] = field(default_factory=list)
     ingest_triggered: bool = False
 
@@ -91,7 +96,10 @@ def extracted_doc_key(att: CapturedAttachment) -> str:
 
 def build_sidecar(att: CapturedAttachment) -> str:
     """Typed metadataAttributes so citations resolve to the SOURCE PAGE (url) with the image
-    filename as the title — a user clicking the citation lands on the page holding the image."""
+    filename as the title — a user clicking the citation lands on the page holding the image.
+
+    Emits ``deprecated`` (slice 5) so every indexed doc carries it and the retrieval de-emphasis
+    filter stays reliable — extracted text inherits the source page's deprecation."""
     attributes = {
         "source": "confluence-attachment-extract",
         "space": att.space,
@@ -100,9 +108,13 @@ def build_sidecar(att: CapturedAttachment) -> str:
         "version": att.version,
         "url": att.page_url,
         "title": att.filename,
+        "deprecated": att.deprecated,
     }
-    typed = {k: {"value": {"type": "STRING", "stringValue": v}} for k, v in attributes.items()}
-    return json.dumps({"metadataAttributes": typed}, sort_keys=True, separators=(",", ":"))
+    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _load_manifest(store: ObjectStore) -> dict:
@@ -175,9 +187,21 @@ def run_extract(
         visited.add(ref)
         prior_entry = prior.get(ref)
         if prior_entry and prior_entry.get("version") == att.version:
-            next_manifest[ref] = prior_entry
-            if prior_entry.get("key"):
-                run_keys.add(prior_entry["key"])
+            # Same version → the extracted TEXT is current; NEVER re-run the paid BDA call. But the
+            # sidecar METADATA (e.g. the page's deprecated flag) may have changed, so refresh the
+            # cheap sidecar if its bytes differ (Codex High) — no re-extraction, no re-bill.
+            entry = dict(prior_entry)
+            key = entry.get("key")
+            if key:  # no-text entries have no extracted doc / sidecar to refresh
+                run_keys.add(key)
+                sidecar = build_sidecar(att)
+                sidecar_sha = _sha(sidecar)
+                if entry.get("sidecar_sha") != sidecar_sha:
+                    store.put(f"{key}.metadata.json", sidecar.encode("utf-8"))
+                    entry["sidecar_sha"] = sidecar_sha
+                    result.sidecars_refreshed += 1
+                    changed = True
+            next_manifest[ref] = entry
             result.unchanged += 1
             continue
         out_of_time = time_remaining is not None and time_remaining() < per_job_seconds + _SAFETY_MARGIN_SECONDS
@@ -211,9 +235,11 @@ def run_extract(
                     run_keys.add(prior_entry["key"])
             continue
         body = f"# {att.filename}\n\n(Extracted from an attachment on: {att.page_url})\n\n{text}\n"
+        sidecar = build_sidecar(att)
         store.put(doc_key, body.encode("utf-8"))
-        store.put(f"{doc_key}.metadata.json", build_sidecar(att).encode("utf-8"))
-        next_manifest[ref] = {"version": att.version, "key": doc_key}
+        store.put(f"{doc_key}.metadata.json", sidecar.encode("utf-8"))
+        # sidecar_sha lets a later run refresh metadata-only changes without re-extracting (Codex High).
+        next_manifest[ref] = {"version": att.version, "key": doc_key, "sidecar_sha": _sha(sidecar)}
         run_keys.add(doc_key)
         result.extracted += 1
         changed = True

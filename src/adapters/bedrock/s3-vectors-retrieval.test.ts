@@ -192,3 +192,47 @@ describe('S3VectorsRetrieval — shared error mapping (invariant #4)', () => {
     });
   }
 });
+
+describe('S3VectorsRetrieval — deprecation suppression filter (slice 5)', () => {
+  const RESPONSES = {
+    retrieve: { retrievalResults: [] },
+    generate: { output: { text: 'a' }, citations: [{ retrievedReferences: [{ content: { text: 'p' } }] }] },
+  };
+
+  // By default every indexed doc carries `deprecated`, so a notEquals filter keeps only live docs.
+  it('adds a notEquals deprecated filter to both Retrieve and RetrieveAndGenerate by default', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(
+      {
+        async send(command: unknown): Promise<unknown> {
+          sent.push(command);
+          return command instanceof RetrieveCommand ? RESPONSES.retrieve : RESPONSES.generate;
+        },
+      },
+      CONFIG,
+    );
+    await adapter.retrieve({ text: 'q' }, 'simple');
+    await adapter.retrieve({ text: 'q' }, 'agentic');
+    const expected = { notEquals: { key: 'deprecated', value: true } };
+    const retrieveCmd = sent[0] as RetrieveCommand;
+    expect(retrieveCmd.input.retrievalConfiguration?.vectorSearchConfiguration?.filter).toEqual(expected);
+    const ragCmd = sent[1] as RetrieveAndGenerateCommand;
+    expect(
+      ragCmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.retrievalConfiguration
+        ?.vectorSearchConfiguration?.filter,
+    ).toEqual(expected);
+  });
+
+  // The env toggle drops the filter (deploy-safe if the live S3 Vectors filter shape differs).
+  it('omits the filter when suppressDeprecated is false', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(RESPONSES.retrieve, sent), {
+      ...CONFIG,
+      suppressDeprecated: false,
+    });
+    await adapter.retrieve({ text: 'q' }, 'simple');
+    const cmd = sent[0] as RetrieveCommand;
+    expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.filter).toBeUndefined();
+    expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults).toBe(12);
+  });
+});
