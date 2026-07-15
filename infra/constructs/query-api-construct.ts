@@ -13,9 +13,12 @@ import { RestApi, LambdaIntegration, AuthorizationType } from 'aws-cdk-lib/aws-a
 import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -48,6 +51,9 @@ export interface QueryApiConstructProps {
   // Human label shown in the served console so the owner can tell the two deployed engines apart
   // while testing them side by side (ADR-0017). Defaults from `backend`.
   readonly engineLabel?: string;
+  // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
+  // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
+  readonly opsTopic?: ITopic;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -77,13 +83,15 @@ export class QueryApiConstruct extends Construct {
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
     // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
     // than relying on the runtime's bundled version.
+    const queryTimeout = Duration.seconds(30);
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_20_X,
       entry: ENTRY,
       handler: 'handler',
-      timeout: Duration.seconds(30),
+      timeout: queryTimeout,
       reservedConcurrentExecutions: props.reservedConcurrency ?? 20, // bound runaway/cost (Codex)
       bundling: { externalModules: [] },
+      logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention (design Part 4)
       environment: {
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
@@ -194,7 +202,11 @@ export class QueryApiConstruct extends Construct {
     });
 
     const api = new RestApi(this, 'QueryApi', {
-      restApiName: 'rag-query-api',
+      // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
+      // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
+      // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) —
+      // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
+      restApiName: `rag-query-api-${backend}`,
       policy,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
       // the (paid) agentic path — defence in depth with the Lambda reserved concurrency + cost cap.
@@ -217,6 +229,7 @@ export class QueryApiConstruct extends Construct {
       handler: 'handler.handler',
       timeout: Duration.seconds(10),
       memorySize: 128,
+      logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention (design Part 4)
       environment: {
         ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
       },
@@ -224,5 +237,43 @@ export class QueryApiConstruct extends Construct {
     api.root.addMethod('GET', new LambdaIntegration(uiFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
     });
+
+    // Ops alarms (design Part 4) → ops-alerts topic, separate from the cost topic. Only created
+    // when a topic is supplied (the new RetrievalStack); the legacy RagStack ships without them.
+    if (props.opsTopic) {
+      const topic = props.opsTopic;
+      // API 5xx: our own failures reaching the caller (Bedrock/adapter/Lambda faults surface here).
+      opsAlarm(this, 'Api5xxAlarm', {
+        topic,
+        metric: api.metricServerError({ period: Duration.minutes(5), statistic: 'Sum' }),
+        threshold: 5,
+        alarmDescription: '/query API returning 5xx errors',
+      });
+      // Query Lambda errors — the composed app throwing/failing.
+      opsAlarm(this, 'QueryFnErrorsAlarm', {
+        topic,
+        metric: queryFn.metricErrors({ period: Duration.minutes(5) }),
+        threshold: 5,
+        alarmDescription: 'Query Lambda erroring',
+      });
+      // Lambda concurrency throttles: the reserved-concurrency cap is shedding load. NOTE this does
+      // NOT cover API Gateway STAGE throttling — those 429s surface in the API's 4XXError, not in
+      // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2 (Codex
+      // Medium: don't overclaim). The stage throttle is defence-in-depth; this alarm is the
+      // concurrency signal specifically.
+      opsAlarm(this, 'QueryFnThrottlesAlarm', {
+        topic,
+        metric: queryFn.metricThrottles({ period: Duration.minutes(5) }),
+        threshold: 1,
+        alarmDescription: 'Query Lambda hitting its reserved-concurrency cap (Lambda throttles)',
+      });
+      // Duration p95 approaching the timeout → answers about to start failing as 504s.
+      opsAlarm(this, 'QueryFnDurationAlarm', {
+        topic,
+        metric: queryFn.metricDuration({ period: Duration.minutes(5), statistic: 'p95' }),
+        threshold: queryTimeout.toMilliseconds() * 0.8, // 80% of the 30s timeout
+        alarmDescription: 'Query Lambda p95 duration approaching the timeout',
+      });
+    }
   }
 }

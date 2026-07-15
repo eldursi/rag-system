@@ -14,7 +14,10 @@ import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -32,6 +35,8 @@ export interface ConfluenceIngestionConstructProps {
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
   readonly triggerIngestion?: boolean;
+  // Ops-alerts topic (design Part 4): a DLQ-not-empty alarm publishes here. Omitted by RagStack.
+  readonly opsTopic?: ITopic;
 }
 
 export class ConfluenceIngestionConstruct extends Construct {
@@ -52,6 +57,7 @@ export class ConfluenceIngestionConstruct extends Construct {
       timeout: Duration.minutes(10),
       memorySize: 512,
       deadLetterQueue: dlq,
+      logGroup: opsLogGroup(this, 'ExportFnLogs'), // bounded retention (design Part 3)
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -86,5 +92,15 @@ export class ConfluenceIngestionConstruct extends Construct {
       enabled: props.scheduleEnabled ?? true,
       targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
     });
+
+    // A message in the DLQ = a failed Confluence export → pages/attachments stopped updating.
+    if (props.opsTopic) {
+      opsAlarm(this, 'DlqAlarm', {
+        topic: props.opsTopic,
+        metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+        threshold: 1,
+        alarmDescription: 'Confluence export failed — messages in the Confluence DLQ',
+      });
+    }
   }
 }

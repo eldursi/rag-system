@@ -17,6 +17,7 @@ import { Provider } from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { opsLogGroup } from './log-retention.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'managed-kb', 'index.ts');
 
@@ -83,6 +84,7 @@ export class ManagedKbConstruct extends Construct {
       handler: 'onEvent',
       timeout: Duration.minutes(2),
       bundling: { externalModules: [] },
+      logGroup: opsLogGroup(this, 'KbOnEventLogs'), // bounded retention (design Part 3)
     });
     const isComplete = new NodejsFunction(this, 'KbIsComplete', {
       runtime: Runtime.NODEJS_20_X,
@@ -90,6 +92,7 @@ export class ManagedKbConstruct extends Construct {
       handler: 'isComplete',
       timeout: Duration.minutes(2),
       bundling: { externalModules: [] },
+      logGroup: opsLogGroup(this, 'KbIsCompleteLogs'),
     });
     // Least privilege (Codex infra review): isComplete only READS; onEvent also creates/deletes.
     isComplete.addToRolePolicy(
@@ -124,6 +127,9 @@ export class ManagedKbConstruct extends Construct {
       isCompleteHandler: isComplete,
       queryInterval: Duration.seconds(30),
       totalTimeout: Duration.minutes(30),
+      // Bound the framework Lambda's log retention too (Codex Medium): ProviderProps.logGroup takes
+      // an explicit group (no LogRetention custom resource — which would change the CR fitness count).
+      logGroup: opsLogGroup(this, 'KbProviderLogs'),
     });
 
     const cr = new CustomResource(this, 'ManagedKb', {
@@ -141,6 +147,7 @@ export class ManagedKbConstruct extends Construct {
       handler: 'onDataSourceEvent',
       timeout: Duration.minutes(2),
       bundling: { externalModules: [] },
+      logGroup: opsLogGroup(this, 'KbDsOnEventLogs'),
     });
     const dsIsComplete = new NodejsFunction(this, 'KbDsIsComplete', {
       runtime: Runtime.NODEJS_20_X,
@@ -148,6 +155,7 @@ export class ManagedKbConstruct extends Construct {
       handler: 'isDataSourceComplete',
       timeout: Duration.minutes(2),
       bundling: { externalModules: [] },
+      logGroup: opsLogGroup(this, 'KbDsIsCompleteLogs'),
     });
     dsIsComplete.addToRolePolicy(
       new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:GetDataSource'], resources: ['*'] }),
@@ -169,6 +177,7 @@ export class ManagedKbConstruct extends Construct {
       isCompleteHandler: dsIsComplete,
       queryInterval: Duration.seconds(15),
       totalTimeout: Duration.minutes(15),
+      logGroup: opsLogGroup(this, 'KbDsProviderLogs'), // bound framework Lambda retention (Codex Medium)
     });
     // Passing knowledgeBaseId (a token from the KB CR) makes this depend on the KB existing first.
     const dsCr = new CustomResource(this, 'ManagedKbDataSource', {

@@ -12,9 +12,12 @@ import { Topic } from 'aws-cdk-lib/aws-sns';
 import { LambdaSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { PolicyStatement, Effect, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'circuit-breaker', 'index.ts');
 
@@ -25,6 +28,10 @@ export interface CostControlConstructProps {
   // Daily cost ceiling (USD). ADR-0007 sets ~£40/day (≈2× expected) — default 50 USD; tune after
   // the bake-off bill is known. Breaching it trips the kill-switch.
   readonly dailyBudgetUsd?: number;
+  // Ops-alerts topic (design Part 4), SEPARATE from the internal Budgets topic. When provided, a
+  // circuit-breaker-errors alarm publishes here: if the breaker Lambda is erroring, the money
+  // backstop may not be tripping when it should. Omitted by the legacy RagStack.
+  readonly opsTopic?: ITopic;
 }
 
 export class CostControlConstruct extends Construct {
@@ -40,9 +47,20 @@ export class CostControlConstruct extends Construct {
       handler: 'handler',
       timeout: Duration.seconds(30),
       bundling: { externalModules: [] }, // bundle the pinned DynamoDB SDK
+      logGroup: opsLogGroup(this, 'CircuitBreakerLogs'), // bounded retention (design Part 4)
       environment: { COST_TABLE_NAME: props.costTable.tableName, PARTITION_KEY_NAME: pk, KILL_SWITCH_KEY: killKey },
     });
     props.costTable.grant(breaker, 'dynamodb:PutItem'); // only needs to write the kill-switch item (Codex Low)
+
+    // If the breaker itself errors, the kill-switch may not trip on a budget breach — alarm on it.
+    if (props.opsTopic) {
+      opsAlarm(this, 'CircuitBreakerErrorsAlarm', {
+        topic: props.opsTopic,
+        metric: breaker.metricErrors({ period: Duration.minutes(5) }),
+        threshold: 1,
+        alarmDescription: 'Cost circuit-breaker Lambda erroring — the kill-switch may not trip on a budget breach',
+      });
+    }
 
     const topic = new Topic(this, 'BudgetAlarmTopic');
     topic.addSubscription(new LambdaSubscription(breaker));

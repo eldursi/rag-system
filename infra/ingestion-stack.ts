@@ -10,6 +10,7 @@ import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import { Topic, type ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -37,6 +38,9 @@ export class IngestionStack extends Stack {
   readonly gitlabDataSourceId: string;
   readonly confluenceDataSourceId: string;
   readonly exactTable: Table;
+  // The one shared ops-alerts topic (design Part 4). RetrievalStack imports it so its API/Lambda
+  // alarms land in the same place as the ingestion DLQ / sync-failure alarms. Separate from cost.
+  readonly opsTopic: ITopic;
 
   constructor(scope: Construct, id: string, props?: IngestionStackProps) {
     super(scope, id, props);
@@ -45,6 +49,10 @@ export class IngestionStack extends Stack {
     }
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
+
+    // One ops-alerts topic for the whole system, created here (the lower stack in the one-way
+    // dependency) and shared to RetrievalStack. No subscriptions yet — the owner wires email/Slack.
+    this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
 
     // The S3 corpus spine: ingestion writes here, the KB's S3 data source reads here.
     const corpusBucket = new Bucket(this, 'CorpusBucket', {
@@ -107,6 +115,7 @@ export class IngestionStack extends Stack {
       allowedProjects,
       scheduleEnabled: false, // the workflow (or nothing) drives the export — never a second owner
       triggerIngestion: !workflowActive,
+      opsTopic: this.opsTopic,
     });
 
     // Confluence multimodal capture (ADR-0017): pages → confluence/ (indexed), images/PDFs →
@@ -124,6 +133,7 @@ export class IngestionStack extends Stack {
       allowedSpaces,
       scheduleEnabled: false, // the workflow (or nothing) drives the export
       triggerIngestion: !workflowActive,
+      opsTopic: this.opsTopic,
     });
 
     // The Standard sync workflow (docs/11 Part 2): export → StartIngestionJob (deterministic
@@ -141,6 +151,7 @@ export class IngestionStack extends Stack {
       new SyncWorkflowConstruct(this, 'SyncWorkflow', {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
+        opsTopic: this.opsTopic, // one shared ops topic — no second topic in this stack
       });
     }
 
@@ -152,6 +163,7 @@ export class IngestionStack extends Stack {
       dataSourceId: this.confluenceDataSourceId,
       bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
       bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
+      opsTopic: this.opsTopic,
     });
   }
 }

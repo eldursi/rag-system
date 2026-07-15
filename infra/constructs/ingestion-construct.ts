@@ -18,7 +18,10 @@ import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -44,6 +47,10 @@ export interface IngestionConstructProps {
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
   // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
   readonly triggerIngestion?: boolean;
+  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here — a
+  // message in the DLQ means a nightly export failed and indexing silently stopped. Omitted by the
+  // legacy RagStack (being retired), so no alarm is created there.
+  readonly opsTopic?: ITopic;
 }
 
 export class IngestionConstruct extends Construct {
@@ -67,6 +74,7 @@ export class IngestionConstruct extends Construct {
       timeout: Duration.minutes(10),
       memorySize: 512,
       deadLetterQueue: dlq,
+      logGroup: opsLogGroup(this, 'ExportFnLogs'), // bounded retention (design Part 3)
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         EXACT_TABLE_NAME: props.exactTable.tableName,
@@ -105,5 +113,15 @@ export class IngestionConstruct extends Construct {
       enabled: props.scheduleEnabled ?? true,
       targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
     });
+
+    // A message in the DLQ = a failed nightly export → the corpus stopped updating. Alarm on it.
+    if (props.opsTopic) {
+      opsAlarm(this, 'DlqAlarm', {
+        topic: props.opsTopic,
+        metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+        threshold: 1,
+        alarmDescription: 'GitLab export failed — messages in the ingestion DLQ',
+      });
+    }
   }
 }

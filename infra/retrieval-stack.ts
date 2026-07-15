@@ -6,6 +6,7 @@ import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
@@ -16,6 +17,9 @@ export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs (from IngestionStack): the S3 Vectors KB and the exact-lookup table.
   readonly knowledgeBaseId: string;
   readonly exactTable: ITable;
+  // The shared ops-alerts topic owned by IngestionStack (design Part 4): API/Lambda/cost-breaker
+  // alarms publish here. Optional so a standalone RetrievalStack still synths (no alarms then).
+  readonly opsTopic?: ITopic;
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
   readonly allowedCidrs?: readonly string[];
@@ -64,10 +68,11 @@ export class RetrievalStack extends Stack {
       dailyCap,
       allowedCidrs: [...allowedCidrs],
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
+      opsTopic: props.opsTopic,
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
-    new CostControlConstruct(this, 'CostControl', { costTable });
+    new CostControlConstruct(this, 'CostControl', { costTable, opsTopic: props.opsTopic });
   }
 }
 
@@ -79,5 +84,6 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     knowledgeBaseId: ingestion.knowledgeBaseId,
     exactTable: ingestion.exactTable,
+    opsTopic: ingestion.opsTopic, // one shared ops-alerts topic across both stacks
   });
 }

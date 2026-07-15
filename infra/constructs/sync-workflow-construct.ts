@@ -19,6 +19,7 @@ import {
   StateMachine,
   StateMachineType,
   DefinitionBody,
+  LogLevel,
   Wait,
   WaitTime,
   Choice,
@@ -30,11 +31,13 @@ import {
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { LambdaInvoke, CallAwsService, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
-import { Topic } from 'aws-cdk-lib/aws-sns';
+import { Topic, type ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 
 export interface SyncBranch {
   readonly name: string; // e.g. 'gitlab' — used in state names and result paths
@@ -46,11 +49,15 @@ export interface SyncWorkflowConstructProps {
   readonly knowledgeBaseId: string;
   readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters — empty is a caller bug
   readonly schedule?: Schedule;
+  // The stack's shared ops-alerts topic (design Part 4). When omitted the construct creates its
+  // own (kept for standalone/backward use) — the stack passes the shared one so the sync failure
+  // alarm and the API/Lambda alarms all land in one place.
+  readonly opsTopic?: ITopic;
 }
 
 export class SyncWorkflowConstruct extends Construct {
   readonly stateMachine: StateMachine;
-  readonly opsTopic: Topic;
+  readonly opsTopic: ITopic;
 
   constructor(scope: Construct, id: string, props: SyncWorkflowConstructProps) {
     super(scope, id);
@@ -60,7 +67,7 @@ export class SyncWorkflowConstruct extends Construct {
     }
 
     // Ops alerts stay separate from the cost topic so subscriptions can differ (docs/11 Part 4).
-    this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ingestion-sync-alerts' });
+    this.opsTopic = props.opsTopic ?? new Topic(this, 'OpsAlerts', { displayName: 'rag-ingestion-sync-alerts' });
 
     const kbArn = stack.formatArn({
       service: 'bedrock',
@@ -79,8 +86,20 @@ export class SyncWorkflowConstruct extends Construct {
       stateMachineType: StateMachineType.STANDARD,
       definitionBody: DefinitionBody.fromChainable(tail),
       timeout: Duration.hours(4), // overall guard — also bounds the poll loops (no counter needed)
+      // Execution logging with bounded retention (design Part 3/4). ERROR level keeps the volume
+      // (and cost) low while still capturing failed states for diagnosis.
+      logs: { destination: opsLogGroup(this, 'SyncMachineLogs'), level: LogLevel.ERROR },
     });
     this.opsTopic.grantPublish(this.stateMachine);
+
+    // Belt-and-suspenders on the in-machine SnsPublish: a failed EXECUTION (a state erroring past
+    // the graceful notify path, an IAM/permissions fault) still raises ops via this alarm.
+    opsAlarm(this, 'SyncFailedExecutionsAlarm', {
+      topic: this.opsTopic,
+      metric: this.stateMachine.metricFailed({ period: Duration.hours(6) }),
+      threshold: 1,
+      alarmDescription: 'Ingestion sync state machine had a failed execution',
+    });
 
     // Nightly owner of ingestion (03:00 UTC — replaces the exporters' own schedules).
     new Rule(this, 'NightlySync', {

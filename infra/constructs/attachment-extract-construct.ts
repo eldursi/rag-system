@@ -13,7 +13,10 @@ import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -29,6 +32,8 @@ export interface AttachmentExtractConstructProps {
   readonly bdaProjectArn?: string;
   readonly maxAttachmentsPerRun?: number;
   readonly schedule?: Schedule;
+  // Ops-alerts topic (design Part 4): a DLQ-not-empty alarm publishes here. Omitted by RagStack.
+  readonly opsTopic?: ITopic;
 }
 
 export class AttachmentExtractConstruct extends Construct {
@@ -53,6 +58,7 @@ export class AttachmentExtractConstruct extends Construct {
       timeout: Duration.minutes(15),
       memorySize: 512,
       deadLetterQueue: dlq,
+      logGroup: opsLogGroup(this, 'ExtractFnLogs'), // bounded retention (design Part 3)
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -96,5 +102,15 @@ export class AttachmentExtractConstruct extends Construct {
       enabled: Boolean(props.bdaProfileArn),
       targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
     });
+
+    // A message in the DLQ = a failed BDA extraction run → new diagrams/images stay un-indexed.
+    if (props.opsTopic) {
+      opsAlarm(this, 'DlqAlarm', {
+        topic: props.opsTopic,
+        metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+        threshold: 1,
+        alarmDescription: 'BDA attachment extraction failed — messages in the extract DLQ',
+      });
+    }
   }
 }
