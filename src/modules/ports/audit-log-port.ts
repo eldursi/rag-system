@@ -20,6 +20,9 @@ export interface QueryAuditEvent {
   // Free-text reason for a 'rejected' request (the edge validation kind isn't an AppError kind).
   readonly note?: string;
   readonly idempotencyKey: string;
+  // Correlation id echoed to the caller in the response (response v2) so a reported answer can be
+  // found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
+  readonly traceId?: string;
   readonly trace?: readonly TraceEvent[];
   // Records an exact-tier fail-soft: the request was answered from deterministic exact evidence
   // after the supplementary Retrieve failed. Captured so degradation is visible for tuning and

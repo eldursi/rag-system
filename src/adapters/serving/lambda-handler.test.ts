@@ -20,6 +20,18 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(JSON.parse(res.body).refused).toBe(false);
   });
 
+  // Response v2: the API Gateway request id flows through as the response traceId for log
+  // correlation.
+  it('echoes the API Gateway request id as the response traceId', async () => {
+    const res = await handlerWith()({
+      body: JSON.stringify({ text: 'how do services depend on each other?' }),
+      headers: { 'x-idempotency-key': 'k1' },
+      requestContext: { identity: { sourceIp: '10.0.0.1' }, requestId: 'apigw-req-42' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).traceId).toBe('apigw-req-42');
+  });
+
   it('rejects a malformed JSON body with 400', async () => {
     const res = await handlerWith()(event('{not json', { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);

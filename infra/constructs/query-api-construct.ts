@@ -7,7 +7,7 @@
 // ownership into RetrievalStack; that split is not implemented here yet.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
 import { RestApi, LambdaIntegration, AuthorizationType } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
+const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
@@ -44,6 +45,9 @@ export interface QueryApiConstructProps {
   // API Gateway stage throttle (steady req/s + burst). Defaults 20/40.
   readonly throttleRateLimit?: number;
   readonly throttleBurstLimit?: number;
+  // Human label shown in the served console so the owner can tell the two deployed engines apart
+  // while testing them side by side (ADR-0017). Defaults from `backend`.
+  readonly engineLabel?: string;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -201,6 +205,23 @@ export class QueryApiConstruct extends Construct {
       },
     });
     api.root.addResource('query').addMethod('POST', new LambdaIntegration(queryFn), {
+      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
+    });
+
+    // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
+    // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
+    // could not sit behind that allowlist — invariant #12/ADR-0009). No AWS SDK, no data access.
+    const uiFn = new LambdaFunction(this, 'UiFn', {
+      runtime: Runtime.NODEJS_20_X,
+      code: Code.fromAsset(UI_DIR),
+      handler: 'handler.handler',
+      timeout: Duration.seconds(10),
+      memorySize: 128,
+      environment: {
+        ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
+      },
+    });
+    api.root.addMethod('GET', new LambdaIntegration(uiFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
     });
   }

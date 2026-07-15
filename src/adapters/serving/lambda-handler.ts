@@ -15,7 +15,12 @@ export interface ApiGatewayProxyEvent {
   readonly body: string | null;
   readonly isBase64Encoded?: boolean;
   readonly headers?: Record<string, string | undefined> | null;
-  readonly requestContext?: { readonly identity?: { readonly sourceIp?: string } };
+  // requestId is the API Gateway correlation id; passed through as the response traceId so a
+  // user-facing answer can be tied back to CloudWatch logs (response v2).
+  readonly requestContext?: {
+    readonly identity?: { readonly sourceIp?: string };
+    readonly requestId?: string;
+  };
 }
 
 export interface ApiGatewayProxyResult {
@@ -114,6 +119,7 @@ export function makeApiGatewayHandler(
       text,
       sourceIp,
       idempotencyKey,
+      traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
     };
     const response = await handleQuery(router, auditLog, req);
     return json(response.status, response.body);

@@ -1,9 +1,10 @@
 // Serving handler module: transport-agnostic /query application logic. The API Gateway
 // Lambda adapter will own HTTP parsing and the IP allowlist; this module owns response
 // shaping plus mandatory ADR-0009 audit logging through a port.
+import { randomUUID } from 'node:crypto';
 import { match } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
-import type { Answer, Query } from '../../core/entities/entities.js';
+import type { Answer, Query, Tier } from '../../core/entities/entities.js';
 import type { AppError } from '../../core/errors/errors.js';
 import type { Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js';
@@ -15,14 +16,32 @@ export interface QueryRequest {
   readonly text: string;
   readonly sourceIp?: string; // carried for the ADR-0009 audit log (written by the adapter)
   readonly idempotencyKey: string; // guards the org-wide cost counter against retries
+  // Correlation id echoed back in the response and (later) into the audit log so a user-visible
+  // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
+  // handler mints one if absent so every response still carries a traceId.
+  readonly traceId?: string;
 }
 
-export interface AnswerBody {
+// Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
+// lane, round-trip time, and a correlation id without a second call (response v2, docs/10).
+export interface ResponseDiagnostics {
+  readonly lane: Tier; // which tier answered (exact | simple | agentic | live)
+  readonly latencyMs: number; // server-measured routing time
+  readonly traceId: string; // correlation id for support / log lookup
+}
+
+export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
+  // True when the answer shipped from a degraded path (exact fail-soft) — surfaced so the UI can
+  // badge it, mirroring the audit record (Codex review Findings 2 & 3).
+  readonly degraded: boolean;
+  // Share of retrieved passages the answer actually cited, 0–100 ("percentage of context" from
+  // docs/10). 0 on a refusal (nothing cited) or when no context was retrieved.
+  readonly contextUsagePercent: number;
 }
-export interface ErrorBody {
+export interface ErrorBody extends ResponseDiagnostics {
   readonly error: string;
   readonly kind: AppError['kind'];
 }
@@ -87,17 +106,33 @@ export async function handleQuery(
   req: QueryRequest,
 ): Promise<QueryResponse> {
   const query: Query = { text: req.text, sourceIp: req.sourceIp };
+  const traceId = req.traceId ?? randomUUID();
+  const start = Date.now();
   const routed = await router.routeWithMetadata(query, req.idempotencyKey);
+  const latencyMs = Date.now() - start;
+  const diagnostics: ResponseDiagnostics = { lane: routed.tier, latencyMs, traceId };
   const response = match(routed.result, {
     // Serialises successful answers as 200, including graceful refusals as answer bodies.
     ok: (answer): QueryResponse => ({
       status: 200,
-      body: { answer: answer.text, citations: answer.citations, refused: answer.refused },
+      body: {
+        ...diagnostics,
+        answer: answer.text,
+        citations: answer.citations,
+        refused: answer.refused,
+        degraded: routed.degraded ?? false,
+        // Percentage of retrieved context the answer cited: cited passages / retrieved passages.
+        // 0 when nothing was retrieved (denominator absent) or nothing cited (refusal).
+        contextUsagePercent:
+          routed.retrievedPassages && routed.retrievedPassages > 0
+            ? Math.round((answer.citations.length / routed.retrievedPassages) * 100)
+            : 0,
+      },
     }),
     // Serialises typed errors without throwing, preserving Result-based error handling.
     err: (error): QueryResponse => ({
       status: statusForError(error),
-      body: { error: messageForError(error), kind: error.kind },
+      body: { ...diagnostics, error: messageForError(error), kind: error.kind },
     }),
   });
 
@@ -110,6 +145,7 @@ export async function handleQuery(
     status: response.status,
     errorKind: routed.result.ok ? undefined : routed.result.error.kind,
     idempotencyKey: req.idempotencyKey,
+    traceId, // correlate the user-facing response with the audit record
     trace: routed.result.ok && routed.result.value.refused ? routed.result.value.trace : undefined,
     // Carry the exact-tier fail-soft signal into the audit record so degraded answers are
     // visible for tuning/incident response (Codex review Findings 2 & 3).
@@ -119,7 +155,7 @@ export async function handleQuery(
   if (!logged.ok) {
     return {
       status: statusForError(logged.error),
-      body: { error: messageForError(logged.error), kind: logged.error.kind },
+      body: { ...diagnostics, error: messageForError(logged.error), kind: logged.error.kind },
     };
   }
   return response;

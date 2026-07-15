@@ -20,6 +20,65 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(false);
   });
 
+  // Response v2 (docs/10): every answered response carries the routed lane, a context-usage
+  // percentage, a degraded flag, a server-measured latency, and the echoed correlation id.
+  it('returns the v2 diagnostics on an answered response', async () => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(createFakeRouter(), audit, {
+      text: 'how do our services depend on each other?',
+      idempotencyKey: 'a',
+      traceId: 'trace-xyz',
+    });
+    expect(res.status).toBe(200);
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.lane).toBe('agentic');
+    expect(res.body.degraded).toBe(false);
+    expect(res.body.traceId).toBe('trace-xyz'); // echoed for log correlation
+    expect(typeof res.body.latencyMs).toBe('number');
+    expect(res.body.contextUsagePercent).toBeGreaterThanOrEqual(0);
+    expect(res.body.contextUsagePercent).toBeLessThanOrEqual(100);
+    // The same correlation id is written to the audit record.
+    expect(audit.events[0]).toMatchObject({ traceId: 'trace-xyz' });
+  });
+
+  // The handler mints a traceId when the adapter did not supply one, so every response is
+  // correlatable even if API Gateway omitted a request id.
+  it('mints a traceId when none is supplied', async () => {
+    const res = await handleQuery(createFakeRouter(), new FakeAuditLog(), {
+      text: 'how do our services depend on each other?',
+      idempotencyKey: 'a',
+    });
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.traceId).toMatch(/[0-9a-f-]{36}/);
+  });
+
+  // A refusal cites nothing, so context usage is 0% but the lane/traceId diagnostics still ship.
+  it('reports 0% context usage on a graceful refusal', async () => {
+    const res = await handleQuery(createFakeRouter({ grounded: false }), new FakeAuditLog(), {
+      text: 'how does billing work end to end?',
+      idempotencyKey: 'b',
+      traceId: 't-refuse',
+    });
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.refused).toBe(true);
+    expect(res.body.contextUsagePercent).toBe(0);
+    expect(res.body.traceId).toBe('t-refuse');
+  });
+
+  // Error responses carry the same diagnostics so a failed request is still correlatable.
+  it('carries diagnostics on an error response', async () => {
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), {
+      text: 'why does billing fail end to end?',
+      idempotencyKey: 'c',
+      traceId: 't-err',
+    });
+    expect(res.status).toBe(429);
+    if (!('kind' in res.body)) throw new Error('expected an error body');
+    expect(res.body.traceId).toBe('t-err');
+    expect(res.body.lane).toBe('agentic');
+    expect(typeof res.body.latencyMs).toBe('number');
+  });
+
   // Verifies graceful refusals remain successful responses, because refusal is an answer
   // policy outcome rather than an infrastructure failure.
   it('returns 200 with refused=true when ungrounded (graceful refusal is not an error)', async () => {

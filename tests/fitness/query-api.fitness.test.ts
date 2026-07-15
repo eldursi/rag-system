@@ -22,6 +22,26 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
     });
   });
 
+  // Verifies the query console is served from the SAME REST API (GET /), so it sits behind the
+  // resource-policy IP allowlist (ADR-0009), and that its Lambda has no corpus/data access — it
+  // only renders a static page (it carries ENGINE_LABEL but never KNOWLEDGE_BASE_ID/COST_TABLE).
+  it('serves the console on GET / from a data-free UI Lambda', () => {
+    const template = synth();
+    template.hasResourceProperties('AWS::ApiGateway::Method', {
+      HttpMethod: 'GET',
+      AuthorizationType: 'NONE',
+    });
+    const uiFns = template.findResources('AWS::Lambda::Function', {
+      Properties: { Environment: { Variables: Match.objectLike({ ENGINE_LABEL: Match.anyValue() }) } },
+    });
+    const ids = Object.keys(uiFns);
+    expect(ids).toHaveLength(1);
+    const vars = (uiFns[ids[0]].Properties as { Environment: { Variables: Record<string, unknown> } })
+      .Environment.Variables;
+    expect(vars).not.toHaveProperty('KNOWLEDGE_BASE_ID');
+    expect(vars).not.toHaveProperty('COST_TABLE_NAME');
+  });
+
   // Verifies the stack is closed by default until real office/VPN CIDRs are passed via context.
   it('defaults the resource policy to the closed-by-default placeholder CIDR', () => {
     const template = synth();

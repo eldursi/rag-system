@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>RAG console</title>
+<style>
+  /* Single deliberate dark theme — this is an internal query console (ADR-0009: IP-allowlisted,
+     no per-user auth), so it commits to one calm, high-contrast dark surface. */
+  :root {
+    --ground: #0a0a0b;
+    --surface: #141417;
+    --surface-2: #1b1b1f;
+    --border: #26262b;
+    --text: #ededf0;
+    --muted: #8b8b93;
+    --accent: #5b9dff;
+    --accent-dim: rgba(91, 157, 255, 0.14);
+    --good: #3fb950;
+    --warn: #d29922;
+    --critical: #f85149;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--ground);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    padding: 0 20px 96px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+
+  /* Header */
+  header { display: flex; align-items: center; gap: 14px; padding: 34px 0 26px; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 9px; flex: none;
+    background: linear-gradient(150deg, var(--accent), #8f6cff);
+    display: grid; place-items: center; color: #0a0a0b; font-weight: 800; font-size: 17px;
+  }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; font-weight: 650; }
+  header p { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; }
+  .engine {
+    margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
+    color: var(--accent); background: var(--accent-dim); border: 1px solid rgba(91,157,255,0.28);
+    padding: 5px 10px; border-radius: 999px; white-space: nowrap;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+  }
+  .card + .card { margin-top: 16px; }
+
+  /* Query box */
+  form { display: flex; flex-direction: column; gap: 12px; }
+  textarea {
+    width: 100%; resize: vertical; min-height: 92px; background: var(--surface-2);
+    color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+    padding: 13px 14px; font-family: var(--sans); font-size: 15px; line-height: 1.5;
+  }
+  textarea::placeholder { color: #5c5c64; }
+  textarea:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  button.ask {
+    margin-left: auto; background: var(--accent); color: #08111f; border: 0;
+    font-weight: 650; font-size: 14px; padding: 10px 20px; border-radius: 9px; cursor: pointer;
+    transition: filter .15s ease, opacity .15s ease;
+  }
+  button.ask:hover:not(:disabled) { filter: brightness(1.08); }
+  button.ask:disabled { opacity: .55; cursor: default; }
+
+  /* Result region */
+  #result { margin-top: 16px; }
+  [hidden] { display: none !important; }
+
+  .answer-head {
+    display: flex; align-items: flex-start; gap: 16px; margin-bottom: 12px;
+  }
+  .answer-head h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); margin: 0; font-weight: 600; padding-top: 4px;
+  }
+  .answer-text { font-size: 15.5px; white-space: pre-wrap; }
+
+  /* Context-usage meter */
+  .meter { margin-left: auto; flex: none; width: 148px; text-align: right; }
+  .meter .val { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  .meter .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .meter .track { height: 6px; background: var(--surface-2); border-radius: 999px; margin-top: 6px; overflow: hidden; }
+  .meter .fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width .5s ease; }
+
+  /* Badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600;
+    padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.warn { color: var(--warn); border-color: rgba(210,153,34,0.4); background: rgba(210,153,34,0.1); }
+  .badge.refuse { color: var(--warn); border-color: rgba(210,153,34,0.4); background: rgba(210,153,34,0.1); }
+  .badge.err { color: var(--critical); border-color: rgba(248,81,73,0.4); background: rgba(248,81,73,0.1); }
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* Refusal / error states */
+  .notice { display: flex; gap: 12px; align-items: flex-start; }
+  .notice .body { font-size: 14.5px; }
+  .notice.refuse { border-left: 3px solid var(--warn); padding-left: 14px; }
+  .notice.err { border-left: 3px solid var(--critical); padding-left: 14px; }
+  .notice .body p { margin: 0; }
+  .notice .body .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+
+  /* Citations */
+  .cites-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    margin: 22px 0 10px; font-weight: 600;
+  }
+  .cite {
+    border: 1px solid var(--border); border-radius: 10px; padding: 13px 14px; background: var(--surface-2);
+  }
+  .cite + .cite { margin-top: 10px; }
+  .cite-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .cite-title { font-weight: 600; font-size: 13.5px; }
+  .cite-snippet { color: #c4c4cc; font-size: 13px; line-height: 1.5; }
+  .cite a.src { margin-left: auto; font-size: 12px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+  .cite a.src:hover { text-decoration: underline; }
+  .cite .src-plain { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: default; }
+  .src-badge { font-size: 10.5px; letter-spacing: 0.03em; text-transform: uppercase; padding: 2px 7px;
+    border-radius: 6px; border: 1px solid var(--border); color: var(--muted); font-weight: 600; }
+
+  /* Details drawer */
+  details.diag { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+  details.diag summary {
+    cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; user-select: none;
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  details.diag summary::-webkit-details-marker { display: none; }
+  details.diag summary::before { content: "▸ "; color: var(--muted); }
+  details.diag[open] summary::before { content: "▾ "; }
+  .diag-grid {
+    display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px;
+    margin-top: 12px; font-family: var(--mono); font-size: 12px;
+  }
+  .diag-grid dt { color: var(--muted); }
+  .diag-grid dd { margin: 0; color: var(--text); word-break: break-all; }
+
+  /* Loading */
+  .spinner {
+    width: 15px; height: 15px; border: 2px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin .7s linear infinite; display: inline-block; vertical-align: -2px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .fill { transition: none; } }
+
+  footer { color: #4d4d55; font-size: 11.5px; text-align: center; margin-top: 40px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="mark" aria-hidden="true">R</div>
+      <div>
+        <h1>RAG console</h1>
+        <p>Grounded answers over internal docs — GitLab &amp; Confluence</p>
+      </div>
+      <span class="engine" id="engine">{{ENGINE_LABEL}}</span>
+    </header>
+
+    <div class="card">
+      <form id="ask-form">
+        <textarea id="q" placeholder="Ask a question about the internal docs — e.g. &quot;How do our services depend on each other?&quot; or &quot;status of PROJ-1234&quot;" maxlength="4000" required></textarea>
+        <div class="row">
+          <span class="hint" id="hint">Answers are grounded in the indexed corpus. The console refuses rather than guess.</span>
+          <button type="submit" class="ask" id="ask-btn">Ask</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="result"></div>
+
+    <footer>Internal use · IP-allowlisted · no answer ships without a supporting citation</footer>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+  var form = document.getElementById("ask-form");
+  var q = document.getElementById("q");
+  var btn = document.getElementById("ask-btn");
+  var result = document.getElementById("result");
+
+  // The page is served from the same API Gateway stage as /query (e.g. .../prod/). Resolve the
+  // POST target relative to the stage regardless of trailing slash so it never guesses the host.
+  function queryUrl() {
+    var p = location.pathname;
+    if (!p.endsWith("/")) p += "/";
+    return p + "query";
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // Only http(s) URIs become clickable links. A citation URI is corpus metadata, not the user's
+  // query, but a poisoned doc could carry a `javascript:` (or other active-scheme) URI that would
+  // survive HTML escaping and execute on click — and the page's CSP allows inline script, so it is
+  // NOT a mitigation. Anything else (e.g. an s3:// URI) is shown as inert text, never an href.
+  function safeHref(uri) {
+    if (!uri) return null;
+    try {
+      var u = new URL(uri, location.href);
+      return (u.protocol === "https:" || u.protocol === "http:") ? u.href : null;
+    } catch (e) { return null; }
+  }
+
+  // Derive a real source-system badge from the citation URI (no fabricated freshness date — the
+  // modified_at field is a future addition, so we label what we actually know: the source system).
+  function sourceLabel(uri) {
+    if (!uri) return "Source";
+    var u = uri.toLowerCase();
+    if (u.indexOf("gitlab") !== -1) return "GitLab";
+    if (u.indexOf("/wiki") !== -1 || u.indexOf("atlassian") !== -1 || u.indexOf("confluence") !== -1) return "Confluence";
+    if (u.indexOf("jira") !== -1) return "Jira";
+    return "Source";
+  }
+
+  function meterHtml(pct) {
+    var v = Math.max(0, Math.min(100, pct | 0));
+    return '<div class="meter" title="Share of retrieved passages the answer cited">' +
+      '<div class="val">' + v + '%</div>' +
+      '<div class="lbl">context used</div>' +
+      '<div class="track"><div class="fill" style="width:' + v + '%"></div></div></div>';
+  }
+
+  function citationsHtml(cites) {
+    if (!cites || !cites.length) return "";
+    var items = cites.map(function (c) {
+      var badge = '<span class="src-badge">' + escapeHtml(sourceLabel(c.sourceUri)) + "</span>";
+      var title = '<span class="cite-title">' + escapeHtml(c.title || "Untitled source") + "</span>";
+      var href = safeHref(c.sourceUri);
+      var link = href
+        ? '<a class="src" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">open ↗</a>'
+        : (c.sourceUri ? '<span class="src src-plain" title="' + escapeHtml(c.sourceUri) + '">source</span>' : "");
+      var snip = '<div class="cite-snippet">' + escapeHtml((c.snippet || "").slice(0, 600)) + "</div>";
+      return '<div class="cite"><div class="cite-top">' + badge + title + link + "</div>" + snip + "</div>";
+    }).join("");
+    return '<div class="cites-title">Citations (' + cites.length + ")</div>" + items;
+  }
+
+  function diagHtml(d) {
+    function row(k, v) { return "<dt>" + k + "</dt><dd>" + escapeHtml(v) + "</dd>"; }
+    return '<details class="diag"><summary>Details</summary><dl class="diag-grid">' +
+      row("lane", d.lane) +
+      row("latency", d.latencyMs + " ms") +
+      row("context used", (d.contextUsagePercent != null ? d.contextUsagePercent + "%" : "—")) +
+      row("degraded", String(!!d.degraded)) +
+      row("trace id", d.traceId || "—") +
+      "</dl></details>";
+  }
+
+  function renderAnswer(body) {
+    if (body.refused) {
+      result.innerHTML =
+        '<div class="card"><div class="notice refuse">' +
+          '<span class="badge refuse"><span class="badge-dot"></span>refused</span>' +
+          '<div class="body"><p>' + escapeHtml(body.answer) + "</p>" +
+          '<p class="sub">No passage in the corpus grounded this question, so the console refused rather than guess.</p></div>' +
+        "</div>" + diagHtml(body) + "</div>";
+      return;
+    }
+    var degradedBadge = body.degraded
+      ? '<span class="badge warn"><span class="badge-dot"></span>degraded</span>'
+      : "";
+    result.innerHTML =
+      '<div class="card">' +
+        '<div class="answer-head"><h2>Answer</h2>' + degradedBadge + meterHtml(body.contextUsagePercent) + "</div>" +
+        '<div class="answer-text">' + escapeHtml(body.answer) + "</div>" +
+        citationsHtml(body.citations) +
+        diagHtml(body) +
+      "</div>";
+  }
+
+  function renderError(status, body) {
+    var msg = (body && body.error) || ("Request failed (HTTP " + status + ")");
+    var kind = (body && body.kind) || "unknown";
+    result.innerHTML =
+      '<div class="card"><div class="notice err">' +
+        '<span class="badge err"><span class="badge-dot"></span>error</span>' +
+        '<div class="body"><p>' + escapeHtml(msg) + "</p>" +
+        '<p class="sub">' + escapeHtml(kind) + "</p></div>" +
+      "</div>" +
+      (body && body.traceId ? diagHtml({ lane: body.lane || "—", latencyMs: body.latencyMs || 0, degraded: false, traceId: body.traceId }) : "") +
+      "</div>";
+  }
+
+  function setLoading(on) {
+    btn.disabled = on;
+    btn.innerHTML = on ? '<span class="spinner"></span>' : "Ask";
+    if (on) result.innerHTML = '<div class="card"><span class="hint"><span class="spinner"></span> &nbsp;Searching the corpus…</span></div>';
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var text = q.value.trim();
+    if (!text) return;
+    setLoading(true);
+    // Fresh idempotency key per submission (guards the org-wide cost counter against accidental
+    // double-submits, required by the API — B1).
+    var idem = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+    fetch(queryUrl(), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-idempotency-key": idem },
+      body: JSON.stringify({ text: text })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        return { status: res.status, ok: res.ok, body: body };
+      });
+    }).then(function (r) {
+      if (r.ok && ("answer" in r.body)) renderAnswer(r.body);
+      else renderError(r.status, r.body);
+    }).catch(function () {
+      result.innerHTML =
+        '<div class="card"><div class="notice err">' +
+          '<span class="badge err"><span class="badge-dot"></span>error</span>' +
+          '<div class="body"><p>Could not reach the query service.</p>' +
+          '<p class="sub">Check that you are on an allowlisted network (office / VPN).</p></div>' +
+        "</div></div>";
+    }).finally(function () { setLoading(false); });
+  });
+
+  // Cmd/Ctrl+Enter submits from the textarea.
+  q.addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") form.requestSubmit();
+  });
+})();
+</script>
+</body>
+</html>

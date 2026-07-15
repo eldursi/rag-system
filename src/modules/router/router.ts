@@ -34,6 +34,11 @@ export interface RouteOutcome {
   // can hide a query-shaping or adapter-contract bug.
   readonly degraded?: boolean;
   readonly degradationKind?: RetrievalError['kind'];
+  // How many passages the answered path actually retrieved (the denominator for the serving
+  // layer's "context usage" figure — what share of retrieved context the answer cited). Set only
+  // when an answer path ran (a finalise call); absent on pre-retrieval errors (cost block, exact
+  // lookup failure) where no context was fetched. Metadata only — never changes routing.
+  readonly retrievedPassages?: number;
 }
 
 // Managed generation (generateResponse=true): the real agentic adapter supplies the KB's
@@ -81,11 +86,12 @@ export class Router {
     // the exact-tier fail-soft path so the degradation reaches the audit log (Findings 2 & 3).
     const finish = (
       result: Result<Answer, AppError>,
-      degradationKind?: RetrievalError['kind'],
+      opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number } = {},
     ): RouteOutcome => ({
       tier: classification.tier,
       result,
-      ...(degradationKind ? { degraded: true, degradationKind } : {}),
+      ...(opts.retrievedPassages !== undefined ? { retrievedPassages: opts.retrievedPassages } : {}),
+      ...(opts.degradationKind ? { degraded: true, degradationKind: opts.degradationKind } : {}),
     });
 
     // EXACT tier: deterministic identifier lookup, no agentic spend.
@@ -99,7 +105,9 @@ export class Router {
       const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
       if (retrieved.ok) {
         const evidence = appendEvidence(exactEvidence, retrieved.value);
-        return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence));
+        return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence), {
+          retrievedPassages: evidence.passages.length,
+        });
       }
       // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
       // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
@@ -119,7 +127,7 @@ export class Router {
       if (transient && looked.value.length > 0) {
         return finish(
           await this.deps.answerPolicy.finalise(query.text, synthesise(exactEvidence), exactEvidence),
-          retrieved.error.kind,
+          { degradationKind: retrieved.error.kind, retrievedPassages: exactEvidence.passages.length },
         );
       }
       return finish(retrieved);
@@ -142,7 +150,10 @@ export class Router {
 
     const retrieved = await this.deps.retrieval.retrieve(query, classification.mode);
     if (!retrieved.ok) return finish(retrieved);
-    return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value));
+    return finish(
+      await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value),
+      { retrievedPassages: retrieved.value.passages.length },
+    );
   }
 
   // Provides the narrow answer/error API for tests and future callers that do not need audit
