@@ -605,7 +605,7 @@
 <!-- ================= 9 BAKE-OFF ================= -->
 <section class="lesson reveal" id="bakeoff">
   <div class="lesson-head"><span class="lesson-num">09</span><h2>The decision — S3 Vectors chosen, cutover confirms</h2></div>
-  <p>This was originally framed as a measured bake-off (ADR-0015). <strong>ADR-0017 (owner decision, 2026-07-14) settled it by choice, not measurement:</strong> the S3 Vectors engine is the production target. Both engines stay deployed only until a <strong>~30-question cutover spot check</strong> — same frozen corpus, same AnswerPolicy — passes an owner go/no-go; then the legacy Managed KB (and its custom-resource Lambda) is deleted.</p>
+  <p>This was originally framed as a measured bake-off (ADR-0015). <strong>ADR-0017 (owner decision, 2026-07-14) settled it by choice, not measurement:</strong> the S3 Vectors engine is the production target. Once it is deployed alongside the still-live legacy path, both run in parallel only until a <strong>~30-question cutover spot check</strong> — same frozen corpus, same AnswerPolicy — passes an owner go/no-go; then the legacy Managed KB (and its custom-resource Lambda) is deleted.</p>
   <div class="versus">
     <div class="arm baseline">
       <h4>Legacy — Managed Knowledge Base <span class="tag open">retiring</span></h4>
