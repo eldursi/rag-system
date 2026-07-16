@@ -3,11 +3,12 @@
 // and routes every answer through AnswerPolicy so grounding/refusal is centralized.
 import { createHash } from 'node:crypto';
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, Evidence, ExactMatch, Query, Tier } from '../../core/entities/entities.js';
+import type { Answer, Citation, Evidence, ExactMatch, Identifier, Passage, Query, Tier } from '../../core/entities/entities.js';
 import type { AppError, RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
+import type { LiveDataPort } from '../ports/live-data-port.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
 import { classify } from './classifier.js';
 
@@ -18,10 +19,11 @@ export interface RouterDeps {
   readonly exactLookup: ExactLookupPort;
   readonly costGuard: CostGuardPort;
   readonly answerPolicy: AnswerPolicy;
-  // DELIBERATE OMISSION (decision 2026-06-22): no `LiveDataPort` here. Router v1 is agentic-default
-  // + exact only; the Jira live tier is built behind `LiveDataPort` (src/adapters/jira) but NOT
-  // wired in yet — a conscious scope choice (ticket #13), not an oversight. Wiring it means a live
-  // overlay for Jira identifiers merged fail-soft into evidence; revisit when the live tier is in scope.
+  // Live Jira overlay (ticket #13, wired 2026-07-16): the exact tier enriches jira-key queries with
+  // CURRENT issue status fetched live (Jira changes too fast to index) and merged FAIL-SOFT into the
+  // doc evidence — a Jira outage degrades to a doc-only answer, never breaks it. In production the
+  // adapter is a no-op until Jira credentials are configured (compose.ts); tests use FakeLiveData.
+  readonly liveData: LiveDataPort;
 }
 
 export interface RouteOutcome {
@@ -39,6 +41,10 @@ export interface RouteOutcome {
   // when an answer path ran (a finalise call); absent on pre-retrieval errors (cost block, exact
   // lookup failure) where no context was fetched. Metadata only — never changes routing.
   readonly retrievedPassages?: number;
+  // The live Jira overlay was requested but the fetch soft-failed (Jira down/timed out), so the
+  // answer shipped WITHOUT live enrichment. Recorded so the fail-soft is observable in the audit
+  // log (never silent) — mirrors the exact-tier retrieval fail-soft discipline.
+  readonly liveDegraded?: boolean;
 }
 
 // Managed generation (generateResponse=true): the real agentic adapter supplies the KB's
@@ -47,6 +53,19 @@ export interface RouteOutcome {
 // (GenerationPort was deleted — ADR-0012).
 function synthesise(evidence: Evidence): string {
   return evidence.generatedAnswer ?? evidence.passages[0]?.text ?? '';
+}
+
+const EMPTY_EVIDENCE: Evidence = { passages: [], citations: [] };
+
+// Turns live Jira issue contexts into Evidence passages so current ticket status flows through the
+// SAME AnswerPolicy/citation path as documents — a grounded, citable "current status" line.
+function liveContextToEvidence(contexts: readonly { issueKey: string; summary: string; status: string }[]): Evidence {
+  const passages: Passage[] = contexts.map((c) => ({
+    text: `Jira ${c.issueKey}: ${c.summary} (current status: ${c.status})`,
+    title: `${c.issueKey} — live Jira status`,
+  }));
+  const citations: Citation[] = passages.map((p, i) => ({ startIndex: 0, endIndex: p.text.length, passageRef: i }));
+  return { passages, citations };
 }
 
 // Wraps exact lookup hits in Evidence so the deterministic exact path can still satisfy
@@ -86,12 +105,13 @@ export class Router {
     // the exact-tier fail-soft path so the degradation reaches the audit log (Findings 2 & 3).
     const finish = (
       result: Result<Answer, AppError>,
-      opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number } = {},
+      opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number; liveDegraded?: boolean } = {},
     ): RouteOutcome => ({
       tier: classification.tier,
       result,
       ...(opts.retrievedPassages !== undefined ? { retrievedPassages: opts.retrievedPassages } : {}),
       ...(opts.degradationKind ? { degraded: true, degradationKind: opts.degradationKind } : {}),
+      ...(opts.liveDegraded ? { liveDegraded: true } : {}),
     });
 
     // EXACT tier: deterministic identifier lookup, no agentic spend.
@@ -101,12 +121,20 @@ export class Router {
       const looked = await this.deps.exactLookup.lookup(classification.identifiers);
       if (!looked.ok) return finish(looked);
       const exactEvidence = exactMatchesToEvidence(looked.value);
+      // Live Jira overlay (ticket #13): current status for any jira-key in the query, FAIL-SOFT.
+      const live = await this.liveOverlay(classification.identifiers);
       // Supplementary simple Retrieve enriches the exact hit (docs §7 Tier 2).
       const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
       if (retrieved.ok) {
-        const evidence = appendEvidence(exactEvidence, retrieved.value);
+        // Lead with the LIVE status so the freshest fact (current Jira status) becomes the answer
+        // TEXT — synthesise() takes passages[0], so appending live LAST would leave it a mere
+        // citation while the stale indexed doc answered (Codex review High). Docs + supplementary
+        // retrieval follow as supporting citations. With no jira-key (or a soft-failed fetch),
+        // live.evidence is empty and the exact doc leads exactly as before.
+        const evidence = appendEvidence(live.evidence, appendEvidence(exactEvidence, retrieved.value));
         return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence), {
           retrievedPassages: evidence.passages.length,
+          liveDegraded: live.degraded,
         });
       }
       // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
@@ -125,12 +153,18 @@ export class Router {
       // NOTHING to answer from — emitting a blank/refusal would hide the retrieval failure, so
       // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
       if (transient && looked.value.length > 0) {
+        // Still merge the live overlay so a Jira-enriched answer survives a retrieval hiccup — and
+        // lead with it (same reason as the ok branch: synthesise() takes passages[0]).
+        const evidence = appendEvidence(live.evidence, exactEvidence);
         return finish(
-          await this.deps.answerPolicy.finalise(query.text, synthesise(exactEvidence), exactEvidence),
-          { degradationKind: retrieved.error.kind, retrievedPassages: exactEvidence.passages.length },
+          await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence),
+          { degradationKind: retrieved.error.kind, retrievedPassages: evidence.passages.length, liveDegraded: live.degraded },
         );
       }
-      return finish(retrieved);
+      // Non-transient (surfaced) supplementary error: no answer ships, but still carry liveDegraded
+      // so a concurrent Jira soft-failure remains observable in the audit record (Codex review
+      // Medium — finish(retrieved) previously dropped it).
+      return finish(retrieved, { liveDegraded: live.degraded });
     }
 
     // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007).
@@ -154,6 +188,17 @@ export class Router {
       await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value),
       { retrievedPassages: retrieved.value.passages.length },
     );
+  }
+
+  // Fetches the live Jira overlay for any jira-key identifiers, FAIL-SOFT (ticket #13): a Jira
+  // outage returns empty evidence with degraded=true so the answer still ships from documents, and
+  // the degradation is recorded (observable). No jira-key => nothing fetched (never touches Jira).
+  private async liveOverlay(identifiers: readonly Identifier[]): Promise<{ evidence: Evidence; degraded: boolean }> {
+    const keys = identifiers.filter((i) => i.kind === 'jira-key').map((i) => i.value);
+    if (keys.length === 0) return { evidence: EMPTY_EVIDENCE, degraded: false };
+    const live = await this.deps.liveData.fetch(keys);
+    if (!live.ok) return { evidence: EMPTY_EVIDENCE, degraded: true }; // Jira down/timed out -> doc-only
+    return { evidence: liveContextToEvidence(live.value), degraded: false };
   }
 
   // Provides the narrow answer/error API for tests and future callers that do not need audit

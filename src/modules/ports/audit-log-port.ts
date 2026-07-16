@@ -29,6 +29,9 @@ export interface QueryAuditEvent {
   // incident response, never silently swallowed (ADR-0009; Codex review Findings 2 & 3).
   readonly degraded?: boolean;
   readonly degradationKind?: RetrievalError['kind'];
+  // The live Jira overlay soft-failed (Jira down) so the answer shipped without live enrichment
+  // (ticket #13). Recorded so the fail-soft is visible for tuning/incident response.
+  readonly liveDegraded?: boolean;
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or

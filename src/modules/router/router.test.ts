@@ -7,6 +7,8 @@ import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import { FakeLiveData } from '../../adapters/fake/fake-live-data.js';
+import { NoopLiveData } from '../../adapters/jira/noop-live-data.js';
 import { ok, err } from '../../core/result/result.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
@@ -20,6 +22,7 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(),
     answerPolicy: new AnswerPolicy(new FakeGrounding(true)),
+    liveData: new FakeLiveData(),
     ...overrides,
   };
 }
@@ -68,6 +71,8 @@ describe('Router (on fakes)', () => {
           passages: [{ text: 'Related runbook passage.', title: 'Runbook' }],
           citations: [{ startIndex: 0, endIndex: 7, passageRef: 0 }],
         }),
+        // Isolate the exact+retrieval merge from the live overlay (tested separately).
+        liveData: new NoopLiveData(),
       }),
     );
     const res = await router.route({ text: 'status of PROJ-1234' }, 'k2-combined');
@@ -141,6 +146,65 @@ describe('Router (on fakes)', () => {
     expect(outcome.result.ok).toBe(false);
     if (!outcome.result.ok) expect(outcome.result.error.kind).toBe('retrieval/backend-unavailable');
     expect(outcome.degraded).toBeUndefined(); // surfaced, not degraded
+  });
+
+  // Verifies the exact tier merges LIVE Jira status into the evidence for a jira-key query, so a
+  // grounded "current status" line ships alongside the indexed docs (ticket #13). Jira changes too
+  // fast to index, so this is fetched live and citable through the same AnswerPolicy path.
+  it('merges live Jira status into the exact-tier evidence for a jira-key query', async () => {
+    const router = new Router(deps());
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live');
+    expect(outcome.result.ok).toBe(true);
+    if (outcome.result.ok) {
+      const snippets = outcome.result.value.citations.map((c) => c.snippet);
+      expect(snippets.some((s) => s.includes('current status'))).toBe(true);
+      // The freshest fact must reach the ANSWER TEXT, not just a citation (Codex review High):
+      // the live status leads the synthesised answer.
+      expect(outcome.result.value.text).toContain('current status');
+    }
+    expect(outcome.liveDegraded).toBeUndefined(); // healthy fetch -> not degraded
+  });
+
+  // Verifies liveDegraded survives even on the SURFACED-error branch (non-transient supplementary
+  // retrieve failure) so a concurrent Jira soft-failure stays observable in the audit log — the
+  // error path previously dropped it (Codex review Medium).
+  it('records liveDegraded even when a non-transient supplementary retrieve error is surfaced', async () => {
+    const downJira = new FakeLiveData({ kind: 'live/unavailable', message: 'jira down' });
+    const failingRetrieval: RetrievalPort = {
+      async retrieve() { return err({ kind: 'retrieval/permanent', message: 'AccessDenied' }); },
+    };
+    const router = new Router(deps({ liveData: downJira, retrieval: failingRetrieval }));
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live-surface');
+    expect(outcome.result.ok).toBe(false); // surfaced, not degraded-to-answer
+    if (!outcome.result.ok) expect(outcome.result.error.kind).toBe('retrieval/permanent');
+    expect(outcome.liveDegraded).toBe(true); // Jira soft-failure still observable
+    expect(outcome.degraded).toBeUndefined(); // retrieval error is surfaced, not fail-soft
+  });
+
+  // Verifies the live overlay is FAIL-SOFT: when Jira is down (LiveData errors) the exact tier
+  // still ships a doc-only answer AND records liveDegraded, so the fail-soft is observable in the
+  // audit log — never silently swallowed (mirrors the retrieval fail-soft discipline).
+  it('answers doc-only and records liveDegraded when the live Jira fetch fails', async () => {
+    const downJira = new FakeLiveData({ kind: 'live/unavailable', message: 'jira down' });
+    const router = new Router(deps({ liveData: downJira }));
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live-down');
+    expect(outcome.result.ok).toBe(true);
+    if (outcome.result.ok) {
+      expect(outcome.result.value.refused).toBe(false);
+      expect(outcome.result.value.citations.length).toBeGreaterThan(0); // doc evidence still ships
+      const snippets = outcome.result.value.citations.map((c) => c.snippet);
+      expect(snippets.some((s) => s.includes('current status'))).toBe(false); // no live line
+    }
+    expect(outcome.liveDegraded).toBe(true);
+  });
+
+  // Verifies a NON-jira-key query never touches the live tier (no wasted Jira call) — the overlay
+  // fetches only when a jira-key identifier is present.
+  it('does not flag liveDegraded for an agentic (non-identifier) query', async () => {
+    const router = new Router(deps({ liveData: new FakeLiveData({ kind: 'live/unavailable', message: 'x' }) }));
+    const outcome = await router.routeWithMetadata({ text: 'how does billing work end to end?' }, 'k-nolive');
+    expect(outcome.result.ok).toBe(true);
+    expect(outcome.liveDegraded).toBeUndefined();
   });
 
   // Verifies agentic routing honors the cost guard, because B1 requires cap enforcement before

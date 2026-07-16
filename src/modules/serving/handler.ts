@@ -151,6 +151,7 @@ export async function handleQuery(
     // visible for tuning/incident response (Codex review Findings 2 & 3).
     degraded: routed.degraded,
     degradationKind: routed.degradationKind,
+    liveDegraded: routed.liveDegraded, // Jira live overlay soft-failed (ticket #13)
   });
   if (!logged.ok) {
     return {
