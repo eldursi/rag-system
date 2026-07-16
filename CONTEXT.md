@@ -140,7 +140,7 @@ The ~30-question side-by-side pass of both `/query` endpoints (legacy Managed KB
 _Avoid_: measured comparison, bake-off
 
 **Smoke Test**:
-The cheap, manual accuracy-and-cost check with real questions. It is useful early evidence, but it does not replace the measured comparison or the formal Eval Harness.
+The cheap, manual accuracy-and-cost check with real questions. It is useful early evidence, but it does not replace the cutover spot check (ADR-0017) or the formal Eval Harness.
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:

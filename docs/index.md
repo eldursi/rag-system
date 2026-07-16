@@ -18,7 +18,7 @@ Use this status model while reading:
 | Status | Meaning |
 |---|---|
 | Current deployed proof | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
-| Proposed target | Recommended 2026-07-12 architecture. It splits the system into `IngestionStack` and `RetrievalStack` across four planes. It still needs implementation. |
+| Proposed target | The 2026-07-12 four-plane architecture (`IngestionStack` + `RetrievalStack`). Chosen (ADR-0017) and **built in code (2026-07-16, `cdk synth`-clean, not yet deployed)**; the open work is the first dev deploy, then the cutover spot check. |
 | Historic / superseded | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Use for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | Excluded | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because of cost. |
 | Still verify | Must be proven in the target AWS account before launch. This includes Confluence behavior, S3 Vectors behavior, Bedrock Data Automation limits, pricing, and real-query quality. |
@@ -30,7 +30,7 @@ Use this status model while reading:
 | CDK shape | One `RagStack`. | Separate `IngestionStack` and `RetrievalStack`. |
 | Sources | GitLab export to S3; Jira live adapter. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate. Current AWS docs tie the Confluence connector to OpenSearch Serverless, so it is not part of the default target while OpenSearch is excluded for cost. Jira stays live for changing tickets. |
 | Processing | Seed corpus and S3 Knowledge Base ingestion prove the path. | Text-first normalization, metadata sidecars, exact index, then Bedrock Data Automation for useful multimodal content. |
-| Retrieval | Managed Bedrock Knowledge Base with exact lookup and agentic retrieval. | Managed Knowledge Base remains baseline; S3 Vectors is a measured challenger, not the default. |
+| Retrieval | Managed Bedrock Knowledge Base with exact lookup and agentic retrieval (legacy, live). | **S3 Vectors is the chosen target engine (ADR-0017)**, built in code; legacy Managed KB runs until the cutover spot check passes, then is deleted. |
 | Serving | API Gateway REST, Query Lambda, cost guard, audit, and IP allowlist. | Same controlled serving boundary, with retrieval strategy, citations, refusal, trace IDs, and evaluation metrics made explicit. |
 
 <div class="rag-status-callout" role="note" aria-label="Current and proposed architecture status">
@@ -66,7 +66,7 @@ Before writing implementation code, confirm these decisions:
 
 - The four-plane model is accepted: source sync, document processing and indexing, retrieval strategy, and serving.
 - OpenSearch and other high standing-cost search platforms are out of the proposed architecture.
-- The default retrieval path is Managed Bedrock Knowledge Base as the baseline, with S3 Vectors as a measured challenger.
+- The retrieval target is the S3 Vectors engine (chosen, ADR-0017); the legacy Managed Bedrock Knowledge Base runs until the cutover spot check passes.
 - The first ingestion slice uses one approved GitLab repo and one diagram-heavy Confluence space through the custom-to-S3 path. If the space is text-only, treat native Confluence as a separate proof spike, not the default path.
 - Jira remains live lookup for changing tickets. Curated Jira snapshots are optional and only for stable postmortems or runbooks.
 
@@ -78,7 +78,7 @@ Build the first vertical slice before expanding scope:
 4. Sync the normalized evidence into the Managed Knowledge Base baseline.
 5. Expose `/query` through API Gateway REST and Lambda.
 6. Return answers with citations, refusal status, trace IDs, audit logs, and cost guard checks.
-7. Add S3 Vectors as the challenger after the baseline path works end to end.
+7. The S3 Vectors engine is the chosen target (built in code); the legacy Managed KB path runs in parallel until the cutover spot check passes.
 
 Do not start with the full multimodal system. Build the text-first path end to end, measure it, then add Bedrock Data Automation for images, diagrams, PDFs, audio, and video.
 

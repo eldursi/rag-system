@@ -82,9 +82,9 @@ The rethink changes the target architecture, not the fact that the current proof
 
 Main decisions:
 
-- Keep the live Managed Knowledge Base path as the baseline.
-- Add S3 Vectors only as a measured challenger.
-- Use the same corpus, metadata, answer policy, and real questions for both paths.
+- The S3 Vectors engine is the chosen retrieval target (ADR-0017), built in code.
+- Keep the legacy Managed Knowledge Base path running only until the cutover spot check passes, then delete it.
+- Use the same frozen corpus, metadata, answer policy, and real questions for both paths during the cutover check.
 - Delete the losing retrieval path after the comparison.
 - Split `RagStack` into `IngestionStack` and `RetrievalStack`.
 - Use an LLM judge plus human review for real-query evaluation.
@@ -120,9 +120,9 @@ Do not treat these as finished:
 
 - Confluence spaces, permissions, attachments, and delete behavior — including whether the Managed KB's native Confluence connector really handles multimodal content (its built-in parser is documented but unproven here).
 - S3 Vectors live create/update/delete lifecycle, pricing, and Knowledge Base integration behavior in the target account (region availability and CFN/CDK shapes are doc-confirmed as of 2026-07-13).
-- The Phase 2 metadata sidecar fitting the challenger's 1 KB / 35-key custom-metadata cap.
+- The metadata sidecar fitting the S3 Vectors engine's 1 KB / 35-key custom-metadata cap.
 - The Haiku residency stance: `eu.` inference profile routes across EU regions — verify in-region invocation if strict eu-west-1 residency is required.
-- Side-by-side accuracy and cost between Managed Knowledge Base and S3 Vectors.
+- The ~30-question cutover spot check between the legacy Managed Knowledge Base and the S3 Vectors engine (ADR-0017 — qualitative go/no-go, not a measured bake-off).
 - Final model IDs and inference profiles for any `CUSTOM` path.
 - Real bill or Cost Explorer reconciliation before budget approval.
 

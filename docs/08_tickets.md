@@ -9,20 +9,27 @@
 > answer + IP-allowlist 403 + audit), **#7** (agentic multi-hop synthesized answer + citations,
 > `bedrock:AgenticRetrieveStream`), **#10** (grounding pass + honest refusal), **#11** (ingestion
 > indexed the seed corpus 10/10 via `StartIngestionJob`), **#14** (org-wide cap, kill-switch, and
-> circuit-breaker all live-tested), **#15** (eval harness scaffold runs as the gate). 2026-07-12 rethink:
-> split `RagStack` into `IngestionStack` + `RetrievalStack`, feed both retrieval candidates from the
-> same S3 evidence spine, and compare the **Managed Knowledge Base path** against the **S3 Vectors
-> challenger**. Remaining gate:
-> **#2** measured comparison, **#12** Confluence, calibrated real-query evaluation, and the deferred ops
-> tracks (#4 multi-account CI/CD, #16 observability, SSO). Acceptance boxes that require the *real
-> corpus / prod accounts / measured accuracy* stay unchecked; see `docs/HANDOFF.md` for detail.
+> circuit-breaker all live-tested), **#15** (eval harness scaffold runs as the gate).
+>
+> **ADR-0017 UPDATE (2026-07-16):** the owner chose the **S3 Vectors path as the production target**
+> — there is **no measured bake-off**; a ~30-question **cutover spot check** decides. The ADR-0016/0017
+> two-stack split (`IngestionStack` + `RetrievalStack`), the S3 Vectors retrieval adapter, the Standard
+> Step Functions sync, Confluence multimodal capture + BDA extraction, and the docs/10 hardening
+> (response v2, ops alarms, freshness, chunk-metadata, **wired Jira live tier #13**) are all **built in
+> code** (`cdk synth`-clean, green through `npm run check` + Python tests, **not yet deployed**). So
+> ticket #2's "measured comparison" is superseded by the cutover check, and #13's "not wired" note
+> below is stale (now wired). Remaining gate: the **first dev deploy** of the S3 Vectors engine, then
+> the cutover check; plus **#12** Confluence live exercise, calibrated real-query evaluation (#15,
+> gates org-wide rollout), and the deferred ops tracks (#4 multi-account CI/CD, #16 observability, SSO).
+> Acceptance boxes that require the *real corpus / prod accounts / a live deploy* stay unchecked; see
+> `docs/HANDOFF.md` + `docs/10_next_phase_vertical_slices.md` for detail.
 
 ---
 
 ## 1 🧑 Console gate: Managed KB GA in eu-west-1 + Bedrock model access
 
 ### What to build
-Confirm, in the **eu-west-1 console**, that the Managed Knowledge Base is GA, a managed vector store is selectable, and the connectors we need (S3, Confluence) exist. Enable Bedrock model access for Haiku- and Sonnet-class models (needed by the S3 Vectors challenger and any `CUSTOM` variant). Verify the managed-KB SDK/API shapes, S3 Vectors support, and runtime operation shapes in the target account (ADR-0011). Resolves `[VERIFY] A` and records implementation evidence for the C/D design baselines. Current pricing evidence is no longer a Step 0 requirement; reconcile pricing after measured comparison / before budget approval.
+Confirm, in the **eu-west-1 console**, that the Managed Knowledge Base is GA, a managed vector store is selectable, and the connectors we need (S3, Confluence) exist. Enable Bedrock model access for Haiku- and Sonnet-class models (needed by the S3 Vectors engine and any `CUSTOM` variant). Verify the managed-KB SDK/API shapes, S3 Vectors support, and runtime operation shapes in the target account (ADR-0011). Resolves `[VERIFY] A` and records implementation evidence for the C/D design baselines. Current pricing evidence is no longer a Step 0 requirement; reconcile pricing against the first real bill / before budget approval (ADR-0006).
 
 ### Acceptance criteria
 - [x] Managed KB can be created in eu-west-1 with a managed vector store (no self-managed OpenSearch/Aurora/Pinecone brought by us)
@@ -35,7 +42,7 @@ Confirm, in the **eu-west-1 console**, that the Managed Knowledge Base is GA, a 
 Added by the 2026-07-13 fact-check (ADR-0015/0016 amendments; details in `docs/09` Phase 0):
 - [ ] Managed KB Confluence connector multimodal behavior verified in the target account (AWS docs now list 7 managed connectors incl. Confluence with a built-in multimodal parser) — decides whether #12 needs a custom exporter on the managed path
 - [ ] Live `S3_VECTORS` KB create/update/delete lifecycle proven (region + CFN/CDK shapes are doc-confirmed; `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0)
-- [ ] Metadata sidecar contract tested against the challenger's 1 KB / 35-key custom-metadata cap
+- [ ] Metadata sidecar contract tested against the S3 Vectors engine's 1 KB / 35-key custom-metadata cap
 - [ ] Haiku residency stance decided: `eu.` inference profile routes across EU regions vs verified in-region Haiku 4.5 invocation
 
 ### Research record
@@ -63,25 +70,36 @@ ticket #1 blockers.
 
 ---
 
-## 2 🧑 Measured comparison: Managed Knowledge Base path vs S3 Vectors challenger
+## 2 🧑 Cutover spot check: legacy Managed KB vs the S3 Vectors engine (ADR-0017)
+
+> **Reframed by ADR-0017 (2026-07-16).** This ticket was "measured comparison decides the retrieval
+> backend." The owner has since **chosen the S3 Vectors engine as the target** — there is no measured
+> accuracy/cost bake-off. What remains is a qualitative **cutover spot check**: run ~30 real questions
+> through both `/query` endpoints on identical frozen corpus and take an owner go/no-go before deleting
+> the legacy Managed KB. First-bill reconciliation (ADR-0006) still happens, but it no longer *decides*
+> the architecture. `CUSTOM` FM mode remains a separate, still-open choice (ADR-0004/0006).
 
 ### What to build
-A throwaway spike first, then the CDK-backed comparison once both retrieval candidates exist. Ingest a representative sample of real docs through the same S3 evidence spine; assemble ~30 real queries (factual, exact-identifier, multi-hop, freshness-sensitive, live Jira). Run the **Managed Knowledge Base path** and the **S3 Vectors challenger** against the same corpus, metadata, `AnswerPolicy`, grounding, citation checks, and logging. Record answer quality, citation quality, refusal behavior, latency, and real cost. `CUSTOM` Haiku/Sonnet remains a model variant inside the comparison, not the primary architecture split. (ADR-0002/0004/0006/0015.)
+After the first dev deploy of both engines, assemble ~30 real queries (factual, exact-identifier,
+multi-hop, freshness-sensitive, live Jira) and run them through the **legacy Managed Knowledge Base
+`/query`** and the **S3 Vectors engine `/query`** on the same frozen corpus, metadata, `AnswerPolicy`,
+grounding, citation checks, and logging. The owner judges answers, citations, and refusals and records
+a written go/no-go. On go, flip the endpoint and delete `RagStack`/`ManagedKbConstruct`.
 
 ### Acceptance criteria
 - [ ] ~30 real queries exist with expected source evidence or human-labeled judgments
-- [ ] Accuracy, citation quality, refusal behavior, latency, and measured cost recorded for the Managed Knowledge Base path
-- [ ] Accuracy, citation quality, refusal behavior, latency, and measured cost recorded for the S3 Vectors challenger
-- [ ] Both candidates use the same S3 evidence spine, metadata contract, AnswerPolicy, and logging shape
-- [ ] First billing/Cost Explorer data reconciled against ADR-0006 pricing assumptions when available
-- [ ] Go/no-go recorded against the high-accuracy bar
-- [ ] Retrieval winner, FM decision, and router scope written to `03_build_plan` / relevant ADRs
+- [ ] Answers, citations, refusals, and latency captured for the legacy Managed Knowledge Base `/query`
+- [ ] Answers, citations, refusals, and latency captured for the S3 Vectors engine `/query`
+- [ ] Both engines use the same frozen S3 evidence spine, metadata contract, AnswerPolicy, and logging shape
+- [ ] First billing/Cost Explorer data reconciled against ADR-0006 pricing assumptions (does not gate cutover)
+- [ ] Owner go/no-go recorded against the high-accuracy bar
+- [ ] On go: endpoint flipped and legacy `RagStack` deletion recorded; ADR-0017 status updated
 
 ### Prep record
 AWS-free prep exists under the historical `spikes/bakeoff/` path: `questions.example.json`
 provides a question template, and `SCORING.md` defines the human scoring rubric.
-This does **not** complete the ticket; the placeholders still need a named human owner, real
-corpus questions, expected answers/source evidence, both retrieval candidates, and measured results.
+This does **not** complete the ticket; it still needs a named human owner, real corpus questions,
+both engines deployed, and the recorded owner go/no-go.
 
 ### Blocked by
 - #1
@@ -95,7 +113,7 @@ Scaffold the hexagonal skeleton: `src/core` (`Result`, errors, entities), `src/m
 
 ### Acceptance criteria
 - [x] `tsc`, `eslint`, `vitest`, `cdk synth` all green
-- [x] Fitness tests enforce: region, no-AWS-in-core, fake coverage for every port, current production adapter coverage, and `maxAgentIteration` set; only the S3 Vectors challenger remains a visible retrieval-seam `todo`
+- [x] Fitness tests enforce: region, no-AWS-in-core, fake coverage for every port, current production adapter coverage, and `maxAgentIteration` set. *(2026-07-16: the S3 Vectors adapter now exists in code, so `RetrievalPort` is a real seam — the old retrieval-seam `todo` is resolved.)*
 - [x] Stub router runs against fakes
 - [x] `*.fitness.test.ts` present and author-owned
 
@@ -109,7 +127,7 @@ port, an empty eu-west-1 CDK stack, and fitness tests. Verified with `npm run ty
 by the Step 0/1 gates.
 
 ### Blocked by
-- ~~#2 (start only once the core is proven viable)~~ — **exception granted (ADR-0013):** the AWS-free skeleton (ports, fakes, `Result`/errors, CDK app stub, CI fitness gates) may be built before the measured-comparison gate is green, since it makes zero AWS calls and is backend-agnostic. Hard stop before new AWS-touching target work remains governed by #1/#2 evidence (ADR-0011).
+- ~~#2 (start only once the core is proven viable)~~ — **exception granted (ADR-0013):** the AWS-free skeleton (ports, fakes, `Result`/errors, CDK app stub, CI fitness gates) may be built before the retrieval gate is green, since it makes zero AWS calls and is backend-agnostic. *(Historical note: that gate was "measured comparison"; ADR-0017 later replaced it with the cutover spot check.)* Hard stop before new AWS-touching **deploy** work remains governed by #1/#2 evidence (ADR-0011).
 
 ---
 
@@ -130,26 +148,28 @@ dev/staging/prod accounts; GitLab CI pipeline (validate → test → synth → d
 
 ---
 
-## 5 🧱 Retrieval candidate infrastructure: Managed Knowledge Base path + S3 Vectors challenger
+## 5 🧱 Retrieval candidate infrastructure: Managed Knowledge Base path + S3 Vectors engine
 
 ### What to build
-Provision both retrieval candidates in the `IngestionStack`. Keep the **Managed Knowledge Base path** behind `ManagedKbConstruct` while full native CFN/CDK managed-KB create/update/delete support is unproven or incomplete. Add the **S3 Vectors challenger** as a classic `VECTOR` Bedrock Knowledge Base backed by S3 Vectors using native CDK/CloudFormation where available. Both candidates must ingest from the same S3 evidence spine and export their Knowledge Base IDs for `RetrievalStack`.
+Provision both retrieval candidates in the `IngestionStack`. Keep the **Managed Knowledge Base path** behind `ManagedKbConstruct` while full native CFN/CDK managed-KB create/update/delete support is unproven or incomplete. Add the **S3 Vectors engine** as a classic `VECTOR` Bedrock Knowledge Base backed by S3 Vectors using native CDK/CloudFormation where available. Both candidates must ingest from the same S3 evidence spine and export their Knowledge Base IDs for `RetrievalStack`.
 
 ### Acceptance criteria
 - [ ] Managed Knowledge Base path provisions and reaches ACTIVE; delete cleans up (no orphans)
-- [ ] S3 Vectors challenger provisions through native CDK/CloudFormation resources or is explicitly blocked with target-account evidence
+- [ ] S3 Vectors engine provisions through native CDK/CloudFormation resources or is explicitly blocked with target-account evidence
 - [ ] Both candidates ingest from the same S3 evidence spine and metadata contract
 - [ ] The exact SDK/API request/response shapes used by the custom resource are captured from the live eu-west-1 API or SDK docs used by the implementation
 - [ ] Construct interfaces hide candidate-specific provisioning mechanisms
 - [ ] `useNativeCfn` flag stubbed for the future native path
 - [ ] KB resources appear only inside ingestion-owned constructs (review/fitness check)
 
-### Pre-gate implementation record
+### Implementation record (built in code 2026-07-16; deploy pending)
 `infra/constructs/managed-kb-construct.ts` exists as a Lambda-backed custom resource with async
-create/delete polling, `iam:PassRole`, and a future `useNativeCfn` guard. It is wired into
-`infra/app.ts` and has been live-proven for the baseline Managed Knowledge Base path. This ticket
-is not complete under the 2026-07-12 rethink until the S3 Vectors challenger and two-stack export
-shape are implemented or explicitly blocked by target-account evidence.
+create/delete polling, `iam:PassRole`, and a future `useNativeCfn` guard, live-proven for the
+legacy Managed Knowledge Base path. **The S3 Vectors engine is now built in code too:** the
+`IngestionStack` provisions the S3 Vectors vector bucket/index + a classic `VECTOR` KB and exports
+its IDs to `RetrievalStack` (`cdk synth`-clean). What remains is the **first dev deploy** — the live
+`S3_VECTORS` KB create/update/delete lifecycle is still `[VERIFY]` (docs/10 slice 1). So the
+acceptance boxes below are met in code/synth but not yet proven against the target account.
 
 ### Blocked by
 - #1
@@ -187,18 +207,20 @@ complete the ticket: there is no deployed endpoint and no sample-doc live answer
 ## 7 🎯 Agentic Retrieval path
 
 ### What to build
-Add retrieval adapters behind `RetrievalPort`: the Managed Knowledge Base adapter (`Retrieve` and `AgenticRetrieveStream`) and the S3 Vectors challenger adapter (`RetrieveAndGenerate` / retrieve path). The Managed path must set `maxAgentIteration` for agentic calls. Both candidates must return comparable evidence, citations, trace, latency, and cost metadata.
+Add retrieval adapters behind `RetrievalPort`: the Managed Knowledge Base adapter (`Retrieve` and `AgenticRetrieveStream`) and the S3 Vectors engine adapter (`RetrieveAndGenerate` / retrieve path). The Managed path must set `maxAgentIteration` for agentic calls. Both candidates must return comparable evidence, citations, trace, latency, and cost metadata.
 
 ### Acceptance criteria
-- [ ] A multi-hop question returns a synthesised Answer + Citations
-- [ ] `maxAgentIteration` always set (unit-test enforced); never unbounded
-- [ ] TraceEvents captured for diagnosis
-- [ ] `RetrievalPort` has two production candidate adapters: Managed Knowledge Base path and S3 Vectors challenger
+- [x] A multi-hop question returns a synthesised Answer + Citations (agentic path, live-proven on the legacy KB)
+- [x] `maxAgentIteration` always set (unit-test enforced); never unbounded
+- [x] TraceEvents captured for diagnosis
+- [x] `RetrievalPort` has two production adapters: Managed Knowledge Base path (`BedrockRetrieval`) and S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND` — a real seam (built in code 2026-07-16; S3 Vectors path proven live only after the first dev deploy)
 
-### Pre-gate implementation record
+### Implementation record (both adapters built 2026-07-16)
 `BedrockRetrieval` maps both simple `Retrieve` and agentic `AgenticRetrieveStream` behind
-`RetrievalPort`, with mocked tests and live baseline proof. This does **not**
-complete the rethink: the S3 Vectors challenger adapter and comparable side-by-side logging remain.
+`RetrievalPort`, with mocked tests and live baseline proof. **`S3VectorsRetrieval`
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`) now sits behind the same port** — `simple`⇒
+`Retrieve`, `agentic`⇒`RetrieveAndGenerate` with the `eu.` Haiku profile — so `RetrievalPort` is a
+real seam. What remains is proving the S3 Vectors path live at the first dev deploy.
 
 ### Blocked by
 - #6
@@ -312,20 +334,24 @@ Configure the native Confluence connector as a data source on the KB for employe
 A `LiveDataPort` adapter that fetches LiveContext from Jira at query time when a query references a live ticket: time-boxed, cached, fail-soft, read-only. Enriches without breaking doc-only answers.
 
 ### Acceptance criteria
-- [ ] A query referencing a live ticket is enriched with LiveContext
-- [ ] Time-boxed and fail-soft (a Jira outage doesn't break doc answers)
-- [ ] Read-only
+- [x] A query referencing a live ticket is enriched with LiveContext
+- [x] Time-boxed and fail-soft (a Jira outage doesn't break doc answers)
+- [x] Read-only
 
-### Pre-gate implementation record
+### Implementation record (WIRED 2026-07-16, commit `bad865f`)
 `src/adapters/jira/` implements `JiraLiveData` behind `LiveDataPort`: read-only GETs to Jira
 Cloud `/rest/api/3/issue/{key}`, each **time-boxed** via `AbortSignal.timeout` (default 2s), and
 **fail-soft** — per-issue 404s are omitted, a total outage maps to `live/unavailable`, a total
 timeout to `live/timeout`, and partial success returns the issues it could fetch (best-effort
 enrichment, never throws across the boundary — invariant #4). The HTTP/auth seam (`JiraHttp`,
-Basic email:token) is injected so 10 mock tests prove the mapping with **zero network calls**
-(ADR-0013). `LiveDataPort` now has one production adapter + one fake (a boundary port, not a real
-seam — ADR-0012). **Not yet done:** the live *tier* is not wired into the Router (v1 is
-agentic-by-default + exact), and live Jira credentials/behaviour are unproven.
+Basic email:token) is injected so mock tests prove the mapping with **zero network calls**
+(ADR-0013). `LiveDataPort` has one production adapter + one fake (a boundary port, not a real
+seam — ADR-0012). **Now WIRED into the Router (docs/10 slice 7):** the exact tier calls
+`liveOverlay()` for any jira-key identifier, merges the current status FAIL-SOFT into the doc
+evidence (a Jira outage degrades to a doc-only answer, `liveDegraded` recorded in the ADR-0009
+audit log), and the live status leads the answer text. Production default is `NoopLiveData` until
+`JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are configured (`compose.ts`). **Still open:** live
+Jira credentials/behaviour unproven against a real instance.
 
 ### Blocked by
 - #9
@@ -357,7 +383,7 @@ The evaluation harness after the 2026-07-12 rethink: binding quality measurement
 - [ ] Real-query source and judge-calibration protocol agreed
 - [ ] Golden regression set harvested from real pilot/comparison queries with a named owner
 - [ ] Per-category accuracy + grounding measured; four launch gates green
-- [ ] Side-by-side metrics compare Managed Knowledge Base path and S3 Vectors challenger
+- [ ] Side-by-side metrics compare Managed Knowledge Base path and S3 Vectors engine
 - [ ] Regression gate blocks merges below tolerance
 - [ ] Freshness/delete-canary tests pass per source (invariant I1/F1)
 

@@ -5,9 +5,10 @@
 > created with a managed vector store (ACTIVE), S3 data source AVAILABLE, `Retrieve` +
 > `AgenticRetrieveStream` return cited answers (no customer model access needed for MANAGED),
 > `StartIngestionJob` indexes. The exact live shapes are in `01_architecture` (top "Live findings")
-> + `DEPLOY.md`. **Still open:** enable Bedrock model access for the measured comparison's `CUSTOM` variants,
-> Confluence config, and the measured accuracy/cost comparison itself. The checklist below is retained
-> as the original evidence template / for the still-open items.
+> + `DEPLOY.md`. **Still open (ADR-0017):** enable Bedrock model access for the S3 Vectors engine's `eu.` Haiku
+> profile (and any `CUSTOM` variant), the first dev deploy of the S3 Vectors engine (live KB lifecycle,
+> exact profile ID, sidecar-vs-metadata-cap), Confluence config, and the ~30-question cutover spot check.
+> The checklist below is retained as the original evidence template / for the still-open items.
 >
 > Walk this in the **eu-west-1 (Dublin)** console + CLI. Purpose: turn the launch-week
 > design baselines into **captured live evidence** before any AWS-touching build work
@@ -104,14 +105,14 @@ managed-KB + Confluence data-source configuration flow.
 
 ---
 
-## 3. Bedrock model access enabled (measured comparison needs both tiers)  ·  feeds #2 / [VERIFY] D
+## 3. Bedrock model access enabled (S3 Vectors engine needs `eu.` Haiku; `CUSTOM` needs both tiers)  ·  feeds #2 / [VERIFY] D
 
 Console → **Bedrock → Model access → Manage model access**.
-- [x] A **cheap (Haiku-class)** model enabled.
-- [x] A **capable (Sonnet-class)** model enabled.
+- [x] A **cheap (Haiku-class)** model enabled (the S3 Vectors engine's `RetrieveAndGenerate` uses the `eu.` Haiku profile).
+- [x] A **capable (Sonnet-class)** model enabled (only if a `CUSTOM` FM variant is tested).
 - [ ] Note the exact **model IDs** and whether they require the **`eu.` inference
-      profile** (cross-region inference) in eu-west-1 — this affects how `CUSTOM`
-      `modelArn` is passed in the measured comparison.
+      profile** (cross-region inference) in eu-west-1 — this is the exact profile ARN the
+      S3 Vectors engine reads at the first dev deploy, and how any `CUSTOM` `modelArn` is passed.
 
 ```bash
 # List models actually granted in this region, and the inference-profile IDs:
@@ -134,8 +135,8 @@ aws bedrock list-inference-profiles --query "inferenceProfileSummaries[].inferen
 > **Owner decision 2026-06-22:** remove "current Agentic Retrieval pricing evidence
 > captured" from the Step 0 gate. The ADR-0006 pricing model remains a design baseline, but
 > current pricing/calculator evidence is not needed right now and does not block the next
-> verification work. Reconcile pricing against the measured comparison bill / Cost Explorer
-> data before budget approval or a `CUSTOM` model decision.
+> verification work. Reconcile pricing against the first real bill / Cost Explorer
+> data (ADR-0006) before budget approval or a `CUSTOM` model decision.
 
 ---
 
@@ -187,9 +188,9 @@ done
 
 ---
 
-## 5b. Agentic retrieval runtime API shape verified for the measured comparison  ·  feeds #2 / [VERIFY] D
+## 5b. Agentic retrieval runtime API shape verified (feeds the cutover spot check)  ·  feeds #2 / [VERIFY] D
 
-The measured-comparison script and later `bedrock-agentic` adapter must call an agentic retrieval runtime
+The `bedrock-agentic` adapter (legacy Managed KB path) must call an agentic retrieval runtime
 operation. Do not rely on inferred method names.
 
 - [x] The target SDK/API exposes the agentic retrieval operation and its exact name.
@@ -243,10 +244,11 @@ python3 -m pip index versions boto3                    # 1.43.34 on 2026-06-22
 
 ## Outcome
 
-- ☑ **GREEN FOR STEP 1 MEASURED-COMPARISON PREP (2026-06-22)** — Managed KB availability,
+- ☑ **GREEN FOR THE NEXT PHASE (2026-06-22)** — Managed KB availability,
   managed vector store, required connectors, cheap/capable model access, managed-KB SDK shape,
-  and `AgenticRetrieveStream` runtime shape are now accepted/verified enough to move to the
-  measured comparison. Production AWS adapters/deployments still wait for the measured comparison decision.
+  and `AgenticRetrieveStream` runtime shape are accepted/verified. *(Update 2026-07-16, ADR-0017:
+  the S3 Vectors engine is now built in code; the open gate is its first dev deploy then the
+  ~30-question cutover spot check — production cutover still waits on those.)*
   - *Screenshot/user-verified:* region = eu-west-1, Managed KB present, managed vector store
     selectable/creatable without BYO OpenSearch/Aurora/Pinecone, model access enabled for
     cheap/capable classes, required connector list, `.metadata.json` sidecar.

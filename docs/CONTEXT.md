@@ -14,7 +14,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Serving and interaction plane:** the frontend and API path. The browser calls one controlled `/query` API; it does not call Bedrock or vector storage directly.
 
-**IngestionStack:** the CDK stack that owns source sync, S3 evidence, metadata, exact index, document processing, Bedrock Data Automation, Managed Knowledge Base baseline, S3 Vectors challenger, and Step Functions sync.
+**IngestionStack:** the CDK stack that owns source sync, S3 evidence, metadata, exact index, document processing, Bedrock Data Automation, the S3 Vectors engine (target), the legacy Managed Knowledge Base, and Step Functions sync.
 
 **RetrievalStack:** the CDK stack that owns `/query`, retrieval strategy, answer policy, audit, cost guard, Jira live lookup, and frontend/API serving.
 

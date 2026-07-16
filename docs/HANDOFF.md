@@ -20,7 +20,7 @@ and the ingestion op is `StartIngestionJob`. The whole app + infra is also mock/
 toggle, `/query` needs real office/VPN CIDRs, real GitLab ingestion needs the token + projects, and
 the measured FM accuracy/cost comparison hasn't run. Repo: `rag-system/`. Deploy runbook: `DEPLOY.md`.
 
-**Rethink (2026-07-12 — ADR-0015/0016, decided, not yet implemented):** the launch comparison is
+**Rethink (2026-07-12 — ADR-0015/0016; _historical snapshot — superseded by ADR-0017 and now built in code, see the "Current state addendum" below_):** the launch comparison is
 the live **Managed Knowledge Base path** measured against a **classic `VECTOR` KB + S3 Vectors
 challenger** (native `CfnKnowledgeBase`/`S3VectorsConfiguration`, Titan V2, `RetrieveAndGenerate`
 + eu. Haiku-class, same `AnswerPolicy` gate) on the same corpus and real queries. The losing retrieval
@@ -79,7 +79,7 @@ the slice-1 first dev deploy that stands up the S3 Vectors engine is still the o
 **Still the open gate:** the slice-1 first dev deploy (S3 Vectors KB lifecycle, exact `eu.` Haiku
 profile ID, sidecar-fits-metadata-cap — all `[VERIFY]`), then the cutover spot check, then delete
 `RagStack`/`ManagedKbConstruct`. The parked eval harness (ADR-0002) still gates org-wide rollout.
-Validation last recorded (2026-07-16): `npm run check` green (210 passed, 1 todo), Python 87 passed.
+Validation last recorded (2026-07-16): `npm run check` green (210 passed, 1 todo), Python 88 passed.
 
 ## Actual implementation
 - `src/core`: dependency-free `Result`, typed error unions, domain entities, and `assertNever`.
@@ -161,7 +161,7 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **`docs/05_agents_md.md`** — becomes the repo-root `AGENTS.md` (ambient agent rules).
 - **`docs/06_prompting_playbook.md`** — Composer prompting + CI enforcement.
 - **`docs/08_tickets.md`** — the **16 dependency-ordered tickets** (the grabbable execution units) + decision tickets.
-- **`docs/adr/0001–0016`** — the authoritative decisions (override prose on conflict).
+- **`docs/adr/0001–0017`** — the authoritative decisions (override prose on conflict; ADR-0017 is the current hinge).
 - **`CONTEXT.md`** — domain glossary. **`CLAUDE.md`** — front door + decision ledger.
 
 *Plan reading rule:* tickets (`08`) = **order**; slices (`03`) = **done**. They don't map 1:1.
@@ -178,7 +178,7 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **0002** Defer the formal eval harness; week-one smoke test gates MVP. **Two-gate launch:** pilot on the smoke test, **org-wide only after the eval harness (ticket #15) passes numeric bars.**
 - **0004** Foundation model chosen by the **measured accuracy-and-cost comparison** (cheapest that clears the accuracy bar).
 - **0005 / 0007** Cost control is **org-wide only** (no per-team): a real-time **query-count cap (~2,000/day)** + kill-switch + Budgets alarm. No per-call reserve/reconcile.
-- **0006** Agentic pricing is **mode-dependent**: `MANAGED` uses flat API pricing; the working **$0.006/query** and **$66/mo at 11k q** estimates assume about two underlying retrieves per query. `CUSTOM` is token-metered; the Sonnet-class **$0.068/q** and **$748/mo** figures are estimates that likely break the £600 budget once storage/Guardrails/infra/FX are added. **MANAGED is the default unless the measured comparison forces CUSTOM.**
+- **0006** Agentic pricing is **mode-dependent**: `MANAGED` uses flat API pricing; the working **$0.006/query** and **$66/mo at 11k q** estimates assume about two underlying retrieves per query. `CUSTOM` is token-metered; the Sonnet-class **$0.068/q** and **$748/mo** figures are estimates that likely break the £600 budget once storage/Guardrails/infra/FX are added. **MANAGED is the default unless accuracy forces CUSTOM (FM-mode choice, ADR-0004/0006 — separate from the ADR-0017 retrieval-engine decision).**
 - **0008** Grounding via Guardrails (`BLOCK`-only) → **graceful refusal**, provisional threshold, applied on **all** answer paths via one `AnswerPolicy` module.
 - **0009** **No SSO** in MVP; `/query` is an **API Gateway REST API + resource-policy IP allowlist** (office/VPN), **+ request logging** (IP+timestamp+query). Accepted risk: no per-user audit/revocation/throttle.
 - **0010** **Index only employee-readable content** — per-source owner attestation before ingesting. *Confirmed: all MVP content is employee-readable.*
@@ -186,8 +186,9 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **0012** Split the adapter rule: **external-boundary ports** (1 real + 1 fake) vs **real seams** (≥2 production adapters). Only `RetrievalPort` is a real seam; `GenerationPort` was deleted.
 - **0013** Explicitly permits the AWS-free skeleton before the measured-comparison gate, but keeps all AWS-touching work blocked.
 - **0014** Use CDK/AWS libraries where they carry real weight; hand-roll only the tiny local `Result` core. *(Amended 2026-07-12: Strands Agents pre-sanctioned if a future slice needs a real multi-tool loop; serving stays framework-free until then.)*
-- **0015** Challenger architecture: keep the live Managed KB path; stand up a classic `VECTOR` KB + **S3 Vectors challenger** (native CFN/CDK, Titan V2, `RetrieveAndGenerate` + eu. Haiku-class, same `AnswerPolicy` gate). Measured accuracy + real bills decide; losing constructs are deleted. *(Amended 2026-07-13: S3 Vectors GA in eu-west-1; semantic-only + 1 KB/35-key metadata cap; no Bedrock reranker in eu-west-1 — accepted handicap; `eu.` profile residency decision is Phase 0.)*
-- **0016** Split `RagStack` into **IngestionStack** + **RetrievalStack**, one-way dependency via exported KB IDs; Standard (not Express) Step Functions owns ingestion sync polling. Decided architecture, not yet implemented.
+- **0015** Challenger architecture: keep the live Managed KB path; stand up a classic `VECTOR` KB + **S3 Vectors engine** (native CFN/CDK, Titan V2, `RetrieveAndGenerate` + eu. Haiku-class, same `AnswerPolicy` gate). ~~Measured accuracy + real bills decide~~ **→ retrieval gate superseded by 0017 (owner chose S3 Vectors; cutover spot check decides)**; the technical shape of the arm stands. *(Amended 2026-07-13: S3 Vectors GA in eu-west-1; semantic-only + 1 KB/35-key metadata cap; no Bedrock reranker in eu-west-1 — accepted handicap; `eu.` profile residency decision is Phase 0.)*
+- **0016** Split `RagStack` into **IngestionStack** + **RetrievalStack**, one-way dependency via exported KB IDs; Standard (not Express) Step Functions owns ingestion sync polling. **Now built in code (2026-07-16, `cdk synth`-clean, not yet deployed).**
+- **0017** **Owner chose the S3 Vectors path as the production target** (2026-07-14) — supersedes ADR-0015's bake-off *gate* (keeps the arm's technical shape). No measured comparison; a ~30-question **cutover spot check** decides, then the legacy Managed KB (incl. the custom-resource Lambda) is deleted. Accepted risks: semantic-only, no eu-west-1 reranker, no managed agentic multi-hop, 1 KB/35-key metadata cap, `eu.` Haiku EU-wide routing. Plan: `docs/10`.
 
 ## Architecture shape
 - **Ports:** `RetrievalPort` (real seam: `Retrieve` + verified agentic runtime operation), `ExactLookupPort`, `LiveDataPort`, `CostGuardPort.authorizeAgenticCall(...)`, `AuditLogPort.recordQuery(...)` (boundary ports). `IngestionSourcePort` = GitLab export/custom Confluence export only (native text Confluence is data-source config on `ManagedKbConstruct`, not an adapter). `AnswerPolicy` module owns grounding/refusal.
@@ -196,7 +197,7 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 ## Open items the next owner must close
 - **Ratify decisions** — now tracked as **decision tickets D1–D4 in `08_tickets.md`** (assign owners): numeric eval bars, golden-set composition+owner, regression tolerance/cadence, nightly-freshness sign-off.
 - **`[VERIFY]`:** A is partially verified in the eu-west-1 console (Managed KB can be created with a managed vector store; S3, Confluence, Custom present; cheap/capable model access enabled), but AWS docs currently mark Confluence preview and selected Confluence spaces/auth/attachments/deletes still need configuration proof. C is now a narrower CDK/CloudFormation gate: managed data-source and S3 Vectors shapes exist, but full native managed-KB workflow coverage must be proven before replacing `ManagedKbConstruct`'s Lambda-backed custom resource. Runtime agentic API shape is verified in current JS SDK/botocore/public API references, but still needs a live measured-comparison/account run.
-- **Pre-deploy config:** replace the default `allowedCidrs` (`203.0.113.0/24`) with real office/VPN ranges, and decide whether the default `dailyCap=2000` stands after the measured comparison. The stack rejects invalid CIDRs and global `/0` ranges. Example synth context: `npx cdk synth --context allowedCidrs=203.0.113.10/32 --context dailyCap=2000`.
+- **Pre-deploy config:** replace the default `allowedCidrs` (`203.0.113.0/24`) with real office/VPN ranges, and decide whether the default `dailyCap=2000` stands after real usage/the first bill. The stack rejects invalid CIDRs and global `/0` ranges. Example synth context: `npx cdk synth --context allowedCidrs=203.0.113.10/32 --context dailyCap=2000`.
 - **Measured comparison outputs:** FM mode, whether the simple Tier is needed, the real per-query cost, the daily cap number.
 - **AgentCore Gateway** — **out of MVP scope** (optional fast-follow; see `08`).
 - **Confluence modality inventory** (diagram-heavy spaces → custom S3 path) — inside ticket #12.
@@ -205,7 +206,7 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 AWS eu-west-1 account access + Bedrock model access (Haiku + Sonnet); a representative corpus sample; a **named owner** for the 20-question golden-set seed.
 
 ## Risk register (top 4)
-1. **Days-old managed service** — unproven on your corpus; mitigated by the early measured comparison (abort cheaply if it fails).
+1. **Days-old managed service** — unproven on your corpus; mitigated by the cutover spot check (ADR-0017) before deleting the legacy engine (abort cheaply if it fails).
 2. **`CUSTOM`-capable cost** — breaks the £600 budget; default to `MANAGED`, only go `CUSTOM` if accuracy forces it.
 3. **No per-user identity** — accepted because the corpus is all-employee-readable; revisit (add identity + `userContext` ACL) the moment any restricted source enters scope.
 4. **Runtime API/service maturity** — current JS SDK/botocore/public API references expose `AgenticRetrieveStream`, but the first live measured-comparison/account run still needs to prove IAM actions, event-stream behavior, and managed-service behavior on this corpus.

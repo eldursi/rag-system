@@ -10,8 +10,8 @@
 
 **Proposed architecture:** split the system into two CDK stacks across four planes:
 
-- `IngestionStack`: source sync, S3 evidence spine, document processing, metadata, exact index, Bedrock Data Automation, Managed Knowledge Base baseline, S3 Vectors challenger, and Step Functions sync.
-- `RetrievalStack`: `/query`, retrieval strategy, Managed Knowledge Base adapter, S3 Vectors challenger adapter, Jira live lookup, answer policy, citations, Guardrails, cost guard, audit, and API serving. Add a frontend later, after the API response shape is stable.
+- `IngestionStack`: source sync, S3 evidence spine, document processing, metadata, exact index, Bedrock Data Automation, Managed Knowledge Base baseline, S3 Vectors engine, and Step Functions sync.
+- `RetrievalStack`: `/query`, retrieval strategy, Managed Knowledge Base adapter, S3 Vectors engine adapter, Jira live lookup, answer policy, citations, Guardrails, cost guard, audit, and API serving. Add a frontend later, after the API response shape is stable.
 
 **Excluded option:** high-cost self-managed search platforms are not suitable for this architecture because the standing cost floor does not fit the target system. Treat them as rejected, not as default escalation paths.
 
@@ -36,7 +36,7 @@ Use this document after the architecture review has been read. The immediate job
 1. Accept the four-plane model: source sync, document processing and indexing, retrieval strategy, and serving.
 2. Keep OpenSearch and other high standing-cost search platforms out of the proposed architecture.
 3. Use Managed Bedrock Knowledge Base as the baseline retrieval path.
-4. Keep S3 Vectors as a measured challenger, not the default until it wins on the same corpus and questions.
+4. S3 Vectors is the chosen target engine (ADR-0017), built in code; the legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted (no measured bake-off).
 5. Pick one approved GitLab repo and one diagram-heavy Confluence space for the custom-to-S3 ingestion slice. If the space is text-only, treat native Confluence as a separate proof spike, not the default path.
 6. Keep Jira live lookup for changing tickets. Only curated stable Jira postmortems or runbooks should be ingested as snapshots.
 
@@ -50,7 +50,7 @@ Build this before adding the full multimodal system:
 4. Sync the normalized evidence into the Managed Knowledge Base baseline.
 5. Expose `/query` through API Gateway REST and Lambda.
 6. Return answers with citations, refusal status, trace IDs, audit records, and cost guard checks.
-7. Add the S3 Vectors challenger only after the baseline path works end to end.
+7. The S3 Vectors engine is the chosen target (built in code); the legacy Managed KB path runs in parallel until the cutover spot check passes.
 
 ### Scope Control
 
@@ -65,10 +65,10 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 5. Add Bedrock Data Automation processing.
 6. Provision both retrieval candidates.
 7. Replace fire-and-forget sync with Step Functions.
-8. Add the S3 Vectors challenger retrieval adapter.
+8. Add the S3 Vectors engine retrieval adapter.
 9. Implement retrieval strategy policy and Jira live merge.
 10. Extend serving, audit, cost guard, and frontend output.
-11. Run the measured comparison.
+11. Run the cutover spot check (ADR-0017).
 12. Delete the losing retrieval path.
 
 ## Phase 0 - Lock Prerequisites
@@ -82,7 +82,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 3. Confirm approved GitLab repos/paths and Confluence spaces are employee-readable for org-wide retrieval.
 4. Name the real-query owner and assemble about 30 representative questions.
 5. Define the comparison scorecard: answer quality, citation quality, refusal behavior, freshness, latency, and measured cost.
-6. Verify the Managed Knowledge Base Confluence connector's multimodal behavior. AWS now documents 7 managed connectors including Confluence with a built-in multimodal parser (checked 2026-07-13); if it genuinely handles diagrams/attachments, the custom Confluence exporter may only be needed for challenger-comparison fairness, not for the managed path.
+6. Verify the Managed Knowledge Base Confluence connector's multimodal behavior. AWS now documents 7 managed connectors including Confluence with a built-in multimodal parser (checked 2026-07-13); if it genuinely handles diagrams/attachments, the custom Confluence exporter may only be needed for the S3 Vectors engine (which indexes from the shared S3 evidence spine), not for the managed path.
 7. Decide the Haiku residency stance: the `eu.` cross-region inference profile routes across EU regions (data leaves eu-west-1 but stays in the EU geography). Verify in-region Haiku 4.5 invocation in eu-west-1 if strict in-region residency is required (ADR-0015 amendment).
 8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector — test the Phase 2 sidecar contract against that cap before committing to it.
 9. Prove the `AWS::S3Vectors` + `S3_VECTORS` knowledge-base create/update/delete lifecycle live. The CDK types exist (aws-cdk-lib 2.260.0, installed); runtime behavior in the target account is unproven.
@@ -91,7 +91,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 
 - AWS launch-week shapes may drift.
 - Building candidate infra before real comparison inputs exist creates churn.
-- Missing model/profile IDs blocks `CUSTOM` or challenger cost tests.
+- Missing model/profile IDs blocks `CUSTOM` or S3 Vectors engine (`eu.` Haiku) cost tests.
 
 **Likely files:**
 
@@ -138,7 +138,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 2. Define typed `.metadata.json` sidecars for every normalized object.
 3. Required metadata fields should include source URL, title, owner, source type, modified time, access class, deprecation status, canonical document ID, content SHA, sidecar SHA, tombstone status, and last sync run.
 4. Preserve the invariant that unchanged content is not rewritten or re-embedded.
-5. Budget the filterable sidecar payload for the challenger's cap: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector (ADR-0015 amendment), and long source URLs and titles count against it.
+5. Budget the filterable sidecar payload for the S3 Vectors engine's cap: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector (ADR-0015 amendment), and long source URLs and titles count against it.
 6. Decide whether source manifests live fully in DynamoDB or whether S3 manifests remain as a replay artifact.
 
 **Recommended decision:** use DynamoDB as the operational source-manifest table and keep S3 manifests only as replay/debug artifacts.
@@ -166,7 +166,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 1. Refactor GitLab export so it writes raw/normalized documents, metadata sidecars, exact rows, and manifest state, then returns a sync summary.
 2. Stop making the GitLab export Lambda own `StartIngestionJob`; Step Functions should own sync orchestration.
 3. Treat the classic (customer-managed) Confluence connector as a proof spike only, not the default implementation path, while its documented path depends on OpenSearch Serverless. Note (2026-07-13): the Managed Knowledge Base now documents its own native Confluence connector with a built-in multimodal parser — run the Phase 0 verification before assuming Confluence needs custom export on the managed path.
-4. Add a custom Confluence-to-S3 exporter for diagram-heavy or multimodal spaces so screenshots, diagrams, tables, PDFs, audio, and video can be processed before indexing — and for any Confluence content the challenger must also ingest, since the comparison requires the shared S3 evidence spine either way.
+4. Add a custom Confluence-to-S3 exporter for diagram-heavy or multimodal spaces so screenshots, diagrams, tables, PDFs, audio, and video can be processed before indexing — the S3 Vectors engine indexes from the shared S3 evidence spine either way. *(Built 2026-07-14, docs/10 slice 2b/2c.)*
 5. Keep Jira changing tickets live. Only curated stable Jira postmortems or runbooks should enter S3.
 
 **Risks:**
@@ -210,12 +210,12 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 
 ## Phase 5 - Provision Both Retrieval Candidates
 
-**Goal:** make the measured comparison real.
+**Goal:** stand up both engines so the cutover spot check (ADR-0017) can run.
 
 **Actions:**
 
 1. Keep the Managed Knowledge Base path behind `ManagedKbConstruct`.
-2. Add the S3 Vectors challenger as a classic `VECTOR` Bedrock Knowledge Base backed by S3 Vectors.
+2. Add the S3 Vectors engine as a classic `VECTOR` Bedrock Knowledge Base backed by S3 Vectors.
 3. Use the same normalized S3 prefix and metadata contract for both candidates.
 4. Export both Knowledge Base IDs and data source IDs to `RetrievalStack`.
 5. Add target-account proof for S3 Vectors CloudFormation/CDK behavior, pricing, delete behavior, and Knowledge Base integration.
@@ -223,7 +223,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 **Risks:**
 
 - S3 Vectors may underperform on exact identifiers and rare terms unless metadata filters and DynamoDB exact lookup compensate.
-- Bedrock reranking models (Amazon Rerank 1.0, Cohere Rerank 3.5) are not available in eu-west-1, so the challenger runs unreranked semantic retrieval while the Managed Knowledge Base includes a built-in reranker — an accepted handicap (ADR-0015 amendment).
+- Bedrock reranking models (Amazon Rerank 1.0, Cohere Rerank 3.5) are not available in eu-west-1, so the S3 Vectors engine runs unreranked semantic retrieval while the legacy Managed Knowledge Base includes a built-in reranker — an accepted handicap (ADR-0015/0017).
 - Candidate indexes drifting apart invalidates the comparison.
 - Response citation shapes may differ between candidates.
 
@@ -243,7 +243,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 1. Create a Standard Step Functions state machine (ADR-0016 amendment 2026-07-13: Express's 5-minute cap cannot cover ingestion-job polling; Standard is the decision).
 2. Run export and processing stages.
 3. Write sync-run status.
-4. Start ingestion jobs for the Managed Knowledge Base path and S3 Vectors challenger in parallel.
+4. Start ingestion jobs for the Managed Knowledge Base path and S3 Vectors engine in parallel.
 5. Poll both jobs to terminal state.
 6. Alarm or DLQ on failure.
 7. Expose sync status for operators and evaluation.
@@ -270,7 +270,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 1. Widen `RetrievalPort` so callers can select candidate and lane.
 2. Add telemetry fields: candidate, retrieval lane, latency, cost/tokens where available, freshness, deprecation state, citation quality, and trace IDs.
 3. Keep the Managed Knowledge Base adapter.
-4. Add an S3 Vectors challenger adapter using `RetrieveAndGenerate` or a retrieve path, depending on target-account proof.
+4. Add an S3 Vectors engine adapter using `RetrieveAndGenerate` or a retrieve path, depending on target-account proof.
 5. Normalize both adapters into the same `Evidence` and citation shape.
 6. Pass both paths through the same `AnswerPolicy`.
 
@@ -295,7 +295,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 **Actions:**
 
 1. Keep exact lookup before semantic retrieval for identifier-heavy queries.
-2. Add candidate selection for the measured comparison.
+2. Add `RETRIEVAL_BACKEND` engine selection (legacy Managed KB vs S3 Vectors) for the cutover spot check.
 3. Apply metadata filters, source freshness, deprecation suppression, and tombstone denial.
 4. Rerank by exactness, freshness, source quality, and citation quality.
 5. Merge Jira live evidence for changing tickets.
@@ -349,7 +349,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 
 **Actions:**
 
-1. Extend `eval/` to compare the Managed Knowledge Base path and S3 Vectors challenger.
+1. Extend `eval/` to compare the Managed Knowledge Base path and S3 Vectors engine.
 2. Add an LLM judge calibrated against human labels.
 3. Score answer quality, citation quality, refusal, freshness, delete/rename canaries, latency, and measured cost.
 4. Run no-op resync tests to prove unchanged docs are not rewritten.
@@ -369,7 +369,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 8. Both retrieval candidate canaries
 9. `/query` 200/403 serving test
 10. Cost cap and kill-switch test
-11. 30-query measured comparison
+11. ~30-query cutover spot check (ADR-0017)
 12. Cost Explorer or first-bill reconciliation
 
 **Risks:**
@@ -390,10 +390,10 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 1. S3 Vectors may underperform exact identifiers and rare terms unless metadata filters and DynamoDB exact lookup compensate.
 2. Confluence native connector can bypass the S3 evidence spine and weaken comparison fairness.
 3. Freshness depends on deletes, tombstones, and connector behavior, not only retrieval ranking.
-4. `CUSTOM` or challenger generation cost can exceed Managed Knowledge Base assumptions.
+4. `CUSTOM` or S3 Vectors engine (`RetrieveAndGenerate` + `eu.` Haiku) generation cost can exceed Managed Knowledge Base assumptions.
 5. No per-user identity is acceptable only while all indexed content is employee-readable.
 6. The stack split should happen before deeper retrieval or serving work, otherwise the old coupling will harden.
 
 ## Implementation Rule
 
-Do not start with a self-managed search platform. Do not start with a new generic RAG framework. Start with stack ownership, evidence contract, source sync, and a measured comparison between the Managed Knowledge Base path and the S3 Vectors challenger.
+Do not start with a self-managed search platform. Do not start with a new generic RAG framework. Start with stack ownership, evidence contract, source sync, and the S3 Vectors engine as the chosen retrieval target (ADR-0017), validated by the cutover spot check against the legacy Managed KB.

@@ -1,8 +1,8 @@
-# RAG System — Architecture Diagrams & Data Flows (v3.3)
+# RAG System — Architecture Diagrams & Data Flows (v3.4)
 
-> Visual companion to `01_architecture.md`. Diagrams are explicitly labeled as **current deployed proof**, **proposed target**, or **legacy/superseded**. The proposed target uses the ADR-0015/0016 rethink: **Managed Knowledge Base path** measured against the **S3 Vectors challenger**, with `IngestionStack` and `RetrievalStack` split by lifecycle. Mermaid — renders in GitHub, most wikis, Cursor preview.
+> Visual companion to `01_architecture.md`. Diagrams are explicitly labeled as **current deployed proof**, **proposed target**, or **legacy/superseded**. The proposed target uses the ADR-0015/0016 rethink: the **S3 Vectors engine** as the chosen retrieval target alongside the legacy **Managed Knowledge Base path**, with `IngestionStack` and `RetrievalStack` split by lifecycle. Mermaid — renders in GitHub, most wikis, Cursor preview.
 >
-> **⚠️ Superseded framing — read `docs/adr/0017` first (2026-07-16).** Diagrams labeled "S3 Vectors challenger" pre-date **ADR-0017**, which made the **S3 Vectors path the chosen production target** (no measured bake-off; a ~30-question cutover spot check decides). The two-stack engine is now **built in code** (`cdk synth`-clean, not yet deployed). Read "S3 Vectors challenger" boxes as "the target S3 Vectors engine" and "measured against" as "kept in parallel only until the cutover spot check passes." Current status: `CLAUDE.md`, `docs/10`.
+> **⚠️ Read `docs/adr/0017` first (2026-07-16).** These diagrams were drawn when the S3 Vectors arm was a "measured challenger." **ADR-0017 made the S3 Vectors path the chosen production target** (no measured bake-off; a ~30-question cutover spot check decides), and the two-stack engine is now **built in code** (`cdk synth`-clean, not yet deployed). Where a diagram shows the Managed KB and S3 Vectors engine side by side, read it as "both run in parallel only until the cutover spot check passes, then the legacy Managed KB is deleted" — not as a measured accuracy/cost bake-off. Current status: `CLAUDE.md`, `docs/10`.
 
 ---
 
@@ -129,7 +129,7 @@ flowchart TB
     META[Metadata sidecars]
     EXACT[(DynamoDB exact identifiers + freshness)]
     KBA[Managed Knowledge Base path]
-    KBB[S3 Vectors challenger]
+    KBB[S3 Vectors engine]
     SF[Step Functions sync + poll completion]
 
     RAW --> TYPE
@@ -155,7 +155,7 @@ flowchart TB
     EXACT[DynamoDB exact lookup]
     FILTER[Metadata filters: source, access, freshness, not deprecated]
     RETA[Managed Knowledge Base path: Retrieve / AgenticRetrieveStream]
-    RETB[S3 Vectors challenger: RetrieveAndGenerate / Retrieve]
+    RETB[S3 Vectors engine: RetrieveAndGenerate / Retrieve]
     RERANK[Rerank + source ordering + freshness priority]
     CITE[Citation integrity check]
     AP[AnswerPolicy grounding]
@@ -218,7 +218,7 @@ flowchart TB
         ING[GitLab + Confluence export to S3]
         PROC[Processing + metadata + exact index]
         KB1[Managed Knowledge Base path]
-        KB2[S3 Vectors challenger]
+        KB2[S3 Vectors engine]
     end
     subgraph Retrieve["RetrievalStack"]
         SERVE[Serving API + Retrieval Strategy + audit log]
@@ -260,7 +260,7 @@ flowchart LR
     end
     subgraph Adapters["Adapters (AWS only here)"]
         A1[Managed KB adapter: Retrieve / AgenticRetrieveStream]
-        A2[S3 Vectors challenger adapter: RetrieveAndGenerate]
+        A2[S3 Vectors engine adapter: RetrieveAndGenerate]
         A3[dynamo-exact]
         A4[jira-live]
         A5[dynamo-cost]
@@ -282,7 +282,7 @@ flowchart LR
     RP -.test.-> FAKE
 ```
 
-**Justification.** `RetrievalPort` is the real swappable boundary between the Managed Knowledge Base path and the S3 Vectors challenger, plus fakes for tests. Boundary ports (`ExactLookupPort`, `LiveDataPort`, `CostGuardPort`, `AuditLogPort`, `IngestionSourcePort`) hide one external dependency and keep one fake; they are not claimed as fully swappable production choices. AWS types never cross into core.
+**Justification.** `RetrievalPort` is the real swappable boundary between the Managed Knowledge Base path and the S3 Vectors engine, plus fakes for tests. Boundary ports (`ExactLookupPort`, `LiveDataPort`, `CostGuardPort`, `AuditLogPort`, `IngestionSourcePort`) hide one external dependency and keep one fake; they are not claimed as fully swappable production choices. AWS types never cross into core.
 
 ---
 
