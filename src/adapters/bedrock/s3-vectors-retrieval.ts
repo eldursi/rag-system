@@ -44,6 +44,11 @@ export interface S3VectorsRetrievalConfig {
   // In-call guardrail (docs/11 D5): applied under generationConfiguration; AnswerPolicy remains the
   // single post-answer grounding gate on every path.
   readonly guardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
+  // Generation prompt for RetrieveAndGenerate (slice 6: "chunk metadata in the model's context").
+  // Steers grounded, attributed answers that prefer recent sources. undefined => Bedrock's default
+  // prompt. [VERIFY at first deploy]: the $search_results$/$query$ placeholders are honoured and
+  // whether $search_results$ exposes chunk metadata (title/date) to the model.
+  readonly generationPromptTemplate?: string;
   // Freshness (slice 5): suppress docs flagged `deprecated:true` in their metadata sidecar so a
   // superseded doc is never retrieved/cited. Default ON. Ingestion emits `deprecated` on EVERY
   // indexed doc, so the notEquals filter keeps live docs (a missing key could be dropped). Kept
@@ -54,6 +59,41 @@ export interface S3VectorsRetrievalConfig {
 }
 
 const DEFAULT_NUMBER_OF_RESULTS = 12;
+
+// Default RetrieveAndGenerate generation prompt (slice 6). Uses ONLY the documented KB placeholders
+// $search_results$ (the retrieved chunks) and $query$. Steers the model to answer strictly from the
+// sources, attribute facts, prefer recent information, and flag staleness — so answers say WHERE and
+// WHEN facts come from. AnswerPolicy still gates grounding after this. Overridable/disable-able via
+// the GENERATION_PROMPT_TEMPLATE env var (see compose.ts).
+export const DEFAULT_GENERATION_PROMPT_TEMPLATE = [
+  'You are a precise assistant answering questions from internal company documentation.',
+  '',
+  'Answer using ONLY the sources below. If they do not contain the answer, say you do not know',
+  'rather than guessing. Attribute key facts to their source. When sources conflict, prefer the',
+  'most recently updated one and note when information may be out of date.',
+  '',
+  'Sources:',
+  '$search_results$',
+  '',
+  'Question: $query$',
+  '',
+  'Answer:',
+].join('\n');
+
+// Resolves the GENERATION_PROMPT_TEMPLATE env value to an effective template (slice 6, Codex Low):
+//  - unset / blank      -> the built-in default (attribution + recency)
+//  - 'off' (any case, trimmed) -> undefined (Bedrock's own default prompt)
+//  - a custom template  -> used as-is, but ONLY if it contains the SDK-required $search_results$
+//    placeholder; otherwise we THROW at cold start (fail fast, like a missing MODEL_ARN) rather
+//    than ship a template Bedrock will reject on every query.
+export function resolveGenerationPromptTemplate(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_GENERATION_PROMPT_TEMPLATE;
+  if (raw.trim().toLowerCase() === 'off') return undefined;
+  if (!raw.includes('$search_results$')) {
+    throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $search_results$ placeholder (Bedrock requirement), or be 'off'");
+  }
+  return raw;
+}
 
 export class S3VectorsRetrieval implements RetrievalPort {
   constructor(
@@ -73,6 +113,30 @@ export class S3VectorsRetrieval implements RetrievalPort {
     return { numberOfResults, filter: { notEquals: { key: 'deprecated', value: true } } };
   }
 
+  // RetrieveAndGenerate generationConfiguration: merges the in-call guardrail (D5) and the slice-6
+  // generation prompt into ONE object. undefined when neither is set (Bedrock defaults apply).
+  private generationConfiguration():
+    | {
+        guardrailConfiguration?: { guardrailId: string; guardrailVersion: string };
+        promptTemplate?: { textPromptTemplate: string };
+      }
+    | undefined {
+    const gc: {
+      guardrailConfiguration?: { guardrailId: string; guardrailVersion: string };
+      promptTemplate?: { textPromptTemplate: string };
+    } = {};
+    if (this.config.guardrail) {
+      gc.guardrailConfiguration = {
+        guardrailId: this.config.guardrail.guardrailId,
+        guardrailVersion: this.config.guardrail.guardrailVersion,
+      };
+    }
+    if (this.config.generationPromptTemplate) {
+      gc.promptTemplate = { textPromptTemplate: this.config.generationPromptTemplate };
+    }
+    return Object.keys(gc).length > 0 ? gc : undefined;
+  }
+
   // Exact/simple tier: plain Retrieve, no generation (D3). Same pointer-citation shape as the
   // managed adapter so the Router's exact-tier merging works identically across engines.
   private async retrieveSimple(query: Query): Promise<Result<Evidence, RetrievalError>> {
@@ -89,10 +153,12 @@ export class S3VectorsRetrieval implements RetrievalPort {
       const passages: Passage[] = (out.retrievalResults ?? []).map((r) => {
         const meta = (r.metadata ?? {}) as Record<string, unknown>;
         const title = typeof meta.title === 'string' ? meta.title : undefined;
+        const modifiedAt = asNumber(meta.modified_at);
         return {
           text: r.content?.text ?? '',
           sourceUri: r.location?.s3Location?.uri ?? asString(meta['x-amz-bedrock-kb-source-uri']) ?? asString(meta.url),
           ...(title ? { title } : {}),
+          ...(modifiedAt !== undefined ? { modifiedAt } : {}),
         };
       });
       const citations: Citation[] = passages.map((p, i) => ({
@@ -110,6 +176,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
   // cost-guards this call exactly as it did the agentic call (docs/11 D3/D4).
   private async retrieveAndGenerate(query: Query): Promise<Result<Evidence, RetrievalError>> {
     try {
+      const generationConfiguration = this.generationConfiguration();
       const out = (await this.client.send(
         new RetrieveAndGenerateCommand({
           input: { text: query.text },
@@ -121,16 +188,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
               retrievalConfiguration: {
                 vectorSearchConfiguration: this.vectorSearchConfiguration(),
               },
-              ...(this.config.guardrail
-                ? {
-                    generationConfiguration: {
-                      guardrailConfiguration: {
-                        guardrailId: this.config.guardrail.guardrailId,
-                        guardrailVersion: this.config.guardrail.guardrailVersion,
-                      },
-                    },
-                  }
-                : {}),
+              ...(generationConfiguration ? { generationConfiguration } : {}),
             },
           },
         }),
@@ -164,10 +222,12 @@ export class S3VectorsRetrieval implements RetrievalPort {
         // keys are the fallback for uri and the only source for title.
         const meta = (ref.metadata ?? {}) as Record<string, unknown>;
         const title = asString(meta.title);
+        const modifiedAt = asNumber(meta.modified_at);
         passages.push({
           text: ref.content?.text ?? '',
           sourceUri: ref.location?.s3Location?.uri ?? asString(meta['x-amz-bedrock-kb-source-uri']) ?? asString(meta.url),
           ...(title ? { title } : {}),
+          ...(modifiedAt !== undefined ? { modifiedAt } : {}),
         });
         citations.push({
           startIndex: span?.start ?? 0,
@@ -197,4 +257,12 @@ export class S3VectorsRetrieval implements RetrievalPort {
 
 function asString(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
+}
+
+// Tolerant numeric coercion for the modified_at metadata: KB metadata may surface a NUMBER as a
+// number or a numeric string. Anything non-numeric -> undefined (the field is simply absent).
+function asNumber(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return undefined;
 }

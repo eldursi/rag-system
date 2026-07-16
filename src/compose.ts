@@ -12,7 +12,7 @@ import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import type { FoundationModel } from './modules/agentic/agentic-config.js';
 import { BedrockRetrieval } from './adapters/bedrock/bedrock-retrieval.js';
-import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
+import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
@@ -102,6 +102,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
           suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
+          // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
+          // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
+          // a custom value is validated (must contain $search_results$) — see resolveGenerationPromptTemplate.
+          generationPromptTemplate: resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE),
         })
       : new BedrockRetrieval(agentRuntime, {
           knowledgeBaseId,

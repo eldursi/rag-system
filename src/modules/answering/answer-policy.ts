@@ -25,6 +25,7 @@ function resolveCitations(evidence: Evidence): ResponseCitation[] {
       snippet: passage.text,
       ...(passage.title ? { title: passage.title } : {}),
       ...(passage.sourceUri ? { sourceUri: passage.sourceUri } : {}),
+      ...(passage.modifiedAt !== undefined ? { modifiedAt: passage.modifiedAt } : {}),
     });
   }
   return out;

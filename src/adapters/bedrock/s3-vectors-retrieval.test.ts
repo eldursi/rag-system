@@ -4,7 +4,7 @@
 // and the shared error mapping.
 import { describe, it, expect } from 'vitest';
 import { RetrieveCommand, RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
-import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
+import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './s3-vectors-retrieval.js';
 
 const CONFIG = {
   knowledgeBaseId: 'kb-s3v',
@@ -234,5 +234,91 @@ describe('S3VectorsRetrieval — deprecation suppression filter (slice 5)', () =
     const cmd = sent[0] as RetrieveCommand;
     expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.filter).toBeUndefined();
     expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults).toBe(12);
+  });
+});
+
+describe('S3VectorsRetrieval — chunk metadata + generation prompt (slice 6)', () => {
+  // modified_at from the sidecar surfaces as passage.modifiedAt (simple path), tolerant of a
+  // numeric string.
+  it('surfaces modifiedAt from result metadata on the simple path', async () => {
+    const adapter = new S3VectorsRetrieval(
+      clientReturning({
+        retrievalResults: [
+          { content: { text: 'p' }, metadata: { title: 'T', modified_at: 1717200000 } },
+          { content: { text: 'q' }, metadata: { modified_at: '1700000000' } },
+        ],
+      }),
+      CONFIG,
+    );
+    const res = await adapter.retrieve({ text: 'q' }, 'simple');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.passages[0].modifiedAt).toBe(1717200000);
+    expect(res.value.passages[1].modifiedAt).toBe(1700000000); // numeric string coerced
+  });
+
+  // modified_at also surfaces through the agentic (RetrieveAndGenerate) citation path.
+  it('surfaces modifiedAt from citation references on the agentic path', async () => {
+    const adapter = new S3VectorsRetrieval(
+      clientReturning({
+        output: { text: 'answer' },
+        citations: [
+          {
+            generatedResponsePart: { textResponsePart: { span: { start: 0, end: 6 } } },
+            retrievedReferences: [{ content: { text: 'p' }, metadata: { modified_at: 1717200000 } }],
+          },
+        ],
+      }),
+      CONFIG,
+    );
+    const res = await adapter.retrieve({ text: 'q' }, 'agentic');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.passages[0].modifiedAt).toBe(1717200000);
+  });
+
+  // The generation prompt is sent under generationConfiguration.promptTemplate, merged with the
+  // guardrail when both are configured.
+  it('sends the generation prompt template (merged with the guardrail) on RetrieveAndGenerate', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning({ output: { text: 'a' }, citations: [] }, sent), {
+      ...CONFIG,
+      guardrail: { guardrailId: 'g', guardrailVersion: '1' },
+      generationPromptTemplate: 'Answer from $search_results$ for $query$',
+    });
+    await adapter.retrieve({ text: 'q' }, 'agentic');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
+    expect(gen?.promptTemplate?.textPromptTemplate).toBe('Answer from $search_results$ for $query$');
+    expect(gen?.guardrailConfiguration?.guardrailId).toBe('g'); // both merged into one config
+  });
+
+  // With neither guardrail nor prompt, generationConfiguration is omitted (Bedrock defaults).
+  it('omits generationConfiguration when neither guardrail nor prompt is set', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning({ output: { text: 'a' }, citations: [] }, sent), CONFIG);
+    await adapter.retrieve({ text: 'q' }, 'agentic');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(
+      cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration,
+    ).toBeUndefined();
+  });
+});
+
+describe('resolveGenerationPromptTemplate (slice 6 override validation)', () => {
+  it('uses the built-in default when unset or blank', () => {
+    expect(resolveGenerationPromptTemplate(undefined)).toContain('$search_results$');
+    expect(resolveGenerationPromptTemplate('   ')).toContain('$search_results$');
+  });
+  it("reverts to Bedrock's default (undefined) for 'off', case/space-insensitive", () => {
+    expect(resolveGenerationPromptTemplate('off')).toBeUndefined();
+    expect(resolveGenerationPromptTemplate('  OFF  ')).toBeUndefined();
+  });
+  it('passes a valid custom template through unchanged', () => {
+    const t = 'Use $search_results$ to answer $query$.';
+    expect(resolveGenerationPromptTemplate(t)).toBe(t);
+  });
+  it('throws on a custom template missing $search_results$ (fail fast, not a guaranteed 502)', () => {
+    expect(() => resolveGenerationPromptTemplate('answer the $query$ please')).toThrow(/\$search_results\$/);
   });
 });

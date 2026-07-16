@@ -134,6 +134,8 @@
   .cite .src-plain { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: default; }
   .src-badge { font-size: 10.5px; letter-spacing: 0.03em; text-transform: uppercase; padding: 2px 7px;
     border-radius: 6px; border: 1px solid var(--border); color: var(--muted); font-weight: 600; }
+  .cite-date { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .cite-date::before { content: "· updated "; color: #5c5c64; }
 
   /* Details drawer */
   details.diag { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
@@ -233,6 +235,15 @@
     return "Source";
   }
 
+  // Format an epoch-seconds timestamp as a short local date for the citation freshness badge
+  // (slice 6). Returns "" for a missing/invalid value so the badge is simply omitted.
+  function formatDate(epochSeconds) {
+    if (!epochSeconds) return "";
+    var d = new Date(epochSeconds * 1000);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
   function meterHtml(pct) {
     var v = Math.max(0, Math.min(100, pct | 0));
     return '<div class="meter" title="Share of retrieved passages the answer cited">' +
@@ -246,12 +257,15 @@
     var items = cites.map(function (c) {
       var badge = '<span class="src-badge">' + escapeHtml(sourceLabel(c.sourceUri)) + "</span>";
       var title = '<span class="cite-title">' + escapeHtml(c.title || "Untitled source") + "</span>";
+      var when = c.modifiedAt
+        ? '<span class="cite-date">' + escapeHtml(formatDate(c.modifiedAt)) + "</span>"
+        : "";
       var href = safeHref(c.sourceUri);
       var link = href
         ? '<a class="src" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">open ↗</a>'
         : (c.sourceUri ? '<span class="src src-plain" title="' + escapeHtml(c.sourceUri) + '">source</span>' : "");
       var snip = '<div class="cite-snippet">' + escapeHtml((c.snippet || "").slice(0, 600)) + "</div>";
-      return '<div class="cite"><div class="cite-top">' + badge + title + link + "</div>" + snip + "</div>";
+      return '<div class="cite"><div class="cite-top">' + badge + title + when + link + "</div>" + snip + "</div>";
     }).join("");
     return '<div class="cites-title">Citations (' + cites.length + ")</div>" + items;
   }

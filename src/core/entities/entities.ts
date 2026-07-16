@@ -34,6 +34,9 @@ export interface Passage {
   readonly text: string;
   readonly sourceUri?: string;
   readonly title?: string;
+  // Source last-modified as epoch SECONDS (from the `modified_at` metadata sidecar, slice 5/6).
+  // Surfaced so the answer/citation can say WHEN a fact is from; absent when the source carried no date.
+  readonly modifiedAt?: number;
 }
 
 // Thin INTERNAL pointer: managed citations are index spans into the returned results. Used inside
@@ -52,6 +55,9 @@ export interface ResponseCitation {
   readonly snippet: string;
   readonly title?: string;
   readonly sourceUri?: string;
+  // Source last-modified (epoch seconds) so the caller/UI can show a freshness date — the
+  // user-facing "when" (slice 6). Absent when the source carried no date.
+  readonly modifiedAt?: number;
 }
 
 // Per-step record of the agentic loop, surfaced by us for diagnosis (managed-owned).

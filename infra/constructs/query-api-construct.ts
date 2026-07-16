@@ -51,6 +51,11 @@ export interface QueryApiConstructProps {
   // Human label shown in the served console so the owner can tell the two deployed engines apart
   // while testing them side by side (ADR-0017). Defaults from `backend`.
   readonly engineLabel?: string;
+  // s3-vectors runtime toggles surfaced as first-class IaC (Codex Low), so they're tuned via
+  // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
+  readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
+  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false (slice 5)
+  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (slice 6)
   // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
@@ -105,6 +110,9 @@ export class QueryApiConstruct extends Construct {
           ? {
               RETRIEVAL_BACKEND: 's3-vectors',
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
+              ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
+              ...(props.suppressDeprecated === false ? { SUPPRESS_DEPRECATED: 'false' } : {}),
+              ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
             }
           : {}),
       },

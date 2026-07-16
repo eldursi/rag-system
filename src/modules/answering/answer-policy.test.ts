@@ -27,6 +27,18 @@ describe('AnswerPolicy', () => {
     }
   });
 
+  // Slice 6: the source's modifiedAt is carried onto the caller-facing citation so the UI can show
+  // a freshness date ("when").
+  it('carries modifiedAt onto the resolved citation when the passage has one', async () => {
+    const dated: Evidence = {
+      passages: [{ text: 'Retention is 90 days.', sourceUri: 's3://p', title: 'Policy', modifiedAt: 1717200000 }],
+      citations: [{ startIndex: 0, endIndex: 1, passageRef: 0 }],
+    };
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('q', 'Retention is 90 days.', dated);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.citations[0].modifiedAt).toBe(1717200000);
+  });
+
   // C1: a citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to
   // the same passage collapse to one source.
   it('drops dangling citation refs and dedupes by passage (C1)', async () => {

@@ -40,6 +40,13 @@ export class RetrievalStack extends Stack {
     const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
+    // s3-vectors runtime toggles from CDK context (Codex Low — first-class IaC escape hatches):
+    //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
+    const numberOfResultsCtx = this.node.tryGetContext('numberOfResults');
+    const numberOfResults =
+      numberOfResultsCtx != null && Number.isFinite(Number(numberOfResultsCtx)) ? Number(numberOfResultsCtx) : undefined;
+    const suppressDeprecated = this.node.tryGetContext('suppressDeprecated') === 'false' ? false : undefined;
+    const generationPromptTemplate = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
 
     // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). The cap now meters
     // RetrieveAndGenerate calls — same port, widened trigger (docs/11 D4).
@@ -69,6 +76,9 @@ export class RetrievalStack extends Stack {
       allowedCidrs: [...allowedCidrs],
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
       opsTopic: props.opsTopic,
+      numberOfResults,
+      suppressDeprecated,
+      generationPromptTemplate,
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

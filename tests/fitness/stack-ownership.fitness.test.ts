@@ -118,6 +118,25 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     }
   });
 
+  // Verifies the s3-vectors runtime toggles are first-class IaC (Codex Low): context values reach
+  // the query Lambda's env, so they're tuned via `cdk deploy --context`, not console edits.
+  it('threads numberOfResults / suppressDeprecated / generationPromptTemplate context into the query Lambda', () => {
+    const app2 = new App({
+      context: { numberOfResults: '20', suppressDeprecated: 'false', generationPromptTemplate: 'off' },
+    });
+    const ing = buildIngestionStack(app2, false);
+    const ret = Template.fromStack(buildRetrievalStack(app2, ing, false));
+    ret.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: Match.objectLike({
+        Variables: Match.objectLike({
+          NUMBER_OF_RESULTS: '20',
+          SUPPRESS_DEPRECATED: 'false',
+          GENERATION_PROMPT_TEMPLATE: 'off',
+        }),
+      }),
+    });
+  });
+
   // Verifies evidence resources cannot drift into the serving stack: no bucket, no KB, no
   // vector store, no data source.
   it('RetrievalStack owns no evidence resources', () => {
