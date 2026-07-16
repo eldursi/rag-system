@@ -1,6 +1,8 @@
 # RAG System - Implementation Action Plan For The Proposed Architecture
 
 > This is the later-implementation plan for the 2026-07-12 target architecture. It combines the two subagent reviews: one for ingestion and document processing, one for retrieval and serving. It is not an implementation ticket list yet; use it to update `08_tickets.md` when the build starts.
+>
+> **⚠️ Superseded framing — read `docs/adr/0017` + `docs/10` first (2026-07-16).** This plan treats S3 Vectors as a **"measured challenger, not the default until it wins."** **ADR-0017 replaced that:** S3 Vectors IS the chosen production target (cutover spot check, no measured bake-off), and the two-stack engine + hardening is now **built in code** (`cdk synth`-clean, not yet deployed) — so steps here phrased as "add the challenger only after the baseline works" are historical. The Phase-0 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) remain valid and are the open deploy gate. Active plan: `docs/10_next_phase_vertical_slices.md`.
 
 ## Current And Proposed State
 

@@ -69,7 +69,8 @@ the slice-1 first dev deploy that stands up the S3 Vectors engine is still the o
   `bdaProfileArn` is supplied. **GitLab ingestion consumes `.md` file changes only** (owner
   constraint 2026-07-16 — do not broaden).
 - **Hardening slices (docs/10 list):** ops alarms + explicit log retention; **response v2**
-  (`lane`/`latencyMs`/`traceId`/`degraded`/`contextUsagePercent` on every `/query` response);
+  (`lane`/`latencyMs`/`traceId` on every `/query` response, answer **or** error; `degraded` +
+  `contextUsagePercent` on answer bodies);
   a framework-free dark **query console UI** at `GET /` (shadcn build deferred); **freshness**
   (`modified_at` metadata + `deprecated` suppression); **chunk metadata in the prompt**
   (title/date attribution); **Jira live tier WIRED** (exact tier enriches jira-key queries with
@@ -166,10 +167,11 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 *Plan reading rule:* tickets (`08`) = **order**; slices (`03`) = **done**. They don't map 1:1.
 
 ## How to start (the plan)
-1. **Start from the deployed proof, not the old pre-gate plan.** The current single `RagStack` has live proof for Managed KB creation, S3 data source, seed ingestion, `/query`, exact lookup, agentic retrieval, IP allowlist, cost cap, kill switch, and circuit breaker.
-2. **Treat ADR-0015/0016 as the next target, not current code.** The repo still has one `RagStack`; the two-stack split, S3 Vectors challenger, and Step Functions sync are not implemented yet.
-3. **Run the measured comparison before deleting or replacing the baseline.** Managed KB remains the live baseline until S3 Vectors wins on the same corpus, questions, answer policy, citations, latency, and measured cost.
-4. **Resolve launch inputs before production use.** Configure real office/VPN CIDRs, GitLab token/projects, selected Confluence path, source-owner approvals, calibrated eval bars, and measured billing.
+> **Updated 2026-07-16 (ADR-0017 + current-state addendum above):** the steps below were written when the repo was one `RagStack` and a measured bake-off was the gate. Both changed — see the addendum near the top. The accurate current plan is: (1) the legacy `RagStack` is still the live proof; (2) the ADR-0017 two-stack S3 Vectors engine is **built in code** (`IngestionStack` + `RetrievalStack`, Step Functions sync included), `cdk synth`-clean but **not yet deployed**; (3) the gate is now the **first dev deploy** of that engine then the **~30-question cutover spot check** (ADR-0017), **not** a measured accuracy/cost comparison; (4) resolve launch inputs before production use.
+1. **Start from the deployed proof.** The legacy single `RagStack` has live proof for Managed KB creation, S3 data source, seed ingestion, `/query`, exact lookup, agentic retrieval, IP allowlist, cost cap, kill switch, and circuit breaker — it keeps serving until cutover.
+2. **The ADR-0016/0017 two-stack split is now real code (not yet deployed).** `IngestionStack` + `RetrievalStack` + the S3 Vectors adapter + Standard Step Functions sync all synthesize alongside `RagStack`; the open work is the first dev **deploy**, not the build.
+3. **Cutover, not a measured comparison, is the gate (ADR-0017).** Run the ~30-question spot check across both `/query`s on identical frozen corpus; on the owner's go, flip the endpoint and delete `RagStack`/`ManagedKbConstruct`.
+4. **Resolve launch inputs before production use.** Configure real office/VPN CIDRs, GitLab token/projects, selected Confluence path, source-owner approvals, and (for org-wide rollout) calibrated eval bars; reconcile the first real bill.
 
 ## The decisions you're inheriting (ADRs)
 - **0001** Early eval is the risk control — the self-managed fallback is *not* a buildable Plan B.

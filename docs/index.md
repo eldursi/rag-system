@@ -2,6 +2,15 @@
 
 Start here to understand what exists today, what is proposed next, and what still needs proof before implementation.
 
+> **⚠️ Status update — read `docs/adr/0017`, `CLAUDE.md`, and `docs/10` first (2026-07-16).** The
+> tables below call the "Proposed target" something that "still needs implementation" and treat
+> S3 Vectors as a **"measured challenger, not the default."** Both are superseded. **ADR-0017 chose
+> the S3 Vectors path as the production target** (a ~30-question cutover spot check decides — no
+> measured bake-off), and the two-stack engine (`IngestionStack` + `RetrievalStack`) plus its
+> hardening is **built in code** (`cdk synth`-clean, green through `npm run check` + Python tests,
+> **not yet deployed**). The open gate is the **first dev deploy**, then the cutover. Read
+> "measured challenger" below as "the chosen S3 Vectors engine."
+
 ## What To Do Next
 
 Use this status model while reading:

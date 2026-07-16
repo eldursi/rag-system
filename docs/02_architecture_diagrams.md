@@ -1,6 +1,8 @@
 # RAG System — Architecture Diagrams & Data Flows (v3.3)
 
 > Visual companion to `01_architecture.md`. Diagrams are explicitly labeled as **current deployed proof**, **proposed target**, or **legacy/superseded**. The proposed target uses the ADR-0015/0016 rethink: **Managed Knowledge Base path** measured against the **S3 Vectors challenger**, with `IngestionStack` and `RetrievalStack` split by lifecycle. Mermaid — renders in GitHub, most wikis, Cursor preview.
+>
+> **⚠️ Superseded framing — read `docs/adr/0017` first (2026-07-16).** Diagrams labeled "S3 Vectors challenger" pre-date **ADR-0017**, which made the **S3 Vectors path the chosen production target** (no measured bake-off; a ~30-question cutover spot check decides). The two-stack engine is now **built in code** (`cdk synth`-clean, not yet deployed). Read "S3 Vectors challenger" boxes as "the target S3 Vectors engine" and "measured against" as "kept in parallel only until the cutover spot check passes." Current status: `CLAUDE.md`, `docs/10`.
 
 ---
 

@@ -20,7 +20,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Current deployed proof:** the single deployed `RagStack` verified on 2026-06-23. It proves the Bedrock path works, but it is not the final architecture.
 
-**Proposed target:** the ADR-0015/0016 two-stack architecture across the four planes. It is decided architecture, not current implementation.
+**Proposed target:** the ADR-0015/0016 two-stack architecture across the four planes. _(Updated 2026-07-16: **ADR-0017** made the **S3 Vectors path** the chosen production target — no measured bake-off — and the two-stack split is now **built in code** (`cdk synth`-clean, not yet deployed), no longer only "decided architecture.")_
 
 **Historic / superseded:** older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and active ADRs.
 
@@ -28,9 +28,9 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Managed Knowledge Base path:** the live baseline retrieval path using Amazon Bedrock Managed Knowledge Base and agentic retrieval.
 
-**S3 Vectors challenger:** the measured alternative: a classic Bedrock `VECTOR` Knowledge Base backed by S3 Vectors, evaluated against the Managed Knowledge Base path on the same corpus and questions.
+**S3 Vectors engine** _(was "S3 Vectors challenger"; ADR-0017, 2026-07-16)_: a classic Bedrock `VECTOR` Knowledge Base backed by S3 Vectors (Titan V2, `RetrieveAndGenerate` + `eu.` Haiku). **ADR-0017 made this the chosen production target**, not a measured challenger — the legacy Managed Knowledge Base path runs in parallel only until a ~30-question **cutover spot check** passes, then it is deleted.
 
-**RetrievalPort:** the application interface that hides retrieval backends from core logic. The Managed Knowledge Base path and S3 Vectors challenger should both sit behind this port.
+**RetrievalPort:** the application interface that hides retrieval backends from core logic. **Now a real seam (2026-07-16):** two production adapters — `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine) — both sit behind it, selected by `RETRIEVAL_BACKEND`.
 
 **Simple retrieval:** a single-pass retrieval path for straightforward factual questions.
 
@@ -70,7 +70,9 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 ## Cost And Evaluation Terms
 
-**Measured comparison:** the side-by-side test between the Managed Knowledge Base path and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring.
+**Measured comparison** _(historical — superseded by ADR-0017)_: the side-by-side accuracy/cost test between the Managed Knowledge Base path and the S3 Vectors challenger. **ADR-0017 replaced this gate with an owner choice + a ~30-question _cutover spot check_** (qualitative go/no-go), not a measured bake-off.
+
+**Cutover spot check** _(ADR-0017)_: the ~30-question side-by-side pass of both `/query` endpoints on identical frozen corpus; the owner judges answers/citations/refusals and gives a written go/no-go. This decides cutover — then the legacy `RagStack` is deleted.
 
 **Eval harness:** the formal quality gate for answer quality, citation quality, refusal behavior, freshness, latency, and cost.
 

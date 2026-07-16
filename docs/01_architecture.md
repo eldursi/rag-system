@@ -1,5 +1,18 @@
 # RAG System — Architecture (Four-Plane RAG On AWS Bedrock)
 
+> **⚠️ Superseded framing — read `docs/adr/0017` first (2026-07-16).** This page was written at the
+> 2026-07-12 rethink and repeatedly calls S3 Vectors a **"measured challenger"** decided by a
+> **measured accuracy/cost comparison** against the Managed Knowledge Base. **ADR-0017 (owner
+> decision, 2026-07-14) replaced that:** the **S3 Vectors path IS the chosen production target** —
+> there is **no measured bake-off gate**; a ~30-question side-by-side **cutover spot check** decides,
+> and the legacy Managed KB is deleted once it passes. Moreover the target is no longer just a plan:
+> the two-stack S3 Vectors engine (`IngestionStack` + `RetrievalStack`) is **built in code**
+> (`feat/pre-gate-implementation`, `cdk synth`-clean, green through `npm run check` + Python tests,
+> **not yet deployed**), and `RetrievalPort` is **already a real seam** (`BedrockRetrieval` +
+> `S3VectorsRetrieval`). Wherever the prose below says "challenger / not the default until it wins /
+> measured comparison decides," treat it as historical. Current status: `CLAUDE.md`,
+> `docs/10_next_phase_vertical_slices.md`, `docs/HANDOFF.md`.
+
 ## Start Here
 
 This page separates four things:

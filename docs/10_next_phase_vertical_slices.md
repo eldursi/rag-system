@@ -157,8 +157,11 @@ no-go: stop, failing questions to the owner (likely reopens ADR-0017 risk 3, mul
   if answer quality demands it, via larger top-k + prompt-side ordering first.
 - **Multi-hop replacement** (Strands custom loop or a managed agentic lane) — only if the
   cutover check shows hard questions degrading; needs a new ADR.
-- Confluence (#12), multimodal (standalone Bedrock Data Automation), SSO/per-user auth,
-  observability dashboards, multi-account CI/CD.
+- SSO/per-user auth, observability dashboards, multi-account CI/CD.
+  *(Confluence capture (#12) and standalone-BDA multimodal extraction are NO LONGER parked — both
+  are BUILT (slices 2b/2c above) and wired into both engines; what remains open for Confluence is
+  exercising selected spaces/auth/attachments live, and for BDA the first live run with a real
+  `bdaProfileArn`.)*
 
 ## Owner considerations, mapped
 

@@ -11,7 +11,7 @@ The single deployed `RagStack` verified live on 2026-06-23. It proves the Bedroc
 _Avoid_: final architecture, target stack
 
 **Proposed target**:
-The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation.
+The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing — the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **built in code**, `cdk synth`-clean, not yet deployed.)_
 _Avoid_: current deployment, deployed split
 
 **Historic / superseded**:
@@ -131,9 +131,13 @@ The rule that a source may be indexed only if its owner approves it for org-wide
 A single unit of the org-wide daily query budget, claimed before an Agentic call. Org-wide only — there is no per-team breakdown.
 _Avoid_: quota, per-team reserve, credit
 
-**Measured comparison**:
-The side-by-side test between the Managed Knowledge Base baseline and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring. `CUSTOM` model mode can be a data point inside that comparison; it is not the primary architecture split.
-_Avoid_: bake-off when it hides what is being compared, POC, spike
+**Measured comparison** _(historical — superseded by ADR-0017, 2026-07-16)_:
+The side-by-side test between the Managed Knowledge Base baseline and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring. `CUSTOM` model mode can be a data point inside that comparison; it is not the primary architecture split. **ADR-0017 replaced this measured gate with an owner choice: S3 Vectors is the target, validated by a ~30-question _cutover spot check_ (see below), not a measured accuracy/cost bake-off.**
+_Avoid_: presenting it as the live architecture decision — the decision is made (ADR-0017)
+
+**Cutover spot check** _(ADR-0017)_:
+The ~30-question side-by-side pass of both `/query` endpoints (legacy Managed KB vs the S3 Vectors engine) on identical frozen corpus; the owner judges answers, citations, and refusals and gives a written go/no-go. On go, the client endpoint flips to S3 Vectors and the legacy `RagStack` is deleted after a soak. This — not a measured bake-off — is what decides cutover.
+_Avoid_: measured comparison, bake-off
 
 **Smoke Test**:
 The cheap, manual accuracy-and-cost check with real questions. It is useful early evidence, but it does not replace the measured comparison or the formal Eval Harness.

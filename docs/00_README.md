@@ -22,7 +22,7 @@ The short version: keep the deployed Bedrock proof running, but the final archit
 | Status | Meaning |
 |---|---|
 | **Current deployed proof** | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
-| **Proposed target** | Recommended 2026-07-12 architecture. It splits the system into `IngestionStack` and `RetrievalStack` across four planes. It still needs implementation. |
+| **Proposed target** | The 2026-07-12 four-plane architecture, split into `IngestionStack` and `RetrievalStack`. **Chosen (ADR-0017) and now BUILT IN CODE (2026-07-16) — `cdk synth`-clean, not yet deployed.** The open work is the first dev deploy, then the cutover spot check. |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
 | **Still verify** | Must be proven in the target AWS account before launch: Confluence behavior, S3 Vectors behavior, Bedrock Data Automation limits, pricing, and real-query quality. |
@@ -34,7 +34,7 @@ The short version: keep the deployed Bedrock proof running, but the final archit
 | CDK boundary | One deployed `RagStack`. | Two stacks: `IngestionStack` and `RetrievalStack`. |
 | Source sync | GitLab export to S3 is proven. Jira live lookup exists. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. Jira changing tickets stay live; curated Jira snapshots are optional only for stable postmortems or runbooks. |
 | Document processing | S3 data source ingestion proves the path for the seed corpus. | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Bedrock Data Automation is added for useful multimodal content. |
-| Retrieval | Managed Bedrock Knowledge Base, exact lookup, and agentic retrieval are the live baseline. | Managed Knowledge Base remains the baseline. S3 Vectors is a measured challenger on the same corpus and questions, not the default until it wins. |
+| Retrieval | Managed Bedrock Knowledge Base, exact lookup, and agentic retrieval are the live baseline. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `RetrievalPort`.** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted — no measured bake-off. |
 | Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit, IP allowlist, and Jira live adapter. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
 
 ## 30-Second Summary
@@ -44,8 +44,8 @@ The short version: keep the deployed Bedrock proof running, but the final archit
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports. Jira stays live lookup for changing tickets.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, manifests, tombstones, and exact-index records.
-- Retrieval baseline: Managed Knowledge Base.
-- Retrieval challenger: S3 Vectors, measured on the same corpus and questions.
+- Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code, not yet deployed.
+- Legacy retrieval: Managed Knowledge Base — still live, deleted once the cutover spot check passes.
 - Access model: `/query` is an API Gateway REST API with an IP allowlist for MVP. No per-user SSO yet.
 - Corpus rule: index only content approved for org-wide employee retrieval.
 - Main risk: accuracy, freshness, citations, and cost must be measured on real questions before launch.
@@ -132,29 +132,28 @@ Do not treat these as finished:
 
 ## What to do next
 
-Before implementation, confirm five decisions:
+**Updated 2026-07-16:** the "before implementation" framing below is largely done — the two-stack
+S3 Vectors engine (`IngestionStack` + `RetrievalStack`, custom Confluence-to-S3 export, BDA
+attachment extraction, `/query` + citations/refusal/trace/audit/cost-guard) is **built in code**,
+`cdk synth`-clean and green through `npm run check` + Python tests. The decisions that still stand
+as accepted constraints: the four-plane model; OpenSearch stays out; Jira stays live lookup for
+changing tickets. The retrieval decision is settled — **S3 Vectors is the chosen target (ADR-0017),
+not a measured challenger.**
 
-1. The four-plane model is accepted: source sync, document processing/indexing, retrieval strategy, and serving/interaction.
-2. OpenSearch and other high standing-cost search platforms stay out of the proposed architecture.
-3. Managed Bedrock Knowledge Base is the baseline retrieval path.
-4. S3 Vectors is a measured challenger, not the default until it wins on the same corpus and real questions.
-5. Jira stays live lookup for changing tickets; curated Jira snapshots are optional and only for stable postmortems or runbooks.
+The real next steps (see `docs/10_next_phase_vertical_slices.md`):
 
-The first implementation slice should be text-first:
-
-1. Create separate CDK `IngestionStack` and `RetrievalStack`.
-2. Ingest one approved GitLab repo and one diagram-heavy Confluence space into raw S3 through the custom export path. If the space is text-only, treat native Confluence as a separate proof spike, not the default path.
-3. Process text into normalized S3 objects and `.metadata.json` sidecars.
-4. Sync the normalized evidence into the Managed Knowledge Base baseline.
-5. Expose `/query` through API Gateway REST and Lambda.
-6. Return answers with citations, refusal status, trace IDs, audit logs, and cost guard checks.
-7. Add S3 Vectors as the challenger after the baseline path works end to end.
-
-Do not start with the full multimodal system. Add Bedrock Data Automation for images, diagrams, PDFs, audio, and video after the text-first path is working and measurable.
+1. **First dev deploy** of `IngestionStack` + `RetrievalStack` — the open gate. Record live proof in
+   `STEP0_CONSOLE_GATE.md`: S3 Vectors KB create/update/delete lifecycle, the exact `eu.` Haiku
+   inference-profile ARN, and the metadata sidecar vs the 1 KB / 35-key cap (all still `[VERIFY]`).
+2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
+   Confluence spaces with source-owner sign-off; real office/VPN CIDRs on the allowlist.
+3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen
+   corpus; owner go/no-go; on go, flip the endpoint and delete the legacy `RagStack`.
+4. **After cutover:** first-bill reconciliation; the eval harness (ADR-0002) before org-wide rollout.
 
 ## Conventions
 - eu-west-1 only; OpenSearch not used; CDK TypeScript; ingestion Python.
 - MVP `/query` access = REST API resource-policy IP allowlist only; no HTTP API + WAF IP gate.
-- Retrieval core = Managed Knowledge Base path as live baseline + S3 Vectors challenger measured behind `RetrievalPort`; app layer decoupled behind ports.
+- Retrieval core = the chosen S3 Vectors engine (ADR-0017) + the legacy Managed KB path, both behind `RetrievalPort` (now a real seam), selected by `RETRIEVAL_BACKEND`; app layer decoupled behind ports.
 - Diagrams are Mermaid — render in GitHub/wikis/Cursor; ask for a pre-rendered PDF if your viewer doesn't.
 - Earlier documents (`rag_architecture_v2.md`, `rag_architecture_v3_managed_kb.md`, the eu-west-1 appendix, old pre-gate plans, etc.) are **historic / superseded**. They are retained for evidence only; implement from the current docs, active ADRs, `CLAUDE.md`, and `AGENTS.md`.

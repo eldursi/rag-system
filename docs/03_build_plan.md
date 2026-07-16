@@ -1,6 +1,8 @@
 # RAG System — Production Build Plan (v3.3)
 
 > Companion to `01_architecture.md`. Re-cuts the work around the 2026-07-12 rethink: four architecture planes, `IngestionStack` + `RetrievalStack`, S3-first multimodal ingestion, and a measured comparison between the **Managed Knowledge Base path** and the **S3 Vectors challenger**.
+>
+> **⚠️ Superseded by ADR-0017 + `docs/10` (2026-07-16).** The "measured comparison between the Managed KB path and the S3 Vectors challenger" was replaced by an **owner decision (ADR-0017): S3 Vectors IS the target**, decided by a ~30-question **cutover spot check**, not a measured bake-off. The **active build plan is now `docs/10_next_phase_vertical_slices.md`**, whose functional slices + hardening list (much of it already built in code) supersede the slice framing here. Use this doc for the four-plane background; use `docs/10` for what to build next.
 
 ## Execution order — START HERE
 > The slices below are the *full* build. But per **ADR-0001** (prove the days-old core cheaply *before* scaffolding around it), do these first — don't jump to Slice 0.
