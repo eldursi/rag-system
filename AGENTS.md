@@ -4,18 +4,19 @@ Ambient rules for AI coding agents. `CLAUDE.md` is the detailed session guide. A
 
 ## Current Status
 
-- **Current deployed proof:** one single `RagStack`, live-verified on 2026-06-23 in `eu-west-1`.
-- **Current repo shape:** `src/` ports/adapters, one `infra/app.ts` stack, Python GitLab ingestion, Managed KB baseline, `/query`, exact lookup, cost guard, audit, and Jira live adapter.
-- **Proposed target:** ADR-0015/0016 split into `IngestionStack` and `RetrievalStack`, add S3 Vectors challenger, add Step Functions sync, and compare retrieval paths on real questions.
-- **Not implemented yet:** no two-stack split, no S3 Vectors adapter/construct, no Step Functions sync.
-- **2026-07-13 fact-check (ADR-0015/0016 amendments):** S3 Vectors is GA in eu-west-1 with native CFN/CDK shapes (aws-cdk-lib ≥ 2.260.0); KB-on-S3-Vectors is semantic-only with a 1 KB / 35-key custom-metadata cap; no Bedrock reranker in eu-west-1 (accepted challenger handicap); the sync workflow is Standard Step Functions, not Express.
-- **Still pre-launch:** real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, calibrated eval harness, and measured accuracy/cost comparison.
+- **Owner decision (ADR-0017, 2026-07-14):** the **S3 Vectors path IS the production target** — no measured bake-off gate; a ~30-question cutover spot check decides. Legacy Managed KB serves until then, then is deleted.
+- **ADR-0017 target BUILT IN CODE (2026-07-16, `feat/pre-gate-implementation`):** `cdk synth`-clean, green through `npm run check` + Python tests, **not yet deployed**. Three stacks synthesize: legacy `RagStack` (kept for cutover) + `IngestionStack` + `RetrievalStack`.
+- **Current repo shape:** `src/` ports/adapters (now incl. `S3VectorsRetrieval` alongside `BedrockRetrieval`, `RETRIEVAL_BACKEND`-selected; Jira live tier WIRED); `infra/` synthesizes `RagStack` + `IngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal + BDA attachment extraction, exact table, S3 Vectors KB, Standard Step Functions sync, `OpsAlerts` SNS) + `RetrievalStack` (`/query` REST + allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console UI); Python ingestion.
+- **Built hardening (docs/10):** ops alarms + log retention, response v2, query console UI, `modified_at` freshness + deprecation suppression, chunk-metadata-in-prompt, wired Jira live tier.
+- **Legacy deployed proof:** one single `RagStack`, live-verified 2026-06-23 in `eu-west-1` (still running).
+- **2026-07-13 fact-check (ADR-0015/0016 amendments, still valid):** S3 Vectors is GA in eu-west-1 with native CFN/CDK shapes (aws-cdk-lib ≥ 2.260.0); KB-on-S3-Vectors is semantic-only with a 1 KB / 35-key custom-metadata cap; no Bedrock reranker in eu-west-1 (accepted handicap); the sync workflow is Standard Step Functions, not Express.
+- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine (KB lifecycle, exact `eu.` Haiku profile ID, sidecar-vs-metadata-cap — all `[VERIFY]`), then the cutover spot check; plus real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
 
 ## Hard Invariants
 
 1. **Region:** `eu-west-1` only.
 2. **Dependency direction:** no AWS SDK imports in `src/core/**` or `src/modules/**`; AWS/SaaS calls live in `src/adapters/**` or `infra/**`.
-3. **Ports:** external boundaries have one production adapter plus one fake. A port is a real seam only with at least two production adapters. `RetrievalPort` becomes a real seam only after the S3 Vectors challenger exists.
+3. **Ports:** external boundaries have one production adapter plus one fake. A port is a real seam only with at least two production adapters. `RetrievalPort` **is now a real seam (2026-07-16): `BedrockRetrieval` + `S3VectorsRetrieval`, `RETRIEVAL_BACKEND`-selected** (proven in code/synth; S3 Vectors not yet deployed).
 4. **Errors:** return typed `Result` errors across module boundaries; do not throw through ports.
 5. **Managed KB:** provision the current Managed Knowledge Base path only through `ManagedKbConstruct`.
 6. **Retrieval:** route through `RetrievalPort`; core/modules never call Bedrock directly.

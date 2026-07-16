@@ -109,24 +109,45 @@ no-go: stop, failing questions to the owner (likely reopens ADR-0017 risk 3, mul
 
 ## Hardening and quality (after it works, in this order)
 
-1. **Step Functions sync (design Part 2).** Replace the Lambda's fire-and-forget
-   `StartIngestionJob` with the Standard state machine: job-ID handoff, ClientToken,
-   single-flight, poll-to-terminal, `ops-alerts` SNS on failure. Production reliability,
-   not a functional prerequisite.
-2. **Alarms + retention sweep (design Part 4 list).** API 5xx/throttles, Lambda
-   errors/duration, sync failures, log retention everywhere.
-3. **Response v2.** Citations with title/link/modified-date, refused/degraded status,
-   trace ID, lane, latency, context-usage percentage. Fitness test pins the shape.
-4. **shadcn/ui web page.** Dark mode, citation cards with freshness badges, designed
-   refusal state, context-usage meter, details drawer. Same allowlist, calls only
-   `/query` (CloudFront can't sit behind the REST resource policy — pick a compliant
-   serving path in this slice).
-5. **Freshness priority.** Numeric `modified_at` metadata filters + deprecation
-   suppression (metadata budget already reserved in slice 1).
-6. **Chunk metadata in the model's context.** Titles/dates in the prompt so answers say
-   where and when facts come from.
-7. **Jira live tier wiring** (adapter built, unwired — ticket #13).
-8. **First-bill cost reconciliation** against design Part 7 (ADR-0006 discipline).
+> **Status (2026-07-16): items 1–3, 5, 6, 7 BUILT and committed on
+> `feat/pre-gate-implementation` (each green through `npm run check` + Python tests, each
+> Codex-reviewed with findings fixed). Item 4 built as a framework-free static console (not
+> shadcn — see below). Item 8 (first-bill reconciliation) still pending a real deploy + bill.**
+> These are local, code-and-synth-verified; they still await the slice-1 first dev deploy that
+> stands up the S3 Vectors engine end to end.
+
+1. **Step Functions sync (design Part 2). — BUILT (`aa13a32`).** Standard state machine owns
+   ingestion: job-ID handoff, ClientToken single-flight, poll-to-terminal, `ops-alerts` SNS on
+   failure. Replaces the Lambda's fire-and-forget `StartIngestionJob`.
+2. **Alarms + retention sweep (design Part 4 list). — BUILT (`ca40b1c`).** `opsAlarm` +
+   `opsLogGroup` helpers; API 5xx, Lambda errors/throttles/p95 duration, DLQ-visible, sync
+   ExecutionsFailed → shared `OpsAlerts` SNS topic; explicit LogGroup retention everywhere
+   (never `logRetention`, which would spawn a custom-resource Lambda). Legacy `RagStack` left
+   alarm-free to preserve its wiring fitness assertion.
+3. **Response v2. — BUILT (`02132df`).** Every `/query` response (answer or error) carries
+   `lane`, `latencyMs`, `traceId`; answers add `degraded` + `contextUsagePercent`; citations
+   carry title/link and (slice 6) modified-date. Fitness test pins the shape.
+4. **Web page. — BUILT as a static console (`02132df`), NOT shadcn.** A framework-free dark
+   `/query` console (`infra/ui/`) served by a stdlib Lambda at `GET /` behind the same
+   allowlist: citation cards, freshness badge (slice 6), refusal state, context-usage figure.
+   The shadcn/React build is deferred — the static console covers the functional need without a
+   bundler/CloudFront serving decision.
+5. **Freshness priority. — BUILT (`881fb7a`).** Numeric `modified_at` sidecar metadata +
+   `deprecated` suppression filter on `Retrieve`/`RetrieveAndGenerate` (env-toggleable,
+   `[VERIFY]` filter shape at first deploy); sidecar_sha tracked independently so a
+   deprecation-by-label refreshes metadata without re-embedding the body (Codex fix).
+6. **Chunk metadata in the model's context. — BUILT (`8d8fc48`).** `modified_at` flows into
+   passages/citations; the generation prompt template surfaces title/date so answers say where
+   and when facts come from (`GENERATION_PROMPT_TEMPLATE` env: default/off/validated-custom).
+7. **Jira live tier wiring. — BUILT (`bad865f`).** Exact tier enriches jira-key queries with
+   CURRENT Jira status, fetched live and merged FAIL-SOFT (Jira outage → doc-only answer,
+   `liveDegraded` recorded in the audit log); live status leads the answer text. WIRED but OFF
+   until `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are configured (`NoopLiveData` otherwise).
+8. **First-bill cost reconciliation** against design Part 7 (ADR-0006 discipline). **Pending** a
+   real deploy + bill.
+
+> **Note (owner constraint, 2026-07-16): GitLab ingestion consumes only `.md` file changes** —
+> do not broaden the GitLab source beyond Markdown.
 
 ## Parked (explicitly, per owner direction)
 

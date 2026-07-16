@@ -44,6 +44,42 @@ us-west-2 preview only. New nuance for #12: the Managed KB now documents **7 nat
 including Confluence with a built-in multimodal parser** — verify it before building a custom
 Confluence exporter. Pre-implementation checks live in `docs/09` Phase 0.
 
+## Current state addendum (2026-07-16 — ADR-0017 build, code-complete not yet deployed)
+
+Everything above this line describes the **2026-06-23 single-stack deployed proof** and the
+2026-07-12/13 *plan*. Since then the owner locked **ADR-0017** (the S3 Vectors path IS the
+production target; no bake-off *gate* — a ~30-question cutover spot check decides), and the
+target architecture has been **built in code** on `feat/pre-gate-implementation`. It is
+`cdk synth`-clean and green through `npm run check` + the Python suite, but **not yet deployed** —
+the slice-1 first dev deploy that stands up the S3 Vectors engine is still the open gate.
+
+**Built since the addendum (each Codex-reviewed, findings fixed, regression-locked):**
+- **Two-stack split (ADR-0016) is real code now:** `IngestionStack` (corpus bucket, GitLab +
+  Confluence exporters, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, a
+  **Standard Step Functions** sync workflow, shared `OpsAlerts` SNS topic) and `RetrievalStack`
+  (`/query` REST + allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, the query console UI),
+  one-way dependency via exported IDs. Legacy `RagStack` still synthesizes alongside for the
+  side-by-side cutover; the owner deletes the loser.
+- **S3 Vectors retrieval adapter** (`src/adapters/bedrock/s3-vectors-retrieval.ts`) behind
+  `RetrievalPort`: `simple`⇒`Retrieve`, `agentic`⇒`RetrieveAndGenerate` with an `eu.` Haiku
+  profile ARN (read live at first deploy, never typed from memory — `MODEL_ARN` required).
+  `RETRIEVAL_BACKEND` env selects `managed-kb` (legacy) vs `s3-vectors`.
+- **Confluence multimodal capture** (`ingestion/confluence_export/`) + **BDA attachment
+  extraction** (`ingestion/attachment_extract/`), wired into BOTH engines; BDA OFF until a real
+  `bdaProfileArn` is supplied. **GitLab ingestion consumes `.md` file changes only** (owner
+  constraint 2026-07-16 — do not broaden).
+- **Hardening slices (docs/10 list):** ops alarms + explicit log retention; **response v2**
+  (`lane`/`latencyMs`/`traceId`/`degraded`/`contextUsagePercent` on every `/query` response);
+  a framework-free dark **query console UI** at `GET /` (shadcn build deferred); **freshness**
+  (`modified_at` metadata + `deprecated` suppression); **chunk metadata in the prompt**
+  (title/date attribution); **Jira live tier WIRED** (exact tier enriches jira-key queries with
+  current status, fail-soft, `liveDegraded` audited — ON only when Jira env is configured).
+
+**Still the open gate:** the slice-1 first dev deploy (S3 Vectors KB lifecycle, exact `eu.` Haiku
+profile ID, sidecar-fits-metadata-cap — all `[VERIFY]`), then the cutover spot check, then delete
+`RagStack`/`ManagedKbConstruct`. The parked eval harness (ADR-0002) still gates org-wide rollout.
+Validation last recorded (2026-07-16): `npm run check` green (210 passed, 1 todo), Python 87 passed.
+
 ## Actual implementation
 - `src/core`: dependency-free `Result`, typed error unions, domain entities, and `assertNever`.
 - `src/modules/router`: classifier + Router. The current v1 is agentic-by-default with an exact tier for identifiers; exact routing combines `ExactLookup + Retrieve` and offsets citation references.
@@ -55,7 +91,7 @@ Confluence exporter. Pre-implementation checks live in `docs/09` Phase 0.
 - `src/adapters/bedrock`: `BedrockRetrieval` covers simple `Retrieve` + `AgenticRetrieveStream` behind `RetrievalPort`; the in-call Guardrail is attached only on `CUSTOM` (rejected on `MANAGED`), with `_source_uri`/`_document_title` extracted into agentic citations. `GuardrailsGrounding` wraps `ApplyGuardrail` (query+evidence+answer) for the post-retrieval grounding all paths use.
 - `src/adapters/dynamo`: exact lookup and org-wide cost cap adapters.
 - `src/adapters/cloudwatch`: query audit logging adapter.
-- `src/adapters/jira`: `JiraLiveData` behind `LiveDataPort` (ticket #13) — read-only, time-boxed (`AbortSignal.timeout`), fail-soft Jira Cloud issue lookup; mock-tested, not yet wired into the Router and no live credentials.
+- `src/adapters/jira`: `JiraLiveData` behind `LiveDataPort` (ticket #13) — read-only, time-boxed (`AbortSignal.timeout`), fail-soft Jira Cloud issue lookup. **Now WIRED into the Router (2026-07-16):** the exact tier enriches jira-key queries with current issue status, merged fail-soft (Jira outage → doc-only answer, `liveDegraded` audited); the live status leads the answer text. `NoopLiveData` is the production default until `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are set (`compose.ts`).
 - `src/adapters/serving`: API Gateway REST Lambda adapter; requires a client-supplied idempotency key.
 - `infra/app.ts`: eu-west-1 stack wiring it all together — cost/exact tables, audit log group, an **S3 corpus bucket** (private/encrypted), `ManagedKbConstruct` (KB + S3 data source), a dev **sample-corpus seed** (BucketDeployment, dev-only), `QueryApiConstruct`, a **GitLab token Secret**, `IngestionConstruct`, and `CostControlConstruct`. The API allowlist defaults to the RFC 5737 TEST-NET range (`203.0.113.0/24`) — closed by default until real office/VPN CIDRs are provided; invalid/global CIDRs rejected before synth.
 - `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`: Lambda-backed Managed KB custom resource **plus a second custom resource for the S3 data source** (`MANAGED_KNOWLEDGE_BASE_CONNECTOR`; the live-confirmed `connectorParameters` shape — `type:S3`/`version:1`/`connectionConfiguration.bucketName`/`filterConfiguration.inclusionPrefixes`). Both lifecycles unit-tested + **live-provisioned** (KB ACTIVE, data source AVAILABLE, `cdk destroy` clean).
@@ -97,8 +133,9 @@ regression-tested except one deliberate deferral:
 
 All 10 are regression-locked: H2/H4/M9/L10 by unit tests, and the infra fixes (H1/H3/H5/M6) by a new
 `tests/fitness/query-api-iam.fitness.test.ts` (synth-level assertions). Re-reviewed by Codex: clean.
-- **M8 (deferred by decision):** wiring the Jira live tier into the Router — the adapter is built behind
-  `LiveDataPort` but intentionally not wired (Router v1 = agentic + exact). Recorded in `router.ts`.
+- **M8 (deferred then DONE 2026-07-16):** wiring the Jira live tier into the Router — was intentionally
+  deferred at Router v1 (agentic + exact only); now wired as docs/10 hardening slice 7 (see the current-state
+  addendum above), fail-soft with `liveDegraded` audited and OFF until Jira env is configured.
 
 ### Live deploy & verification (2026-06-23, eu-west-1)
 Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:

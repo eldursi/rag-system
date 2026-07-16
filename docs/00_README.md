@@ -6,13 +6,16 @@ This documentation describes an internal RAG system on AWS in `eu-west-1`.
 
 Document status:
 
-- Version: `v3.3`.
-- Current deployed proof verified: 2026-06-23.
-- Target architecture rethink date: 2026-07-12.
+- Version: `v3.4`.
+- Current deployed proof verified: 2026-06-23 (legacy `RagStack`, still live).
+- Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
+- **ADR-0017 target BUILT IN CODE 2026-07-16** on `feat/pre-gate-implementation` — `cdk synth`-clean, green through `npm run check` + Python tests, **not yet deployed**.
 - Current proof: one deployed `RagStack` using Amazon Bedrock Managed Knowledge Base and agentic retrieval.
-- Target design: four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and a measured comparison between Managed Knowledge Base and S3 Vectors.
+- Target design: four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Haiku).
 
-The short version: keep the deployed Bedrock proof, but stop treating one stack as the final architecture. Split ingestion from retrieval, make GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine, and choose the final retrieval backend from measured quality and cost. Native text-heavy Confluence is only a proof-only candidate; current AWS docs tie that connector to OpenSearch Serverless, so it is not part of the default target while OpenSearch is excluded for cost.
+> **Superseded framing (read `docs/adr/0017` first):** earlier revisions of this file said a **measured accuracy/cost comparison decides** between Managed KB and S3 Vectors. **ADR-0017 replaced that gate with an owner choice:** the S3 Vectors path IS the production target; the legacy Managed KB keeps serving only until a ~30-question side-by-side **cutover spot check** passes, then it is deleted. Where the tables/prose below still say "measured challenger, not default until it wins," treat that as historical — the engine is chosen and built; the open gate is its first dev deploy, not a bake-off.
+
+The short version: keep the deployed Bedrock proof running, but the final architecture is the two-stack **S3 Vectors engine**, now built in code and awaiting its first dev deploy. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate; current AWS docs tie that connector to OpenSearch Serverless, so it is not part of the default target while OpenSearch is excluded for cost.
 
 ## Status Legend
 
