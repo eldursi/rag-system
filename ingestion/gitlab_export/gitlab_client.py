@@ -27,7 +27,9 @@ from .models import SourceDoc, SourceListing
 
 log = logging.getLogger(__name__)
 
-MARKDOWN_EXTENSIONS = (".md", ".markdown")
+# Owner constraint (2026-07-16): consume ONLY `.md` file changes from GitLab. `.markdown` and every
+# other extension are deliberately excluded — do not broaden this without an explicit owner decision.
+MARKDOWN_EXTENSIONS = (".md",)
 _PER_PAGE = 100
 _TIMEOUT_SECONDS = 30
 

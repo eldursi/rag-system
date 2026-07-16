@@ -94,6 +94,31 @@ class TestGitLabHttpSource(unittest.TestCase):
             with self.assertRaises(GitLabEnumerationError):
                 self._source().list_documents()
 
+    def test_consumes_only_dot_md_excludes_markdown_and_others(self):
+        # Owner constraint (2026-07-16): ONLY `.md` is consumed. A `.markdown` file (the long-form
+        # variant) and every non-Markdown blob must be excluded from both docs and seen_keys, so a
+        # broadened extension list can't silently start indexing them.
+        def routes(url):
+            if "/repository/tree" in url:
+                return _resp(
+                    [
+                        {"type": "blob", "path": "keep.md"},
+                        {"type": "blob", "path": "drop.markdown"},
+                        {"type": "blob", "path": "notes.txt"},
+                        {"type": "blob", "path": "diagram.png"},
+                    ],
+                    {"x-next-page": ""},
+                )
+            if "/repository/files/" in url:
+                return _resp({"content": _b64("# keep\nbody"), "last_commit_id": "c1"})
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            listing = self._source().list_documents()
+        self.assertEqual([d.path for d in listing.docs], ["keep.md"])  # only the .md file
+        # non-.md blobs are never even "seen" (so they can't be tombstoned or indexed).
+        self.assertEqual(set(listing.seen_keys), {"gitlab/team/repo/keep.md"})
+
 
 if __name__ == "__main__":
     unittest.main()
