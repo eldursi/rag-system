@@ -11,12 +11,11 @@
 // here), #4 (no throwing across the boundary — failures become a typed AuditLogError).
 import { PutLogEventsCommand, CreateLogStreamCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { AuditLogError } from '../../core/errors/errors.js';
+import { errorMessage, type AuditLogError } from '../../core/errors/errors.js';
 import type { AuditLogPort, QueryAuditEvent } from '../../modules/ports/audit-log-port.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
-export interface LogsClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type LogsClient = AwsSendClient;
 
 export interface CloudWatchAuditLogConfig {
   readonly logGroupName: string;
@@ -97,6 +96,6 @@ export class CloudWatchAuditLog implements AuditLogPort {
   }
 
   private message(e: unknown): string {
-    return (e as { message?: string } | null)?.message ?? String(e);
+    return errorMessage(e);
   }
 }

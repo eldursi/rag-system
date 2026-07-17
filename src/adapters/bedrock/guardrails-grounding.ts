@@ -25,13 +25,12 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { TraceEvent } from '../../core/entities/entities.js';
-import type { GroundingError } from '../../core/errors/errors.js';
+import { errorMessage, type GroundingError } from '../../core/errors/errors.js';
 import type { GroundingDecision, GroundingPort } from '../../modules/ports/grounding-port.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
 // Narrow client surface (just `send`) so tests substitute a fake without the full SDK client.
-export interface GuardrailClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type GuardrailClient = AwsSendClient;
 
 export interface GuardrailsGroundingConfig {
   readonly guardrailIdentifier: string;
@@ -122,8 +121,7 @@ export class GuardrailsGrounding implements GroundingPort {
       // FOLLOW-UP (Codex Low, deferred — not a correctness bug): grounding never fail-softs, so the
       // kind doesn't change behaviour, but production should split permanent config/IAM/id failures
       // (AccessDenied / ResourceNotFound / bad guardrail id) from transient ones, like RetrievalError.
-      const message = (e as { message?: string } | null)?.message ?? String(e);
-      return err({ kind: 'grounding/backend-unavailable', message });
+      return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });
     }
   }
 }

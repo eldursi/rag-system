@@ -14,12 +14,11 @@
 // the outcome precisely. Invariants: #1 (eu-west-1 client), #2 (AWS types here), #4 (no throwing).
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { CostGuardError } from '../../core/errors/errors.js';
+import { errorMessage, type CostGuardError } from '../../core/errors/errors.js';
 import type { Authorization, CostGuardPort } from '../../modules/ports/cost-guard-port.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
-export interface DocClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type DocClient = AwsSendClient;
 
 export interface DynamoCostGuardConfig {
   readonly tableName: string;
@@ -131,7 +130,6 @@ export class DynamoCostGuard implements CostGuardPort {
         return ok({ decision: 'blocked', reason: 'org-wide daily cap reached', cause: 'cap' });
       }
     }
-    const message = error.message ?? String(e);
-    return err({ kind: 'cost/backend-unavailable', message });
+    return err({ kind: 'cost/backend-unavailable', message: errorMessage(e) });
   }
 }

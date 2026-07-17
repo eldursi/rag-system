@@ -6,11 +6,11 @@
 //  - transient (timeout, throttling, internal, dependency, bad-gateway, network) → degradable;
 //  - permanent (AccessDenied = IAM, ResourceNotFound = wrong KB id, quota) → SURFACE, never degrade;
 //  - invalid-query (ValidationException = our query shaping) → SURFACE.
-import type { RetrievalError } from '../../core/errors/errors.js';
+import { errorMessage, type RetrievalError } from '../../core/errors/errors.js';
 
 export function toRetrievalError(e: unknown): RetrievalError {
   const name = (e as { name?: string } | null)?.name ?? '';
-  const message = (e as { message?: string } | null)?.message ?? String(e);
+  const message = errorMessage(e);
   if (name === 'ValidationException') return { kind: 'retrieval/invalid-query', message };
   // Permanent (config/permission/quota): must NOT be masked by exact-tier fail-soft. Quota
   // exhaustion is persistent under load, not a transient blip, so it surfaces (Codex full review).

@@ -36,6 +36,11 @@ export type IngestionError =
 
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
+// Best-effort human string from an unknown thrown value, without assuming Error. `unknown` in,
+// `unknown` out — no AWS types, so this is fine in core (invariant #2). Shared by every adapter
+// that maps a caught error into a typed *Error's `message` field.
+export const errorMessage = (e: unknown): string => (e as { message?: string } | null)?.message ?? String(e);
+
 // The application-level union the Router surfaces to the serving layer.
 export type AppError =
   | RetrievalError

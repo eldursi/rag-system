@@ -26,12 +26,11 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../../modules/ports/retrieval-port.js';
 import { buildAgenticConfig, type FoundationModel } from '../../modules/agentic/agentic-config.js';
 import { toRetrievalError } from './retrieval-error-map.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
 // Minimal client surface the adapter needs. Narrowing to `send` keeps the adapter trivially
 // testable with a fake `{ send }` and avoids depending on the full client class in tests.
-export interface RuntimeClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type RuntimeClient = AwsSendClient;
 
 export interface BedrockRetrievalConfig {
   readonly knowledgeBaseId: string;

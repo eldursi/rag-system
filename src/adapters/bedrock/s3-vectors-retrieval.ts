@@ -27,11 +27,10 @@ import type { Citation, Evidence, Passage, Query, RetrievalMode, TraceEvent } fr
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../../modules/ports/retrieval-port.js';
 import { toRetrievalError } from './retrieval-error-map.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
 // Same narrow client surface as BedrockRetrieval: trivially mockable, no live calls in tests.
-export interface RuntimeClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type RuntimeClient = AwsSendClient;
 
 export interface S3VectorsRetrievalConfig {
   readonly knowledgeBaseId: string;

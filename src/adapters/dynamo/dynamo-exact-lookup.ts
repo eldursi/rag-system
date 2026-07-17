@@ -19,13 +19,12 @@
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
-import type { LookupError } from '../../core/errors/errors.js';
+import { errorMessage, type LookupError } from '../../core/errors/errors.js';
 import type { ExactLookupPort } from '../../modules/ports/exact-lookup-port.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
 // Narrow client surface (just `send`) so tests substitute a fake without the full SDK client.
-export interface DocClient {
-  send(command: unknown): Promise<unknown>;
-}
+export type DocClient = AwsSendClient;
 
 export interface DynamoExactLookupConfig {
   readonly tableName: string;
@@ -109,8 +108,7 @@ export class DynamoExactLookup implements ExactLookupPort {
       // Table missing / IAM / throttle / timeout / network → transient-or-config backend failure.
       // The Router hard-fails on this (never semantic-fallback on a backend FAILURE — invariant #4
       // keeps it a typed error rather than a throw).
-      const message = (e as { message?: string } | null)?.message ?? String(e);
-      return err({ kind: 'lookup/backend-unavailable', message });
+      return err({ kind: 'lookup/backend-unavailable', message: errorMessage(e) });
     }
   }
 }
