@@ -31,7 +31,7 @@ import {
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { LambdaInvoke, CallAwsService, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
-import { Topic, type ITopic } from 'aws-cdk-lib/aws-sns';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
@@ -49,10 +49,10 @@ export interface SyncWorkflowConstructProps {
   readonly knowledgeBaseId: string;
   readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters — empty is a caller bug
   readonly schedule?: Schedule;
-  // The stack's shared ops-alerts topic (design Part 4). When omitted the construct creates its
-  // own (kept for standalone/backward use) — the stack passes the shared one so the sync failure
-  // alarm and the API/Lambda alarms all land in one place.
-  readonly opsTopic?: ITopic;
+  // The stack's shared ops-alerts topic (design Part 4) — required so the sync failure alarm and
+  // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
+  // topic (the only caller today).
+  readonly opsTopic: ITopic;
 }
 
 export class SyncWorkflowConstruct extends Construct {
@@ -67,7 +67,7 @@ export class SyncWorkflowConstruct extends Construct {
     }
 
     // Ops alerts stay separate from the cost topic so subscriptions can differ (docs/11 Part 4).
-    this.opsTopic = props.opsTopic ?? new Topic(this, 'OpsAlerts', { displayName: 'rag-ingestion-sync-alerts' });
+    this.opsTopic = props.opsTopic;
 
     const kbArn = stack.formatArn({
       service: 'bedrock',

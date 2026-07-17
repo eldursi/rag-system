@@ -30,8 +30,6 @@ export interface ManagedKbConstructProps {
   readonly inclusionPrefixes?: string[];
   // dev default DESTROY; prod passes RETAIN so the KB survives a stack replacement.
   readonly removalPolicy?: RemovalPolicy;
-  // Reserved for when AWS ships a native managed-KB L1 type; must be false today (invariant #9).
-  readonly useNativeCfn?: boolean;
 }
 
 export class ManagedKbConstruct extends Construct {
@@ -40,9 +38,6 @@ export class ManagedKbConstruct extends Construct {
 
   constructor(scope: Construct, id: string, props: ManagedKbConstructProps) {
     super(scope, id);
-    if (props.useNativeCfn) {
-      throw new Error('useNativeCfn is not supported: CloudFormation has no managed-vector-store KB type yet');
-    }
     const stack = Stack.of(this); // region/account from the (eu-west-1-pinned) stack, not env
 
     // Service role the KB assumes. Trust is scoped with aws:SourceAccount to prevent cross-account

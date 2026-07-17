@@ -4,7 +4,7 @@
 // DynamoCostGuard adapter — this construct adds the automated trip.
 //
 // No per-team logic anywhere (ADR-0005): one org-wide budget, one kill-switch.
-import { Duration, Stack } from 'aws-cdk-lib';
+import { Duration } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
@@ -37,7 +37,6 @@ export interface CostControlConstructProps {
 export class CostControlConstruct extends Construct {
   constructor(scope: Construct, id: string, props: CostControlConstructProps) {
     super(scope, id);
-    const stack = Stack.of(this);
     const pk = props.partitionKeyName ?? 'pk';
     const killKey = props.killSwitchKey ?? 'killswitch';
 
@@ -95,7 +94,6 @@ export class CostControlConstruct extends Construct {
     });
 
     // Region note: AWS Budgets is a global service; this construct still lives in the eu-west-1
-    // stack (Stack.of(this).region) — no cross-region resources are created here.
-    void stack;
+    // stack — no cross-region resources are created here.
   }
 }
