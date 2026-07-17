@@ -6,7 +6,6 @@ import { FakeExactLookup } from '../../src/adapters/fake/fake-exact-lookup.js';
 import { FakeLiveData } from '../../src/adapters/fake/fake-live-data.js';
 import { FakeCostGuard } from '../../src/adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../src/adapters/fake/fake-grounding.js';
-import { FakeIngestion } from '../../src/adapters/fake/fake-ingestion.js';
 import { FakeAuditLog } from '../../src/adapters/fake/fake-audit-log.js';
 import { BedrockRetrieval, type RuntimeClient } from '../../src/adapters/bedrock/bedrock-retrieval.js';
 import { S3VectorsRetrieval } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
@@ -31,7 +30,6 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new FakeLiveData()).toBeInstanceOf(FakeLiveData);
     expect(new FakeCostGuard()).toBeInstanceOf(FakeCostGuard);
     expect(new FakeGrounding()).toBeInstanceOf(FakeGrounding);
-    expect(new FakeIngestion()).toBeInstanceOf(FakeIngestion);
     expect(new FakeAuditLog()).toBeInstanceOf(FakeAuditLog);
   });
 
