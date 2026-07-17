@@ -18,88 +18,32 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import Protocol
 
 from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
-from common.metadata import serialize_sidecar  # shared, source-agnostic (slice 5 / Commit 2)
-from common.ports import KbSync, ObjectStore  # shared, source-agnostic (slice-cleanup Commit 2)
 
-MANIFEST_KEY = "ingestion-state/attachment-extract-manifest.json"
-ATTACHMENT_PREFIX = "confluence-attachments/"
-EXTRACT_PREFIX = "confluence/"  # extracted text lands INSIDE the indexed prefix
+from .content import MANIFEST_KEY, EXTRACT_PREFIX, build_sidecar, extracted_doc_key
+from .models import CapturedAttachment, ExtractResult
+from .ports import AttachmentCatalog, KbSync, ObjectStore, TerminalExtractionError, TextExtractor
+
+# Re-exported so existing callers (aws_adapters.py, tests) using sync.MANIFEST_KEY /
+# sync.CapturedAttachment / sync.TerminalExtractionError / sync.build_sidecar keep working; the
+# implementations now live in content.py / models.py / ports.py (slice-cleanup Commit 5).
+__all__ = [
+    "AttachmentCatalog",
+    "CapturedAttachment",
+    "ExtractResult",
+    "KbSync",
+    "MANIFEST_KEY",
+    "ObjectStore",
+    "TerminalExtractionError",
+    "TextExtractor",
+    "build_sidecar",
+    "extracted_doc_key",
+    "run_extract",
+]
+
 _STATUS_NO_TEXT = "no-text"
 _SAFETY_MARGIN_SECONDS = 60.0
-
-
-class TerminalExtractionError(RuntimeError):
-    """The attachment version can NEVER yield text (empty image, unsupported content). Recorded
-    in the manifest so the paid call is not repeated until the attachment version changes."""
-
-
-@dataclass(frozen=True)
-class CapturedAttachment:
-    """One captured attachment, reconstructed from its provenance sidecar."""
-
-    key: str  # S3 key of the raw binary
-    space: str
-    page_id: str
-    attachment_id: str
-    filename: str
-    media_type: str
-    version: str
-    page_url: str
-    deprecated: bool = False  # inherited from the source page (slice 5); default keeps old sidecars valid
-
-
-@dataclass
-class ExtractResult:
-    extracted: int = 0
-    unchanged: int = 0
-    no_text: int = 0
-    tombstoned: int = 0
-    deferred: int = 0  # ran out of budget/time; picked up next run
-    sidecars_refreshed: int = 0  # metadata-only sidecar rewrites (no re-extraction / no BDA re-bill)
-    failed: list[str] = field(default_factory=list)
-    ingest_triggered: bool = False
-
-
-class AttachmentCatalog(Protocol):
-    def list_captured(self) -> list[CapturedAttachment]:
-        """All captured attachments (from their sidecars). MUST raise on listing failure."""
-        ...
-
-
-class TextExtractor(Protocol):
-    def extract(self, attachment: CapturedAttachment) -> str:
-        """Extracted text for one attachment. Raises TerminalExtractionError when this version
-        can never yield text; any other exception is transient (caller fails soft per item)."""
-        ...
-
-
-def extracted_doc_key(att: CapturedAttachment) -> str:
-    # page_id is part of the identity (Codex High #1): an attachment moved between pages gets a
-    # NEW doc key, so the old page's tombstone can never delete the new page's extraction.
-    return f"{EXTRACT_PREFIX}{att.space}/attachments/{att.page_id}/{att.attachment_id}.md"
-
-
-def build_sidecar(att: CapturedAttachment) -> str:
-    """Typed metadataAttributes so citations resolve to the SOURCE PAGE (url) with the image
-    filename as the title — a user clicking the citation lands on the page holding the image.
-
-    Emits ``deprecated`` (slice 5) so every indexed doc carries it and the retrieval de-emphasis
-    filter stays reliable — extracted text inherits the source page's deprecation."""
-    attributes = {
-        "source": "confluence-attachment-extract",
-        "space": att.space,
-        "page_id": att.page_id,
-        "attachment_id": att.attachment_id,
-        "version": att.version,
-        "url": att.page_url,
-        "title": att.filename,
-        "deprecated": att.deprecated,
-    }
-    return serialize_sidecar(attributes)
 
 
 def _load_manifest(store: ObjectStore) -> dict:

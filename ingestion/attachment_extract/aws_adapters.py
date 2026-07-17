@@ -14,7 +14,9 @@ import json
 import time
 import urllib.parse
 
-from .sync import ATTACHMENT_PREFIX, CapturedAttachment, TerminalExtractionError
+from .content import ATTACHMENT_PREFIX
+from .models import CapturedAttachment
+from .ports import TerminalExtractionError
 
 # Standard-output fields that carry human-readable text across BDA document/image outputs.
 _TEXT_FIELDS = ("markdown", "summary", "text", "content")

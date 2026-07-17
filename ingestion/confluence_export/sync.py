@@ -11,22 +11,10 @@
 from __future__ import annotations
 
 import json
-from typing import Protocol
-
-from common.ports import KbSync, ObjectStore  # shared, source-agnostic (slice-cleanup Commit 2)
 
 from . import content
-from .models import CAPTURED_MEDIA_TYPES, ConfluenceAttachment, ConfluencePage, SyncResult
-
-
-class ConfluenceSource(Protocol):
-    def list_pages(self) -> list[ConfluencePage]:
-        """All pages in the allowlisted spaces. MUST raise on any listing failure (fail closed)."""
-        ...
-
-    def list_attachments(self, page: ConfluencePage) -> list[ConfluenceAttachment]: ...
-
-    def download_attachment(self, att: ConfluenceAttachment) -> bytes: ...
+from .models import CAPTURED_MEDIA_TYPES, SyncResult
+from .ports import ConfluenceSource, KbSync, ObjectStore
 
 
 def _load_manifest(store: ObjectStore) -> dict:
