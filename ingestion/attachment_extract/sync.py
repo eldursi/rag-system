@@ -86,6 +86,78 @@ def _checkpoint(store: ObjectStore, prior: dict, next_manifest: dict, visited: s
     store.put(MANIFEST_KEY, json.dumps(merged, sort_keys=True).encode("utf-8"))
 
 
+def _refresh_unchanged_sidecar(
+    att: CapturedAttachment, prior_entry: dict, store: ObjectStore, run_keys: set[str], result: ExtractResult
+) -> tuple[dict, bool]:
+    """Same version → the extracted TEXT is current; NEVER re-run the paid BDA call. But the
+    sidecar METADATA (e.g. the page's deprecated flag) may have changed, so refresh the cheap
+    sidecar if its bytes differ (Codex High) — no re-extraction, no re-bill. Returns the manifest
+    entry to record and whether anything was written (for the caller's ``changed`` flag)."""
+    entry = dict(prior_entry)
+    key = entry.get("key")
+    wrote = False
+    if key:  # no-text entries have no extracted doc / sidecar to refresh
+        run_keys.add(key)
+        sidecar = build_sidecar(att)
+        sidecar_sha = content_sha(sidecar)
+        if entry.get("sidecar_sha") != sidecar_sha:
+            store.put(f"{key}.metadata.json", sidecar.encode("utf-8"))
+            entry["sidecar_sha"] = sidecar_sha
+            result.sidecars_refreshed += 1
+            wrote = True
+    result.unchanged += 1
+    return entry, wrote
+
+
+def _extract_and_write(
+    att: CapturedAttachment,
+    ref: str,
+    doc_key: str,
+    prior_entry: dict | None,
+    *,
+    extractor: TextExtractor,
+    store: ObjectStore,
+    prior: dict,
+    next_manifest: dict,
+    visited: set[str],
+    run_keys: set[str],
+    result: ExtractResult,
+) -> bool:
+    """Run the (paid) BDA extraction for one attachment and record the outcome — terminal
+    no-text, transient failure, or a written extracted doc + sidecar. Checkpoints after every
+    successful paid call (Codex High #2): a timeout after that point can never re-bill the work
+    already done. Returns whether anything changed (for the caller's ``changed`` flag)."""
+    try:
+        text = extractor.extract(att)
+    except TerminalExtractionError:
+        # This version will NEVER yield text — record it so the paid call is not repeated
+        # (Codex Medium #3). Any previously extracted doc for this ref becomes stale below
+        # only via the tombstone pass if its key is no longer referenced.
+        next_manifest[ref] = {"version": att.version, "status": _STATUS_NO_TEXT}
+        result.no_text += 1
+        _checkpoint(store, prior, next_manifest, visited)
+        return True
+    except Exception as e:  # noqa: BLE001 - transient: fail SOFT per attachment
+        result.failed.append(f"{ref}: {e}")
+        if prior_entry:
+            next_manifest[ref] = prior_entry  # keep serving the old extraction until it heals
+            if prior_entry.get("key"):
+                run_keys.add(prior_entry["key"])
+        return False
+    body = f"# {att.filename}\n\n(Extracted from an attachment on: {att.page_url})\n\n{text}\n"
+    sidecar = build_sidecar(att)
+    store.put(doc_key, body.encode("utf-8"))
+    store.put(f"{doc_key}.metadata.json", sidecar.encode("utf-8"))
+    # sidecar_sha lets a later run refresh metadata-only changes without re-extracting (Codex High).
+    next_manifest[ref] = {"version": att.version, "key": doc_key, "sidecar_sha": content_sha(sidecar)}
+    run_keys.add(doc_key)
+    result.extracted += 1
+    # Checkpoint after EVERY successful paid call (Codex High #2): a timeout after this
+    # point can never re-bill the work already done.
+    _checkpoint(store, prior, next_manifest, visited)
+    return True
+
+
 def run_extract(
     *,
     catalog: AttachmentCatalog,
@@ -116,22 +188,9 @@ def run_extract(
         visited.add(ref)
         prior_entry = prior.get(ref)
         if prior_entry and prior_entry.get("version") == att.version:
-            # Same version → the extracted TEXT is current; NEVER re-run the paid BDA call. But the
-            # sidecar METADATA (e.g. the page's deprecated flag) may have changed, so refresh the
-            # cheap sidecar if its bytes differ (Codex High) — no re-extraction, no re-bill.
-            entry = dict(prior_entry)
-            key = entry.get("key")
-            if key:  # no-text entries have no extracted doc / sidecar to refresh
-                run_keys.add(key)
-                sidecar = build_sidecar(att)
-                sidecar_sha = content_sha(sidecar)
-                if entry.get("sidecar_sha") != sidecar_sha:
-                    store.put(f"{key}.metadata.json", sidecar.encode("utf-8"))
-                    entry["sidecar_sha"] = sidecar_sha
-                    result.sidecars_refreshed += 1
-                    changed = True
+            entry, wrote = _refresh_unchanged_sidecar(att, prior_entry, store, run_keys, result)
             next_manifest[ref] = entry
-            result.unchanged += 1
+            changed = changed or wrote
             continue
         out_of_time = time_remaining is not None and time_remaining() < per_job_seconds + _SAFETY_MARGIN_SECONDS
         if budget <= 0 or out_of_time:
@@ -145,36 +204,20 @@ def run_extract(
             result.deferred += 1
             continue
         budget -= 1
-        try:
-            text = extractor.extract(att)
-        except TerminalExtractionError:
-            # This version will NEVER yield text — record it so the paid call is not repeated
-            # (Codex Medium #3). Any previously extracted doc for this ref becomes stale below
-            # only via the tombstone pass if its key is no longer referenced.
-            next_manifest[ref] = {"version": att.version, "status": _STATUS_NO_TEXT}
-            result.no_text += 1
-            changed = True
-            _checkpoint(store, prior, next_manifest, visited)
-            continue
-        except Exception as e:  # noqa: BLE001 - transient: fail SOFT per attachment
-            result.failed.append(f"{ref}: {e}")
-            if prior_entry:
-                next_manifest[ref] = prior_entry  # keep serving the old extraction until it heals
-                if prior_entry.get("key"):
-                    run_keys.add(prior_entry["key"])
-            continue
-        body = f"# {att.filename}\n\n(Extracted from an attachment on: {att.page_url})\n\n{text}\n"
-        sidecar = build_sidecar(att)
-        store.put(doc_key, body.encode("utf-8"))
-        store.put(f"{doc_key}.metadata.json", sidecar.encode("utf-8"))
-        # sidecar_sha lets a later run refresh metadata-only changes without re-extracting (Codex High).
-        next_manifest[ref] = {"version": att.version, "key": doc_key, "sidecar_sha": content_sha(sidecar)}
-        run_keys.add(doc_key)
-        result.extracted += 1
-        changed = True
-        # Checkpoint after EVERY successful paid call (Codex High #2): a timeout after this
-        # point can never re-bill the work already done.
-        _checkpoint(store, prior, next_manifest, visited)
+        wrote = _extract_and_write(
+            att,
+            ref,
+            doc_key,
+            prior_entry,
+            extractor=extractor,
+            store=store,
+            prior=prior,
+            next_manifest=next_manifest,
+            visited=visited,
+            run_keys=run_keys,
+            result=result,
+        )
+        changed = changed or wrote
 
     # Tombstones: extractions whose source attachment is gone. NEVER delete a key the current
     # run still references (Codex High #1), and no-text entries have nothing to delete. Any
