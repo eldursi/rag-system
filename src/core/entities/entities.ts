@@ -4,7 +4,12 @@
 // so this models routing, evidence handling, and answer policy — not retrieval internals.
 
 export type Tier = 'simple' | 'exact' | 'agentic' | 'live';
-export type RetrievalMode = 'simple' | 'agentic';
+// 'answer' (was 'agentic'): dispatches to a generation call. On the legacy Managed KB adapter that
+// is `AgenticRetrieveStream` (managed multi-hop); on the ADR-0017 S3 Vectors adapter it is a
+// single-pass `RetrieveAndGenerate` — no multi-hop loop there. 'agentic' was a misnomer once the
+// second engine existed (ADR-0012/0017); Tier keeps its own separate 'agentic' arm (routing tier
+// name, unaffected by this rename).
+export type RetrievalMode = 'simple' | 'answer';
 
 // Identifiers the exact-lookup tier resolves deterministically (semantic search is weak here).
 export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';

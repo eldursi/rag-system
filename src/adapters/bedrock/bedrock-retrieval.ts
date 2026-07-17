@@ -3,16 +3,17 @@
 // Current proof: this adapter is live-verified through the single RagStack for `Retrieve` and
 // `AgenticRetrieveStream` on the Managed Knowledge Base path. It is written against the verified
 // SDK shapes (@aws-sdk/client-bedrock-agent-runtime 3.1073.0), defaults to foundationModelType
-// MANAGED, and accepts an optional CUSTOM modelArn for the measured comparison.
+// MANAGED, and accepts an optional CUSTOM modelArn when a slice pins one (ADR-0004/0006's open
+// measured FM comparison).
 //
 // Invariants honoured: #1 (eu-west-1 client, see client.ts), #2 (AWS types confined to this
 // adapter), #4 (no throwing across the boundary — every failure becomes a RetrievalError in a
 // Result), #5 (agentic calls ALWAYS bound maxAgentIteration via buildAgenticConfig), #7
 // (MANAGED unless a modelArn is pinned). The port is mode-parametrised, so a single adapter
 // covers both API paths: `Retrieve` (mode='simple', the bedrock-kb path) and
-// `AgenticRetrieveStream` (mode='agentic', the bedrock-agentic path). RetrievalPort therefore
-// has ONE production adapter — it is NOT yet a proven real seam. The S3 Vectors challenger is the
-// planned second production adapter; the fitness todo stays until it exists (ADR-0012/0015).
+// `AgenticRetrieveStream` (mode='answer', the bedrock-agentic path). RetrievalPort is now a real
+// seam (ADR-0012/0017): this adapter (the legacy Managed KB engine) and S3VectorsRetrieval (the
+// ADR-0017 target engine) are its two production adapters, selected by RETRIEVAL_BACKEND.
 import {
   RetrieveCommand,
   AgenticRetrieveStreamCommand,
@@ -34,7 +35,8 @@ export type RuntimeClient = AwsSendClient;
 
 export interface BedrockRetrievalConfig {
   readonly knowledgeBaseId: string;
-  // Defaults to MANAGED (invariant #7). A slice pins a modelArn only when the bake-off picks CUSTOM.
+  // Defaults to MANAGED (invariant #7). A slice pins a modelArn only once ADR-0004/0006's measured
+  // FM comparison picks CUSTOM.
   readonly foundationModel?: FoundationModel;
   // Bounded by buildAgenticConfig (2–3); defaults to the project minimum. Never unbounded (#5).
   readonly maxAgentIteration?: number;
@@ -68,7 +70,7 @@ export class BedrockRetrieval implements RetrievalPort {
 
   // Dispatches on mode so Router policy stays independent of the concrete Bedrock API shape.
   async retrieve(query: Query, mode: RetrievalMode): Promise<Result<Evidence, RetrievalError>> {
-    return mode === 'agentic' ? this.retrieveAgentic(query) : this.retrieveSimple(query);
+    return mode === 'answer' ? this.retrieveAgentic(query) : this.retrieveSimple(query);
   }
 
   // simple/exact path → `Retrieve` (single-pass hybrid). Returns passages + one pointer citation

@@ -63,7 +63,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       ),
     }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    const res = await adapter.retrieve({ text: 'what is PAY-5002?' }, 'agentic');
+    const res = await adapter.retrieve({ text: 'what is PAY-5002?' }, 'answer');
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.generatedAnswer).toBe('PAY-5002 points at payments-db.');
@@ -91,7 +91,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'auth?' }, 'agentic');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'auth?' }, 'answer');
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.passages[0].sourceUri).toBe('https://b.s3/gitlab/x/auth-service.md');
@@ -104,7 +104,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   it('always sets a bounded maxAgentIteration and defaults to MANAGED (#5/#7)', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const cfg = client.inputs[0].agenticRetrieveConfiguration;
     expect(cfg.maxAgentIteration).toBe(2);
     expect(cfg.foundationModelType).toBe('MANAGED');
@@ -119,7 +119,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     const stream = () => ({ stream: streamOf({ result: { results: [{ content: { text: 'p' } }], generatedResponse: { answer: 'a' } } }) });
     // MANAGED (default) + guardrail → NO in-call policyConfiguration (would be rejected live).
     const managed = mockClient(stream);
-    await new BedrockRetrieval(managed, { knowledgeBaseId: KB, guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' } }).retrieve({ text: 'q' }, 'agentic');
+    await new BedrockRetrieval(managed, { knowledgeBaseId: KB, guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' } }).retrieve({ text: 'q' }, 'answer');
     expect(managed.inputs[0].policyConfiguration).toBeUndefined();
 
     // CUSTOM + guardrail → in-call policyConfiguration IS set (allowed on CUSTOM).
@@ -128,12 +128,12 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       knowledgeBaseId: KB,
       guardrail: { guardrailId: 'gr-1', guardrailVersion: 'DRAFT' },
       foundationModel: { type: 'CUSTOM', modelArn: 'arn:aws:bedrock:eu-west-1::inference-profile/eu.x' },
-    }).retrieve({ text: 'q' }, 'agentic');
+    }).retrieve({ text: 'q' }, 'answer');
     expect(custom.inputs[0].policyConfiguration.bedrockGuardrailConfiguration).toEqual({ guardrailId: 'gr-1', guardrailVersion: 'DRAFT' });
 
     // No guardrail → no policy regardless.
     const noGuard = mockClient(stream);
-    await new BedrockRetrieval(noGuard, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'agentic');
+    await new BedrockRetrieval(noGuard, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
     expect(noGuard.inputs[0].policyConfiguration).toBeUndefined();
   });
 
@@ -146,7 +146,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       foundationModel: { type: 'CUSTOM', modelArn: arn },
       maxAgentIteration: 3,
     });
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const cfg = client.inputs[0].agenticRetrieveConfiguration;
     expect(cfg.foundationModelType).toBe('CUSTOM');
     expect(cfg.maxAgentIteration).toBe(3);
@@ -192,7 +192,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     const client = mockClient(() => ({
       stream: streamOf({ result: { results: [], generatedResponse: { answer: 'ungrounded claim' } } }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'agentic');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('retrieval/backend-unavailable');
   });
@@ -203,7 +203,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       stream: streamOf({ validationException: { name: 'ValidationException', message: 'bad messages[]' } }),
     }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    const res = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const res = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('retrieval/invalid-query');
   });
@@ -227,7 +227,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   it('returns an error (does not throw) for an out-of-range maxAgentIteration', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB, maxAgentIteration: 99 });
-    const res = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const res = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(false); // mapped, not thrown
   });
 
@@ -249,7 +249,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'agentic');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.citations.map((c) => c.passageRef)).toEqual([0, 1]); // only the two valid refs
@@ -271,7 +271,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       ),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'agentic');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.passages.map((p) => p.text)).toEqual(['a0', 'b0']);
@@ -285,7 +285,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   it('treats a missing stream and a result-less stream as backend failures', async () => {
     const noStream = await new BedrockRetrieval(mockClient(() => ({})), { knowledgeBaseId: KB }).retrieve(
       { text: 'q' },
-      'agentic',
+      'answer',
     );
     expect(noStream.ok).toBe(false);
     if (!noStream.ok) expect(noStream.error.kind).toBe('retrieval/backend-unavailable');
@@ -293,7 +293,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     const noResult = await new BedrockRetrieval(
       mockClient(() => ({ stream: streamOf({ responseEvent: { text: 'chunk' } }) })),
       { knowledgeBaseId: KB },
-    ).retrieve({ text: 'q' }, 'agentic');
+    ).retrieve({ text: 'q' }, 'answer');
     expect(noResult.ok).toBe(false);
     if (!noResult.ok) expect(noResult.error.kind).toBe('retrieval/backend-unavailable');
   });

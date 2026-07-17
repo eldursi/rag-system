@@ -47,8 +47,9 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
 // The fully-wired production app: the Router + the AuditLogPort the serving handler needs. This is
 // the ONE place production adapters are named (everything else depends on ports). Building the
 // SDK clients here has no side effects / no network — calls happen only when a request arrives, so
-// this stays AWS-free until used. The single-stack proof is deployed; the bake-off may still flip
-// `foundationModel` to CUSTOM once it picks the FM (ADR-0004/0006).
+// this stays AWS-free until used. The single-stack proof is deployed; `foundationModel` stays
+// MANAGED here unless a modelArn is pinned — the FM choice is still ADR-0004/0006's open measured
+// comparison, separate from ADR-0017's (now-decided) retrieval-engine choice.
 export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;
@@ -77,7 +78,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   };
 
   const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
-  // MANAGED unless a modelArn is pinned (invariant #7) — the bake-off's choice (ADR-0004/0006).
+  // MANAGED unless a modelArn is pinned (invariant #7) — ADR-0004/0006's open measured FM
+  // comparison decides CUSTOM, not ADR-0017 (which decided the retrieval engine).
   const modelArn = env.MODEL_ARN;
   const foundationModel: FoundationModel | undefined = modelArn
     ? { type: 'CUSTOM', modelArn }

@@ -96,7 +96,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
   it('sends RetrieveAndGenerateCommand with model, top-k, and KNOWLEDGE_BASE type', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), CONFIG);
-    const result = await adapter.retrieve({ text: 'when is the freeze?' }, 'agentic');
+    const result = await adapter.retrieve({ text: 'when is the freeze?' }, 'answer');
     expect(result.ok).toBe(true);
     const cmd = sent[0] as RetrieveAndGenerateCommand;
     expect(cmd).toBeInstanceOf(RetrieveAndGenerateCommand);
@@ -112,7 +112,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
 
   it('maps citations location-first with metadata fallback, preserving span offsets', async () => {
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse), CONFIG);
-    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const result = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.generatedAnswer).toBe('The deploy freeze starts Friday.');
@@ -132,7 +132,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
       ...CONFIG,
       guardrail: { guardrailId: 'gr-1', guardrailVersion: '2' },
     });
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const cmd = sent[0] as RetrieveAndGenerateCommand;
     expect(
       cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration
@@ -145,7 +145,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
       clientReturning({ sessionId: 's', output: { text: 'blocked' }, guardrailAction: 'INTERVENED' }),
       CONFIG,
     );
-    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const result = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.passages).toEqual([]);
@@ -158,7 +158,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
       clientReturning({ sessionId: 's', output: { text: 'Sorry, I cannot help with that.' }, citations: [] }),
       CONFIG,
     );
-    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const result = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.passages).toEqual([]);
@@ -168,7 +168,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
 
   it('no output AND no citations → malformed response error, not a silent refusal', async () => {
     const adapter = new S3VectorsRetrieval(clientReturning({ sessionId: 's' }), CONFIG);
-    const result = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const result = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(!result.ok && result.error.kind).toBe('retrieval/backend-unavailable');
   });
 });
@@ -185,7 +185,7 @@ describe('S3VectorsRetrieval — shared error mapping (invariant #4)', () => {
   for (const [name, kind] of cases) {
     it(`${name} → ${kind} on both modes`, async () => {
       const adapter = new S3VectorsRetrieval(clientReturning(namedError(name)), CONFIG);
-      const agentic = await adapter.retrieve({ text: 'q' }, 'agentic');
+      const agentic = await adapter.retrieve({ text: 'q' }, 'answer');
       const simple = await adapter.retrieve({ text: 'q' }, 'simple');
       expect(!agentic.ok && agentic.error.kind).toBe(kind);
       expect(!simple.ok && simple.error.kind).toBe(kind);
@@ -212,7 +212,7 @@ describe('S3VectorsRetrieval — deprecation suppression filter (slice 5)', () =
       CONFIG,
     );
     await adapter.retrieve({ text: 'q' }, 'simple');
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const expected = { notEquals: { key: 'deprecated', value: true } };
     const retrieveCmd = sent[0] as RetrieveCommand;
     expect(retrieveCmd.input.retrievalConfiguration?.vectorSearchConfiguration?.filter).toEqual(expected);
@@ -271,7 +271,7 @@ describe('S3VectorsRetrieval — chunk metadata + generation prompt (slice 6)', 
       }),
       CONFIG,
     );
-    const res = await adapter.retrieve({ text: 'q' }, 'agentic');
+    const res = await adapter.retrieve({ text: 'q' }, 'answer');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value.passages[0].modifiedAt).toBe(1717200000);
@@ -286,7 +286,7 @@ describe('S3VectorsRetrieval — chunk metadata + generation prompt (slice 6)', 
       guardrail: { guardrailId: 'g', guardrailVersion: '1' },
       generationPromptTemplate: 'Answer from $search_results$ for $query$',
     });
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const cmd = sent[0] as RetrieveAndGenerateCommand;
     const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
     expect(gen?.promptTemplate?.textPromptTemplate).toBe('Answer from $search_results$ for $query$');
@@ -297,7 +297,7 @@ describe('S3VectorsRetrieval — chunk metadata + generation prompt (slice 6)', 
   it('omits generationConfiguration when neither guardrail nor prompt is set', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning({ output: { text: 'a' }, citations: [] }, sent), CONFIG);
-    await adapter.retrieve({ text: 'q' }, 'agentic');
+    await adapter.retrieve({ text: 'q' }, 'answer');
     const cmd = sent[0] as RetrieveAndGenerateCommand;
     expect(
       cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration,

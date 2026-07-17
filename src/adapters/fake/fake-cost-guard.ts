@@ -13,7 +13,7 @@ export class FakeCostGuard implements CostGuardPort {
   // Configures the fake cap and kill-switch state so tests can force allowed, blocked, and
   // retry paths deterministically.
   constructor(
-    private readonly dailyCap = 2000, // ADR-0007 default (~2,000/day); real number set by the bake-off
+    private readonly dailyCap = 2000, // ADR-0007 default (~2,000/day); real number reconciled after measured usage/billing
     private readonly killed = false,
   ) {}
 

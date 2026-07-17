@@ -9,7 +9,7 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 // `mode` selects which. No AWS types cross this boundary; `Query` already carries filters
 // and the (MVP-unused) userId, so the signature stays narrow.
 export interface RetrievalPort {
-  // Retrieves evidence for a query in simple or agentic mode, so Router policy is independent
+  // Retrieves evidence for a query in simple or answer mode, so Router policy is independent
   // of the concrete Bedrock API shape.
   retrieve(query: Query, mode: RetrievalMode): Promise<Result<Evidence, RetrievalError>>;
 }

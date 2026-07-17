@@ -6,8 +6,9 @@
 export const MIN_AGENT_ITERATION = 2; // project lower bound; target AWS minimum remains VERIFY
 export const MAX_AGENT_ITERATION = 3; // our ceiling — the cost knob on CUSTOM (ADR-0006)
 
-// foundationModelType: MANAGED unless a slice pins a modelArn (invariant #7). The choice is
-// the bake-off's (ADR-0004/0006).
+// foundationModelType: MANAGED unless a slice pins a modelArn (invariant #7). The choice belongs
+// to ADR-0004/0006's open measured FM comparison — separate from ADR-0017's (decided)
+// retrieval-engine choice.
 export type FoundationModel =
   | { readonly type: 'MANAGED' }
   | { readonly type: 'CUSTOM'; readonly modelArn: string };

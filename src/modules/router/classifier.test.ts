@@ -25,7 +25,7 @@ describe('classifier', () => {
   it('defaults a plain multi-hop question to the agentic tier (v1 two-lane scope)', () => {
     const c = classify({ text: 'How do our services depend on each other?' });
     expect(c.tier).toBe('agentic');
-    expect(c.mode).toBe('agentic');
+    expect(c.mode).toBe('answer');
     expect(c.identifiers).toHaveLength(0);
   });
 });

@@ -1,6 +1,6 @@
 // Classifier module: maps raw Query text to the MVP routing tier without AWS dependencies.
 // It stays deliberately deterministic because docs/01 says the simple v1 router should not
-// over-build classification before the bake-off proves the final router scope.
+// over-build classification ahead of the eval-harness-gated final router scope (ADR-0002).
 import type { Identifier, Query, QueryClassification } from '../../core/entities/entities.js';
 
 // Deterministic identifier patterns (docs/01 §7 exact tier). Kept intentionally small —
@@ -26,11 +26,11 @@ export function detectIdentifiers(text: string): Identifier[] {
 }
 
 // Classifies the query into the documented v1 two-lane scope: identifiers go to exact,
-// everything else defaults to agentic until the bake-off proves a simple lane is worth it.
+// everything else defaults to agentic until the eval harness proves a simple lane is worth it (ADR-0002).
 export function classify(query: Query): QueryClassification {
   const identifiers = detectIdentifiers(query.text);
   if (identifiers.length > 0) {
     return { tier: 'exact', mode: 'simple', identifiers };
   }
-  return { tier: 'agentic', mode: 'agentic', identifiers };
+  return { tier: 'agentic', mode: 'answer', identifiers };
 }

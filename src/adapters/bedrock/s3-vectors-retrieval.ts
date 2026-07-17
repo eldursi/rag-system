@@ -4,7 +4,7 @@
 //
 // Tier semantics (docs/11 D3, Codex-corrected): mode='simple' → plain `Retrieve` (no generation —
 // the exact tier discards generated answers, so paying Haiku there is waste, and only GENERATING
-// calls go through the cost guard); mode='agentic' → `RetrieveAndGenerate` (single-pass retrieve +
+// calls go through the cost guard); mode='answer' → `RetrieveAndGenerate` (single-pass retrieve +
 // Haiku answer; the metered call the Router cost-guards). There is no multi-hop loop on this
 // engine — ADR-0017 accepted risk 3.
 //
@@ -101,7 +101,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
   ) {}
 
   async retrieve(query: Query, mode: RetrievalMode): Promise<Result<Evidence, RetrievalError>> {
-    return mode === 'agentic' ? this.retrieveAndGenerate(query) : this.retrieveSimple(query);
+    return mode === 'answer' ? this.retrieveAndGenerate(query) : this.retrieveSimple(query);
   }
 
   // Shared vector-search config: top-k plus, unless disabled, the deprecation-suppression filter

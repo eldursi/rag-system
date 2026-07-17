@@ -23,7 +23,7 @@ export type DocClient = AwsSendClient;
 export interface DynamoCostGuardConfig {
   readonly tableName: string;
   // The org-wide daily cap. Required (no silent default): a cost control must be set explicitly.
-  // The real number is the bake-off's (ADR-0007 ~2,000/day).
+  // The real number is reconciled against measured usage/billing (ADR-0007 ~2,000/day).
   readonly dailyCap: number;
   readonly partitionKeyName?: string; // default 'pk'
   readonly killSwitchKey?: string; // default 'killswitch'
