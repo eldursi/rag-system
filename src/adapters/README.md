@@ -45,7 +45,12 @@ These production adapters call real AWS or bake in pricing/API-shape assumptions
 | Adapter | Port | Ticket | API |
 |---|---|---|---|
 | `jira` | `LiveDataPort` | #13 | Jira REST |
-| `gitlab` | `IngestionSourcePort` | #11 | GitLab export → S3 (Python, in `ingestion/`) |
+
+GitLab (and Confluence/attachment) ingestion has no TS port — `IngestionSourcePort` was deleted
+2026-07-17 (owner-confirmed): it had zero production adapters and no `compose.ts` wiring. Python
+owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`,
+`ingestion/attachment_extract/`), with its own `KbSync`/`ObjectStore` seam in
+`ingestion/common/ports.py`.
 
 `RetrievalPort` has **one** production adapter (`BedrockRetrieval`), so it is **not yet a proven
 real seam** (ADR-0012 — a fake never counts, and the two *modes* live in one adapter). A second

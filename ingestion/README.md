@@ -32,17 +32,26 @@ KB's S3 connector index it. **No chunking/embedding/vector store here — that i
 
 ## Layout
 ```
+common/            # shared across gitlab_export/confluence_export/attachment_extract:
+                    #   hashing.py (content_sha), ports.py (KbSync/ObjectStore/NoopKbSync),
+                    #   metadata.py (typed_attributes + serialize_sidecar)
 gitlab_export/
+  config.py        # Config.from_env() — fail-fast RuntimeError on missing required env vars
   models.py        # frozen dataclasses (SourceDoc, ManifestEntry, SyncPlan, ...)
-  content.py       # normalize, SHA, constrained front-matter parser, S3 keys, metadata sidecar
+  content.py       # normalize, constrained front-matter parser, S3 keys — re-exports
+                    #   content_sha/serialize_sidecar from common/ for back-compat
   manifest.py      # PURE plan_sync (I1/tombstone decision) + manifest (de)serialization
-  ports.py         # injected Protocols (GitLabSource, ObjectStore, ExactIndex, KbSync)
+  ports.py         # injected Protocols (GitLabSource, ObjectStore, ExactIndex) — KbSync now
+                    #   imports the shared Protocol from common/ports.py
   sync.py          # orchestrator (depends only on ports — AWS-free)
   aws_adapters.py  # boto3 S3 / DynamoDB / Bedrock impls (imported only on live runs)
   gitlab_client.py # python-gitlab impl (imported only on live runs)
   handler.py       # Lambda entry — the ingestion composition root
 tests/             # stdlib unittest + in-memory fakes (zero AWS)
 ```
+`confluence_export/` and `attachment_extract/` mirror this same shape (`config.py`, `models.py`,
+`ports.py`, `content.py`, `sync.py`, `handler.py`) as of 2026-07-17 — see their own modules for the
+Confluence-page and attachment-extraction specifics; this README stays scoped to GitLab export.
 
 ## Front-matter contract (constrained subset, not general YAML)
 ```
