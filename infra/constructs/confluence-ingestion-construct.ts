@@ -6,22 +6,14 @@
 // under confluence-attachments/ (NOT indexed — raw multimodal evidence for the Bedrock Data
 // Automation text-extraction slice). ADR-0010: only allowlisted, employee-readable spaces sync;
 // the Lambda fails closed with zero spaces configured.
-import { Duration, Stack } from 'aws-cdk-lib';
-import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
-import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
-import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
-import { Queue } from 'aws-cdk-lib/aws-sqs';
-import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import { Duration } from 'aws-cdk-lib';
+import { Schedule } from 'aws-cdk-lib/aws-events';
+import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { opsLogGroup } from './log-retention.js';
-import { opsAlarm } from './ops-alarm.js';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
-const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
+import { addPythonExportLambda } from './python-export-lambda.js';
 
 export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -44,20 +36,16 @@ export class ConfluenceIngestionConstruct extends Construct {
 
   constructor(scope: Construct, id: string, props: ConfluenceIngestionConstructProps) {
     super(scope, id);
-    const stack = Stack.of(this);
 
-    const dlq = new Queue(this, 'ConfluenceDlq', { retentionPeriod: Duration.days(14) });
-
-    this.fn = new LambdaFunction(this, 'ExportFn', {
-      runtime: Runtime.PYTHON_3_12,
-      code: Code.fromAsset(ASSET, {
-        exclude: ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'],
-      }),
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
+    // StartIngestionJob grant) — construct IDs ('ConfluenceDlq', 'ExportFn') match this
+    // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
+    // move.
+    const { fn } = addPythonExportLambda(this, {
+      dlqId: 'ConfluenceDlq',
+      fnId: 'ExportFn',
       handler: 'confluence_export.handler.lambda_handler',
       timeout: Duration.minutes(10),
-      memorySize: 512,
-      deadLetterQueue: dlq,
-      logGroup: opsLogGroup(this, 'ExportFnLogs'), // bounded retention (design Part 3)
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -67,40 +55,23 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
       },
+      // Nightly at 03:30 UTC — offset from the GitLab export (03:00) so the two
+      // StartIngestionJob triggers don't collide on the shared data source (ConflictException is
+      // benign but noisy).
+      schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
+      scheduleEnabled: props.scheduleEnabled ?? true,
+      knowledgeBaseId: props.knowledgeBaseId,
+      opsTopic: props.opsTopic,
+      alarmDescription: 'Confluence export failed — messages in the Confluence DLQ',
     });
+    this.fn = fn;
 
-    // Least-privilege: the three prefixes this exporter owns — indexed pages, raw attachments,
-    // and its manifest. Never the whole bucket, never gitlab/.
+    // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns — indexed
+    // pages, raw attachments, and its manifest (never the whole bucket, never gitlab/) — plus its
+    // Secrets Manager read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
     props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
-    this.fn.addToRolePolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['bedrock:StartIngestionJob'],
-        resources: [
-          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
-        ],
-      }),
-    );
-
-    // Nightly at 03:30 UTC — offset from the GitLab export (03:00) so the two StartIngestionJob
-    // triggers don't collide on the shared data source (ConflictException is benign but noisy).
-    new Rule(this, 'NightlySchedule', {
-      schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
-      enabled: props.scheduleEnabled ?? true,
-      targets: [new LambdaTarget(this.fn, { deadLetterQueue: dlq })],
-    });
-
-    // A message in the DLQ = a failed Confluence export → pages/attachments stopped updating.
-    if (props.opsTopic) {
-      opsAlarm(this, 'DlqAlarm', {
-        topic: props.opsTopic,
-        metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
-        threshold: 1,
-        alarmDescription: 'Confluence export failed — messages in the Confluence DLQ',
-      });
-    }
   }
 }
