@@ -10,6 +10,7 @@ import json
 import logging
 import os
 
+from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 from gitlab_export.aws_adapters import BedrockKbSync
 
 from .aws_adapters import ConfluenceS3Store
@@ -18,13 +19,6 @@ from .sync import run_sync
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
-
-
-class _NoopKbSync:
-    """KbSync stand-in when the Step Functions sync workflow owns StartIngestionJob."""
-
-    def start_ingest(self) -> None:
-        return None
 
 
 def _credentials(secrets_client, secret_arn: str) -> tuple[str, str]:
@@ -57,7 +51,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     store = ConfluenceS3Store(session.client("s3"), bucket)
     # TRIGGER_INGESTION=false → the Step Functions sync workflow owns StartIngestionJob.
     if os.environ.get("TRIGGER_INGESTION", "true").lower() == "false":
-        kb = _NoopKbSync()
+        kb = NoopKbSync()
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), kb_id, ds_id)
 

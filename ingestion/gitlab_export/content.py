@@ -6,17 +6,17 @@ Everything here is deterministic and import-free of AWS — it is the heart of i
 """
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Optional, Tuple
 
-from common.metadata import parse_epoch, typed_attributes  # shared, source-agnostic (slice 5)
+from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
+from common.metadata import parse_epoch, serialize_sidecar, typed_attributes  # shared (slice 5 / Commit 2)
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
 
-# Re-exported so existing callers/tests using content.typed_attributes / content.parse_epoch keep
-# working; the implementations now live in the neutral common.metadata module (Codex Low).
-__all__ = ["parse_epoch", "typed_attributes"]
+# Re-exported so existing callers/tests using content.content_sha / content.typed_attributes /
+# content.parse_epoch keep working; the implementations now live in the neutral common.hashing /
+# common.metadata modules (Codex Low; consolidated further in slice-cleanup Commit 2).
+__all__ = ["content_sha", "parse_epoch", "typed_attributes"]
 
 # Object-key prefix in the S3 spine; the KB's S3 connector is scoped to this prefix.
 S3_PREFIX = "gitlab"
@@ -33,11 +33,6 @@ def normalize(text: str) -> str:
     lines = [line.rstrip() for line in unified.split("\n")]
     body = "\n".join(lines).rstrip("\n")
     return body + "\n" if body else ""
-
-
-def content_sha(text: str) -> str:
-    """sha256 hex of UTF-8 bytes. Inputs should already be normalized for stability."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _strip_bom_and_unify_eol(text: str) -> str:
@@ -169,4 +164,4 @@ def build_sidecar(doc: SourceDoc) -> str:
         "deprecated": _front_matter_deprecated(meta),
         "modified_at": _front_matter_modified_epoch(meta),
     }
-    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
+    return serialize_sidecar(attributes)

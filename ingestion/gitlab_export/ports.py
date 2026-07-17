@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from common.ports import KbSync  # shared, source-agnostic (slice-cleanup Commit 2)
+
 from .models import Identifier, SourceDoc, SourceListing
+
+__all__ = ["ExactIndex", "GitLabSource", "KbSync", "ObjectStore"]
 
 
 class GitLabSource(Protocol):
@@ -47,11 +51,4 @@ class ExactIndex(Protocol):
         ...
 
 
-class KbSync(Protocol):
-    def start_ingest(self) -> None:
-        """Trigger the managed KB's incremental sync of the S3 data source after writes/deletes.
-
-        [VERIFY] (ADR-0011) the exact operation name/shape for the *managed* KB at the gate —
-        the standard Bedrock Agent API is StartIngestionJob. The adapter, not the orchestrator,
-        owns that detail."""
-        ...
+# KbSync is imported from common.ports (shared across all three exporters) — see import above.

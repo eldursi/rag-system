@@ -10,6 +10,8 @@ import json
 import logging
 import os
 
+from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
+
 from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
 from .config import Config
 from .gitlab_client import GitLabHttpSource
@@ -17,14 +19,6 @@ from .sync import run_sync
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
-
-
-class _NoopKbSync:
-    """KbSync stand-in when the Step Functions sync workflow owns StartIngestionJob
-    (docs/11 Part 2 — exactly one sync owner); the export then only writes evidence."""
-
-    def start_ingest(self) -> None:
-        return None
 
 
 def _gitlab_token(secrets_client, secret_arn: str) -> str:
@@ -56,7 +50,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     store = S3ObjectStore(session.client("s3"), cfg.s3_bucket)
     exact = DynamoExactIndex(session.resource("dynamodb").Table(cfg.exact_table))
     if os.environ.get("TRIGGER_INGESTION", "true").lower() == "false":
-        kb = _NoopKbSync()
+        kb = NoopKbSync()
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
 

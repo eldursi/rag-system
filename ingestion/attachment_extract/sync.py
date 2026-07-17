@@ -16,13 +16,14 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from common.metadata import typed_attributes  # shared, source-agnostic typed-metadata builder (slice 5)
+from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
+from common.metadata import serialize_sidecar  # shared, source-agnostic (slice 5 / Commit 2)
+from common.ports import KbSync, ObjectStore  # shared, source-agnostic (slice-cleanup Commit 2)
 
 MANIFEST_KEY = "ingestion-state/attachment-extract-manifest.json"
 ATTACHMENT_PREFIX = "confluence-attachments/"
@@ -76,18 +77,6 @@ class TextExtractor(Protocol):
         ...
 
 
-class ObjectStore(Protocol):
-    def get(self, key: str) -> bytes | None: ...
-
-    def put(self, key: str, body: bytes) -> None: ...
-
-    def delete(self, key: str) -> None: ...
-
-
-class KbSync(Protocol):
-    def start_ingest(self) -> None: ...
-
-
 def extracted_doc_key(att: CapturedAttachment) -> str:
     # page_id is part of the identity (Codex High #1): an attachment moved between pages gets a
     # NEW doc key, so the old page's tombstone can never delete the new page's extraction.
@@ -110,11 +99,7 @@ def build_sidecar(att: CapturedAttachment) -> str:
         "title": att.filename,
         "deprecated": att.deprecated,
     }
-    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return serialize_sidecar(attributes)
 
 
 def _load_manifest(store: ObjectStore) -> dict:
@@ -195,7 +180,7 @@ def run_extract(
             if key:  # no-text entries have no extracted doc / sidecar to refresh
                 run_keys.add(key)
                 sidecar = build_sidecar(att)
-                sidecar_sha = _sha(sidecar)
+                sidecar_sha = content_sha(sidecar)
                 if entry.get("sidecar_sha") != sidecar_sha:
                     store.put(f"{key}.metadata.json", sidecar.encode("utf-8"))
                     entry["sidecar_sha"] = sidecar_sha
@@ -239,7 +224,7 @@ def run_extract(
         store.put(doc_key, body.encode("utf-8"))
         store.put(f"{doc_key}.metadata.json", sidecar.encode("utf-8"))
         # sidecar_sha lets a later run refresh metadata-only changes without re-extracting (Codex High).
-        next_manifest[ref] = {"version": att.version, "key": doc_key, "sidecar_sha": _sha(sidecar)}
+        next_manifest[ref] = {"version": att.version, "key": doc_key, "sidecar_sha": content_sha(sidecar)}
         run_keys.add(doc_key)
         result.extracted += 1
         changed = True

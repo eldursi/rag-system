@@ -5,6 +5,7 @@ gitlab_export.content, which coupled unrelated exporters (Codex Low). They live 
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from typing import Optional
 
 
@@ -47,3 +48,13 @@ def parse_epoch(raw: str) -> Optional[int]:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=_dt.timezone.utc)
     return int(parsed.timestamp())
+
+
+def serialize_sidecar(attributes: dict[str, object]) -> str:
+    """Serialize a **typed** ``metadataAttributes`` KB sidecar. Sorted keys + fixed separators so
+    identical metadata always serializes to identical bytes (I1 — the sidecar SHA must be stable).
+    Shared by the three typed sidecar builders (gitlab ``build_sidecar``, confluence
+    ``build_page_sidecar``, attachment-extract ``build_sidecar``) — NOT by
+    ``confluence_export.content.build_attachment_sidecar``, which is a raw provenance dict with no
+    ``metadataAttributes`` envelope and must not be routed through this wrapper."""
+    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))

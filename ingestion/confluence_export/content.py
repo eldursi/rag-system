@@ -8,13 +8,17 @@ content. Identical input must always produce identical output — the content SH
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from html.parser import HTMLParser
 
-from common.metadata import parse_epoch, typed_attributes  # shared, source-agnostic (slice 5)
+from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
+from common.metadata import parse_epoch, serialize_sidecar  # shared (slice 5 / Commit 2)
 
 from .models import ConfluenceAttachment, ConfluencePage
+
+# Re-exported so existing callers (confluence_export.sync, tests) using content.content_sha keep
+# working; the implementation lives in the neutral common.hashing module (slice-cleanup Commit 2).
+__all__ = ["content_sha"]
 
 # Indexed prefix: both engines' data sources crawl confluence/. Attachments live OUTSIDE it —
 # raw binaries are not indexable text; the BDA slice writes their extracted text INTO confluence/.
@@ -67,10 +71,6 @@ def page_text(page: ConfluencePage) -> str:
     return f"# {page.title}\n\n{cleaned}\n"
 
 
-def content_sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def page_key(page: ConfluencePage) -> str:
     return f"{PAGE_PREFIX}{page.space}/{page.page_id}.md"
 
@@ -100,7 +100,7 @@ def build_page_sidecar(page: ConfluencePage) -> str:
         "deprecated": page.deprecated,
         "modified_at": parse_epoch(page.updated_at) if page.updated_at else None,
     }
-    return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
+    return serialize_sidecar(attributes)
 
 
 def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str, deprecated: bool = False) -> str:
