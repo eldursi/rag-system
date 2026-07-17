@@ -13,7 +13,7 @@ types live only here** (invariant #2) — never in `core` or `modules`.
   §5b), `MANAGED`-default + optional `CUSTOM` `modelArn` so it survives either bake-off outcome
   (#7), bounded `maxAgentIteration` via `buildAgenticConfig` (#5), and tested **only with a mock
   client — zero live AWS calls** (ADR-0013). The port is mode-parametrised, so this one adapter
-  covers both API paths: `Retrieve` (mode `simple`) and `AgenticRetrieveStream` (mode `agentic`).
+  covers both API paths: `Retrieve` (mode `simple`) and `AgenticRetrieveStream` (mode `answer`).
   **Pending (console-gated):** a live integration test against a real KB.
 - `bedrock/` — `GuardrailsGrounding` (`GroundingPort`). Same gate-override + de-risking as above
   (verified `@aws-sdk/client-bedrock-runtime` 3.1073.0 `ApplyGuardrail` shapes, mock-tested, zero
@@ -52,6 +52,6 @@ owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_exp
 `ingestion/attachment_extract/`), with its own `KbSync`/`ObjectStore` seam in
 `ingestion/common/ports.py`.
 
-`RetrievalPort` has **one** production adapter (`BedrockRetrieval`), so it is **not yet a proven
-real seam** (ADR-0012 — a fake never counts, and the two *modes* live in one adapter). A second
-*managed backend* adapter would make it a real seam; until then the fitness check stays `it.todo`.
+`RetrievalPort` now has **two** production adapters — `BedrockRetrieval` (legacy Managed KB) and
+`S3VectorsRetrieval` (the target S3 Vectors engine, ADR-0017), selected by `RETRIEVAL_BACKEND` — so
+it **is a real seam** (ADR-0012/0017; a fake never counts). The fitness check enforces both.

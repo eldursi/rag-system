@@ -132,7 +132,7 @@ Implements the existing `RetrievalPort`. **Built only after the D3 tier semantic
 (codex sequencing demand).**
 
 - **`simple` mode → `Retrieve`:** plain retrieval, no generation, used by the exact tier.
-- **`agentic` mode → `RetrieveAndGenerate`:** `retrieveAndGenerateConfiguration.type:
+- **`answer` mode → `RetrieveAndGenerate`:** `retrieveAndGenerateConfiguration.type:
   "KNOWLEDGE_BASE"`; `knowledgeBaseConfiguration`: exported KB ID, `modelArn` = the `eu.`
   Haiku inference-profile ARN **proven in slice 0** (never typed from memory),
   `retrievalConfiguration.vectorSearchConfiguration.numberOfResults` = **12** default,

@@ -19,8 +19,8 @@ import type { JiraHttp } from '../../src/adapters/jira/client.js';
 // FITNESS (ADR-0012, author-owned): the SPLIT adapter rule.
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
-// Current proof has one production adapter for each deployed external boundary. RetrievalPort is
-// still not a real seam until the S3 Vectors challenger becomes a second production adapter.
+// Boundary ports keep one production adapter + one fake. RetrievalPort now has TWO production
+// adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real seam — enforced below (ADR-0017).
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.
