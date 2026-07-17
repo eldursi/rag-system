@@ -3,7 +3,7 @@
 // and routes every answer through AnswerPolicy so grounding/refusal is centralized.
 import { createHash } from 'node:crypto';
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, Citation, Evidence, ExactMatch, Identifier, Passage, Query, Tier } from '../../core/entities/entities.js';
+import type { Answer, Citation, Evidence, ExactMatch, Identifier, Passage, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
 import type { AppError, RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
@@ -97,77 +97,100 @@ export class Router {
   constructor(private readonly deps: RouterDeps) {}
 
   // Routes one query and returns both the Result and selected tier, because ADR-0009 audit
-  // logging needs the tier while normal callers only need the answer/error.
+  // logging needs the tier while normal callers only need the answer/error. Pure dispatch: classify,
+  // then hand off to the tier-specific strategy — routeExact and routeAgentic each own their full
+  // path end to end (docs §7 Tier 1/2 vs the agentic tier).
   async routeWithMetadata(query: Query, idempotencyKey: string): Promise<RouteOutcome> {
     const classification = classify(query);
-    // Captures the already-computed classification in every branch so the error and success
-    // paths cannot accidentally log different routing metadata. `degradationKind` is set only on
-    // the exact-tier fail-soft path so the degradation reaches the audit log (Findings 2 & 3).
-    const finish = (
-      result: Result<Answer, AppError>,
-      opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number; liveDegraded?: boolean } = {},
-    ): RouteOutcome => ({
-      tier: classification.tier,
+    // EXACT tier: deterministic identifier lookup, no agentic spend.
+    if (classification.tier === 'exact') {
+      return this.routeExact(query, classification);
+    }
+    // AGENTIC tier: cost-guarded retrieval + generation.
+    return this.routeAgentic(query, idempotencyKey, classification);
+  }
+
+  // Builds the RouteOutcome from a tier + Result, because ADR-0009 audit logging needs the tier on
+  // every branch and `degradationKind` is set only on the exact-tier fail-soft path so the
+  // degradation reaches the audit log (Findings 2 & 3).
+  private finish(
+    tier: Tier,
+    result: Result<Answer, AppError>,
+    opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number; liveDegraded?: boolean } = {},
+  ): RouteOutcome {
+    return {
+      tier,
       result,
       ...(opts.retrievedPassages !== undefined ? { retrievedPassages: opts.retrievedPassages } : {}),
       ...(opts.degradationKind ? { degraded: true, degradationKind: opts.degradationKind } : {}),
       ...(opts.liveDegraded ? { liveDegraded: true } : {}),
-    });
+    };
+  }
 
-    // EXACT tier: deterministic identifier lookup, no agentic spend.
-    if (classification.tier === 'exact') {
-      // Hard-fail on an ExactLookup backend failure: an identifier query must never silently
-      // fall back to semantic retrieval in a high-accuracy system (Codex review 2026-06-22).
-      const looked = await this.deps.exactLookup.lookup(classification.identifiers);
-      if (!looked.ok) return finish(looked);
-      const exactEvidence = exactMatchesToEvidence(looked.value);
-      // Live Jira overlay (ticket #13): current status for any jira-key in the query, FAIL-SOFT.
-      const live = await this.liveOverlay(classification.identifiers);
-      // Supplementary simple Retrieve enriches the exact hit (docs §7 Tier 2).
-      const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
-      if (retrieved.ok) {
-        // Lead with the LIVE status so the freshest fact (current Jira status) becomes the answer
-        // TEXT — synthesise() takes passages[0], so appending live LAST would leave it a mere
-        // citation while the stale indexed doc answered (Codex review High). Docs + supplementary
-        // retrieval follow as supporting citations. With no jira-key (or a soft-failed fetch),
-        // live.evidence is empty and the exact doc leads exactly as before.
-        const evidence = appendEvidence(live.evidence, appendEvidence(exactEvidence, retrieved.value));
-        return finish(await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence), {
-          retrievedPassages: evidence.passages.length,
-          liveDegraded: live.degraded,
-        });
-      }
-      // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
-      // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
-      // errors (invalid-query = our query shaping; permanent = IAM/wrong-KB) are SURFACED, not
-      // masked — degrading past them would hide the bug indefinitely (Codex review 2026-06-22,
-      // H2, escalating the earlier Finding 3). When we DO degrade, the kind is recorded on the
-      // RouteOutcome so it lands in the ADR-0009 audit log — fail-soft must be observable, not
-      // silent. We do NOT fabricate a TraceEvent: per the glossary TraceEvent is the managed
-      // agentic/Guardrails loop's record, not the Router's.
-      const transient =
-        retrieved.error.kind === 'retrieval/timeout' ||
-        retrieved.error.kind === 'retrieval/backend-unavailable';
-      // Fail soft ONLY when we actually have exact evidence to fall back on. With miss-as-omission
-      // in the exact-lookup adapter, a total exact miss + a failed supplementary Retrieve has
-      // NOTHING to answer from — emitting a blank/refusal would hide the retrieval failure, so
-      // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
-      if (transient && looked.value.length > 0) {
-        // Still merge the live overlay so a Jira-enriched answer survives a retrieval hiccup — and
-        // lead with it (same reason as the ok branch: synthesise() takes passages[0]).
-        const evidence = appendEvidence(live.evidence, exactEvidence);
-        return finish(
-          await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence),
-          { degradationKind: retrieved.error.kind, retrievedPassages: evidence.passages.length, liveDegraded: live.degraded },
-        );
-      }
-      // Non-transient (surfaced) supplementary error: no answer ships, but still carry liveDegraded
-      // so a concurrent Jira soft-failure remains observable in the audit record (Codex review
-      // Medium — finish(retrieved) previously dropped it).
-      return finish(retrieved, { liveDegraded: live.degraded });
+  // EXACT tier: deterministic identifier lookup, supplemented by simple Retrieve and the live Jira
+  // overlay, no agentic spend. Extracted from routeWithMetadata (pure structural split — Tier 3 #9).
+  private async routeExact(query: Query, classification: QueryClassification): Promise<RouteOutcome> {
+    const tier = classification.tier;
+    // Hard-fail on an ExactLookup backend failure: an identifier query must never silently
+    // fall back to semantic retrieval in a high-accuracy system (Codex review 2026-06-22).
+    const looked = await this.deps.exactLookup.lookup(classification.identifiers);
+    if (!looked.ok) return this.finish(tier, looked);
+    const exactEvidence = exactMatchesToEvidence(looked.value);
+    // Live Jira overlay (ticket #13): current status for any jira-key in the query, FAIL-SOFT.
+    const live = await this.liveOverlay(classification.identifiers);
+    // Supplementary simple Retrieve enriches the exact hit (docs §7 Tier 2).
+    const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
+    if (retrieved.ok) {
+      // Lead with the LIVE status so the freshest fact (current Jira status) becomes the answer
+      // TEXT — synthesise() takes passages[0], so appending live LAST would leave it a mere
+      // citation while the stale indexed doc answered (Codex review High). Docs + supplementary
+      // retrieval follow as supporting citations. With no jira-key (or a soft-failed fetch),
+      // live.evidence is empty and the exact doc leads exactly as before.
+      const evidence = appendEvidence(live.evidence, appendEvidence(exactEvidence, retrieved.value));
+      return this.finish(tier, await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence), {
+        retrievedPassages: evidence.passages.length,
+        liveDegraded: live.degraded,
+      });
     }
+    // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
+    // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
+    // errors (invalid-query = our query shaping; permanent = IAM/wrong-KB) are SURFACED, not
+    // masked — degrading past them would hide the bug indefinitely (Codex review 2026-06-22,
+    // H2, escalating the earlier Finding 3). When we DO degrade, the kind is recorded on the
+    // RouteOutcome so it lands in the ADR-0009 audit log — fail-soft must be observable, not
+    // silent. We do NOT fabricate a TraceEvent: per the glossary TraceEvent is the managed
+    // agentic/Guardrails loop's record, not the Router's.
+    const transient =
+      retrieved.error.kind === 'retrieval/timeout' ||
+      retrieved.error.kind === 'retrieval/backend-unavailable';
+    // Fail soft ONLY when we actually have exact evidence to fall back on. With miss-as-omission
+    // in the exact-lookup adapter, a total exact miss + a failed supplementary Retrieve has
+    // NOTHING to answer from — emitting a blank/refusal would hide the retrieval failure, so
+    // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
+    if (transient && looked.value.length > 0) {
+      // Still merge the live overlay so a Jira-enriched answer survives a retrieval hiccup — and
+      // lead with it (same reason as the ok branch: synthesise() takes passages[0]).
+      const evidence = appendEvidence(live.evidence, exactEvidence);
+      return this.finish(
+        tier,
+        await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence),
+        { degradationKind: retrieved.error.kind, retrievedPassages: evidence.passages.length, liveDegraded: live.degraded },
+      );
+    }
+    // Non-transient (surfaced) supplementary error: no answer ships, but still carry liveDegraded
+    // so a concurrent Jira soft-failure remains observable in the audit record (Codex review
+    // Medium — finish(retrieved) previously dropped it).
+    return this.finish(tier, retrieved, { liveDegraded: live.degraded });
+  }
 
-    // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007).
+  // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007), then retrieve + finalise.
+  // Extracted from routeWithMetadata (pure structural split — Tier 3 #9).
+  private async routeAgentic(
+    query: Query,
+    idempotencyKey: string,
+    classification: QueryClassification,
+  ): Promise<RouteOutcome> {
+    const tier = classification.tier;
     // Bind the idempotency key to the query CONTENT (Codex full-review H2): the cost-guard treats a
     // repeated idempotency key as an already-counted retry and allows it WITHOUT incrementing the
     // org-wide cap. A client reusing one key across DIFFERENT queries could then bypass the cap
@@ -175,16 +198,17 @@ export class Router {
     // dedupes; a different query under the same key gets a distinct idem item and is counted.
     const fingerprint = createHash('sha256').update(query.text).digest('hex').slice(0, 32);
     const auth = await this.deps.costGuard.authorizeAgenticCall(`${idempotencyKey}#${fingerprint}`);
-    if (!auth.ok) return finish(auth);
+    if (!auth.ok) return this.finish(tier, auth);
     if (auth.value.decision === 'blocked') {
       // Distinguish the two block causes so the audit log records the right kind (Codex L5).
       const kind = auth.value.cause === 'kill-switch' ? 'cost/kill-switch' : 'cost/over-cap';
-      return finish(err({ kind, reason: auth.value.reason }));
+      return this.finish(tier, err({ kind, reason: auth.value.reason }));
     }
 
     const retrieved = await this.deps.retrieval.retrieve(query, classification.mode);
-    if (!retrieved.ok) return finish(retrieved);
-    return finish(
+    if (!retrieved.ok) return this.finish(tier, retrieved);
+    return this.finish(
+      tier,
       await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value),
       { retrievedPassages: retrieved.value.passages.length },
     );
