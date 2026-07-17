@@ -70,7 +70,7 @@ export class QueryApiConstruct extends Construct {
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder — calibrated later with the eval harness (ADR-0002).
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
-      name: 'rag-grounding-guardrail',
+      name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
