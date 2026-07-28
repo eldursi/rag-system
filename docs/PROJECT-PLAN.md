@@ -93,14 +93,16 @@ Code: `infra/ingestion-stack.ts`, `infra/constructs/s3-vectors-kb-construct.ts`,
   `[VERIFY]`s in `s3-vectors-kb-construct.ts` (items 1/7/10). Live finding + fix: **2048-byte
   filterable-metadata cap** → mark `AMAZON_BEDROCK_TEXT`/`_METADATA` non-filterable (D-22).
 
-### 1.3 - Sidecar / freshness metadata contract · `TODO` (OPEN FINDING)
-- **Finding (2026-07-28):** ingestion reported `numberOfMetadataDocumentsScanned: 0` - the
-  `.metadata.json` sidecars (title/url/commit/modified_at/deprecated) are **not being written next
-  to corpus objects**, so freshness-priority + rich-citation (Epic H items 5/6) don't function yet.
-  Basic retrieval works on body text.
-- **Task:** make the exporter emit sidecars the KB picks up; confirm the `modified_at`/`deprecated`
-  filter shape live. Resolves `[VERIFY]` in `s3-vectors-retrieval.ts` + `compose.ts`.
-- **Acceptance:** a re-ingest reports metadata docs scanned > 0; a freshness/deprecation filter works live.
+### 1.3 - Sidecar / freshness metadata contract · `DONE` (2026-07-28)
+- **Root cause:** the dev seed (`sample-corpus/` via BucketDeployment) shipped raw `.md` with NO
+  `.metadata.json` sidecars, so `numberOfMetadataDocumentsScanned: 0`. The real GitLab exporter
+  writes sidecars; the seed didn't. **Fix:** `scripts/gen-seed-sidecars.mjs` generates faithful
+  sidecars (byte-matching `common/metadata.py`) for the sample corpus.
+- **Live-proven after re-ingest:** `metadataDocumentsScanned: 11`; vectors carry
+  `title`/`modified_at`(NUMBER)/`deprecated`(BOOLEAN)/`url` - resolves the `metadata.py:18`
+  `[VERIFY]` (S3 Vectors DOES index NUMBER/BOOLEAN). `/query` citations now carry title + modifiedAt.
+  Deprecation suppression proven: a `status: deprecated` legacy doc is filtered out of retrieval
+  (answer cites only the current doc). Resolves the `s3-vectors-retrieval.ts` + `compose.ts` `[VERIFY]`.
 
 ### 1.4 - Index the sample corpus + Retrieve · `DONE` (2026-07-28)
 - `StartIngestionJob` indexed the seed corpus **10/10, 0 failed**; live `Retrieve` for "incident

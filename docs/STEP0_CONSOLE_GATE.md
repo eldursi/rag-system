@@ -30,10 +30,11 @@ engine and it works end to end. Evidence captured live (never typed from memory)
    replacement KB **before** deleting the old, so the fixed name `rag-s3v-kb` collides
    (`409 AlreadyExists`) and rolls back. **Operational rule:** an index/KB create-once param change
    needs `cdk destroy` + fresh deploy in dev (or a temporary KB-name bump), not an in-place update. (D-22)
-3. **Sidecar metadata is NOT flowing** (`numberOfMetadataDocumentsScanned: 0`). The `.metadata.json`
-   sidecars (title/url/commit/modified_at/deprecated) aren't being written next to the corpus objects,
-   so freshness-priority + rich-citation (hardening 5/6) won't function yet. Retrieval works on body
-   text; **open follow-up** (board Epic 1.3) before those features are real.
+3. **Sidecar metadata was NOT flowing** (`numberOfMetadataDocumentsScanned: 0`) - the dev seed
+   shipped raw `.md` with no `.metadata.json` sidecars. **RESOLVED 2026-07-28:** `scripts/gen-seed-sidecars.mjs`
+   generates faithful sidecars; re-ingest → `metadataDocumentsScanned: 11`, vectors carry
+   title/modified_at(NUMBER)/deprecated(BOOLEAN)/url, `/query` citations carry title+modifiedAt, and a
+   `status: deprecated` doc is suppressed from retrieval. Resolves the `metadata.py:18` + freshness `[VERIFY]`s.
 
 **Live IDs (this deploy):** KB `OXOWVCFAYP` · gitlab DS `TTRPXPXAAJ` · corpus bucket
 `ragingestionstack-corpusbucket36de2aaa-rheno4pspvze`. (IDs change on each recreate - read live.)
