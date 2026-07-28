@@ -79,7 +79,8 @@ nav:
       - Agents Rules: 05_agents_md.md
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
-      - Deploy Runbook: DEPLOY.md
+      - Deploy Guide: DEPLOY.md
+      - Operations Runbook: RUNBOOK.md
       - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
       - Handoff: HANDOFF.md
       - Claude Critical Review Prompt: CLAUDE_CRITICAL_REVIEW_PROMPT.md

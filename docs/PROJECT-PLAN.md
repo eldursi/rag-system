@@ -135,11 +135,12 @@ Code: `infra/retrieval-stack.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts`
   v2 shape present. Audit rows written (`/rag/audit-retrieval`).
 - Fixes from this deploy: `bedrock:GetInferenceProfile` IAM (D-23); default generation prompt to
   Bedrock's own so citations populate (D-23 - custom template returned 0 `retrievedReferences` → refusal).
-- **Remaining (structural, not yet live-exercised):** 403 off-allowlist + 429 over-cap + 429
-  kill-switch are pinned by fitness tests but not driven live (single test IP / 2000-query cap
-  impractical to trigger casually); drive the kill-switch path once before calling the epic DONE.
+- **Kill-switch 429 PROVEN live (2026-07-28):** engaged the DynamoDB kill-switch item → `/query`
+  returned HTTP 429 `cost/kill-switch`; disengaged → HTTP 200 cited answer. This exercises the same
+  cost-block 429 path the daily over-cap uses. 403 off-allowlist is pinned by fitness tests
+  (single allowlisted test IP makes a live 403 awkward); over-cap needs ~2000 queries (impractical).
 
-*Epic done when:* the remaining edge checks are exercised and generation runs on the owner-approved model.
+*Epic done when:* generation runs on the owner-approved model (Haiku 4.5 access) - the only remaining item.
 
 ---
 
