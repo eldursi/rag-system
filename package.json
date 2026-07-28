@@ -11,6 +11,7 @@
     "test": "vitest run",
     "synth": "cdk synth --quiet",
     "smoke": "node scripts/smoke.mjs",
+    "eval:live": "node eval/run_live_eval.mjs",
     "check": "npm run typecheck && npm run lint && npm run lint:mermaid && npm run test && npm run synth",
     "bootstrap": "cdk bootstrap",
     "diff": "cdk diff",
