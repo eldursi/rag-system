@@ -108,11 +108,14 @@ Code: `infra/ingestion-stack.ts`, `infra/constructs/s3-vectors-kb-construct.ts`,
 - `StartIngestionJob` indexed the seed corpus **10/10, 0 failed**; live `Retrieve` for "incident
   response process" returned the correct doc top (score 0.732) with cited S3 URIs.
 
-### 1.5 - Tighten KB service-role IAM before commit · `TODO`
-- **Task:** started permissive on first deploy; tighten to the recorded least-privilege actions
-  (`ListBucket`, the KB action currently on `*`). Resolves `[VERIFY]` in `managed-kb-construct.ts`
-  + `query-api-construct.ts`.
-- **Acceptance:** deploy still green with the tightened policy; fitness tests pass.
+### 1.5 - Tighten KB service-role IAM · `DONE` (2026-07-28)
+- KB role narrowed from `s3vectors:*` to the explicit 7-action CRUD+query set (Get/Put/Delete/List/Query
+  Vectors + GetIndex + GetVectorBucket), still resource-scoped to our bucket+index. **Verified live:**
+  re-ingest COMPLETE 0-failed (Put/Get/Delete/List) + smoke OK (Query). Corpus read already scoped to
+  the indexed prefixes only.
+- **Remaining documented-as-necessary wildcards** (NOT tightenable): the query Lambda's
+  `foundation-model/*` (the `eu.` profile routes across EU regions) and the legacy managed path's
+  `AgenticRetrieveStream` on `*` (the action has no resource-level support). Left as-is with comments.
 
 *Epic done when:* dev deploy indexes the corpus into the S3 Vectors KB, console `Retrieve` returns
 cited chunks, evidence recorded, fitness tests green (region pin, two-stack ownership, prod RETAIN).

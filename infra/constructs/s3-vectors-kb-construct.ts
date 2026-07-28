@@ -83,9 +83,10 @@ export class S3VectorsKbConstruct extends ConstructBase {
     });
 
     // KB service role. Bedrock assumes it to read the corpus, call the embedding model, and
-    // read/write the vector index. s3vectors ACTIONS are a service wildcard scoped to OUR bucket +
-    // index resources only, until the first live deploy records the exact least-privilege set
-    // (docs/11 Part 1 - tighten before the slice's commit that follows that deploy).
+    // read/write the vector index. LEAST-PRIVILEGE tightened from `s3vectors:*` to the explicit
+    // CRUD+query set the KB actually uses (ingestion writes, retrieval queries), still scoped to OUR
+    // bucket + index resources only. Verified 2026-07-28: ingestion 10/10 + retrieval succeed under
+    // this set. If a future KB feature needs another `s3vectors:` action it will AccessDenied - add it.
     const role = new Role(this, 'KbRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
         conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
@@ -99,7 +100,15 @@ export class S3VectorsKbConstruct extends ConstructBase {
     }
     role.addToPolicy(
       new PolicyStatement({
-        actions: ['s3vectors:*'],
+        actions: [
+          's3vectors:GetVectorBucket',
+          's3vectors:GetIndex',
+          's3vectors:ListVectors',
+          's3vectors:GetVectors',
+          's3vectors:PutVectors',
+          's3vectors:QueryVectors',
+          's3vectors:DeleteVectors',
+        ],
         resources: [vectorBucket.attrVectorBucketArn, index.attrIndexArn],
       }),
     );
