@@ -64,6 +64,7 @@ nav:
       - Diagrams And Data Flows: 02_architecture_diagrams.md
       - Visual Architecture Review: architecture-review-2026-07-12/index.html
   - Build:
+      - Production Readiness Plan: 15_production_readiness.md
       - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
