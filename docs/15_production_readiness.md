@@ -72,8 +72,11 @@ A launch is ready when **all** of these are green:
 ### Phase 4 - Ops, security, cost ([OWNER] + me)
 10. **[OWNER]** subscribe a pager/email to `OpsAlerts`; run a prod kill-switch drill.
 11. Run `/security-review` on the branch; add a **least-privilege deploy IAM policy** (replace admin).
-12. Wire the **prod CI/CD** deploy stage (manual-approval + `cdk diff`).
-13. **First-bill reconciliation** (ADR-0006); calibrate the daily cap.
+12. **AWS SRA hardening** (`docs/16`, none require leaving S3 Vectors): enable **KB observability logs**,
+    adopt **KMS customer-managed keys** for the corpus/KB, add **VPC endpoints / PrivateLink** for
+    Bedrock + KB so service traffic leaves the public internet.
+13. Wire the **prod CI/CD** deploy stage (manual-approval + `cdk diff`).
+14. **First-bill reconciliation** (ADR-0006); calibrate the daily cap.
 
 ### Phase 5 - Cutover ([OWNER]-gated)
 14. If the shared-account legacy `RagStack` is in play: run the **~30-question spot check**, owner go/no-go,

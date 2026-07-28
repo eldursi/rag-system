@@ -62,6 +62,7 @@ nav:
   - Architecture:
       - Core Architecture: 01_architecture.md
       - Diagrams And Data Flows: 02_architecture_diagrams.md
+      - AWS Architecture Review (best practices): 16_aws_architecture_review.md
       - Visual Architecture Review: architecture-review-2026-07-12/index.html
   - Build:
       - Production Readiness Plan: 15_production_readiness.md

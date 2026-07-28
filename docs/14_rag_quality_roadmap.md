@@ -40,6 +40,9 @@ is `RetrieveAndGenerate`-only (not plain `Retrieve`).
 Raise `numberOfResults` (env-configurable already) from 12 toward **20-40** to fix recall, then, since we
 can't rerank, **place highest-scoring chunks at the top AND bottom** of the prompt context to counter
 "lost in the middle", and cap what's actually passed to the LLM. Watch input-token cost/latency (R9).
+**Also consider an application-side rerank pass** (a cheap Haiku LLM rerank of the wide-retrieve set, or
+Cohere Rerank via a cross-region call - weigh against the eu-west-1 residency invariant) as the in-store
+substitute for the missing managed reranker (`docs/16` gap #1).
 
 ## Medium effort
 
@@ -51,8 +54,11 @@ baseline (recursive/fixed often beats semantic), so this is an upgrade, not a fi
 cutover**); parent-child multiplies vectors → mind the **1 KB / 35-key** S3 Vectors metadata cap; prove it
 on the eval set first (win is corpus-dependent).
 
-### R5. RAGAS-style eval + golden set as CI gate  ·  effort M · prerequisite for calibrating R1
-Make `eval/` measure the right things, split so regressions are attributable: **retrieval** (Context
+### R5. Evaluation (Bedrock RAG Evaluation + golden set as CI gate)  ·  effort M · prerequisite for calibrating R1
+**Prefer the managed [Bedrock RAG Evaluation](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
+(GA) LLM-judge** over hand-rolling RAGAS - it's purpose-built for this KB and AWS flags "eval not wired
+in" as our clearest missing free capability (`docs/16`). Either way, make `eval/` measure the right
+things, split so regressions are attributable: **retrieval** (Context
 Precision + **Context Recall**, Recall@k/MRR/NDCG where gold chunks exist), **generation** (Faithfulness +
 Answer Relevancy, LLM-as-judge), and **abstention** (refusal precision/recall on out-of-corpus - the
 instrument for R1's thresholds and the cutover spot check). Wire the golden set as the harvested CI
