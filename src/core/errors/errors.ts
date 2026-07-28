@@ -30,6 +30,12 @@ export type GroundingError =
   // Guardrail BLOCK surfaces here so the AnswerPolicy can turn it into a graceful refusal (ADR-0008)
   | { kind: 'grounding/backend-unavailable'; message: string };
 
+// Answerability check (roadmap R1, ADR-0008 amendment): distinct from grounding. Grounding asks "is
+// the answer FAITHFUL to the evidence"; answerability asks "does the answer actually ANSWER the
+// question, or is it a grounded non-answer ('I couldn't find it')". Backend failure fails OPEN (the
+// grounding gate already ran), so this error is informational, not refusal-forcing.
+export type AnswerabilityError = { kind: 'answerability/backend-unavailable'; message: string };
+
 export type IngestionError =
   | { kind: 'ingestion/source-unavailable'; message: string }
   | { kind: 'ingestion/write-failed'; message: string };
@@ -42,6 +48,8 @@ export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string
 export const errorMessage = (e: unknown): string => (e as { message?: string } | null)?.message ?? String(e);
 
 // The application-level union the Router surfaces to the serving layer.
+// Note: AnswerabilityError is deliberately NOT in AppError. AnswerPolicy consumes it internally and
+// FAILS OPEN (ships the grounded answer on a judge outage), so it never surfaces to the serving layer.
 export type AppError =
   | RetrievalError
   | LookupError

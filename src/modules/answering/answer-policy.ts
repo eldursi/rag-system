@@ -4,6 +4,7 @@ import { ok, type Result } from '../../core/result/result.js';
 import type { Answer, Evidence, ResponseCitation } from '../../core/entities/entities.js';
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
+import type { AnswerabilityPort } from '../ports/answerability-port.js';
 
 // The single graceful-refusal message (invariant R1 / ADR-0008) - honest refusal over a
 // confident guess.
@@ -37,8 +38,13 @@ function resolveCitations(evidence: Evidence): ResponseCitation[] {
 // Routing every path through here is what stops simple/exact/live answers shipping ungrounded.
 export class AnswerPolicy {
   // Injects the grounding boundary so production can call Guardrails while tests use a fake
-  // without leaking AWS types into the application layer.
-  constructor(private readonly grounding: GroundingPort) {}
+  // without leaking AWS types into the application layer. `answerability` is OPTIONAL (roadmap R1):
+  // when wired, a grounded reply that is a NON-answer ("I couldn't find it") becomes a deterministic
+  // refusal; when absent, behaviour is unchanged.
+  constructor(
+    private readonly grounding: GroundingPort,
+    private readonly answerability?: AnswerabilityPort,
+  ) {}
 
   // Finalises an answer by checking it against the evidence and returning either a grounded
   // answer or the documented graceful refusal, preventing ungrounded text from shipping.
@@ -61,6 +67,18 @@ export class AnswerPolicy {
     if (!checked.value.grounded) {
       // Graceful refusal; carry the block trace so the serving/audit layer can log it for tuning.
       return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: checked.value.trace });
+    }
+
+    // Answerability gate (roadmap R1 / ADR-0008 amendment): grounding confirmed the answer is
+    // FAITHFUL, but a faithful "I couldn't find this in the docs" is a NON-answer that must refuse
+    // deterministically instead of shipping with a weak citation (the measured 2026-07-28 gap).
+    // Refuse ONLY on an explicit non-answer verdict; a judge backend outage FAILS OPEN (the grounding
+    // gate already ran) so a judge hiccup never refuses good answers.
+    if (this.answerability) {
+      const judged = await this.answerability.assess(query, answerText);
+      if (judged.ok && !judged.value.answerable) {
+        return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: judged.value.trace });
+      }
     }
     return ok({ text: answerText, citations, refused: false });
   }

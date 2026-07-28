@@ -33,3 +33,21 @@ the in-call guardrail only when the FM is CUSTOM. (Also confirmed live: MANAGED 
 customer model access** - AWS manages the planning LLM - and the IAM action is `bedrock:AgenticRetrieveStream`,
 which has no resource-level support so it's granted on `*`.) A live MANAGED agentic query returned a
 200 synthesized multi-hop answer.
+
+**Amendment (2026-07-28 - roadmap R1): add an answerability gate to the refusal contract.**
+Grounding checks **faithfulness** (is the answer supported by the evidence). It does NOT catch a
+*faithful non-answer*: measured live, out-of-corpus questions produced a grounded "I couldn't find
+this in the docs" that passed grounding and shipped as `refused:false` with a weak citation - so
+refusal was **non-deterministic** for near-corpus questions. A pre-generation **top-1 retrieval-score
+gate cannot fix this** on this corpus: in-corpus vs out-of-corpus top scores **overlap** (measured:
+in-corpus 0.588-0.882, out-of-corpus 0.516-0.631; "Q3 revenue" scored 0.631, above a real in-corpus
+query at 0.588), so no floor separates them without false-refusing good queries. The fix is a narrow
+**answerability judge** (`AnswerabilityPort` → `BedrockAnswerability`, a one-word ANSWERED/NO_ANSWER
+Converse classification): `AnswerPolicy`, after grounding passes, refuses **only** on an explicit
+non-answer verdict. It **fails open** (a judge outage ships the already-grounded answer - availability
+over catching soft-refusals), and defaults toward ANSWERED on ambiguity (never over-refuses).
+Env-toggle `ANSWERABILITY_CHECK=off`; uses `MODEL_ARN` (a cheaper model like Haiku is ideal once
+enabled). **Live-verified:** the revenue case now refuses deterministically (3/3), in-corpus still
+answers, and the golden-set `eval:live` is 9/9 = 100% including refusal 2/2 across repeated runs (was
+non-deterministic). The provisional grounding threshold (0.7) is still uncalibrated; calibrate it +
+the answerability judge together with the eval harness (roadmap R5, ADR-0002).

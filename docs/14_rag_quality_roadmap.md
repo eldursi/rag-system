@@ -14,19 +14,19 @@ commitment; items graduate to `docs/plans/` when picked up.
 
 ## Top 3 - small effort, fully S3-Vectors-compatible, close the known gaps
 
-### R1. Deterministic pre-generation retrieval-score gate + canonical refusal sentinel  ·  effort S
-**Directly fixes the measured non-deterministic-refusal gap** (`docs/PROJECT-PLAN.md` Epic E finding:
-out-of-corpus questions sometimes ship a grounded "I couldn't find it" as `refused:false`). Root cause:
-our only gate is a *post-generation* grounding check (0.7) - it can't catch a faithful "not found"
-sentence. Fix, three deterministic layers:
-- **(a)** Read the top-1 similarity score from `Retrieve`; below a **calibrated floor**, short-circuit
-  to the canonical refusal **before the LLM runs** (also a cost win - skips generation on out-of-corpus).
-- **(b)** Instruct generation to emit an exact **sentinel** (e.g. `NO_ANSWER`) when unsupported;
-  post-process sentinel → the one fixed refusal message. Collapses hard-refuse vs. soft-miss into one branch.
-- **(c)** Keep the 0.7 grounding check as the third layer for fabrication on answered queries.
-Calibrate all three thresholds together on the eval set (R5) - not a guessed 0.7. Touches
-`AnswerPolicy`/`Router` + the retrieval adapter; **needs an ADR-0008 amendment** (adds a pre-gen gate to
-the refusal contract). *Evidence: multi-stage retrieval-failure detection > relying on generation
+### R1. Deterministic refusal via an answerability judge  ·  effort S  ·  ✅ DONE (2026-07-28)
+**Fixed the measured non-deterministic-refusal gap.** Root cause: the only gate was a *post-generation*
+grounding check - it can't catch a *faithful* "I couldn't find it", which passed grounding and shipped
+as `refused:false`. **Calibration finding (measured live):** a **top-1 retrieval-score gate cannot fix
+this** - in/out scores overlap (in-corpus 0.588-0.882, out-of-corpus 0.516-0.631; "Q3 revenue" = 0.631,
+above a real in-corpus query at 0.588), so no floor separates them without false-refusing good queries.
+**What shipped instead:** a narrow **answerability judge** (`AnswerabilityPort` → `BedrockAnswerability`,
+a one-word ANSWERED/NO_ANSWER Converse call). `AnswerPolicy`, after grounding passes, refuses only on an
+explicit non-answer; fails open on a judge outage; defaults toward ANSWERED (never over-refuses);
+env-toggle `ANSWERABILITY_CHECK=off`. **Live-verified:** revenue refuses 3/3, in-corpus still answers,
+`eval:live` 9/9 = 100% incl. refusal 2/2 across runs (was non-deterministic). ADR-0008 amended.
+*Still open:* calibrate the grounding threshold + judge together on the real golden set (R5). *Evidence:
+multi-stage retrieval-failure detection > relying on generation
 confidence (arxiv 2509.01476).*
 
 ### R2. Turn on native query reformulation / decomposition  ·  effort S

@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
@@ -115,6 +116,37 @@ describe('AnswerPolicy', () => {
     if (res.ok) {
       expect(res.value.refused).toBe(true);
       expect(res.value.trace).toEqual(trace);
+    }
+  });
+
+  // Answerability judge (roadmap R1 / ADR-0008 amendment).
+  it('refuses when grounded but the answerability judge says it is a non-answer', async () => {
+    const trace = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, trace));
+    const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(true);
+      expect(res.value.text).toBe(REFUSAL_TEXT);
+      expect(res.value.citations).toHaveLength(0);
+      expect(res.value.trace).toEqual(trace);
+    }
+  });
+
+  it('answers when grounded AND the judge says it is answerable', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true));
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.refused).toBe(false);
+  });
+
+  it('fails OPEN: ships the grounded answer when the judge backend errors (availability > catching soft-refusals)', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(false);
+      expect(res.value.citations).toHaveLength(1);
     }
   });
 });

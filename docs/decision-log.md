@@ -131,6 +131,17 @@ bill after the first deploy. Blocked on a live deploy.
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
+<a id="d-24"></a>
+### D-24 🟢 Deterministic refusal via an answerability judge, not a retrieval-score gate *(2026-07-28, roadmap R1, ADR-0008 amendment)*
+The measured non-deterministic-refusal gap ([[d-19]] Epic E finding) is fixed. A **top-1 retrieval-score
+gate can't fix it** on this corpus - measured in/out scores overlap (in-corpus 0.588-0.882, out-of-corpus
+0.516-0.631; "Q3 revenue" 0.631 > a real in-corpus query 0.588). Instead a narrow **answerability judge**
+(`AnswerabilityPort` → `BedrockAnswerability`, one-word ANSWERED/NO_ANSWER Converse call) runs in
+`AnswerPolicy` after grounding: refuses only on an explicit non-answer, **fails open** on a judge outage,
+never over-refuses (defaults ANSWERED), env-toggle `ANSWERABILITY_CHECK=off`. **Live-verified:** revenue
+refuses 3/3, in-corpus answers, `eval:live` 9/9 (refusal deterministic across runs). **Reverses if:** a
+future eval shows the judge over/under-refuses - then calibrate with R5 (grounding threshold still uncalibrated).
+
 <a id="d-23"></a>
 ### D-23 🟢 RAG generation uses Bedrock's default prompt; a custom promptTemplate breaks citations *(live finding, 2026-07-28)*
 First `RagRetrievalStack` deploy: a **custom generation `promptTemplate`** (the slice-6

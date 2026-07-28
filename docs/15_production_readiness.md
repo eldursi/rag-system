@@ -13,7 +13,7 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 |---|---|---|
 | Core functional path (`/query` → cited answer / honest refusal) | 🟢 | Live-verified in **dev**; smoke test green |
 | Retrieval accuracy (starter golden set) | 🟢 | 7/7 retrieval categories every run |
-| **Refusal reliability** | 🔴 | Non-deterministic (measured gap) → **roadmap R1** fixes it |
+| **Refusal reliability** | 🟢 | **R1 answerability judge shipped + live-verified** (`eval:live` 9/9, refusal deterministic 2/2 across runs); grounding-threshold calibration still pending R5 |
 | Freshness + rich citations + deprecation suppression | 🟢 | Live-proven (title/`modified_at`/`deprecated`) |
 | **Multimodal / images** | 🟡 | Confluence images → text via **BDA** (built, extract-to-text); **OFF + never run live** (needs `bdaProfileArn`). Text-only retrieval under the hood - see §5 |
 | Cost controls (cap, kill-switch, breaker) | 🟢 | Kill-switch 429 proven live; Budgets → breaker wired |

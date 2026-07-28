@@ -19,6 +19,7 @@ import type { FoundationModel } from './modules/agentic/agentic-config.js';
 import { BedrockRetrieval } from './adapters/bedrock/bedrock-retrieval.js';
 import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
+import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
 import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
@@ -134,6 +135,13 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         guardrailIdentifier: guardrailId,
         guardrailVersion,
       }),
+      // Answerability judge (roadmap R1 / ADR-0008 amendment): ON for the s3-vectors engine (which
+      // has MODEL_ARN) unless ANSWERABILITY_CHECK='off'. Turns a grounded non-answer into a
+      // deterministic refusal - the fix for the measured non-deterministic-refusal gap that a top-1
+      // score gate can't catch (docs/14 R1). Fails open, so a judge outage never refuses good answers.
+      backend === 's3-vectors' && env.ANSWERABILITY_CHECK !== 'off'
+        ? new BedrockAnswerability(makeBedrockRuntimeClient(), { modelArn: required('MODEL_ARN') })
+        : undefined,
     ),
     liveData: buildLiveData(env),
   });
