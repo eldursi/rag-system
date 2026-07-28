@@ -1,0 +1,235 @@
+# Project Plan - RAG System (S3 Vectors engine, deploy → cutover → beyond)
+
+The execution board for the RAG system. This file is the **single source of truth for
+progress** - the one place to answer "where are we?" at a glance. Prose rationale lives in
+`docs/10_next_phase_vertical_slices.md` (the active plan) and the ADRs; this file tracks
+*state*. Keep it in sync with reality on every slice.
+
+**Status key:**
+- `TODO` - not started.
+- `IN PROGRESS` - being worked now.
+- `CODE-COMPLETE` - built, committed, green through `npm run check` + Python tests, but **not
+  live-verified** (rag-system's dominant state: the S3 Vectors engine is built in code and has
+  never touched a real AWS account). A `CODE-COMPLETE` task is not `DONE` - it still owes a live proof.
+- `DONE` - built **and** live-verified, with evidence recorded (in `docs/STEP0_CONSOLE_GATE.md`
+  for deploy proofs).
+- `BLOCKED` - waiting on an external input (AWS account, a real token, an owner decision).
+- `PARKED` - deliberately deferred per an ADR/owner direction; not lost, not next.
+
+> Inspired by the sibling `project-agent` board. Adapted to rag-system's discipline: **one slice
+> per session** (`CLAUDE.md` working agreement), green checkpoint = `npm run check`
+> (tsc → eslint → vitest → cdk synth) **+** `cd ingestion && python3 -m unittest discover -s tests -t .`,
+> deploy is **local → dev only** (`cdk synth` → `cdk diff --context env=dev` →
+> `cdk deploy --context env=dev`); prod is **GitLab CI only** with a manual `cdk diff` gate.
+
+---
+
+## How this plan is executed (the loop protocol)
+
+Each working session:
+1. Pick the **next `TODO` task** in order, respecting dependencies. The critical path (Epics 1→4)
+   is strictly sequential; nothing in it parallelizes because each slice's first dev deploy is
+   what unblocks the next.
+2. Mark it `IN PROGRESS` here. **Touch only what the slice owns** (working agreement).
+3. Implement (or, for the deploy epics, *deploy and observe*). Every `[VERIFY]` unknown is
+   resolved in the **real construct's first dev deploy**, not a throwaway spike (owner directive,
+   ADR-0017 / docs/10). Record each live shape in `docs/STEP0_CONSOLE_GATE.md` as it is proven.
+4. Run the green checkpoint. Never leave red. Never deploy without showing `cdk diff`.
+5. Update this file: status + a one-line dated result. Add any hard-to-reverse + surprising
+   decision to `docs/decision-log.md` (and an ADR if it clears that bar).
+
+**Sequencing rationale (ADR-0017, docs/10):** functional-first. A colleague getting a cited
+answer from a real doc beats every non-functional concern. Slices 1→4 make the system work and
+retire the legacy engine; hardening (mostly already built) and the feature backlog come after the
+cutover. Evaluation, reranking, and orchestration polish are explicitly last.
+
+**Guardrails (hard invariants, `CLAUDE.md`):** eu-west-1 only · no AWS SDK in `src/core`/`src/modules`
+· `RetrievalPort` stays a real seam (two production adapters) · `Result` unions, no cross-boundary
+throws · `maxAgentIteration` always bounded · cost control org-wide only · corpus employee-readable
+only · `*.fitness.test.ts` off-limits.
+
+---
+
+## Epic overview
+
+| Epic | Theme | Deploy? | Status |
+|---|---|---|---|
+| **1** | IngestionStack - documents become a searchable S3 Vectors index (Slice 1) | dev deploy = the gate | `TODO` (code `CODE-COMPLETE`) |
+| **2** | RetrievalStack + adapter - questions become cited answers (Slice 2) | dev deploy | `TODO` (code `CODE-COMPLETE`) |
+| **3** | Real documents, real access (Slice 3) | dev deploy | `BLOCKED` (real CIDRs/token) |
+| **4** | Cutover - one engine, reversibly (Slice 4) | flip endpoint, delete `RagStack` | `BLOCKED` (on 1–3 + owner go/no-go) |
+| **H** | Hardening + quality (docs/10 list) | with the slices | `DONE` items 1–7 · item 8 `BLOCKED` |
+| **E** | Evaluation harness + LLM judge | CI gate | `PARKED` (gates org-wide rollout only) |
+| **S** | Stretch / feature backlog (from `project-agent`) | post-cutover | `PARKED` (see `docs/plans/`) |
+
+**The one gating action:** Epic 1's first dev deploy. It resolves the code `[VERIFY]` markers and
+unblocks everything downstream. Nothing has touched a real AWS account since the legacy `RagStack`
+proof (2026-06-23).
+
+---
+
+## Epic 1 - IngestionStack: documents become a searchable index (Slice 1)
+
+**Goal:** deploy `IngestionStack` to dev, index the sample corpus into the S3 Vectors KB, and get
+a console `Retrieve` returning cited chunks. The first deploy *is* the verification.
+Code: `infra/ingestion-stack.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, the exporters.
+
+### 1.1 - Pre-deploy account readiness · `BLOCKED`
+- **Task:** dev AWS account in eu-west-1; enable **Bedrock model access** for the `eu.` Haiku
+  inference profile + Titan V2 embeddings; confirm S3 Vectors is enabled in the account.
+- **Acceptance:** `aws sts get-caller-identity` in the right account; model access granted.
+
+### 1.2 - Deploy IngestionStack to dev + record live shapes · `TODO`
+- **Task:** `cdk diff --context env=dev` → `cdk deploy IngestionStack --context env=dev`. Prove the
+  **S3 Vectors KB lifecycle** (create/update/delete), the index params (`float32`, 1024 dims,
+  cosine), the **chunking option set** (fixed 512 / 20% overlap - confirm in console *before*
+  creation; it cannot change after), and the **empty-first ingestion step**.
+- **Acceptance:** KB reaches ACTIVE; each shape recorded in `docs/STEP0_CONSOLE_GATE.md`. Resolves
+  `[VERIFY]` in `s3-vectors-kb-construct.ts` (items 1/7/10).
+
+### 1.3 - Metadata cap contract · `TODO`
+- **Task:** confirm the sidecar contract fits the **1 KB / 35 filterable-key** cap (long URL/title
+  fields non-filterable, max 10). Confirm the `modified_at` / `deprecated` **filter shape** the
+  freshness feature depends on.
+- **Acceptance:** sidecar writes accepted by the live KB; filter shape confirmed or the env toggle
+  flipped off. Resolves `[VERIFY]` in `s3-vectors-retrieval.ts` + `compose.ts`.
+
+### 1.4 - Index the sample corpus + console Retrieve · `TODO`
+- **Task:** the export Lambda writes the corpus; `StartIngestionJob` indexes it; run a console
+  `Retrieve`.
+- **Acceptance:** sample corpus indexed; `Retrieve` returns cited chunks.
+
+### 1.5 - Tighten KB service-role IAM before commit · `TODO`
+- **Task:** started permissive on first deploy; tighten to the recorded least-privilege actions
+  (`ListBucket`, the KB action currently on `*`). Resolves `[VERIFY]` in `managed-kb-construct.ts`
+  + `query-api-construct.ts`.
+- **Acceptance:** deploy still green with the tightened policy; fitness tests pass.
+
+*Epic done when:* dev deploy indexes the corpus into the S3 Vectors KB, console `Retrieve` returns
+cited chunks, evidence recorded, fitness tests green (region pin, two-stack ownership, prod RETAIN).
+
+---
+
+## Epic 2 - RetrievalStack + adapter: questions become cited answers (Slice 2)
+
+**Goal:** deploy `RetrievalStack`, prove the six live checks. Imports IngestionStack exports only.
+Code: `infra/retrieval-stack.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts`.
+
+### 2.1 - Read the exact `eu.` Haiku inference-profile ARN live · `TODO`
+- **Task:** read the exact profile ID from the console/API during this slice - **never typed from
+  memory**. Set `MODEL_ARN`.
+- **Acceptance:** the exact ARN recorded in `docs/STEP0_CONSOLE_GATE.md`; adapter uses it.
+
+### 2.2 - Deploy RetrievalStack + six live checks · `TODO`
+- **Task:** `cdk deploy RetrievalStack --context env=dev`. Verify: grounded **cited answer**;
+  **honest refusal** (`refused:true`); **403** off-allowlist; **429** over cost-cap; **429**
+  kill-switch; **audit rows** written. Confirm the multi-event `resultIndex` base against the live
+  stream (`bedrock-retrieval.ts` `[VERIFY]`).
+- **Acceptance:** all six pass in dev; response v2 shape (`lane`/`latencyMs`/`traceId`,
+  `degraded`/`contextUsagePercent`) present.
+
+*Epic done when:* the six live checks pass in dev.
+
+---
+
+## Epic 3 - Real documents, real access (Slice 3)
+
+**Goal:** first real sync into both engines from a normal office machine.
+
+### 3.1 - Real CIDRs + real GitLab source · `BLOCKED`
+- **Task:** real office/VPN CIDRs (`allowedCidrs`); 1–2 employee-readable GitLab repos with the
+  source owner's OK (ADR-0010) via `gitlabProjects` (`.md`-only, owner constraint); real PAT into
+  the secret. Resolves `[VERIFY]` placeholders in `app.ts` + `query-api-construct.ts`.
+- **Acceptance:** first real sync indexes real docs into **both** engines.
+
+### 3.2 - Spot-check real answers · `TODO`
+- **Task:** ask a real question about a real internal doc from an office machine, on both engines.
+- **Acceptance:** a working cited answer returns.
+
+*Epic done when:* a real question about a real doc returns a working cited answer from a normal
+office machine.
+
+---
+
+## Epic 4 - Cutover: one engine, reversibly (Slice 4)
+
+**Goal:** retire the legacy Managed KB engine (ADR-0017).
+
+### 4.1 - Freeze corpus + snapshot manifest · `TODO`
+- **Task:** record object SHAs, commit IDs, ingestion-job IDs - prove both engines indexed
+  identical content.
+- **Acceptance:** snapshot manifest recorded.
+
+### 4.2 - ~30-question cutover spot check · `BLOCKED`
+- **Task:** run ~30 real questions through **both** `/query`s (legacy Managed KB vs S3 Vectors);
+  owner judges answers/citations/refusals; **written go/no-go**.
+- **Acceptance:** owner decision recorded. (No-go likely reopens ADR-0017 risk 3, multi-hop.)
+
+### 4.3 - Flip + soak + delete · `TODO`
+- **Task:** on go, flip the client endpoint (one-step reversible - rollback = flip back); `RagStack`
+  runs dark ~2 weeks; then deletion dry-run on dev copies, then destroy `RagStack` + delete
+  `ManagedKbConstruct`, the custom-resource Lambda, the old adapter paths; update ADR-0017 + docs.
+- **Acceptance:** users on the S3 Vectors engine; the old engine is gone.
+
+*Epic done when:* users are on the S3 Vectors engine and the old engine is gone.
+**The system is functionally complete here.**
+
+---
+
+## Epic H - Hardening + quality (docs/10 list)
+
+Built and committed on `feat/pre-gate-implementation`, each Codex-reviewed, each green in code.
+`CODE-COMPLETE` until the slice-1 deploy exercises them end to end.
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Standard Step Functions sync workflow (`aa13a32`) | `CODE-COMPLETE` |
+| 2 | Ops alarms + explicit log retention (`ca40b1c`) | `CODE-COMPLETE` |
+| 3 | Response v2 (`lane`/`latencyMs`/`traceId`, `degraded`/`contextUsagePercent`) (`02132df`) | `CODE-COMPLETE` |
+| 4 | Query console UI - framework-free static (`02132df`); shadcn/React deferred → Epic S | `CODE-COMPLETE` |
+| 5 | Freshness (`modified_at` + `deprecated` suppression) (`881fb7a`) | `CODE-COMPLETE` |
+| 6 | Chunk metadata in the model's context (`8d8fc48`) | `CODE-COMPLETE` |
+| 7 | Jira live tier wiring - fail-soft, `liveDegraded` audited (`bad865f`) | `CODE-COMPLETE` (OFF until Jira env set) |
+| 8 | First-bill cost reconciliation (ADR-0006) | `BLOCKED` (needs a real deploy + bill) |
+
+---
+
+## Epic E - Evaluation harness + LLM judge  ·  `PARKED`
+
+Scaffold + live runner exist (`eval/`). Un-parks to gate **org-wide** rollout (not the pilot/cutover),
+per ADR-0002.
+
+- **E1** - owner-curated golden set. `TODO`
+- **E2** - calibrated numeric per-category bars. `TODO`
+- **E3** - LLM-judge answer-quality layer. `TODO`
+- **E4** - wire as the launch-gate CI check (harvested regression gate). `TODO`
+
+---
+
+## Epic S - Stretch / feature backlog (inspired by `project-agent`)  ·  `PARKED`
+
+Capabilities the sibling `project-agent` has that rag-system lacks. **Not next** - the cutover
+comes first (ADR-0017). Each item that gets picked up gets a `docs/plans/<name>-plan.md`
+("proposal, not yet built") and, if it crosses an invariant, a new ADR **before** any code.
+
+| ID | Capability | Notes / blocker | Plan doc |
+|---|---|---|---|
+| **S1** | Multi-turn conversational follow-ups | Biggest UX gap; needs a conversation store + turn routing. `RETRIEVAL_BACKEND` seam already isolates retrieval. | `docs/plans/multi-turn-chat-plan.md` |
+| **S2** | SSO / per-user auth + per-project authorization | ADR-0009 currently says IP-allowlist only for MVP - **needs a new ADR to change**. project-agent uses Cognito + WAF. | *(stub TBD)* |
+| **S3** | React/shadcn web UI (replaces the static console) | Needs a bundler + CloudFront serving decision (deferred in hardening item 4). | *(stub TBD)* |
+| **S4** | More connectors (SharePoint, Lucid, …) | Each is a `SourceConnector`-shaped ingestion adapter; ADR-0010 employee-readable gate applies. | *(stub TBD)* |
+| **S5** | Image/diagram OCR inside Jira/Confluence content | Confluence BDA extraction already built (slice 2c); extend the pattern to Jira live content. | *(stub TBD)* |
+| **S6** | Delivery-grade Jira answers (epic rollups, landing-zone forecast) | Live tier already fetches Jira status; this computes rollups over epics. | *(stub TBD)* |
+| **S7** | Reranking | No reranker in eu-west-1 (ADR-0017 risk 2) - larger top-k + prompt ordering first. | — |
+| **S8** | Multi-hop replacement (Strands loop or managed agentic lane) | Only if the cutover check shows hard questions degrading; **needs a new ADR**. | — |
+
+---
+
+## Decisions this board enacts
+
+- **No monorepo migration.** project-agent is a pnpm workspace (`packages/*`); rag-system stays a
+  single-package repo. Splitting buys nothing pre-deploy and violates "one slice, don't churn."
+  Recorded as a decision in `docs/decision-log.md`.
+- **Board + decision-log adopted; ADRs unchanged.** The 17 ADRs remain authoritative for
+  hard-to-reverse choices; `docs/decision-log.md` is the lightweight numbered log for sub-ADR
+  decisions and the CLAUDE.md amendments.

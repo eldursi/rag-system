@@ -1,0 +1,161 @@
+# Decision log - RAG System
+
+The lightweight, numbered running log of settled choices - a fast-to-skim companion to the formal
+ADRs in `docs/adr/`. **The ADRs remain authoritative** for the hard-to-reverse decisions; this log
+(a) indexes them as one-liners so you can find the right ADR fast, and (b) is the home for the
+**sub-ADR decisions and amendments** that don't merit their own ADR but currently hide in `CLAUDE.md`
+prose. If you are about to re-argue something, check here first.
+
+**Status key:** 🟢 settled · 🟡 settled but conditional · 🔴 open
+**Convention:** `D-#` = a decision; each links its governing ADR where one exists. Cross-links use
+`[[D-#]]`.
+
+> Adopted this session, inspired by the sibling `project-agent`'s `decision-log.md`. Back-filled from
+> the existing ADRs + the `CLAUDE.md` decision ledger; keep it current as decisions land.
+
+---
+
+## Architecture (the hinge)
+
+<a id="d-01"></a>
+### D-01 🟢 S3 Vectors path is the production target (ADR-0017)
+Classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Haiku, built as the
+two-stack split. Supersedes the ADR-0015 bake-off *gate* (keeps its technical arm shape). The live
+Managed KB keeps serving until a ~30-question cutover spot check passes, then its constructs are deleted.
+**Reverses if:** the cutover check shows hard questions degrading (reopens multi-hop, [[D-16]]).
+
+<a id="d-02"></a>
+### D-02 🟢 Two-stack split: IngestionStack + RetrievalStack (ADR-0016)
+One-way dependency via exported IDs. Built in code 2026-07-16 (synth-clean, not yet deployed).
+Legacy `RagStack` synthesizes alongside for the side-by-side cutover.
+
+<a id="d-03"></a>
+### D-03 🟡 Decided by owner choice, not a measured bake-off (ADR-0017 amends ADR-0015)
+A ~30-question side-by-side cutover spot check decides cutover - **not** an accuracy/cost bake-off.
+**Conditional on:** the spot check passing; the parked eval harness ([[D-19]]) still gates org-wide rollout.
+
+<a id="d-04"></a>
+### D-04 🟢 RetrievalPort is a real seam - two production adapters (ADR-0012)
+`BedrockRetrieval` (legacy Managed KB) + `S3VectorsRetrieval` (target), selected by
+`RETRIEVAL_BACKEND`. `GenerationPort` was deleted (a fake never proves substitutability).
+
+<a id="d-05"></a>
+### D-05 🟢 No monorepo migration *(new, 2026-07-28)*
+project-agent is a pnpm workspace (`packages/*`); rag-system stays a **single-package repo**. A
+package split buys nothing pre-deploy and violates the "one slice, don't churn" working agreement.
+**Reverses if:** independent deploy/versioning of sub-packages becomes a real need post-launch.
+
+---
+
+## Retrieval & generation constraints
+
+<a id="d-06"></a>
+### D-06 🟢 Provision the managed KB only via `ManagedKbConstruct` (ADR-0011, invariant 9)
+Lambda-backed custom resource (KB + its S3 data source), live-proven shapes. Never inline ad-hoc.
+Sync op is `StartIngestionJob`.
+
+<a id="d-07"></a>
+### D-07 🟢 `maxAgentIteration` always bounded, min 2, use 2–3 (invariant 5)
+The agentic runtime call is never unbounded.
+
+<a id="d-08"></a>
+### D-08 🟢 Grounding is graceful refusal via `AnswerPolicy` (ADR-0008)
+Contextual grounding is block/allow with a moderate-high threshold (0.7, uncalibrated 🟡).
+**Live-corrected:** the in-call agentic guardrail works **only on `CUSTOM`** (rejected on `MANAGED`);
+on `MANAGED`, grounding runs post-retrieval. Contextual grounding needs all three inputs
+(`grounding_source` + `query` + `guard_content`). `AnswerPolicy` is the real cross-path gate.
+
+<a id="d-09"></a>
+### D-09 🟢 No reranker in eu-west-1 - accepted handicap (ADR-0015 amendment)
+Not a to-do. If quality demands it: larger top-k + prompt-side ordering first ([[D-01]] risk 2).
+
+<a id="d-10"></a>
+### D-10 🟡 `eu.` Haiku profile routes EU-wide (ADR-0015 fact-check)
+Residency decision is a Phase 0 item. The exact profile ARN is read **live at first deploy**, never
+typed from memory.
+
+---
+
+## Ingestion
+
+<a id="d-11"></a>
+### D-11 🟢 GitLab ingestion consumes only `.md` file changes *(owner, 2026-07-16)*
+Do not broaden the GitLab source beyond Markdown. SHA-gated idempotent S3 writes; tombstone
+removed/changed docs; never cite a tombstoned doc (invariant 10, ADR-0010 corpus rule).
+
+<a id="d-12"></a>
+### D-12 🟢 Confluence multimodal + BDA extraction built, wired into both engines
+Custom Confluence-to-S3 exporter + standalone Bedrock Data Automation attachment extraction. BDA is
+**OFF** until a real `bdaProfileArn` is supplied (never invented). The classic Confluence connector
+skips multimodal; verify the Managed KB's native connector before relying on it. 🟡
+
+<a id="d-13"></a>
+### D-13 🟢 Sync state machine is **Standard** Step Functions (ADR-0016 amendment)
+Express's 5-minute cap cannot cover ingestion-job polling.
+
+---
+
+## Cost, access, corpus
+
+<a id="d-14"></a>
+### D-14 🟢 Cost control is org-wide query-count cap only (ADR-0005/0007)
+~2,000/day + kill-switch + Budgets alarm. **Never** reintroduce per-team logic (invariant 8).
+Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([[D-18]]).
+
+<a id="d-15"></a>
+### D-15 🟢 `/query` access = REST API + resource-policy IP allowlist (ADR-0009)
+No SSO/per-user auth for MVP. Do not use HTTP API + WAF for the IP gate. Real office/VPN CIDRs
+required before launch. **Reverses if:** [[S2]] (SSO/authz) is picked up - needs a new ADR.
+
+<a id="d-16"></a>
+### D-16 🟢 Corpus is employee-readable only (ADR-0010)
+Source-owner approval required before enabling any source org-wide. No document-level ACL in MVP.
+
+---
+
+## Process & tooling
+
+<a id="d-17"></a>
+### D-17 🟢 Library strategy: hand-roll only the tiny `Result` core (ADR-0014)
+Use a library when it removes more code than it adds. No `langchain`/`langgraph`. *(Amended
+2026-07-12: Strands Agents pre-sanctioned if a future slice needs a real multi-tool loop; serving
+path stays framework-free until then - see [[S8]].)*
+
+<a id="d-18"></a>
+### D-18 🔴 First-bill cost reconciliation (ADR-0006) - open
+Reconcile `MANAGED` flat pricing + S3 Vectors storage/query + `eu.` Haiku generation against a real
+bill after the first deploy. Blocked on a live deploy.
+
+<a id="d-19"></a>
+### D-19 🔴 Eval harness gates org-wide rollout, not the pilot (ADR-0002)
+Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
+as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
+
+<a id="d-20"></a>
+### D-20 🟢 Adopt a PROJECT-PLAN board + this decision log *(new, 2026-07-28)*
+`docs/PROJECT-PLAN.md` is the single source of truth for *progress*; this log is the single source of
+truth for *settled choices below the ADR bar*. Per-feature proposals live in `docs/plans/` as
+"proposal, not yet built" docs before any code (see the convention there). Inspired by `project-agent`.
+
+---
+
+## ADR index (authoritative - `docs/adr/`)
+
+| ADR | Title | Log |
+|---|---|---|
+| 0001 | Early eval is the risk control, not a self-managed fallback | [[D-19]] |
+| 0002 | Defer eval harness; keep week-one smoke test | [[D-19]] |
+| 0004 | FM chosen by measured accuracy/cost comparison | [[D-03]] |
+| 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
+| 0006 | Pricing: MANAGED flat / CUSTOM token-metered | [[D-14]] [[D-18]] |
+| 0007 | Cost control = query-count cap | [[D-14]] |
+| 0008 | Grounding: graceful refusal, provisional threshold | [[D-08]] |
+| 0009 | No SSO; IP allowlist for `/query` | [[D-15]] |
+| 0010 | Index only employee-readable corpus | [[D-16]] |
+| 0011 | AWS claims require implementation verification | [[D-06]] |
+| 0012 | Split adapter rule: boundary vs real seam | [[D-04]] |
+| 0013 | Allow AWS-free skeleton before bake-off gate | — |
+| 0014 | Library strategy: hand-roll only the `Result` core | [[D-17]] |
+| 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
+| 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |
+| 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |

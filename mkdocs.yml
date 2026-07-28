@@ -64,6 +64,10 @@ nav:
       - Diagrams And Data Flows: 02_architecture_diagrams.md
       - Visual Architecture Review: architecture-review-2026-07-12/index.html
   - Build:
+      - Project Plan (progress board): PROJECT-PLAN.md
+      - Decision Log: decision-log.md
+      - Feature Plans: plans/README.md
+      - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
       - Build Plan: 03_build_plan.md
       - Implementation Tickets: 08_tickets.md
       - Implementation Action Plan: 09_implementation_action_plan.md
