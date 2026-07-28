@@ -61,10 +61,11 @@ nav:
   - Documentation Index: 00_README.md
   - Architecture:
       - Core Architecture: 01_architecture.md
+      - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
       - AWS Architecture Review (best practices): 16_aws_architecture_review.md
       - Visual Architecture Review: architecture-review-2026-07-12/index.html
-  - Build:
+  - Planning & Status:
       - Production Readiness Plan: 15_production_readiness.md
       - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md
@@ -72,6 +73,7 @@ nav:
       - Feature Plans: plans/README.md
       - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
       - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
+  - Design & Build:
       - Build Plan: 03_build_plan.md
       - Implementation Tickets: 08_tickets.md
       - Implementation Action Plan: 09_implementation_action_plan.md

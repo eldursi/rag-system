@@ -66,15 +66,25 @@ The short version: the two-stack **S3 Vectors engine** is now live in dev and fu
 10. **`09_implementation_action_plan.md`** - later-implementation action plan for the proposed `IngestionStack` + `RetrievalStack` architecture.
 11. **`10_next_phase_vertical_slices.md`** - the active build plan (2026-07-14, ADR-0017): the S3 Vectors engine as production target, built as `IngestionStack` + `RetrievalStack`, with slice-0 live proofs first and a side-by-side cutover check before the Managed KB path is deleted.
 12. **`11_s3_vectors_build_design.md`** - the detailed per-part engineering design for that build (stacks, sync state machine, adapter contract, cutover procedure, cost estimate, `[VERIFY]` register).
+13. **`12_production_deployment.md`** - deploy the S3 Vectors engine to a **separate production account** (bootstrap, model access, `env=prod` RETAIN + termination protection, secrets, prod safeguards).
+14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token/webhook), **Confluence** (spaces/creds/multimodal), and the **Jira** live tier.
+15. **`14_rag_quality_roadmap.md`** - prioritized retrieval/answer-quality improvements (R1–R9) for the managed KB; R1 (deterministic refusal) is DONE.
+16. **`15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **Start here for "what's left to launch."**
+17. **`16_aws_architecture_review.md`** - scorecard vs AWS's canonical RAG best practices (Well-Architected GenAI Lens, Bedrock KB, SRA); where we're on-pattern vs the two real gaps.
 
-Other useful files:
+**Planning & status** (kept current as work lands):
+- `PROJECT-PLAN.md`: the execution board (Epics 1–4 deploy path, H hardening, E eval, S backlog) - single source of truth for *progress*.
+- `decision-log.md`: lightweight numbered log (D-01…) for sub-ADR decisions + live findings.
+- `plans/`: per-feature "proposal, not yet built" docs (e.g. shadcn query console, multi-turn chat).
+- `HANDOFF.md`: implementation snapshot.
 
-- `../DEPLOY.md`: deploy runbook.
-- `STEP0_CONSOLE_GATE.md`: AWS evidence checklist.
-- `HANDOFF.md`: current implementation snapshot.
-- `CLAUDE_CRITICAL_REVIEW_PROMPT.md`: prompt for the architecture review.
-- `../CONTEXT.md`: domain glossary.
-- `../CLAUDE.md`: Claude Code front door and decision ledger.
+**Operations & deployment:**
+- `../DEPLOY.md`: day-to-day / dev deploy reference. `RUNBOOK.md`: ops (kill-switch, alarms, re-ingest, rollback).
+- `STEP0_CONSOLE_GATE.md`: live AWS deploy evidence.
+
+**Reference:**
+- `../CONTEXT.md`: domain glossary. `../CLAUDE.md`: Claude Code front door + decision ledger.
+- `CLAUDE_CRITICAL_REVIEW_PROMPT.md`: architecture-review prompt.
 - `adr/`: architecture decision records. ADRs are authoritative when they conflict with prose.
 
 ## 2026-07-12 Rethink
