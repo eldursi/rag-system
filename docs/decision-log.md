@@ -131,6 +131,18 @@ bill after the first deploy. Blocked on a live deploy.
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
+<a id="d-22"></a>
+### D-22 🟢 S3 Vectors index: KB-native text/metadata keys MUST be non-filterable; create-once params need destroy+recreate *(live finding, 2026-07-28)*
+First dev deploy of `RagIngestionStack` surfaced two live facts (evidence in `STEP0_CONSOLE_GATE.md`):
+(a) S3 Vectors caps **filterable metadata at 2048 bytes/vector**, and the Bedrock KB writes
+`AMAZON_BEDROCK_TEXT` (chunk body) + `AMAZON_BEDROCK_METADATA` into every vector - they must be
+declared `nonFilterableMetadataKeys` or big chunks fail to index (8/10 seed docs failed until fixed).
+(b) The index's non-filterable set is **immutable**; changing it replaces the index → forces KB
+replacement → collides on the fixed KB name `rag-s3v-kb` (409). **So create-once param changes need
+`cdk destroy` + fresh deploy in dev, not an in-place update.** KB lifecycle, teardown (vector bucket
+deletes only when its index is empty), ingestion 10/10, and cited retrieval are now all live-proven.
+**Reverses if:** AWS raises the filterable cap or makes the index metadata config mutable.
+
 <a id="d-21"></a>
 ### D-21 🟢 rag-system stacks are `Rag*`-namespaced; shares one AWS account with project-agent *(new, 2026-07-28)*
 rag-system and project-agent are **independent projects that share AWS account 284455008985 (eu-west-1)**.

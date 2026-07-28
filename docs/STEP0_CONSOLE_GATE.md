@@ -1,5 +1,45 @@
 # Step 0 - Console Gate Checklist (Ticket #1)
 
+## ✅ S3 Vectors engine - FIRST DEV DEPLOY LIVE-VERIFIED (2026-07-28, eu-west-1, acct 284455008985)
+
+The ADR-0017 gate is **passed for slice 1**. `cdk deploy RagIngestionStack` stood up the S3 Vectors
+engine and it works end to end. Evidence captured live (never typed from memory):
+
+- **Stack namespacing (D-21):** deployed as `RagIngestionStack` (not `IngestionStack`) to coexist
+  with project-agent's live stacks in the shared account. 50/50 resources `CREATE_COMPLETE`.
+- **S3 Vectors KB lifecycle PROVEN:** `AWS::S3Vectors::VectorBucket` + `::Index` +
+  `AWS::Bedrock::KnowledgeBase` (`storage=S3_VECTORS`, `status=ACTIVE`) + 2× `::DataSource`
+  (gitlab/confluence, `AVAILABLE`) all create natively - **no custom-resource Lambda** (unlike the
+  legacy MANAGED KB). Titan V2 model access was already enabled (KB create would 400 otherwise).
+- **Clean teardown PROVEN:** `cdk destroy` deleted all 50 incl. the vector bucket - which only
+  deletes once its index is EMPTY (resolves the empty-first `[VERIFY]`, docs/11 register 1/10).
+- **Ingestion PROVEN:** `StartIngestionJob` on the gitlab data source indexed the seed corpus
+  **10/10, 0 failed** (after the metadata fix below).
+- **Retrieval PROVEN:** `bedrock-agent-runtime retrieve` for "incident response process" returned
+  the correct doc top (`runbooks/incident-response.md`, score 0.732) with cited S3 URIs.
+
+### Live findings that required code fixes (the whole point of deploying)
+
+1. **Filterable-metadata cap is 2048 bytes/vector (not "1 KB / 35 keys" as docs assumed).** The KB
+   writes `AMAZON_BEDROCK_TEXT` (chunk body, ~1.3-3 KB) + `AMAZON_BEDROCK_METADATA` (~0.5 KB) into
+   each vector's metadata. Left filterable, big chunks are rejected ("Filterable metadata must have
+   at most 2048 bytes") - **8/10 seed docs failed** on the first ingestion. **Fix:** declare both
+   KB-native keys `nonFilterableMetadataKeys` on the index (`s3-vectors-kb-construct.ts`). Re-index → 10/10.
+2. **KB replacement fails on the fixed KB name.** Changing the index's non-filterable keys is
+   immutable → replaces the index → new IndexArn → forces KB replacement; CloudFormation creates the
+   replacement KB **before** deleting the old, so the fixed name `rag-s3v-kb` collides
+   (`409 AlreadyExists`) and rolls back. **Operational rule:** an index/KB create-once param change
+   needs `cdk destroy` + fresh deploy in dev (or a temporary KB-name bump), not an in-place update. (D-22)
+3. **Sidecar metadata is NOT flowing** (`numberOfMetadataDocumentsScanned: 0`). The `.metadata.json`
+   sidecars (title/url/commit/modified_at/deprecated) aren't being written next to the corpus objects,
+   so freshness-priority + rich-citation (hardening 5/6) won't function yet. Retrieval works on body
+   text; **open follow-up** (board Epic 1.3) before those features are real.
+
+**Live IDs (this deploy):** KB `OXOWVCFAYP` · gitlab DS `TTRPXPXAAJ` · corpus bucket
+`ragingestionstack-corpusbucket36de2aaa-rheno4pspvze`. (IDs change on each recreate - read live.)
+
+---
+
 > **✅ EFFECTIVELY PASSED via a live `cdk deploy` (2026-06-23, eu-west-1, acct <aws-account-id>).**
 > The create/runtime evidence this gate demanded was captured by actually deploying: Managed KB
 > created with a managed vector store (ACTIVE), S3 data source AVAILABLE, `Retrieve` +

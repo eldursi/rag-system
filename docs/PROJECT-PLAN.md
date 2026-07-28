@@ -54,7 +54,7 @@ only · `*.fitness.test.ts` off-limits.
 
 | Epic | Theme | Deploy? | Status |
 |---|---|---|---|
-| **1** | IngestionStack - documents become a searchable S3 Vectors index (Slice 1) | dev deploy = the gate | `TODO` (code `CODE-COMPLETE`) |
+| **1** | IngestionStack - documents become a searchable S3 Vectors index (Slice 1) | ✅ deployed dev 2026-07-28 | `IN PROGRESS` (KB+ingest+retrieve LIVE; 1.3 sidecar + 1.5 IAM open) |
 | **2** | RetrievalStack + adapter - questions become cited answers (Slice 2) | dev deploy | `TODO` (code `CODE-COMPLETE`) |
 | **3** | Real documents, real access (Slice 3) | dev deploy | `BLOCKED` (real CIDRs/token) |
 | **4** | Cutover - one engine, reversibly (Slice 4) | flip endpoint, delete `RagStack` | `BLOCKED` (on 1–3 + owner go/no-go) |
@@ -86,25 +86,25 @@ Code: `infra/ingestion-stack.ts`, `infra/constructs/s3-vectors-kb-construct.ts`,
   generation) - Console → Bedrock → Model access, eu-west-1. Confirm S3 Vectors is enabled.
 - **Acceptance:** model access granted (without Titan V2, `RagIngestionStack` KB creation fails).
 
-### 1.2 - Deploy IngestionStack to dev + record live shapes · `TODO`
-- **Task:** `cdk diff --context env=dev` → `cdk deploy IngestionStack --context env=dev`. Prove the
-  **S3 Vectors KB lifecycle** (create/update/delete), the index params (`float32`, 1024 dims,
-  cosine), the **chunking option set** (fixed 512 / 20% overlap - confirm in console *before*
-  creation; it cannot change after), and the **empty-first ingestion step**.
-- **Acceptance:** KB reaches ACTIVE; each shape recorded in `docs/STEP0_CONSOLE_GATE.md`. Resolves
-  `[VERIFY]` in `s3-vectors-kb-construct.ts` (items 1/7/10).
+### 1.2 - Deploy RagIngestionStack to dev + record live shapes · `DONE` (2026-07-28)
+- Deployed to acct 284455008985. **S3 Vectors KB lifecycle live-proven** (VectorBucket + Index + KB
+  ACTIVE + 2 data sources AVAILABLE, native - no custom-resource Lambda). Clean `cdk destroy` proven
+  (vector bucket deletes only when index empty). Evidence in `STEP0_CONSOLE_GATE.md`. Resolves the
+  `[VERIFY]`s in `s3-vectors-kb-construct.ts` (items 1/7/10). Live finding + fix: **2048-byte
+  filterable-metadata cap** → mark `AMAZON_BEDROCK_TEXT`/`_METADATA` non-filterable (D-22).
 
-### 1.3 - Metadata cap contract · `TODO`
-- **Task:** confirm the sidecar contract fits the **1 KB / 35 filterable-key** cap (long URL/title
-  fields non-filterable, max 10). Confirm the `modified_at` / `deprecated` **filter shape** the
-  freshness feature depends on.
-- **Acceptance:** sidecar writes accepted by the live KB; filter shape confirmed or the env toggle
-  flipped off. Resolves `[VERIFY]` in `s3-vectors-retrieval.ts` + `compose.ts`.
+### 1.3 - Sidecar / freshness metadata contract · `TODO` (OPEN FINDING)
+- **Finding (2026-07-28):** ingestion reported `numberOfMetadataDocumentsScanned: 0` - the
+  `.metadata.json` sidecars (title/url/commit/modified_at/deprecated) are **not being written next
+  to corpus objects**, so freshness-priority + rich-citation (Epic H items 5/6) don't function yet.
+  Basic retrieval works on body text.
+- **Task:** make the exporter emit sidecars the KB picks up; confirm the `modified_at`/`deprecated`
+  filter shape live. Resolves `[VERIFY]` in `s3-vectors-retrieval.ts` + `compose.ts`.
+- **Acceptance:** a re-ingest reports metadata docs scanned > 0; a freshness/deprecation filter works live.
 
-### 1.4 - Index the sample corpus + console Retrieve · `TODO`
-- **Task:** the export Lambda writes the corpus; `StartIngestionJob` indexes it; run a console
-  `Retrieve`.
-- **Acceptance:** sample corpus indexed; `Retrieve` returns cited chunks.
+### 1.4 - Index the sample corpus + Retrieve · `DONE` (2026-07-28)
+- `StartIngestionJob` indexed the seed corpus **10/10, 0 failed**; live `Retrieve` for "incident
+  response process" returned the correct doc top (score 0.732) with cited S3 URIs.
 
 ### 1.5 - Tighten KB service-role IAM before commit · `TODO`
 - **Task:** started permissive on first deploy; tighten to the recorded least-privilege actions

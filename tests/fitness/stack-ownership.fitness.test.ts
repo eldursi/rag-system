@@ -17,15 +17,20 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   const retrievalTemplate = Template.fromStack(retrieval);
 
   // Verifies the S3 Vectors index carries the exact parameters the design pins (docs/11 Part 1):
-  // float32/1024/cosine for Titan V2, and the long sidecar fields kept non-filterable so they
-  // don't consume the 1 KB filterable-metadata budget.
+  // float32/1024/cosine for Titan V2, and the large free-text metadata kept non-filterable so it
+  // stays under the S3 Vectors 2048-byte filterable-metadata cap. LIVE-CORRECTED 2026-07-28: the
+  // KB's own `AMAZON_BEDROCK_TEXT` (chunk body) + `AMAZON_BEDROCK_METADATA` MUST be non-filterable
+  // or big chunks are rejected at ingestion (they were, 8/10 seed docs). The prior pin
+  // (['url','title','commit']) was the bug - those keys the KB never even writes.
   it('IngestionStack owns the S3 Vectors index with the pinned parameters', () => {
     template.resourceCountIs('AWS::S3Vectors::VectorBucket', 1);
     template.hasResourceProperties('AWS::S3Vectors::Index', {
       DataType: 'float32',
       Dimension: 1024,
       DistanceMetric: 'cosine',
-      MetadataConfiguration: { NonFilterableMetadataKeys: ['url', 'title', 'commit'] },
+      MetadataConfiguration: {
+        NonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT', 'AMAZON_BEDROCK_METADATA', 'url', 'title', 'commit'],
+      },
     });
   });
 

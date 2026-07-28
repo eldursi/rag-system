@@ -21,10 +21,23 @@ import { Construct as ConstructBase } from 'constructs';
 const EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = 1024;
 
-// The sidecar keys written by ingestion (content.py): source/repo/path/commit/url/title. The long
-// free-text ones are non-filterable so they don't consume the 1 KB filterable-metadata budget
-// (docs/11 Part 1; ≤10 non-filterable keys allowed).
-const NON_FILTERABLE_METADATA_KEYS = ['url', 'title', 'commit'];
+// Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, [VERIFY]
+// resolved): S3 Vectors caps *filterable* metadata at 2048 bytes PER VECTOR, and the Bedrock KB
+// itself writes two large free-text keys into every vector's metadata - `AMAZON_BEDROCK_TEXT`
+// (the chunk body, ~1.3-3 KB) and `AMAZON_BEDROCK_METADATA` (source attribution, ~0.5 KB). If
+// those are left filterable, any chunk whose text pushes the filterable total past 2048 bytes is
+// rejected ("Filterable metadata must have at most 2048 bytes") - which failed 8/10 seed docs on
+// the first ingestion. They must be declared non-filterable (you never filter on chunk text
+// anyway). The sidecar keys (url/title/commit) stay here too for when the sidecar path flows.
+// Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
+// (docs/11 Part 1; S3 Vectors allows ≤10 non-filterable keys).
+const NON_FILTERABLE_METADATA_KEYS = [
+  'AMAZON_BEDROCK_TEXT',
+  'AMAZON_BEDROCK_METADATA',
+  'url',
+  'title',
+  'commit',
+];
 
 export interface S3VectorsKbConstructProps {
   readonly knowledgeBaseName: string;
