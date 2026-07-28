@@ -29,7 +29,7 @@ env-toggle `ANSWERABILITY_CHECK=off`. **Live-verified:** revenue refuses 3/3, in
 multi-stage retrieval-failure detection > relying on generation
 confidence (arxiv 2509.01476).*
 
-### R2. Turn on native query reformulation / decomposition  ·  effort S
+### R2. Native query decomposition  ·  effort S  ·  ✅ WIRED (default OFF, 2026-07-29)
 `RetrieveAndGenerate` `orchestrationConfiguration` supports `QUERY_DECOMPOSITION` - rewrites/splits
 multi-part questions and retrieves per sub-query. **Our best partial substitute for the missing managed
 multi-hop.** Config flag, no infra. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on

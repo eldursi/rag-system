@@ -55,6 +55,13 @@ export interface S3VectorsRetrievalConfig {
   // first-deploy [VERIFY] (docs/11 register): if the live filter rejects this, flip it off via env
   // (no code redeploy) and the model still de-emphasises deprecated docs via slice 6's context.
   readonly suppressDeprecated?: boolean;
+  // Query decomposition (roadmap R2): break a compound question into sub-queries, retrieve per
+  // sub-query, then pool - one of the few accuracy levers we have with no reranker + semantic-only
+  // retrieval. It is native `orchestrationConfiguration.queryTransformationConfiguration`, so it's
+  // ONE `/query` call (no extra cost-cap unit; only per-call latency + underlying retrieves).
+  // Default OFF (env `QUERY_DECOMPOSITION=on`) - it helps compound questions but adds latency and
+  // isn't always a win, so the capability ships without changing behaviour until enabled + measured (R5).
+  readonly queryDecomposition?: boolean;
 }
 
 const DEFAULT_NUMBER_OF_RESULTS = 12;
@@ -172,6 +179,11 @@ export class S3VectorsRetrieval implements RetrievalPort {
                 vectorSearchConfiguration: this.vectorSearchConfiguration(),
               },
               ...(generationConfiguration ? { generationConfiguration } : {}),
+              // R2: native query decomposition (compound question -> sub-queries -> pooled retrieve),
+              // when enabled. Off by default so behaviour is unchanged until measured (R5).
+              ...(this.config.queryDecomposition
+                ? { orchestrationConfiguration: { queryTransformationConfiguration: { type: 'QUERY_DECOMPOSITION' } } }
+                : {}),
             },
           },
         }),

@@ -115,6 +115,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
           suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
+          queryDecomposition: env.QUERY_DECOMPOSITION === 'on', // R2, default OFF
           // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
           // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
           // a custom value is validated (must contain $search_results$) - see resolveGenerationPromptTemplate.

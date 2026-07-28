@@ -59,6 +59,7 @@ export interface QueryApiConstructProps {
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
   readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false (slice 5)
   readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (slice 6)
+  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (roadmap R2, default OFF)
   // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
@@ -117,6 +118,7 @@ export class QueryApiConstruct extends Construct {
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
               ...(props.suppressDeprecated === false ? { SUPPRESS_DEPRECATED: 'false' } : {}),
               ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
+              ...(props.queryDecomposition ? { QUERY_DECOMPOSITION: 'on' } : {}),
             }
           : {}),
       },

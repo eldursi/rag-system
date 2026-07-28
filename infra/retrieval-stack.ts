@@ -88,6 +88,7 @@ export class RetrievalStack extends Stack {
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,
+      queryDecomposition: this.node.tryGetContext('queryDecomposition') === 'on', // roadmap R2, default OFF
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

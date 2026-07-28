@@ -108,6 +108,19 @@ describe('S3VectorsRetrieval - agentic mode (RetrieveAndGenerate)', () => {
       cfg?.knowledgeBaseConfiguration?.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults,
     ).toBe(12); // the default top-k
     expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no guardrail configured
+    // R2 default OFF: no query-decomposition orchestration unless enabled.
+    expect(cfg?.knowledgeBaseConfiguration?.orchestrationConfiguration).toBeUndefined();
+  });
+
+  it('adds QUERY_DECOMPOSITION orchestration when queryDecomposition is enabled (R2)', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, queryDecomposition: true });
+    await adapter.retrieve({ text: 'compound question' }, 'answer');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(
+      cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.orchestrationConfiguration
+        ?.queryTransformationConfiguration?.type,
+    ).toBe('QUERY_DECOMPOSITION');
   });
 
   it('maps citations location-first with metadata fallback, preserving span offsets', async () => {
