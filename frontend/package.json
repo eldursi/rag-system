@@ -1,0 +1,23 @@
+{
+  "name": "rag-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Frontend workspace for the RAG chat UIs (Backstage plugin + standalone app), built on the shared headless @rag/chat-core package. Separate from the CDK backend workspace at repo root.",
+  "workspaces": [
+    "packages/rag-chat-core",
+    "packages/rag-chat-ui",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.9"
+  }
+}

@@ -1,0 +1,95 @@
+import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { RagClient } from '@rag/chat-core';
+import { useRagQuery } from '@rag/chat-core/react';
+import { AnswerView } from './AnswerView.js';
+import './styles.css';
+
+export type RagChatProps = ({ apiBaseUrl: string } | { client: RagClient }) & {
+  className?: string;
+};
+
+function resolveClient(props: RagChatProps): RagClient {
+  if ('client' in props) return props.client;
+  return new RagClient({ apiBaseUrl: props.apiBaseUrl });
+}
+
+/**
+ * The standalone-leg chat component: a query box, loading state, and the
+ * answer view (Markdown answer, numbered citations, refusal surface,
+ * footer metadata, and the feedback/report control). Consumes
+ * `@rag/chat-core` only — no host-specific styling assumptions.
+ */
+export function RagChat(props: RagChatProps): React.JSX.Element {
+  // Rebuild the client only when the identity of what was passed changes.
+  const clientIdentity = 'client' in props ? props.client : props.apiBaseUrl;
+  const client = useMemo<RagClient>(
+    () => resolveClient(props),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clientIdentity]
+  );
+  const { ask, loading, result } = useRagQuery(client);
+  const [text, setText] = useState('');
+  const inputId = useId();
+
+  const submit = useCallback(() => {
+    const trimmed = text.trim();
+    if (!trimmed || loading) return;
+    void ask(trimmed);
+  }, [ask, loading, text]);
+
+  const handleFormSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      submit();
+    },
+    [submit]
+  );
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      const isCmdEnter = (event.metaKey || event.ctrlKey) && event.key === 'Enter';
+      const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey;
+      if (isCmdEnter || isPlainEnter) {
+        event.preventDefault();
+        submit();
+      }
+    },
+    [submit]
+  );
+
+  const rootClassName = ['rag-chat', props.className].filter(Boolean).join(' ');
+
+  return (
+    <div className={rootClassName}>
+      <form className="rag-chat__form" onSubmit={handleFormSubmit}>
+        <label className="rag-chat__label" htmlFor={inputId}>
+          Ask a question
+        </label>
+        <textarea
+          id={inputId}
+          className="rag-chat__input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Ask about internal docs..."
+          rows={3}
+          disabled={loading}
+        />
+        <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>
+          {loading ? 'Asking…' : 'Ask'}
+        </button>
+      </form>
+
+      <div className="rag-chat__result" aria-live="polite">
+        {loading && <p className="rag-chat__status">Thinking…</p>}
+        {!loading && result && !result.ok && (
+          <div className="rag-chat__error" role="alert">
+            <p className="rag-chat__error-title">Request failed</p>
+            <p>{result.error.error}</p>
+          </div>
+        )}
+        {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}
+      </div>
+    </div>
+  );
+}
