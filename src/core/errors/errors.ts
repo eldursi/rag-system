@@ -36,6 +36,11 @@ export type GroundingError =
 // grounding gate already ran), so this error is informational, not refusal-forcing.
 export type AnswerabilityError = { kind: 'answerability/backend-unavailable'; message: string };
 
+// Feedback capture (the /feedback endpoint): a user's up/down verdict on an answer, stored for the
+// eval-harvesting loop (ADR-0002). Separate from AppError - /feedback is its own endpoint/flow, not
+// part of the /query error union.
+export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: string };
+
 export type IngestionError =
   | { kind: 'ingestion/source-unavailable'; message: string }
   | { kind: 'ingestion/write-failed'; message: string };

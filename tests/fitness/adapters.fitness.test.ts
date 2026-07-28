@@ -7,8 +7,10 @@ import { FakeLiveData } from '../../src/adapters/fake/fake-live-data.js';
 import { FakeCostGuard } from '../../src/adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../src/adapters/fake/fake-grounding.js';
 import { FakeAnswerability } from '../../src/adapters/fake/fake-answerability.js';
+import { FakeFeedback } from '../../src/adapters/fake/fake-feedback.js';
 import { FakeAuditLog } from '../../src/adapters/fake/fake-audit-log.js';
 import { BedrockAnswerability } from '../../src/adapters/bedrock/bedrock-answerability.js';
+import { DynamoFeedback } from '../../src/adapters/dynamo/dynamo-feedback.js';
 import { BedrockRetrieval, type RuntimeClient } from '../../src/adapters/bedrock/bedrock-retrieval.js';
 import { S3VectorsRetrieval } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding, type GuardrailClient } from '../../src/adapters/bedrock/guardrails-grounding.js';
@@ -33,6 +35,7 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new FakeCostGuard()).toBeInstanceOf(FakeCostGuard);
     expect(new FakeGrounding()).toBeInstanceOf(FakeGrounding);
     expect(new FakeAnswerability()).toBeInstanceOf(FakeAnswerability);
+    expect(new FakeFeedback()).toBeInstanceOf(FakeFeedback);
     expect(new FakeAuditLog()).toBeInstanceOf(FakeAuditLog);
   });
 
@@ -55,6 +58,7 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new BedrockAnswerability(runtimeClient, { modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test' }))
       .toBeInstanceOf(BedrockAnswerability);
     expect(new DynamoExactLookup(docClient, { tableName: 'exact-test' })).toBeInstanceOf(DynamoExactLookup);
+    expect(new DynamoFeedback(docClient, { tableName: 'feedback-test' })).toBeInstanceOf(DynamoFeedback);
     expect(new DynamoCostGuard(docClient, { tableName: 'cost-test', dailyCap: 1 })).toBeInstanceOf(DynamoCostGuard);
     expect(new CloudWatchAuditLog(logsClient, { logGroupName: 'audit-test', logStreamName: 'stream-test' }))
       .toBeInstanceOf(CloudWatchAuditLog);

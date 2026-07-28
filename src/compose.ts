@@ -24,6 +24,9 @@ import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapt
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
 import { makeDynamoDocumentClient } from './adapters/dynamo/client.js';
+import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
+import { NoopFeedback } from './adapters/fake/noop-feedback.js';
+import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
 
@@ -54,6 +57,7 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
 export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;
+  readonly feedback: FeedbackPort; // the /feedback endpoint's store (eval-harvesting, ADR-0002)
 }
 
 // Reads config from the environment so the same image runs per-env via CDK-injected variables.
@@ -146,12 +150,18 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     liveData: buildLiveData(env),
   });
 
+  // Feedback store: DynamoDB when a table is configured (RetrievalStack), else a no-op (the legacy
+  // RagStack has no /feedback route, so its query Lambda must still compose without a table).
+  const feedback: FeedbackPort = env.FEEDBACK_TABLE_NAME
+    ? new DynamoFeedback(docClient, { tableName: env.FEEDBACK_TABLE_NAME })
+    : new NoopFeedback();
+
   const auditLog = new CloudWatchAuditLog(makeCloudWatchLogsClient(), {
     logGroupName: required('AUDIT_LOG_GROUP'),
     logStreamName: required('AUDIT_LOG_STREAM'),
   });
 
-  return { router, auditLog };
+  return { router, auditLog, feedback };
 }
 
 // Selects the live Jira adapter (ticket #13). The live tier is WIRED but OFF until Jira is

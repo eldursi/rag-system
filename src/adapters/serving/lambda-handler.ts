@@ -7,14 +7,19 @@
 // This adapter only shapes request/response. AWS Lambda/event types are kept as a minimal local
 // interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
 import { handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
+import { handleFeedback } from '../../modules/serving/feedback-handler.js';
 import type { Router } from '../../modules/router/router.js';
 import type { AuditLogPort } from '../../modules/ports/audit-log-port.js';
+import type { FeedbackPort, FeedbackVerdict } from '../../modules/ports/feedback-port.js';
 
 // Minimal shape of the API Gateway REST proxy event (only the fields we read).
 export interface ApiGatewayProxyEvent {
   readonly body: string | null;
   readonly isBase64Encoded?: boolean;
   readonly headers?: Record<string, string | undefined> | null;
+  // The API Gateway resource path ('/query', '/feedback') - entry.ts dispatches on it so one
+  // Lambda serves both endpoints.
+  readonly resource?: string;
   // requestId is the API Gateway correlation id; passed through as the response traceId so a
   // user-facing answer can be tied back to CloudWatch logs (response v2).
   readonly requestContext?: {
@@ -122,6 +127,43 @@ export function makeApiGatewayHandler(
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
     };
     const response = await handleQuery(router, auditLog, req);
+    return json(response.status, response.body);
+  };
+}
+
+// /feedback edge (same IP-allowlisted REST API). Parses the proxy event into a FeedbackRequest and
+// delegates to the transport-agnostic handler. Isolated from /query - feedback never touches
+// retrieval, cost, or the answer path.
+export function makeFeedbackHandler(
+  feedback: FeedbackPort,
+): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
+  return async (event) => {
+    const sourceIp = event.requestContext?.identity?.sourceIp;
+    let raw: string;
+    try {
+      raw = event.body == null ? '' : event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body;
+    } catch {
+      return json(400, { error: 'invalid body encoding' });
+    }
+    let parsed: unknown;
+    try {
+      parsed = raw === '' ? {} : JSON.parse(raw);
+    } catch {
+      return json(400, { error: 'invalid JSON body' });
+    }
+    if (typeof parsed !== 'object' || parsed === null) {
+      return json(400, { error: 'body must be a JSON object' });
+    }
+    const f = parsed as { traceId?: unknown; verdict?: unknown; comment?: unknown };
+    const response = await handleFeedback(
+      {
+        traceId: typeof f.traceId === 'string' ? f.traceId : '',
+        verdict: f.verdict as FeedbackVerdict, // handler validates the value
+        ...(typeof f.comment === 'string' ? { comment: f.comment } : {}),
+        ...(sourceIp ? { sourceIp } : {}),
+      },
+      feedback,
+    );
     return json(response.status, response.body);
   };
 }

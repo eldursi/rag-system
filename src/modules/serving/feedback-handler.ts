@@ -1,0 +1,51 @@
+// Feedback handler module: transport-agnostic /feedback logic (AWS-free). Validates a user's verdict
+// on an answer and records it through FeedbackPort for the eval-harvesting loop (ADR-0002). The
+// API Gateway Lambda adapter owns HTTP parsing + the IP allowlist (ADR-0009); this owns validation
+// + response shaping. No AWS types here (invariant #2).
+import type { FeedbackPort, FeedbackVerdict } from '../ports/feedback-port.js';
+
+// Bound on the optional comment: defence-in-depth on the no-auth, IP-allowlisted endpoint (a huge
+// body would flow into DynamoDB). Generous for a real note, well under the DynamoDB 400 KB item cap.
+const MAX_COMMENT_CHARS = 2000;
+
+export interface FeedbackRequest {
+  readonly traceId: string;
+  readonly verdict: FeedbackVerdict;
+  readonly comment?: string;
+  readonly sourceIp?: string;
+}
+
+export interface FeedbackResponse {
+  readonly status: number;
+  readonly body: { ok: true } | { error: string };
+}
+
+function isVerdict(v: unknown): v is FeedbackVerdict {
+  return v === 'up' || v === 'down';
+}
+
+// Records one feedback verdict. 400 on a malformed request (no traceId, bad verdict, over-long
+// comment); 502 if the store is unavailable; 200 on success. Feedback never blocks or alters an
+// answer, so failures here are isolated to this endpoint.
+export async function handleFeedback(req: FeedbackRequest, feedback: FeedbackPort): Promise<FeedbackResponse> {
+  if (typeof req.traceId !== 'string' || req.traceId.trim() === '') {
+    return { status: 400, body: { error: 'traceId is required' } };
+  }
+  if (!isVerdict(req.verdict)) {
+    return { status: 400, body: { error: "verdict must be 'up' or 'down'" } };
+  }
+  if (req.comment !== undefined && (typeof req.comment !== 'string' || req.comment.length > MAX_COMMENT_CHARS)) {
+    return { status: 400, body: { error: `comment must be a string <= ${MAX_COMMENT_CHARS} chars` } };
+  }
+
+  const recorded = await feedback.record({
+    traceId: req.traceId,
+    verdict: req.verdict,
+    ...(req.comment ? { comment: req.comment } : {}),
+    ...(req.sourceIp ? { sourceIp: req.sourceIp } : {}),
+    timestamp: new Date().toISOString(),
+  });
+
+  if (!recorded.ok) return { status: 502, body: { error: 'could not record feedback' } };
+  return { status: 200, body: { ok: true } };
+}

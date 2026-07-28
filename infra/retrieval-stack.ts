@@ -57,6 +57,14 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
+    // Feedback store (the /feedback endpoint): one item per answer (pk = traceId), harvested later
+    // into the eval golden set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
+    const feedbackTable = new Table(this, 'FeedbackTable', {
+      partitionKey: { name: 'pk', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      removalPolicy,
+    });
+
     // Immutable audit sink (ADR-0009 no-SSO substitute). Name differs from the legacy stack's
     // /rag/audit so both stacks can coexist until cutover deletes RagStack.
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
@@ -70,6 +78,7 @@ export class RetrievalStack extends Stack {
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn,
       costTable,
+      feedbackTable,
       exactTable: props.exactTable,
       auditLogGroup,
       dailyCap,

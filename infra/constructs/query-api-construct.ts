@@ -34,6 +34,9 @@ export interface QueryApiConstructProps {
   // instead of failing at Bedrock with a fabricated ARN.
   readonly modelArn?: string;
   readonly costTable: ITable;
+  // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
+  // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
+  readonly feedbackTable?: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   readonly dailyCap: number;
@@ -101,6 +104,7 @@ export class QueryApiConstruct extends Construct {
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
         COST_TABLE_NAME: props.costTable.tableName,
+        ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
         DAILY_CAP: String(props.dailyCap),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
@@ -126,6 +130,7 @@ export class QueryApiConstruct extends Construct {
     // authorize AccessDenies (Codex full-review H1).
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
+    props.feedbackTable?.grantWriteData(queryFn); // PutItem for /feedback verdicts (when enabled)
 
     if (backend === 'managed-kb') {
       // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
@@ -230,6 +235,15 @@ export class QueryApiConstruct extends Construct {
     api.root.addResource('query').addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
     });
+    // POST /feedback: same Lambda (entry.ts dispatches by resource path), same IP allowlist. Records
+    // an up/down verdict on an answer (by traceId) for eval harvesting (ADR-0002). Never touches the
+    // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
+    // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
+    if (props.feedbackTable) {
+      api.root.addResource('feedback').addMethod('POST', new LambdaIntegration(queryFn), {
+        authorizationType: AuthorizationType.NONE,
+      });
+    }
 
     // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
     // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
