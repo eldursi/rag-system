@@ -5,8 +5,8 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **Built in code, NOT yet deployed.** Its first dev deploy is the open launch gate (ADR-0017). |
-| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **Built in code, NOT yet deployed.** |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
@@ -97,6 +97,15 @@ aws secretsmanager put-secret-value --region eu-west-1 \
 ```
 - With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
+
+## Verify a deploy (smoke test)
+After any `RagRetrievalStack` deploy, run the smoke test from an **allowlisted** machine - it asserts the live
+contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
+```bash
+RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" npm run smoke
+```
+The `RAG_BASE_URL` is the `RagRetrievalStack.QueryApiEndpoint` stack output. Requires the grounded question to be
+answerable from the current corpus (the default targets the sample corpus' incident-response runbook).
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com),
   `--context bdaProfileArn=<arn>` to switch on BDA attachment extraction.
 
