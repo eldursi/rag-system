@@ -66,8 +66,10 @@ nav:
   - Build:
       - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md
+      - RAG Quality Roadmap: 14_rag_quality_roadmap.md
       - Feature Plans: plans/README.md
       - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
+      - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
       - Build Plan: 03_build_plan.md
       - Implementation Tickets: 08_tickets.md
       - Implementation Action Plan: 09_implementation_action_plan.md

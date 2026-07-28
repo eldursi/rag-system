@@ -27,3 +27,7 @@ Then: problem statement · design (ports/adapters/constructs touched, staying in
 
 ## Current plans
 - `multi-turn-chat-plan.md` (S1) - conversational follow-ups. *Proposal.*
+- `shadcn-query-console-plan.md` (S3) - shadcn/AI-Elements query console (Vite SPA + CloudFront). *Proposal.*
+
+For retrieval/answer-quality improvements (score-gate refusal fix, query reformulation, wide-retrieve,
+hierarchical chunking, RAGAS eval), see `docs/14_rag_quality_roadmap.md`.

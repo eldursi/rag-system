@@ -241,12 +241,19 @@ comes first (ADR-0017). Each item that gets picked up gets a `docs/plans/<name>-
 |---|---|---|---|
 | **S1** | Multi-turn conversational follow-ups | Biggest UX gap; needs a conversation store + turn routing. `RETRIEVAL_BACKEND` seam already isolates retrieval. | `docs/plans/multi-turn-chat-plan.md` |
 | **S2** | SSO / per-user auth + per-project authorization | ADR-0009 currently says IP-allowlist only for MVP - **needs a new ADR to change**. project-agent uses Cognito + WAF. | *(stub TBD)* |
-| **S3** | React/shadcn web UI (replaces the static console) | Needs a bundler + CloudFront serving decision (deferred in hardening item 4). | *(stub TBD)* |
+| **S3** | React/shadcn web UI (replaces the static console) | AI Elements on a Vite SPA + S3/CloudFront; feeds JSON `/query` (no streaming). Small new ADR (bundler + CloudFront). | `docs/plans/shadcn-query-console-plan.md` |
 | **S4** | More connectors (SharePoint, Lucid, …) | Each is a `SourceConnector`-shaped ingestion adapter; ADR-0010 employee-readable gate applies. | *(stub TBD)* |
 | **S5** | Image/diagram OCR inside Jira/Confluence content | Confluence BDA extraction already built (slice 2c); extend the pattern to Jira live content. | *(stub TBD)* |
 | **S6** | Delivery-grade Jira answers (epic rollups, landing-zone forecast) | Live tier already fetches Jira status; this computes rollups over epics. | *(stub TBD)* |
-| **S7** | Reranking | No reranker in eu-west-1 (ADR-0017 risk 2) - larger top-k + prompt ordering first. | — |
-| **S8** | Multi-hop replacement (Strands loop or managed agentic lane) | Only if the cutover check shows hard questions degrading; **needs a new ADR**. | — |
+| **S7** | Reranking | No reranker in eu-west-1 (ADR-0017 risk 2). Substitute = wide-retrieve + prompt reordering (roadmap R3). | `docs/14_rag_quality_roadmap.md` |
+| **S8** | Multi-hop replacement | **Correction:** native query decomposition IS available on the managed KB (roadmap R2) - try it before a Strands loop. | `docs/14_rag_quality_roadmap.md` |
+
+**Retrieval/answer-quality roadmap → `docs/14_rag_quality_roadmap.md`.** Research-backed, highest-ROI
+first. The top 3 are small-effort + S3-Vectors-compatible and close real gaps: **R1** deterministic
+pre-generation score gate + canonical refusal sentinel (fixes the measured non-deterministic refusal;
+needs an ADR-0008 amendment), **R2** native query reformulation/decomposition, **R3** wide-retrieve +
+prompt-side reordering. Then **R4** hierarchical chunking (before cutover - re-sync) and **R5** RAGAS
+eval (calibrates R1, feeds Epic E). Hybrid search is the only high-value lever locked behind S3 Vectors.
 
 ---
 
