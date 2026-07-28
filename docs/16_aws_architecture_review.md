@@ -37,7 +37,7 @@ high-QPS consumer apps.
 | Chunking | ⚠️ | Fixed 512/20%; AWS recommends **hierarchical** for complex/domain docs (roadmap R4). |
 | Auth (IP allowlist) | ⚠️ | Below IAM/Cognito/SSO reference; justified MVP (ADR-0009), documented risk. |
 | Data protection | ⚠️ | Encryption on, but **no KMS customer-managed keys** called out (SRA recommends CMK). |
-| Observability | ⚠️ | App audit log + alarms good, but **KB observability logs** (retrieval traces) not enabled. |
+| Observability | ✅ | App audit log + alarms + **KB ingestion observability logs now enabled** (2026-07-29): native CloudWatch Logs delivery from the KB + a `number_of_resources_failed > 0` metric-filter alarm to OpsAlerts (catches silent per-document embed failures). |
 | Reliability / DR | ⚠️ | Single-region eu-west-1, no DR/failover; cross-region inference helps only the generation tier. |
 | Network security | ❌ | **No VPC / PrivateLink** private path to Bedrock/KB; IP-allowlist on public API GW isn't equivalent. |
 | **Retrieval quality** | ❌ | **No hybrid search, no reranker** - AWS's top-two accuracy levers; managed KBs get them by default. |

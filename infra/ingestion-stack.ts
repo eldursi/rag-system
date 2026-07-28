@@ -75,6 +75,7 @@ export class IngestionStack extends Stack {
       corpusBucket,
       inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
+      opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm (improvement #1)
     });
     this.knowledgeBaseId = kb.knowledgeBaseId;
     this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];

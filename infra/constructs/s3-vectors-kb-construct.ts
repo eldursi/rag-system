@@ -9,13 +9,17 @@
 // cannot change after data-source creation), and the least-privilege s3vectors:* action names -
 // the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
 // deploy records the exact set. Evidence lands in docs/STEP0_CONSOLE_GATE.md.
-import { RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
 import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
 import { CfnVectorBucket, CfnIndex } from 'aws-cdk-lib/aws-s3vectors';
 import { Role, ServicePrincipal, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { CfnDeliverySource, CfnDeliveryDestination, CfnDelivery, MetricFilter, FilterPattern } from 'aws-cdk-lib/aws-logs';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import { Construct as ConstructBase } from 'constructs';
+import { opsLogGroup } from './log-retention.js';
+import { opsAlarm } from './ops-alarm.js';
 
 // Titan Text Embeddings V2 - doc-confirmed for KB embeddings in eu-west-1 (01_architecture
 // Fact-Check Status). 1024 is its default output dimension; float32 is the only S3 Vectors type.
@@ -45,6 +49,9 @@ export interface S3VectorsKbConstructProps {
   readonly corpusBucket: IBucket;
   readonly inclusionPrefixes: readonly string[];
   readonly removalPolicy: RemovalPolicy;
+  // Shared ops-alerts topic: when provided, a KB per-document ingestion-FAILURE metric filter raises
+  // an alarm here (improvement #1). Optional so the construct stays usable without ops wiring.
+  readonly opsTopic?: ITopic;
 }
 
 export class S3VectorsKbConstruct extends ConstructBase {
@@ -167,6 +174,49 @@ export class S3VectorsKbConstruct extends ConstructBase {
       });
       dataSource.applyRemovalPolicy(props.removalPolicy);
       dataSourceIds[prefix] = dataSource.attrDataSourceId;
+    }
+
+    // KB ingestion observability (GitHub-research improvement #1): native CloudWatch Logs vended
+    // delivery from the KB emits PER-DOCUMENT ingestion outcomes. Without this a sync job can report
+    // COMPLETE while individual documents silently fail to embed (invisible until missing citations
+    // are noticed - exactly the 8/10 class of failure we hit live). Source (KB) -> Destination (log
+    // group) -> Delivery. A metric filter on FAILED events raises an OpsAlerts alarm so a partial
+    // failure is caught, not discovered later.
+    const kbLogGroup = opsLogGroup(this, 'KbLogs');
+    const deliverySource = new CfnDeliverySource(this, 'KbLogSource', {
+      name: `${stack.stackName}-kb-logs`,
+      resourceArn: kb.attrKnowledgeBaseArn,
+      logType: 'APPLICATION_LOGS',
+    });
+    const deliveryDestination = new CfnDeliveryDestination(this, 'KbLogDest', {
+      name: `${stack.stackName}-kb-logs`,
+      destinationResourceArn: kbLogGroup.logGroupArn,
+    });
+    const delivery = new CfnDelivery(this, 'KbLogDelivery', {
+      deliverySourceName: deliverySource.name,
+      deliveryDestinationArn: deliveryDestination.attrArn,
+    });
+    delivery.addDependency(deliverySource);
+    delivery.addDependency(deliveryDestination);
+
+    if (props.opsTopic) {
+      const failures = new MetricFilter(this, 'KbIngestionFailures', {
+        logGroup: kbLogGroup,
+        // LIVE-VERIFIED log shape (2026-07-29): the KB emits StartIngestionJob.StatusChanged events
+        // carrying `event.resource_statistics.number_of_resources_failed`. Alarm when it's > 0 - this
+        // catches the "job COMPLETE but N docs silently failed to embed" class (e.g. the live 8/10
+        // metadata-cap failure) that job-level status alone hides.
+        filterPattern: FilterPattern.numberValue('$.event.resource_statistics.number_of_resources_failed', '>', 0),
+        metricNamespace: 'RagIngestion',
+        metricName: 'KbDocumentIngestionFailures',
+        metricValue: '$.event.resource_statistics.number_of_resources_failed',
+      });
+      opsAlarm(this, 'KbIngestionFailureAlarm', {
+        topic: props.opsTopic,
+        metric: failures.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
+        threshold: 1,
+        alarmDescription: 'Bedrock KB reported one or more per-document ingestion FAILURES',
+      });
     }
 
     this.knowledgeBaseId = kb.attrKnowledgeBaseId;
