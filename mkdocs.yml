@@ -80,6 +80,8 @@ nav:
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
       - Deploy Guide: DEPLOY.md
+      - Production Deployment (separate account): 12_production_deployment.md
+      - Connecting Data Sources: 13_connecting_data_sources.md
       - Operations Runbook: RUNBOOK.md
       - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
       - Handoff: HANDOFF.md
