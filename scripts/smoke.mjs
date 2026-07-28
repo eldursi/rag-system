@@ -65,5 +65,15 @@ check('out-of-corpus /query is honestly refused', refused.body.refused === true,
 const noKey = await post(GROUNDED_Q, undefined);
 check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}`);
 
+// 5. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
+if (typeof grounded.body.traceId === 'string') {
+  const fb = await fetch(base + 'feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ traceId: grounded.body.traceId, verdict: 'up' }),
+  });
+  check('POST /feedback accepts a verdict (200)', fb.status === 200, `status=${fb.status}`);
+}
+
 console.log(`\n${failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures} check(s))`}`);
 process.exit(failures === 0 ? 0 : 1);
