@@ -59,47 +59,23 @@ export interface S3VectorsRetrievalConfig {
 
 const DEFAULT_NUMBER_OF_RESULTS = 12;
 
-// Default RetrieveAndGenerate generation prompt (slice 6). Uses ONLY the documented KB placeholders
-// $search_results$ (the retrieved chunks) and $query$. Steers the model to answer strictly from the
-// sources, attribute facts, prefer recent information, and flag staleness - so answers say WHERE and
-// WHEN facts come from. AnswerPolicy still gates grounding after this. Overridable/disable-able via
-// the GENERATION_PROMPT_TEMPLATE env var (see compose.ts).
-export const DEFAULT_GENERATION_PROMPT_TEMPLATE = [
-  'You are a precise assistant answering questions from internal company documentation.',
-  '',
-  'Answer using ONLY the sources below. If they do not contain the answer, say you do not know',
-  'rather than guessing. Attribute key facts to their source. When sources conflict, prefer the',
-  'most recently updated one and note when information may be out of date.',
-  '',
-  'Sources:',
-  '$search_results$',
-  '',
-  'Question: $query$',
-  '',
-  'Answer:',
-].join('\n');
-
-// Resolves the GENERATION_PROMPT_TEMPLATE env value to an effective template (slice 6, Codex Low):
-//  - unset / blank      -> the built-in default (attribution + recency)
-//  - 'off' (any case, trimmed) -> undefined (Bedrock's own default prompt)
-//  - a custom template  -> used as-is, but ONLY if it contains the SDK-required $search_results$
-//    placeholder; otherwise we THROW at cold start (fail fast, like a missing MODEL_ARN) rather
-//    than ship a template Bedrock will reject on every query.
+// GENERATION_PROMPT_TEMPLATE env resolution (slice 6). LIVE FINDING (2026-07-28, first
+// RagRetrievalStack deploy): a CUSTOM promptTemplate makes RetrieveAndGenerate return citations with
+// EMPTY retrievedReferences (Bedrock's built-in prompt returns them populated). The app requires a
+// citable reference per answer (C1), so a custom template makes EVERY grounded query refuse. So the
+// DEFAULT is Bedrock's own prompt (undefined) - citations intact; recency/attribution come from
+// Bedrock's built-in RAG prompt + the slice-6 chunk metadata surfaced in passages. A custom template
+// is still accepted (must contain the SDK-required $search_results$) but currently loses citations -
+// do NOT use one until a citation-preserving template is found.
+//  - unset / blank / 'off' -> undefined (Bedrock default prompt)
+//  - custom -> used as-is if it contains $search_results$, else THROW at cold start (fail fast)
 export function resolveGenerationPromptTemplate(raw: string | undefined): string | undefined {
-  // LIVE FINDING (2026-07-28, first RagRetrievalStack deploy): a CUSTOM `promptTemplate` makes
-  // RetrieveAndGenerate return citations with EMPTY `retrievedReferences` (Bedrock's default prompt
-  // returns them populated). The app requires a citable reference per answer (C1), so a custom
-  // template makes EVERY grounded query refuse. Therefore the DEFAULT is now Bedrock's own prompt
-  // (undefined) - citations intact. `DEFAULT_GENERATION_PROMPT_TEMPLATE` (attribution/recency) is
-  // retained for reference but is NOT wired as the default and must not be used until a
-  // citation-preserving template is found. Recency/attribution is already handled by Bedrock's
-  // built-in RAG prompt + slice-6 chunk metadata surfaced in passages.
-  if (raw === undefined || raw.trim() === '') return undefined; // Bedrock default prompt (citations work)
+  if (raw === undefined || raw.trim() === '') return undefined;
   if (raw.trim().toLowerCase() === 'off') return undefined;
   if (!raw.includes('$search_results$')) {
     throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $search_results$ placeholder (Bedrock requirement), or be 'off'");
   }
-  return raw; // NOTE: opting in currently loses retrievedReferences → refusals (see finding above).
+  return raw;
 }
 
 export class S3VectorsRetrieval implements RetrievalPort {

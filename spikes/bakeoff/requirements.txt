@@ -1,3 +1,0 @@
-# Bake-off spike dependencies.
-# botocore 1.43.34 includes the Bedrock Agent Runtime AgenticRetrieveStream service model.
-boto3==1.43.34
