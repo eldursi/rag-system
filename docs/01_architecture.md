@@ -31,7 +31,16 @@ Status terms used in this document:
 
 ## Live Today vs Target Architecture
 
-*"Live today" = deployed and serving in AWS (the legacy `RagStack`). "Target" = the chosen architecture (ADR-0017), **built in code but not yet deployed**.*
+*"Live today" = deployed and serving in AWS. "Target" = the chosen architecture (ADR-0017).*
+
+> **Status update (2026-07-28): the target S3 Vectors engine is now DEPLOYED & live-verified in dev**
+> (shared account 284455008985, eu-west-1) - `RagIngestionStack` + `RagRetrievalStack`. Live-proven:
+> S3 Vectors KB lifecycle, ingestion 10/10, `/query` grounded cited answers + honest refusals,
+> freshness + rich citations + deprecation suppression, kill-switch 429, least-privilege KB IAM.
+> Generation runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not yet enabled). The legacy
+> `RagStack` also still runs (cutover pending). Evidence: `STEP0_CONSOLE_GATE.md`. Path to production:
+> `15_production_readiness.md`. AWS best-practice review: `16_aws_architecture_review.md`. Six runtime
+> bugs found+fixed at first deploy are recorded in `decision-log.md` (D-21..D-23).
 
 | Area | Live today (deployed proof) | Target architecture |
 |---|---|---|
@@ -74,15 +83,23 @@ GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heav
 
 ## Still Open
 
-These items are not proven enough to treat as finished implementation facts:
+**Now PROVEN live (2026-07-28 dev deploy - no longer open):** the S3 Vectors KB create/update/delete
+lifecycle, native provisioning (no custom-resource Lambda), ingestion, `/query` grounded+refusal,
+freshness/deprecation, kill-switch. See `STEP0_CONSOLE_GATE.md`.
 
-- Confluence configuration, including spaces, permissions, attachments, and delete behavior.
-- S3 Vectors engine **live** lifecycle in the target account. (Region availability and CFN/CDK shapes are doc-confirmed and the construct is built in code - see the 2026-07-13 facts below; the live create/update/delete proof at the first dev deploy remains open.)
-- The Haiku residency decision: the `eu.` inference profile routes across EU regions; verify in-region Haiku 4.5 invocation if strict eu-west-1 residency is required (ADR-0015 amendment).
-- The Managed Knowledge Base Confluence connector's multimodal behavior (AWS now documents a native managed Confluence connector with a built-in multimodal parser - this changes whether ticket #12 needs a custom exporter for the managed path).
-- The ~30-question cutover spot check between the legacy Managed Knowledge Base and the S3 Vectors engine (ADR-0017 - a qualitative go/no-go, not a measured accuracy/cost bake-off).
-- Final pricing calibration against real bill or Cost Explorer data.
-- Model/profile IDs for any `CUSTOM` Bedrock path.
+Genuinely open (the launch gate - full plan in `15_production_readiness.md`):
+
+- **[OWNER]** Prod-account bring-up: a separate prod account, `env=prod`, real office/VPN CIDRs.
+- **[OWNER]** Enable **Claude Haiku 4.5** model access (running on Sonnet 4.5 until then); swap `MODEL_ARN`.
+- **[OWNER]** Real, source-owner-approved GitLab/Confluence content (ADR-0010) + optional `bdaProfileArn`
+  for image extraction (BDA built but never run live).
+- **Refusal reliability + evaluation:** refusal is non-deterministic (measured); fix = roadmap **R1**
+  (pre-gen score gate) calibrated by **R5** eval (prefer managed Bedrock RAG Evaluation). See `docs/14`.
+- **Retrieval accuracy vs AWS best practice:** no hybrid/reranker in-region - mitigations R3 + app-side
+  rerank (`docs/16`).
+- The ~30-question **cutover** spot check, then delete the legacy `RagStack` (ADR-0017).
+- First-bill cost reconciliation; AWS-SRA hardening (KB observability logs, KMS CMK, VPC/PrivateLink).
+- Confluence spaces/permissions/attachments exercised live; Managed-KB Confluence connector multimodal behaviour.
 
 ## Proven AWS Details
 

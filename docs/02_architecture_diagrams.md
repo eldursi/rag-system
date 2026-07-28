@@ -1,6 +1,8 @@
 # RAG System - Architecture Diagrams & Data Flows (v3.4)
 
-> Visual companion to `01_architecture.md`. Diagrams are explicitly labeled as **current deployed proof**, **target (built in code, not yet deployed)**, or **legacy/superseded**. The target is the ADR-0017 **S3 Vectors engine** (the chosen production target - no measured bake-off; a ~30-question cutover spot check decides), split into `IngestionStack` and `RetrievalStack` by lifecycle; the legacy **Managed Knowledge Base path** runs in parallel only until the cutover passes, then is deleted. Where a diagram shows both engines side by side, read it that way - not as an accuracy/cost bake-off. Mermaid - renders in GitHub, most wikis, Cursor preview.
+> Visual companion to `01_architecture.md`. Diagrams are labeled as **current deployed proof**, **target
+> (S3 Vectors engine - now DEPLOYED & live-verified in dev 2026-07-28; see `01_architecture.md` status +
+> `STEP0_CONSOLE_GATE.md`)**, or **legacy/superseded**. The target is the ADR-0017 **S3 Vectors engine** (the chosen production target - no measured bake-off; a ~30-question cutover spot check decides), split into `IngestionStack` and `RetrievalStack` by lifecycle; the legacy **Managed Knowledge Base path** runs in parallel only until the cutover passes, then is deleted. Where a diagram shows both engines side by side, read it that way - not as an accuracy/cost bake-off. Mermaid - renders in GitHub, most wikis, Cursor preview.
 
 ---
 

@@ -9,11 +9,11 @@ Document status:
 - Version: `v3.4`.
 - Current deployed proof verified: 2026-06-23 (legacy `RagStack`, still live).
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
-- **ADR-0017 target BUILT IN CODE 2026-07-16** on `feat/pre-gate-implementation` - `cdk synth`-clean, green through `npm run check` + Python tests, **not yet deployed**.
-- Current proof: one deployed `RagStack` using Amazon Bedrock Managed Knowledge Base and agentic retrieval.
-- Target design: four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Haiku).
+- **ADR-0017 target DEPLOYED & LIVE-VERIFIED IN DEV 2026-07-28** (shared account 284455008985, eu-west-1): `RagIngestionStack` + `RagRetrievalStack`. `/query` returns grounded cited answers + honest refusals; freshness, deprecation suppression, and the kill-switch are proven live. Generation on **Claude Sonnet 4.5** (Haiku 4.5 access not yet enabled). Evidence: `STEP0_CONSOLE_GATE.md`; path to production: `15_production_readiness.md`; AWS best-practice review: `16_aws_architecture_review.md`.
+- Current proof: the legacy `RagStack` (Managed KB) also still runs, in parallel until the cutover spot check passes.
+- Target design (now deployed in dev): four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Claude).
 
-The short version: keep the deployed Bedrock proof running, but the final architecture is the two-stack **S3 Vectors engine**, now built in code and awaiting its first dev deploy. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate; current AWS docs tie that connector to OpenSearch Serverless, so it is not part of the default target while OpenSearch is excluded for cost.
+The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven; the legacy Bedrock Managed-KB proof runs alongside until the ~30-question cutover spot check passes, then is deleted. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) - see `15_production_readiness.md`.
 
 ## Status Legend
 
