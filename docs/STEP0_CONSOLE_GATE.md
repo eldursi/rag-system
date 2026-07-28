@@ -1,5 +1,22 @@
 # Step 0 - Console Gate Checklist (Ticket #1)
 
+## Ingestion-path prep (2026-07-29) - Confluence credential + target VERIFIED (read-only)
+
+De-risking the built-but-never-run-live ingestion paths. **Confluence:** the token in the project
+`.env` **authenticates** against the Cloud instance and can list content read-only. Real target found:
+space key **`SD`** ("Software Development", 5 pages) - a valid ingestion target. So the Confluence
+path's credential + target are proven; the exporter itself is still unexercised end-to-end.
+
+**To run the real Confluence ingestion** (owner-gated - it turns the sample-corpus seed OFF, changing
+the verified 9/9 sample state): put the `.env` creds into the `RagIngestionStack` `ConfluenceToken`
+secret, then `cdk deploy RagIngestionStack --context confluenceSpaces=SD --context
+confluenceBaseUrl=<instance-url>`; invoke the Confluence export Lambda; then `StartIngestionJob` on the
+confluence data source. **GitLab:** the client requires a `PRIVATE-TOKEN`, so it can't be exercised
+even against a public repo without a real read-only token (owner-supplied). **BDA / Jira:** OFF until a
+`bdaProfileArn` / `JIRA_*` env are supplied. All four remain owner-credential-gated for a full live run.
+
+
+
 ## ✅ S3 Vectors engine - FIRST DEV DEPLOY LIVE-VERIFIED (2026-07-28, eu-west-1, acct 284455008985)
 
 The ADR-0017 gate is **passed for slice 1**. `cdk deploy RagIngestionStack` stood up the S3 Vectors
