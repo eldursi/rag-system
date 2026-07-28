@@ -29,7 +29,7 @@ def run_sync(
     exact: ExactIndex,
     kb: KbSync,
 ) -> SyncResult:
-    # list_documents() MUST raise if it cannot enumerate an allowlisted repo — a partial listing
+    # list_documents() MUST raise if it cannot enumerate an allowlisted repo - a partial listing
     # would tombstone real docs (Codex H1). It is allowed to omit individual files it could not
     # fetch, as long as their keys remain in seen_keys.
     listing: SourceListing = gitlab.list_documents()
@@ -39,7 +39,7 @@ def run_sync(
     written = sidecars_written = unchanged = 0
     for d in plan.docs:
         if d.unchanged:
-            unchanged += 1  # I1: identical bytes — no rewrite, no re-embed
+            unchanged += 1  # I1: identical bytes - no rewrite, no re-embed
             continue
         if d.write_body:
             store.put_text(d.s3_key, d.body, MARKDOWN_CONTENT_TYPE)
@@ -48,19 +48,19 @@ def run_sync(
             store.put_text(content.sidecar_key(d.s3_key), d.sidecar, JSON_CONTENT_TYPE)
             sidecars_written += 1
 
-    # Exact-index: global plan (deletes never touch a key another doc still owns — Codex H4).
+    # Exact-index: global plan (deletes never touch a key another doc still owns - Codex H4).
     for ident in plan.identifier_deletes:
         exact.delete_identifier(ident)
     for ident, doc in plan.identifier_puts:
         exact.put_identifier(ident, doc)
 
-    # Tombstones: delete the S3 objects only — the doc's identifier rows are already covered by
+    # Tombstones: delete the S3 objects only - the doc's identifier rows are already covered by
     # plan.identifier_deletes (its keys fell out of the desired set).
     for entry in plan.tombstones:
         store.delete(entry.s3_key)
         store.delete(content.sidecar_key(entry.s3_key))
 
-    # Persist the manifest only when something changed (no needless nightly rewrite — I1 hygiene
+    # Persist the manifest only when something changed (no needless nightly rewrite - I1 hygiene
     # for the manifest object itself). Done before StartIngestionJob; safe because StartIngestionJob is
     # unconditional, so a manifest-write failure simply re-runs next time.
     if plan.changed:
@@ -71,7 +71,7 @@ def run_sync(
             JSON_CONTENT_TYPE,
         )
 
-    # Unconditional incremental KB sync — see module docstring (Codex H3).
+    # Unconditional incremental KB sync - see module docstring (Codex H3).
     kb.start_ingest()
 
     return SyncResult(

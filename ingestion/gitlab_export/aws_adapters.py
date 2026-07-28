@@ -33,7 +33,7 @@ class S3ObjectStore:
         )
 
     def delete(self, key: str) -> None:
-        # S3 DeleteObject is idempotent (deleting a missing key returns 204) — safe for re-runs.
+        # S3 DeleteObject is idempotent (deleting a missing key returns 204) - safe for re-runs.
         self._s3.delete_object(Bucket=self._bucket, Key=key)
 
 
@@ -51,7 +51,7 @@ class DynamoExactIndex:
             Item={
                 self._pk: identifier.key,
                 # 'text' is required by the lookup adapter (a row with no text is treated as a
-                # corrupt entry and fails the lookup) — use the doc title as the exact passage,
+                # corrupt entry and fails the lookup) - use the doc title as the exact passage,
                 # with the URL as the citation source.
                 "text": doc.title or doc.path,
                 "title": doc.title,
@@ -79,7 +79,7 @@ class BedrockKbSync:
         # Wired against the standard name; confirm live in the target account.
         #
         # The trigger is UNCONDITIONAL nightly (sync.py / Codex H3). If a previous job is still
-        # running, the API raises ConflictException — that is benign here (a sync is already in
+        # running, the API raises ConflictException - that is benign here (a sync is already in
         # flight), so swallow it; any other error propagates so the run fails loudly.
         try:
             self._client.start_ingestion_job(

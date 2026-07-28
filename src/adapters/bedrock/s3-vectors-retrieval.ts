@@ -1,18 +1,18 @@
 // S3VectorsRetrieval: the ADR-0017 production RetrievalPort adapter over the classic VECTOR
-// Knowledge Base stored on S3 Vectors. This is the SECOND production retrieval adapter — with it,
+// Knowledge Base stored on S3 Vectors. This is the SECOND production retrieval adapter - with it,
 // RetrievalPort becomes a real seam (ADR-0012).
 //
-// Tier semantics (docs/11 D3, Codex-corrected): mode='simple' → plain `Retrieve` (no generation —
+// Tier semantics (docs/11 D3, Codex-corrected): mode='simple' → plain `Retrieve` (no generation -
 // the exact tier discards generated answers, so paying Haiku there is waste, and only GENERATING
 // calls go through the cost guard); mode='answer' → `RetrieveAndGenerate` (single-pass retrieve +
 // Haiku answer; the metered call the Router cost-guards). There is no multi-hop loop on this
-// engine — ADR-0017 accepted risk 3.
+// engine - ADR-0017 accepted risk 3.
 //
-// Invariants: #1 (eu-west-1 client via client.ts), #2 (AWS types confined here), #4 (no throwing —
+// Invariants: #1 (eu-west-1 client via client.ts), #2 (AWS types confined here), #4 (no throwing -
 // every failure is a RetrievalError in a Result, via the shared retrieval-error-map).
 //
-// [VERIFY at first dev deploy — docs/11 register items 2/4/5/6]: the exact `eu.` Haiku
-// inference-profile ARN (config.modelArn — injected, never invented here), the in-call guardrail
+// [VERIFY at first dev deploy - docs/11 register items 2/4/5/6]: the exact `eu.` Haiku
+// inference-profile ARN (config.modelArn - injected, never invented here), the in-call guardrail
 // placement under generationConfiguration, the numberOfResults accepted range, and the live
 // citation metadata key names (location-first extraction below keeps us safe if keys differ).
 import {
@@ -34,7 +34,7 @@ export type RuntimeClient = AwsSendClient;
 
 export interface S3VectorsRetrievalConfig {
   readonly knowledgeBaseId: string;
-  // The generation model for RetrieveAndGenerate — the eu. Haiku inference-profile ARN, proven at
+  // The generation model for RetrieveAndGenerate - the eu. Haiku inference-profile ARN, proven at
   // the first dev deploy and passed in via env (working agreement: never invent a model ID).
   readonly modelArn: string;
   // Retrieval breadth ("top-k"). Real on this engine (classic KB honours vectorSearchConfiguration,
@@ -61,7 +61,7 @@ const DEFAULT_NUMBER_OF_RESULTS = 12;
 
 // Default RetrieveAndGenerate generation prompt (slice 6). Uses ONLY the documented KB placeholders
 // $search_results$ (the retrieved chunks) and $query$. Steers the model to answer strictly from the
-// sources, attribute facts, prefer recent information, and flag staleness — so answers say WHERE and
+// sources, attribute facts, prefer recent information, and flag staleness - so answers say WHERE and
 // WHEN facts come from. AnswerPolicy still gates grounding after this. Overridable/disable-able via
 // the GENERATION_PROMPT_TEMPLATE env var (see compose.ts).
 export const DEFAULT_GENERATION_PROMPT_TEMPLATE = [
@@ -171,7 +171,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
     }
   }
 
-  // Standard tier: RetrieveAndGenerate — retrieval + Haiku answer in one metered call. The Router
+  // Standard tier: RetrieveAndGenerate - retrieval + Haiku answer in one metered call. The Router
   // cost-guards this call exactly as it did the agentic call (docs/11 D3/D4).
   private async retrieveAndGenerate(query: Query): Promise<Result<Evidence, RetrievalError>> {
     try {
@@ -200,8 +200,8 @@ export class S3VectorsRetrieval implements RetrievalPort {
 
   // Maps the R&G response to Evidence. Two deliberate refusal-eligible cases (docs/11 D5) return
   // EMPTY evidence rather than an error, so AnswerPolicy issues its standard graceful refusal:
-  //  1. the in-call guardrail intervened (guardrailAction) — both layers logged via trace;
-  //  2. an answer with ZERO retrieved references ("I don't know"-style output) — uncitable, so it
+  //  1. the in-call guardrail intervened (guardrailAction) - both layers logged via trace;
+  //  2. an answer with ZERO retrieved references ("I don't know"-style output) - uncitable, so it
   //     must refuse rather than ship an unsupported answer (C1/R1).
   private toEvidence(out: RetrieveAndGenerateCommandOutput): Result<Evidence, RetrievalError> {
     if (out.guardrailAction && out.guardrailAction !== 'NONE') {
@@ -242,7 +242,7 @@ export class S3VectorsRetrieval implements RetrievalPort {
       return err({ kind: 'retrieval/backend-unavailable', message: 'RetrieveAndGenerate returned no output and no citations' });
     }
     if (generatedAnswer && passages.length === 0) {
-      // Answer with no supporting references is uncitable — refusal-eligible empty evidence (case 2).
+      // Answer with no supporting references is uncitable - refusal-eligible empty evidence (case 2).
       const trace: TraceEvent[] = [{ step: 0, type: 'rag-no-references' }];
       return ok({ passages: [], citations: [], trace });
     }

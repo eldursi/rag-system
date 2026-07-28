@@ -4,7 +4,7 @@ mirroring compose.ts's ``required`` discipline on the TS side).
 
 ``CONFLUENCE_SPACES`` is deliberately left OPTIONAL here (defaults empty): the actual
 "at least one space" enforcement already lives in ``ConfluenceHttpSource.__init__``
-(confluence_client.py), which raises a clear ``ValueError`` — promoting it to a config-level
+(confluence_client.py), which raises a clear ``ValueError`` - promoting it to a config-level
 required var would duplicate that check with a different error type/message.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ class Config:
     confluence_base_url: str
     confluence_secret_arn: str
     region: str
-    # Optional: which spaces to export. Empty here is NOT a config-level error — see module
+    # Optional: which spaces to export. Empty here is NOT a config-level error - see module
     # docstring; the client itself refuses to run against zero spaces.
     spaces: tuple[str, ...]
 

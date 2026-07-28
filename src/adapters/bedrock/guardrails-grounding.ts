@@ -8,9 +8,9 @@
 // guardrail it is given.
 //
 // ADR-0008 stance encoded here: BLOCK-only (MASK unsupported). Any guardrail intervention is
-// treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal — never a block
+// treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal - never a block
 // page. Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no
-// throwing across the boundary — failures become a typed GroundingError in a Result).
+// throwing across the boundary - failures become a typed GroundingError in a Result).
 //
 // CONTEXTUAL GROUNDING REQUIRES ALL THREE inputs (confirmed live 2026-06-23): grounding_source
 // (evidence), query, and guard_content (answer). ApplyGuardrail REJECTS a contextual-grounding
@@ -49,7 +49,7 @@ function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number)
 
 export class GuardrailsGrounding implements GroundingPort {
   // Client is injected so the composition root owns region-pinned wiring (client.ts) and tests
-  // pass a mock — keeping this adapter free of live AWS calls (ADR-0013).
+  // pass a mock - keeping this adapter free of live AWS calls (ADR-0013).
   constructor(
     private readonly client: GuardrailClient,
     private readonly config: GuardrailsGroundingConfig,
@@ -91,18 +91,18 @@ export class GuardrailsGrounding implements GroundingPort {
       // require the GROUNDING type specifically (not just any contextual filter): this port has no
       // query, so it cannot drive RELEVANCE, and a guardrail returning only RELEVANCE would
       // otherwise be accepted as "grounded" without ever proving support (Codex full review, High).
-      // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query —
+      // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query -
       // the safe failure mode for the honest-refusal launch gate (grounding never fail-softs).
       const groundingFilters = filters.filter((f) => f.type === 'GROUNDING');
       if (groundingFilters.length === 0) {
         return err({
           kind: 'grounding/backend-unavailable',
-          message: 'contextual grounding (GROUNDING filter) did not run — check the guardrail id/version',
+          message: 'contextual grounding (GROUNDING filter) did not run - check the guardrail id/version',
         });
       }
       // DEFENSE IN DEPTH (Codex full review H3): do NOT trust the top-level action alone. If the
-      // GROUNDING filter ITSELF reports the answer is ungrounded — detected=true, action=BLOCKED,
-      // or score below its threshold — refuse, even if the guardrail's configured filter action is
+      // GROUNDING filter ITSELF reports the answer is ungrounded - detected=true, action=BLOCKED,
+      // or score below its threshold - refuse, even if the guardrail's configured filter action is
       // NONE (detect-but-don't-block) so the top-level action stayed 'NONE'. This makes grounding
       // correct regardless of how the guardrail's action is provisioned (CfnGuardrail sets BLOCK,
       // but config can drift).
@@ -118,7 +118,7 @@ export class GuardrailsGrounding implements GroundingPort {
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
     } catch (e) {
       // Only one GroundingError kind exists; a Guardrails failure must not throw across the port.
-      // FOLLOW-UP (Codex Low, deferred — not a correctness bug): grounding never fail-softs, so the
+      // FOLLOW-UP (Codex Low, deferred - not a correctness bug): grounding never fail-softs, so the
       // kind doesn't change behaviour, but production should split permanent config/IAM/id failures
       // (AccessDenied / ResourceNotFound / bad guardrail id) from transient ones, like RetrievalError.
       return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });

@@ -4,7 +4,7 @@
 // via the SDK behind a CDK custom-resource Provider.
 //
 // TypeScript, esbuild-bundled by NodejsFunction with the pinned @aws-sdk/client-bedrock-agent
-// (the brand-new MANAGED API won't be in the Lambda runtime's bundled SDK at deploy time — Codex
+// (the brand-new MANAGED API won't be in the Lambda runtime's bundled SDK at deploy time - Codex
 // full-review M7). Shapes verified against @aws-sdk/client-bedrock-agent 3.1073.0.
 //
 // The lifecycle logic is split into pure, client-INJECTED core functions (`handleEvent`,
@@ -157,7 +157,7 @@ interface DataSourceResponse {
 // (kb-managed-ds-s3): connectorParameters needs `type: 'S3'` + `version: '1'`, the bucket via
 // `connectionConfiguration.bucketName` (NOT a bucket ARN), and S3 key prefixes under
 // `filterConfiguration.inclusionPrefixes`. (The first deploy failed with "Connector type is
-// required in connector parameters" — this is the corrected shape.)
+// required in connector parameters" - this is the corrected shape.)
 function dataSourceConfiguration(bucketName: string, bucketOwnerAccountId?: string, inclusionPrefixes?: string[]) {
   return {
     type: 'MANAGED_KNOWLEDGE_BASE_CONNECTOR' as const,

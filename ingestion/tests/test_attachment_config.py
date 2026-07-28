@@ -1,4 +1,4 @@
-"""Config fail-fast tests for attachment extraction (slice-cleanup Commit 5) — mirrors
+"""Config fail-fast tests for attachment extraction (slice-cleanup Commit 5) - mirrors
 gitlab_export's config discipline: a missing REQUIRED env var raises a clear RuntimeError instead
 of a bare KeyError; genuinely optional vars (BDA_PROJECT_ARN, MAX_ATTACHMENTS_PER_RUN) fall back
 to their documented default."""

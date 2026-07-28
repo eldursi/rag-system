@@ -1,6 +1,6 @@
 """Domain data shapes for GitLab export ingestion.
 
-Frozen dataclasses, no AWS/network imports — these flow through the pure planning logic
+Frozen dataclasses, no AWS/network imports - these flow through the pure planning logic
 (``manifest.py``) and the orchestrator (``sync.py``). Vocabulary follows CONTEXT.md /
 docs/04_domain_model.md (Tombstone, exact-lookup Identifier, I1 idempotent writes).
 """
@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Exact-lookup identifier kinds — MUST stay in sync with IdentifierKind in
+# Exact-lookup identifier kinds - MUST stay in sync with IdentifierKind in
 # src/core/entities/entities.ts ('jira-key' | 'feature-flag' | 'route' | 'service-repo').
 # Ingestion only emits identifiers a doc author *declares* in front matter; heuristic
-# detection from prose is the classifier's job (ticket #9), not ingestion's — we do not
+# detection from prose is the classifier's job (ticket #9), not ingestion's - we do not
 # invent identifiers here.
 IDENTIFIER_KINDS = frozenset({"jira-key", "feature-flag", "route", "service-repo"})
 
@@ -25,7 +25,7 @@ class Identifier:
 
     @property
     def key(self) -> str:
-        # Composite key — MUST match DynamoExactLookup.identifierKey in
+        # Composite key - MUST match DynamoExactLookup.identifierKey in
         # src/adapters/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`), or exact-tier
         # lookups will silently miss everything ingestion writes.
         return f"{self.kind}#{self.value}"
@@ -39,7 +39,7 @@ class SourceDoc:
     repo: str  # project path-with-namespace, e.g. "platform/runbooks"
     commit_sha: str  # the GitLab commit the content was read at (provenance, not the I1 gate)
     content: str  # raw Markdown including any front matter
-    url: str  # canonical GitLab blob URL — becomes the citation sourceUri
+    url: str  # canonical GitLab blob URL - becomes the citation sourceUri
     title: str
     identifiers: tuple[Identifier, ...] = ()
 
@@ -48,7 +48,7 @@ class SourceDoc:
 class SourceListing:
     """Result of enumerating GitLab. ``docs`` are the ones whose content we successfully fetched;
     ``seen_keys`` are the s3_keys of EVERY doc the tree listing proved exists (including any whose
-    content fetch failed). Tombstoning keys off ``seen_keys`` — never off ``docs`` — so a transient
+    content fetch failed). Tombstoning keys off ``seen_keys`` - never off ``docs`` - so a transient
     per-file fetch error can't masquerade as a deletion (Codex H1). The adapter must raise rather
     than return a partial listing if it cannot enumerate an allowlisted repo at all."""
 
@@ -58,8 +58,8 @@ class SourceListing:
 
 @dataclass(frozen=True)
 class ManifestEntry:
-    """Recorded prior state for one doc, keyed in the manifest by ``s3_key`` (repo+path — unique,
-    matching S3 identity; path alone collides across repos — Codex H2). Lets the next sync
+    """Recorded prior state for one doc, keyed in the manifest by ``s3_key`` (repo+path - unique,
+    matching S3 identity; path alone collides across repos - Codex H2). Lets the next sync
     SHA-gate writes (I1) and detect deletions (tombstones). ``identifiers`` holds only the
     identifiers that were actually INDEXED for this doc (unique ones), so delete-diffing is exact."""
 
@@ -74,7 +74,7 @@ class ManifestEntry:
 @dataclass(frozen=True)
 class DocPlan:
     """Per-doc *object-write* decision. ``write_body``/``write_sidecar`` are False when the bytes
-    are byte-for-byte unchanged — the I1 win (never rewrite an identical object with a fresh
+    are byte-for-byte unchanged - the I1 win (never rewrite an identical object with a fresh
     timestamp, so the connector never re-embeds an unchanged doc). Identifier writes are planned
     globally at the SyncPlan level, not here (Codex H4)."""
 
@@ -107,7 +107,7 @@ class SyncPlan:
     @property
     def changed(self) -> bool:
         # Whether any S3 object or exact row changed (controls manifest rewrite + result flags).
-        # NOTE: the StartIngestionJob trigger itself is now UNCONDITIONAL (Codex H3) — see sync.py.
+        # NOTE: the StartIngestionJob trigger itself is now UNCONDITIONAL (Codex H3) - see sync.py.
         return (
             any(not d.unchanged for d in self.docs)
             or bool(self.tombstones)

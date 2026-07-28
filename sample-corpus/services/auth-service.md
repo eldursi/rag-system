@@ -18,8 +18,8 @@ caller before acting.
   **AUTH-4031** (see the Incident Response Runbook).
 
 ## Dependencies
-- **identity-db** — stores users, sessions, and refresh-token state.
-- No outbound dependency on checkout or ledger — auth sits *below* them in the stack.
+- **identity-db** - stores users, sessions, and refresh-token state.
+- No outbound dependency on checkout or ledger - auth sits *below* them in the stack.
 
 ## Operational notes
 auth-service is the highest-criticality service: if it is down, checkout and ledger both fail closed

@@ -74,7 +74,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   });
 
   // C1: agentic passages must carry the document source from result metadata (_source_uri /
-  // _document_title — the managed-KB metadata keys confirmed live), so agentic citations are
+  // _document_title - the managed-KB metadata keys confirmed live), so agentic citations are
   // verifiable at the boundary, not snippet-only.
   it('extracts sourceUri + title from agentic result metadata (C1)', async () => {
     const client = mockClient(() => ({
@@ -209,7 +209,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   });
 
   // AccessDenied / ResourceNotFound are permanent config/permission failures → retrieval/permanent
-  // (so the Router surfaces them instead of degrading) — Codex M9.
+  // (so the Router surfaces them instead of degrading) - Codex M9.
   it('maps AccessDenied / ResourceNotFound to retrieval/permanent', async () => {
     for (const name of ['AccessDeniedException', 'ResourceNotFoundException']) {
       const client: RuntimeClient = {
@@ -281,7 +281,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   });
 
   // M6: a missing stream or a stream with no result event is a malformed response, surfaced as a
-  // backend failure — not a silent empty-but-ok evidence.
+  // backend failure - not a silent empty-but-ok evidence.
   it('treats a missing stream and a result-less stream as backend failures', async () => {
     const noStream = await new BedrockRetrieval(mockClient(() => ({})), { knowledgeBaseId: KB }).retrieve(
       { text: 'q' },

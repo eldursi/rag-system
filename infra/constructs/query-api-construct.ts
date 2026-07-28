@@ -1,4 +1,4 @@
-// QueryApiConstruct: the /query edge (tickets #4/#6/#7) — a Bedrock Guardrail (contextual
+// QueryApiConstruct: the /query edge (tickets #4/#6/#7) - a Bedrock Guardrail (contextual
 // grounding, BLOCK-only, ADR-0008), the query Lambda (the composed app), and an API Gateway REST
 // API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
 // NOT HTTP API + WAF).
@@ -25,10 +25,10 @@ const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
-  // Engine selection (ADR-0017): 'managed-kb' (legacy, default — Retrieve + AgenticRetrieveStream)
-  // or 's3-vectors' (target — Retrieve + RetrieveAndGenerate on the classic KB).
+  // Engine selection (ADR-0017): 'managed-kb' (legacy, default - Retrieve + AgenticRetrieveStream)
+  // or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
   readonly backend?: 'managed-kb' | 's3-vectors';
-  // s3-vectors only: the generation model — the eu. Haiku inference-profile ARN, proven at the
+  // s3-vectors only: the generation model - the eu. Haiku inference-profile ARN, proven at the
   // first dev deploy (working agreement: never invent a model ID). If unset, the env var is
   // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
   // instead of failing at Bedrock with a fabricated ARN.
@@ -42,7 +42,7 @@ export interface QueryApiConstructProps {
   // Contextual-grounding GROUNDING threshold (0–1). Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
-  // Cap the query Lambda's concurrent executions — bounds blast radius / downstream load / runaway
+  // Cap the query Lambda's concurrent executions - bounds blast radius / downstream load / runaway
   // cost on the cheap path (Codex). Default 20.
   readonly reservedConcurrency?: number;
   // API Gateway stage throttle (steady req/s + burst). Defaults 20/40.
@@ -68,7 +68,7 @@ export class QueryApiConstruct extends Construct {
     const backend = props.backend ?? 'managed-kb';
 
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
-    // is a moderate-high placeholder — calibrated later with the eval harness (ADR-0002).
+    // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
       name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
@@ -77,7 +77,7 @@ export class QueryApiConstruct extends Construct {
         // action BLOCK + enabled are explicit (Codex full-review H3): without action the filter can
         // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
         // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
-        // filter, so grounding is enforced even if this config ever drifts — defense in depth.)
+        // filter, so grounding is enforced even if this config ever drifts - defense in depth.)
         filtersConfig: [{ type: 'GROUNDING', threshold: props.groundingThreshold ?? 0.7, action: 'BLOCK', enabled: true }],
       },
     });
@@ -122,7 +122,7 @@ export class QueryApiConstruct extends Construct {
     props.exactTable.grantReadData(queryFn);
     props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/idem items
     // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
-    // cap+kill-switch+idempotency as ONE TransactWrite — without this grant the first agentic
+    // cap+kill-switch+idempotency as ONE TransactWrite - without this grant the first agentic
     // authorize AccessDenies (Codex full-review H1).
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
@@ -132,7 +132,7 @@ export class QueryApiConstruct extends Construct {
       // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
       // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
       // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
-      // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action — CONFIRMED live 2026-06-23
+      // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action - CONFIRMED live 2026-06-23
       // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
       // guardrail + FMs, not '*'.
       queryFn.addToRolePolicy(
@@ -153,7 +153,7 @@ export class QueryApiConstruct extends Construct {
         }),
       );
       // bedrock:AgenticRetrieveStream does NOT authorize against the knowledge-base ARN (confirmed
-      // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) — the action does not
+      // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) - the action does not
       // support resource-level permissions yet, so it must be granted on '*'. [VERIFY] tighten to a
       // condition key (e.g. a KB tag) if/when AWS adds resource-level support for this action.
       queryFn.addToRolePolicy(
@@ -166,7 +166,7 @@ export class QueryApiConstruct extends Construct {
     } else {
       // s3-vectors engine (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
       // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
-      // regions, so the underlying foundation-model grant is region-wildcarded — [VERIFY at first
+      // regions, so the underlying foundation-model grant is region-wildcarded - [VERIFY at first
       // dev deploy] the exact resource set RetrieveAndGenerate authorizes against (docs/11
       // register), then tighten. No AgenticRetrieveStream on this engine.
       queryFn.addToRolePolicy(
@@ -190,7 +190,7 @@ export class QueryApiConstruct extends Construct {
     }
 
     // REST API gated by a resource-policy IP allowlist (ADR-0009). Allow invoke, then DENY anything
-    // not from the allowlisted source IPs — this is the MVP access control (no SSO/per-user auth).
+    // not from the allowlisted source IPs - this is the MVP access control (no SSO/per-user auth).
     const policy = new PolicyDocument({
       statements: [
         new PolicyStatement({
@@ -212,12 +212,12 @@ export class QueryApiConstruct extends Construct {
     const api = new RestApi(this, 'QueryApi', {
       // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
       // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
-      // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) —
+      // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) -
       // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
       restApiName: `rag-query-api-${backend}`,
       policy,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
-      // the (paid) agentic path — defence in depth with the Lambda reserved concurrency + cost cap.
+      // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
       deployOptions: {
         stageName: 'prod',
         throttlingRateLimit: props.throttleRateLimit ?? 20,
@@ -230,7 +230,7 @@ export class QueryApiConstruct extends Construct {
 
     // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
     // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
-    // could not sit behind that allowlist — invariant #12/ADR-0009). No AWS SDK, no data access.
+    // could not sit behind that allowlist - invariant #12/ADR-0009). No AWS SDK, no data access.
     const uiFn = new LambdaFunction(this, 'UiFn', {
       runtime: Runtime.NODEJS_20_X,
       code: Code.fromAsset(UI_DIR),
@@ -257,7 +257,7 @@ export class QueryApiConstruct extends Construct {
         threshold: 5,
         alarmDescription: '/query API returning 5xx errors',
       });
-      // Query Lambda errors — the composed app throwing/failing.
+      // Query Lambda errors - the composed app throwing/failing.
       opsAlarm(this, 'QueryFnErrorsAlarm', {
         topic,
         metric: queryFn.metricErrors({ period: Duration.minutes(5) }),
@@ -265,7 +265,7 @@ export class QueryApiConstruct extends Construct {
         alarmDescription: 'Query Lambda erroring',
       });
       // Lambda concurrency throttles: the reserved-concurrency cap is shedding load. NOTE this does
-      // NOT cover API Gateway STAGE throttling — those 429s surface in the API's 4XXError, not in
+      // NOT cover API Gateway STAGE throttling - those 429s surface in the API's 4XXError, not in
       // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2 (Codex
       // Medium: don't overclaim). The stage throttle is defence-in-depth; this alarm is the
       // concurrency signal specifically.

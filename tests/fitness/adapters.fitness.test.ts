@@ -20,7 +20,7 @@ import type { JiraHttp } from '../../src/adapters/jira/client.js';
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
 // Boundary ports keep one production adapter + one fake. RetrievalPort now has TWO production
-// adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real seam — enforced below (ADR-0017).
+// adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real seam - enforced below (ADR-0017).
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.
@@ -56,7 +56,7 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new JiraLiveData(jiraHttp)).toBeInstanceOf(JiraLiveData);
   });
 
-  // Real-seam rule satisfied (ADR-0012/0017): RetrievalPort has TWO production adapters — the
+  // Real-seam rule satisfied (ADR-0012/0017): RetrievalPort has TWO production adapters - the
   // Managed KB engine (BedrockRetrieval) and the S3 Vectors engine (S3VectorsRetrieval). Both
   // constructible against the same port with injected clients (zero AWS calls).
   it('RetrievalPort is a real seam: 2 production adapters', () => {

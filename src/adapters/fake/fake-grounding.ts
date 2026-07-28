@@ -5,7 +5,7 @@ import type { TraceEvent } from '../../core/entities/entities.js';
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { GroundingDecision, GroundingPort } from '../../modules/ports/grounding-port.js';
 
-// In-memory fake of the Guardrails contextual-grounding check (test double — ADR-0012).
+// In-memory fake of the Guardrails contextual-grounding check (test double - ADR-0012).
 // Construct with `grounded=false` to exercise the graceful-refusal path.
 export class FakeGrounding implements GroundingPort {
   // Pins the grounding decision and optional trace so tests can force answer, refusal, and

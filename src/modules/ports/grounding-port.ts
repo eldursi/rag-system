@@ -10,14 +10,14 @@ export interface GroundingDecision {
 }
 
 // External-boundary port: Guardrails adapter (BLOCK-only, ADR-0008) + fake. The AnswerPolicy
-// module applies this on EVERY answer path — agentic in-call via policyConfiguration,
-// non-agentic paths via ApplyGuardrail — so no path ships ungrounded (docs/01 §10).
+// module applies this on EVERY answer path - agentic in-call via policyConfiguration,
+// non-agentic paths via ApplyGuardrail - so no path ships ungrounded (docs/01 §10).
 export interface GroundingPort {
   // Checks whether an answer is supported by its evidence, because ungrounded answers must be
   // refused gracefully instead of returned. Trace is carried for refusal audit/tuning logs.
   //
   // `query` is REQUIRED: the live Bedrock contextual-grounding policy rejects an ApplyGuardrail
-  // call that omits the query ("Grounding source, query and content to guard are required") —
+  // call that omits the query ("Grounding source, query and content to guard are required") -
   // found via a live deploy test 2026-06-23. So all three are threaded: query +
   // evidence (grounding_source) + answer (guard_content).
   check(

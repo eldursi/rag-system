@@ -1,5 +1,5 @@
 """Eval harness runner (ticket #15 scaffold). Runs the golden set against a LIVE knowledge base and
-exits non-zero if any category falls below its bar — the CI regression gate.
+exits non-zero if any category falls below its bar - the CI regression gate.
 
   python3 eval/run_eval.py --kb-id <KB_ID> [--region eu-west-1] [--query-fn <queryLambdaName>] [--top-k 5]
 
@@ -25,7 +25,7 @@ HERE = pathlib.Path(__file__).parent
 
 def _retrieve_uris(client, kb_id: str, query: str, top_k: int) -> list[str]:
     # No retrievalConfiguration: a MANAGED KB rejects vectorSearchConfiguration ("use
-    # managedSearchConfiguration instead") — and the production adapter likewise sends none and
+    # managedSearchConfiguration instead") - and the production adapter likewise sends none and
     # relies on the managed default. We take the default ranking and slice to top_k client-side.
     resp = client.retrieve(knowledgeBaseId=kb_id, retrievalQuery={"text": query})
     uris: list[str] = []
@@ -78,7 +78,7 @@ def main() -> int:
     report = aggregate(results, bars)
     print("\n=== per-category ===")
     for cat, c in report["categories"].items():
-        bar = c["bar"] if c["bar"] is not None else "—"
+        bar = c["bar"] if c["bar"] is not None else "-"
         print(f"  {cat:18} {c['passed']}/{c['total']}  acc={c['accuracy']}  bar={bar}  {'OK' if c['ok'] else 'BELOW BAR'}")
     print(f"\nLAUNCH GATE: {'PASSED' if report['passed'] else 'FAILED'}")
     return 0 if report["passed"] else 1

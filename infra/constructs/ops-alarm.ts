@@ -1,5 +1,5 @@
 // Shared ops-alarm helper (design Part 4: "alarms carried into CDK, not left to later"). Wires a
-// CloudWatch alarm to the ops-alerts SNS topic — separate from the cost/Budgets topic so their
+// CloudWatch alarm to the ops-alerts SNS topic - separate from the cost/Budgets topic so their
 // subscriptions can differ. The topic ships with no subscriptions; the owner adds email/Slack.
 import { Alarm, ComparisonOperator, TreatMissingData, type IMetric } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';

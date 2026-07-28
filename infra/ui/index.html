@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex" />
 <title>RAG console</title>
 <style>
-  /* Single deliberate dark theme — this is an internal query console (ADR-0009: IP-allowlisted,
+  /* Single deliberate dark theme - this is an internal query console (ADR-0009: IP-allowlisted,
      no per-user auth), so it commits to one calm, high-contrast dark surface. */
   :root {
     --ground: #0a0a0b;
@@ -170,14 +170,14 @@
       <div class="mark" aria-hidden="true">R</div>
       <div>
         <h1>RAG console</h1>
-        <p>Grounded answers over internal docs — GitLab &amp; Confluence</p>
+        <p>Grounded answers over internal docs - GitLab &amp; Confluence</p>
       </div>
       <span class="engine" id="engine">{{ENGINE_LABEL}}</span>
     </header>
 
     <div class="card">
       <form id="ask-form">
-        <textarea id="q" placeholder="Ask a question about the internal docs — e.g. &quot;How do our services depend on each other?&quot; or &quot;status of PROJ-1234&quot;" maxlength="4000" required></textarea>
+        <textarea id="q" placeholder="Ask a question about the internal docs - e.g. &quot;How do our services depend on each other?&quot; or &quot;status of PROJ-1234&quot;" maxlength="4000" required></textarea>
         <div class="row">
           <span class="hint" id="hint">Answers are grounded in the indexed corpus. The console refuses rather than guess.</span>
           <button type="submit" class="ask" id="ask-btn">Ask</button>
@@ -214,7 +214,7 @@
 
   // Only http(s) URIs become clickable links. A citation URI is corpus metadata, not the user's
   // query, but a poisoned doc could carry a `javascript:` (or other active-scheme) URI that would
-  // survive HTML escaping and execute on click — and the page's CSP allows inline script, so it is
+  // survive HTML escaping and execute on click - and the page's CSP allows inline script, so it is
   // NOT a mitigation. Anything else (e.g. an s3:// URI) is shown as inert text, never an href.
   function safeHref(uri) {
     if (!uri) return null;
@@ -224,7 +224,7 @@
     } catch (e) { return null; }
   }
 
-  // Derive a real source-system badge from the citation URI (no fabricated freshness date — the
+  // Derive a real source-system badge from the citation URI (no fabricated freshness date - the
   // modified_at field is a future addition, so we label what we actually know: the source system).
   function sourceLabel(uri) {
     if (!uri) return "Source";
@@ -275,9 +275,9 @@
     return '<details class="diag"><summary>Details</summary><dl class="diag-grid">' +
       row("lane", d.lane) +
       row("latency", d.latencyMs + " ms") +
-      row("context used", (d.contextUsagePercent != null ? d.contextUsagePercent + "%" : "—")) +
+      row("context used", (d.contextUsagePercent != null ? d.contextUsagePercent + "%" : "-")) +
       row("degraded", String(!!d.degraded)) +
-      row("trace id", d.traceId || "—") +
+      row("trace id", d.traceId || "-") +
       "</dl></details>";
   }
 
@@ -312,7 +312,7 @@
         '<div class="body"><p>' + escapeHtml(msg) + "</p>" +
         '<p class="sub">' + escapeHtml(kind) + "</p></div>" +
       "</div>" +
-      (body && body.traceId ? diagHtml({ lane: body.lane || "—", latencyMs: body.latencyMs || 0, degraded: false, traceId: body.traceId }) : "") +
+      (body && body.traceId ? diagHtml({ lane: body.lane || "-", latencyMs: body.latencyMs || 0, degraded: false, traceId: body.traceId }) : "") +
       "</div>";
   }
 
@@ -328,7 +328,7 @@
     if (!text) return;
     setLoading(true);
     // Fresh idempotency key per submission (guards the org-wide cost counter against accidental
-    // double-submits, required by the API — B1).
+    // double-submits, required by the API - B1).
     var idem = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
     fetch(queryUrl(), {
       method: "POST",

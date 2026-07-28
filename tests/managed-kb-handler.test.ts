@@ -50,7 +50,7 @@ describe('managed-kb handleEvent (onEvent core)', () => {
     expect(input.name).toBe('rag-kb');
     expect(input.roleArn).toBe('arn:aws:iam::111122223333:role/kb');
     // Assert the FULL managed config, not just `type`: MANAGED embedding + NO storageConfiguration
-    // (a managed vector store brings its own) — a regression dropping either would break create.
+    // (a managed vector store brings its own) - a regression dropping either would break create.
     expect(input.knowledgeBaseConfiguration).toEqual({
       type: 'MANAGED',
       managedKnowledgeBaseConfiguration: { embeddingModelType: 'MANAGED' },

@@ -67,7 +67,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // DEFENSE IN DEPTH (Codex full-review H3): the top-level action stayed NONE because the filter is
-  // configured to detect-but-not-block, but the GROUNDING filter itself flags detected=true — the
+  // configured to detect-but-not-block, but the GROUNDING filter itself flags detected=true - the
   // adapter must still refuse, independent of the configured filter action.
   it('returns grounded=false when the GROUNDING filter detected ungroundedness despite action=NONE', async () => {
     const client = mockClient(() => ({
@@ -91,7 +91,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // FAIL CLOSED: action='NONE' but NO contextual-grounding filter ran (misprovisioned guardrail)
-  // must NOT be reported as grounded — it surfaces a config error instead of failing open (Codex High).
+  // must NOT be reported as grounded - it surfaces a config error instead of failing open (Codex High).
   it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {
     const client = mockClient(() => ({ action: 'NONE', assessments: [] }));
     const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
@@ -99,7 +99,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
 
-  // A guardrail returning only a RELEVANCE filter (no GROUNDING) must NOT be accepted as grounded —
+  // A guardrail returning only a RELEVANCE filter (no GROUNDING) must NOT be accepted as grounded -
   // this port can't drive RELEVANCE, so GROUNDING must have actually run (Codex full review).
   it('fails closed when only a RELEVANCE filter ran (no GROUNDING)', async () => {
     const client = mockClient(() => ({

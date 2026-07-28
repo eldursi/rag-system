@@ -1,7 +1,7 @@
 """Attachment text extraction (docs/10 slice 2c, docs/09 Phase 4).
 
 Turns the raw images/PDFs captured under confluence-attachments/ into retrievable text under the
-indexed confluence/ prefix, attributed to their source pages — the step that makes "what does the
+indexed confluence/ prefix, attributed to their source pages - the step that makes "what does the
 architecture diagram show?" answerable.
 
 Uses STANDALONE Bedrock Data Automation (GA in eu-west-1) writing text back to S3. The KB's

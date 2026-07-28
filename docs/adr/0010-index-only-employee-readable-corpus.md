@@ -11,7 +11,7 @@ The RAG system does not mirror source permissions, does not use `userContext` fo
 
 **Required control:** before enabling each source, record a source-owner attestation that the selected spaces/repos/prefixes are approved for org-wide retrieval. This is a governance gate, not an implementation detail. A later move to restricted content requires a new ADR and an identity-aware retrieval design.
 
-**Confirmed (2026-06-21):** all in-scope MVP content is all-employee-readable — there is no must-have restricted content. This validates the no-identity posture (ADR-0009). The per-source attestation gate below remains the ongoing control so this stays true as sources are added.
+**Confirmed (2026-06-21):** all in-scope MVP content is all-employee-readable - there is no must-have restricted content. This validates the no-identity posture (ADR-0009). The per-source attestation gate below remains the ongoing control so this stays true as sources are added.
 
 **Consequences:**
 - “All docs shared” means **all indexed docs are employee-readable by policy**, not merely technically accessible to a connector account.

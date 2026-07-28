@@ -1,4 +1,4 @@
-// Fitness test file: enforces ADR-0016/0017 stack ownership — evidence resources live in
+// Fitness test file: enforces ADR-0016/0017 stack ownership - evidence resources live in
 // IngestionStack, serving resources live in RetrievalStack, and neither drifts into the other.
 import { describe, it } from 'vitest';
 import { App } from 'aws-cdk-lib';
@@ -29,7 +29,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     });
   });
 
-  // Verifies the KB is the classic VECTOR type on S3_VECTORS storage wired by ARNs — the
+  // Verifies the KB is the classic VECTOR type on S3_VECTORS storage wired by ARNs - the
   // ADR-0017 engine, provisioned natively (no custom-resource Lambda in this path).
   it('IngestionStack owns the S3 Vectors knowledge base', () => {
     template.hasResourceProperties('AWS::Bedrock::KnowledgeBase', {
@@ -45,7 +45,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   });
 
   // Verifies the data-source model: ONE data source per prefix (the classic S3 data source
-  // allows at most one inclusion prefix — CFN docs; Codex 019f609c High #2), each pinning the
+  // allows at most one inclusion prefix - CFN docs; Codex 019f609c High #2), each pinning the
   // one-way-door chunking choice (docs/11 D2) and delete propagation (invariant #10).
   it('IngestionStack has one single-prefix data source per indexed prefix', () => {
     template.resourceCountIs('AWS::Bedrock::DataSource', 2);
@@ -112,7 +112,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       for (const s of statements) {
         const actions = Array.isArray(s.Action) ? s.Action : [s.Action];
         if (actions.includes('bedrock:AgenticRetrieveStream')) {
-          throw new Error(`RetrievalStack policy ${id} grants AgenticRetrieveStream — wrong engine`);
+          throw new Error(`RetrievalStack policy ${id} grants AgenticRetrieveStream - wrong engine`);
         }
       }
     }
@@ -147,7 +147,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   });
 
   // Verifies sync ownership (docs/11 Part 2): with no exporter configured there is NO state
-  // machine; with exporters configured the Standard workflow exists as the ONE sync owner —
+  // machine; with exporters configured the Standard workflow exists as the ONE sync owner -
   // exporter Lambdas run with TRIGGER_INGESTION=false and their schedules stay disabled.
   it('the Step Functions workflow is the single sync owner when exporters are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default

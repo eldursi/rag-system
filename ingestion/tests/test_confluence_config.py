@@ -1,4 +1,4 @@
-"""Config fail-fast tests for the Confluence export (slice-cleanup Commit 5) — mirrors
+"""Config fail-fast tests for the Confluence export (slice-cleanup Commit 5) - mirrors
 gitlab_export's config discipline: a missing REQUIRED env var raises a clear RuntimeError instead
 of a bare KeyError; genuinely optional vars fall back to their documented default."""
 from __future__ import annotations

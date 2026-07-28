@@ -5,7 +5,7 @@ import type { Answer, Evidence, ResponseCitation } from '../../core/entities/ent
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
 
-// The single graceful-refusal message (invariant R1 / ADR-0008) — honest refusal over a
+// The single graceful-refusal message (invariant R1 / ADR-0008) - honest refusal over a
 // confident guess.
 export const REFUSAL_TEXT = "I couldn't find a grounded answer in the docs.";
 
@@ -33,7 +33,7 @@ function resolveCitations(evidence: Evidence): ResponseCitation[] {
 
 // ONE AnswerPolicy across ALL answer paths (docs/01 §10 / ticket #10): take a synthesised
 // answer + its evidence, run the grounding check, and on failure return a GRACEFUL refusal
-// (a valid Answer with refused=true) — never a block page, never an ungrounded answer.
+// (a valid Answer with refused=true) - never a block page, never an ungrounded answer.
 // Routing every path through here is what stops simple/exact/live answers shipping ungrounded.
 export class AnswerPolicy {
   // Injects the grounding boundary so production can call Guardrails while tests use a fake
@@ -44,10 +44,10 @@ export class AnswerPolicy {
   // answer or the documented graceful refusal, preventing ungrounded text from shipping.
   async finalise(query: string, answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
     // Nothing to ground or cite -> graceful refusal BEFORE calling Guardrails (R1; Codex full
-    // review H4). An empty answer or zero passages has no support to assess — sending it to
+    // review H4). An empty answer or zero passages has no support to assess - sending it to
     // ApplyGuardrail would either 502 on empty content or "pass" vacuously and ship an empty
     // answer. We also refuse when no citation resolves: a high-accuracy answer that can't be
-    // backed by a real passage must not ship (C1) — honest refusal over an uncited guess.
+    // backed by a real passage must not ship (C1) - honest refusal over an uncited guess.
     const citations = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
       return ok({ text: REFUSAL_TEXT, citations: [], refused: true });

@@ -2,15 +2,6 @@
 
 Start here to understand what exists today, what is proposed next, and what still needs proof before implementation.
 
-> **⚠️ Status update — read `docs/adr/0017`, `CLAUDE.md`, and `docs/10` first (2026-07-16).** The
-> tables below call the "Proposed target" something that "still needs implementation" and treat
-> S3 Vectors as a **"measured challenger, not the default."** Both are superseded. **ADR-0017 chose
-> the S3 Vectors path as the production target** (a ~30-question cutover spot check decides — no
-> measured bake-off), and the two-stack engine (`IngestionStack` + `RetrievalStack`) plus its
-> hardening is **built in code** (`cdk synth`-clean, green through `npm run check` + Python tests,
-> **not yet deployed**). The open gate is the **first dev deploy**, then the cutover. Read
-> "measured challenger" below as "the chosen S3 Vectors engine."
-
 ## What To Do Next
 
 Use this status model while reading:
@@ -18,14 +9,16 @@ Use this status model while reading:
 | Status | Meaning |
 |---|---|
 | Current deployed proof | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
-| Proposed target | The 2026-07-12 four-plane architecture (`IngestionStack` + `RetrievalStack`). Chosen (ADR-0017) and **built in code (2026-07-16, `cdk synth`-clean, not yet deployed)**; the open work is the first dev deploy, then the cutover spot check. |
+| Target architecture | The 2026-07-12 four-plane architecture (`IngestionStack` + `RetrievalStack`). Chosen (ADR-0017) and **built in code (2026-07-16, `cdk synth`-clean, not yet deployed)**; the open work is the first dev deploy, then the cutover spot check. |
 | Historic / superseded | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Use for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | Excluded | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because of cost. |
 | Still verify | Must be proven in the target AWS account before launch. This includes Confluence behavior, S3 Vectors behavior, Bedrock Data Automation limits, pricing, and real-query quality. |
 
-## Current vs Proposed
+## Live Today vs Target Architecture
 
-| Area | Current deployed proof | Proposed target |
+*"Live today" = deployed and serving in AWS (the legacy `RagStack`). "Target" = the chosen architecture (ADR-0017), **built in code but not yet deployed** - its first dev deploy is the open gate.*
+
+| Area | Live today (deployed proof) | Target architecture |
 |---|---|---|
 | CDK shape | One `RagStack`. | Separate `IngestionStack` and `RetrievalStack`. |
 | Sources | GitLab export to S3; Jira live adapter. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate. Current AWS docs tie the Confluence connector to OpenSearch Serverless, so it is not part of the default target while OpenSearch is excluded for cost. Jira stays live for changing tickets. |
@@ -39,7 +32,7 @@ Use this status model while reading:
     <span>One <code>RagStack</code> proves the Bedrock path works. It is not the final architecture.</span>
   </div>
   <div class="rag-status-item">
-    <strong>Proposed target</strong>
+    <strong>Target architecture</strong>
     <span>Two stacks across four planes: <code>IngestionStack</code> for evidence and indexing; <code>RetrievalStack</code> for query serving.</span>
   </div>
   <div class="rag-status-item">

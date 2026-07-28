@@ -1,4 +1,4 @@
-"""Unit tests for GitLabHttpSource (stdlib urllib client) with urlopen mocked — zero network.
+"""Unit tests for GitLabHttpSource (stdlib urllib client) with urlopen mocked - zero network.
 Covers the Codex-flagged paths: case-insensitive pagination, malformed-content preservation,
 and https base-url validation."""
 import base64
@@ -52,7 +52,7 @@ class TestGitLabHttpSource(unittest.TestCase):
             GitLabHttpSource("https://user:pw@gitlab.example.com", "t", ("a/b",), ())
 
     def test_paginates_with_lowercase_next_page_header(self):
-        # Page 1 returns a LOWERCASE x-next-page header — a case-sensitive lookup would stop here and
+        # Page 1 returns a LOWERCASE x-next-page header - a case-sensitive lookup would stop here and
         # drop page 2 (Codex High). Each page has one markdown blob.
         def routes(url):
             if "/repository/tree" in url:

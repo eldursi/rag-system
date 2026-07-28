@@ -12,7 +12,7 @@ import type { LiveDataPort } from '../ports/live-data-port.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
 import { classify } from './classifier.js';
 
-// The Router orchestrates PORTS ONLY — it never calls AWS directly (docs/01 §6 rule). It is
+// The Router orchestrates PORTS ONLY - it never calls AWS directly (docs/01 §6 rule). It is
 // injected with adapters (real or fake), so the same logic runs in tests and in production.
 export interface RouterDeps {
   readonly retrieval: RetrievalPort;
@@ -21,7 +21,7 @@ export interface RouterDeps {
   readonly answerPolicy: AnswerPolicy;
   // Live Jira overlay (ticket #13, wired 2026-07-16): the exact tier enriches jira-key queries with
   // CURRENT issue status fetched live (Jira changes too fast to index) and merged FAIL-SOFT into the
-  // doc evidence — a Jira outage degrades to a doc-only answer, never breaks it. In production the
+  // doc evidence - a Jira outage degrades to a doc-only answer, never breaks it. In production the
   // adapter is a no-op until Jira credentials are configured (compose.ts); tests use FakeLiveData.
   readonly liveData: LiveDataPort;
 }
@@ -32,25 +32,25 @@ export interface RouteOutcome {
   // Set when the exact tier failed soft past a supplementary-retrieve error: the answer still
   // shipped from deterministic exact evidence, but the degradation is RECORDED (never silent) so
   // handler.ts can write it to the ADR-0009 audit log. Fail-soft is honest only if observable
-  // (Codex review 2026-06-22, Findings 2 & 3) — this also surfaces retrieval/invalid-query, which
+  // (Codex review 2026-06-22, Findings 2 & 3) - this also surfaces retrieval/invalid-query, which
   // can hide a query-shaping or adapter-contract bug.
   readonly degraded?: boolean;
   readonly degradationKind?: RetrievalError['kind'];
   // How many passages the answered path actually retrieved (the denominator for the serving
-  // layer's "context usage" figure — what share of retrieved context the answer cited). Set only
+  // layer's "context usage" figure - what share of retrieved context the answer cited). Set only
   // when an answer path ran (a finalise call); absent on pre-retrieval errors (cost block, exact
-  // lookup failure) where no context was fetched. Metadata only — never changes routing.
+  // lookup failure) where no context was fetched. Metadata only - never changes routing.
   readonly retrievedPassages?: number;
   // The live Jira overlay was requested but the fetch soft-failed (Jira down/timed out), so the
   // answer shipped WITHOUT live enrichment. Recorded so the fail-soft is observable in the audit
-  // log (never silent) — mirrors the exact-tier retrieval fail-soft discipline.
+  // log (never silent) - mirrors the exact-tier retrieval fail-soft discipline.
   readonly liveDegraded?: boolean;
 }
 
 // Managed generation (generateResponse=true): the real agentic adapter supplies the KB's
 // synthesised answer in `evidence.generatedAnswer`. Prefer it; fall back to the top passage so
-// the simple/exact paths — and the fakes — stay exercisable without a generation backend
-// (GenerationPort was deleted — ADR-0012).
+// the simple/exact paths - and the fakes - stay exercisable without a generation backend
+// (GenerationPort was deleted - ADR-0012).
 function synthesise(evidence: Evidence): string {
   return evidence.generatedAnswer ?? evidence.passages[0]?.text ?? '';
 }
@@ -58,11 +58,11 @@ function synthesise(evidence: Evidence): string {
 const EMPTY_EVIDENCE: Evidence = { passages: [], citations: [] };
 
 // Turns live Jira issue contexts into Evidence passages so current ticket status flows through the
-// SAME AnswerPolicy/citation path as documents — a grounded, citable "current status" line.
+// SAME AnswerPolicy/citation path as documents - a grounded, citable "current status" line.
 function liveContextToEvidence(contexts: readonly { issueKey: string; summary: string; status: string }[]): Evidence {
   const passages: Passage[] = contexts.map((c) => ({
     text: `Jira ${c.issueKey}: ${c.summary} (current status: ${c.status})`,
-    title: `${c.issueKey} — live Jira status`,
+    title: `${c.issueKey} - live Jira status`,
   }));
   const citations: Citation[] = passages.map((p, i) => ({ startIndex: 0, endIndex: p.text.length, passageRef: i }));
   return { passages, citations };
@@ -98,7 +98,7 @@ export class Router {
 
   // Routes one query and returns both the Result and selected tier, because ADR-0009 audit
   // logging needs the tier while normal callers only need the answer/error. Pure dispatch: classify,
-  // then hand off to the tier-specific strategy — routeExact and routeAgentic each own their full
+  // then hand off to the tier-specific strategy - routeExact and routeAgentic each own their full
   // path end to end (docs §7 Tier 1/2 vs the agentic tier).
   async routeWithMetadata(query: Query, idempotencyKey: string): Promise<RouteOutcome> {
     const classification = classify(query);
@@ -128,7 +128,7 @@ export class Router {
   }
 
   // EXACT tier: deterministic identifier lookup, supplemented by simple Retrieve and the live Jira
-  // overlay, no agentic spend. Extracted from routeWithMetadata (pure structural split — Tier 3 #9).
+  // overlay, no agentic spend. Extracted from routeWithMetadata (pure structural split - Tier 3 #9).
   private async routeExact(query: Query, classification: QueryClassification): Promise<RouteOutcome> {
     const tier = classification.tier;
     // Hard-fail on an ExactLookup backend failure: an identifier query must never silently
@@ -142,7 +142,7 @@ export class Router {
     const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
     if (retrieved.ok) {
       // Lead with the LIVE status so the freshest fact (current Jira status) becomes the answer
-      // TEXT — synthesise() takes passages[0], so appending live LAST would leave it a mere
+      // TEXT - synthesise() takes passages[0], so appending live LAST would leave it a mere
       // citation while the stale indexed doc answered (Codex review High). Docs + supplementary
       // retrieval follow as supporting citations. With no jira-key (or a soft-failed fetch),
       // live.evidence is empty and the exact doc leads exactly as before.
@@ -155,9 +155,9 @@ export class Router {
     // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
     // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
     // errors (invalid-query = our query shaping; permanent = IAM/wrong-KB) are SURFACED, not
-    // masked — degrading past them would hide the bug indefinitely (Codex review 2026-06-22,
+    // masked - degrading past them would hide the bug indefinitely (Codex review 2026-06-22,
     // H2, escalating the earlier Finding 3). When we DO degrade, the kind is recorded on the
-    // RouteOutcome so it lands in the ADR-0009 audit log — fail-soft must be observable, not
+    // RouteOutcome so it lands in the ADR-0009 audit log - fail-soft must be observable, not
     // silent. We do NOT fabricate a TraceEvent: per the glossary TraceEvent is the managed
     // agentic/Guardrails loop's record, not the Router's.
     const transient =
@@ -165,10 +165,10 @@ export class Router {
       retrieved.error.kind === 'retrieval/backend-unavailable';
     // Fail soft ONLY when we actually have exact evidence to fall back on. With miss-as-omission
     // in the exact-lookup adapter, a total exact miss + a failed supplementary Retrieve has
-    // NOTHING to answer from — emitting a blank/refusal would hide the retrieval failure, so
+    // NOTHING to answer from - emitting a blank/refusal would hide the retrieval failure, so
     // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
     if (transient && looked.value.length > 0) {
-      // Still merge the live overlay so a Jira-enriched answer survives a retrieval hiccup — and
+      // Still merge the live overlay so a Jira-enriched answer survives a retrieval hiccup - and
       // lead with it (same reason as the ok branch: synthesise() takes passages[0]).
       const evidence = appendEvidence(live.evidence, exactEvidence);
       return this.finish(
@@ -179,12 +179,12 @@ export class Router {
     }
     // Non-transient (surfaced) supplementary error: no answer ships, but still carry liveDegraded
     // so a concurrent Jira soft-failure remains observable in the audit record (Codex review
-    // Medium — finish(retrieved) previously dropped it).
+    // Medium - finish(retrieved) previously dropped it).
     return this.finish(tier, retrieved, { liveDegraded: live.degraded });
   }
 
   // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007), then retrieve + finalise.
-  // Extracted from routeWithMetadata (pure structural split — Tier 3 #9).
+  // Extracted from routeWithMetadata (pure structural split - Tier 3 #9).
   private async routeAgentic(
     query: Query,
     idempotencyKey: string,

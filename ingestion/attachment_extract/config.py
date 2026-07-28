@@ -2,7 +2,7 @@
 missing REQUIRED var rather than mid-run (mirrors gitlab_export/config.py's discipline).
 
 ``BDA_PROJECT_ARN`` and ``MAX_ATTACHMENTS_PER_RUN`` are deliberately OPTIONAL (see the docstrings
-below) — do not promote them to required.
+below) - do not promote them to required.
 """
 from __future__ import annotations
 

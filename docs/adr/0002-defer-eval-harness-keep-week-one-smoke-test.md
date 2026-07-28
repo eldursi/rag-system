@@ -2,25 +2,25 @@
 
 The docs say "accuracy leads, it does not trail" and imply a full eval harness from Phase 1. We are splitting that claim in two:
 
-- **Deferred to post-MVP (stretch):** the heavy eval *harness* — a 100–150 question golden set, LLM-judge scoring, per-category numeric bars, and an automated CI regression gate. Weeks of build + ongoing upkeep; not justified for MVP.
-- **Kept in MVP:** a cheap **week-one smoke test** — ~20 real questions thrown at the managed service and judged by eye, *before* building the API/router/cost layers on top. This is the actual risk control for the days-old-service bet (see ADR-0001); it costs an afternoon and cannot be deferred without leaving the bet unhedged.
+- **Deferred to post-MVP (stretch):** the heavy eval *harness* - a 100–150 question golden set, LLM-judge scoring, per-category numeric bars, and an automated CI regression gate. Weeks of build + ongoing upkeep; not justified for MVP.
+- **Kept in MVP:** a cheap **week-one smoke test** - ~20 real questions thrown at the managed service and judged by eye, *before* building the API/router/cost layers on top. This is the actual risk control for the days-old-service bet (see ADR-0001); it costs an afternoon and cannot be deferred without leaving the bet unhedged.
 
-The smoke test measures **two** things, not one: (a) **accuracy** — are the answers good, judged by eye; and (b) **cost** — the actual token bill per agentic query at `maxAgentIteration=2`. Cost is in scope because the flat-pricing assumption was retracted (see ADR-0003); the measured per-query cost feeds the router-scope decision (do we need the simple lane?).
+The smoke test measures **two** things, not one: (a) **accuracy** - are the answers good, judged by eye; and (b) **cost** - the actual token bill per agentic query at `maxAgentIteration=2`. Cost is in scope because the flat-pricing assumption was retracted (see ADR-0003); the measured per-query cost feeds the router-scope decision (do we need the simple lane?).
 
-It is also a **foundation-model comparison** (see ADR-0004): the same ~20 questions run through the agentic loop on **both** a cheap (Haiku-class) and a capable (Sonnet-class) FM, recording accuracy and cost for each, so the model is chosen empirically — the cheapest tier that clears the accuracy bar.
+It is also a **foundation-model comparison** (see ADR-0004): the same ~20 questions run through the agentic loop on **both** a cheap (Haiku-class) and a capable (Sonnet-class) FM, recording accuracy and cost for each, so the model is chosen empirically - the cheapest tier that clears the accuracy bar.
 
 Trade-off accepted: MVP ships without rigorous, automated, per-category accuracy measurement. We rely on manual judgement early and add the harness later.
 
 **Two-gate rollout (confirmed 2026-06-21; resolves Codex review #9):** the smoke test and the harness gate *different things* and must not be conflated:
-- **Gate 1 — smoke test (this ADR, ticket #2):** go/no-go for the **MVP build and a small allowlisted pilot**. Manual, ~20 questions. Does the core work; which FM; what cost.
-- **Gate 2 — eval harness (ticket #15):** the **org-wide launch gate** — categorised golden set, numeric per-category accuracy + grounding, CI regression gate.
+- **Gate 1 - smoke test (this ADR, ticket #2):** go/no-go for the **MVP build and a small allowlisted pilot**. Manual, ~20 questions. Does the core work; which FM; what cost.
+- **Gate 2 - eval harness (ticket #15):** the **org-wide launch gate** - categorised golden set, numeric per-category accuracy + grounding, CI regression gate.
 
 Rule: we may **pilot** to a small allowlisted group on Gate 1, but the system **cannot go org-wide until Gate 2 passes numeric bars**. "Accuracy is the launch gate" refers to Gate 2; the smoke test is explicitly *not* sufficient for wide release.
 
 ---
 
-**AMENDED 2026-07-12 (architecture rethink) — the instrument changes; the measured-gate principle survives.**
+**AMENDED 2026-07-12 (architecture rethink) - the instrument changes; the measured-gate principle survives.**
 The owner rejected a *hand-curated golden set* as the launch instrument: curated questions don't predict usefulness on real colleague queries. What replaces it:
 - **Gate 2's instrument becomes an LLM-as-judge over real queries** (solicited/mined rather than invented), with the judge calibrated against a small human-labeled sample. Two branches remain **open and must close before the measured comparison binds**: the real-query source (mining approval / expert solicitation / soft-launch harvest) and the judge-calibration protocol.
 - **Sequencing:** the ADR-0015/0016 build proceeds now, with both retrieval adapters logging full request/response + token counts from day one; a ~30-real-question **manual side-by-side review** of the Managed Knowledge Base path vs the S3 Vectors challenger runs early as the smoke pass (Gate-1 spirit, now comparative); the judge instrument is settled in parallel and delivers the binding numbers.
-- A golden set is **not dead** — it returns as the *CI regression gate* (job 2), harvested from real pilot/comparison queries rather than invented. The existing `eval/` scaffold (deterministic hit@k + refusal) is demoted to that regression role; note it must also learn to call the agentic path, which it currently never exercises.
+- A golden set is **not dead** - it returns as the *CI regression gate* (job 2), harvested from real pilot/comparison queries rather than invented. The existing `eval/` scaffold (deterministic hit@k + refusal) is demoted to that regression role; note it must also learn to call the agentic path, which it currently never exercises.

@@ -4,7 +4,7 @@ import { err, ok, type Result } from '../../core/result/result.js';
 import type { AuditLogError } from '../../core/errors/errors.js';
 import type { AuditLogPort, QueryAuditEvent } from '../../modules/ports/audit-log-port.js';
 
-// In-memory fake of the request audit sink (test double — ADR-0012).
+// In-memory fake of the request audit sink (test double - ADR-0012).
 export class FakeAuditLog implements AuditLogPort {
   readonly events: QueryAuditEvent[] = [];
 

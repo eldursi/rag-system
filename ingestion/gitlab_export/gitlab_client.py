@@ -2,13 +2,13 @@
 
 Imported only by handler.py / live runs (not tests, which use FakeGitLab). **Stdlib-only on
 purpose:** the export Lambda ships via `Code.fromAsset` with NO bundling step (no Docker), so it
-must not depend on third-party packages — `boto3` comes from the Lambda runtime, everything here
+must not depend on third-party packages - `boto3` comes from the Lambda runtime, everything here
 is stdlib. (That is why we hand-roll the few REST calls instead of using python-gitlab.)
 
 Scope discipline (ADR-0010, invariant #13): only the explicitly-allowlisted projects are read,
 and only their Markdown files (optionally under allowed path prefixes). No "discover all projects".
 
-Failure stance (Codex H1): if a project's tree cannot be enumerated we RAISE — a partial listing
+Failure stance (Codex H1): if a project's tree cannot be enumerated we RAISE - a partial listing
 would make the orchestrator tombstone real docs. A single file whose content fetch fails is
 omitted from ``docs`` but kept in ``seen_keys`` so it is preserved, not tombstoned.
 """
@@ -28,14 +28,14 @@ from .models import SourceDoc, SourceListing
 log = logging.getLogger(__name__)
 
 # Owner constraint (2026-07-16): consume ONLY `.md` file changes from GitLab. `.markdown` and every
-# other extension are deliberately excluded — do not broaden this without an explicit owner decision.
+# other extension are deliberately excluded - do not broaden this without an explicit owner decision.
 MARKDOWN_EXTENSIONS = (".md",)
 _PER_PAGE = 100
 _TIMEOUT_SECONDS = 30
 
 
 class GitLabEnumerationError(RuntimeError):
-    """Raised when an allowlisted repo cannot be listed — fail the whole sync (no tombstoning)."""
+    """Raised when an allowlisted repo cannot be listed - fail the whole sync (no tombstoning)."""
 
 
 def _is_markdown(path: str) -> bool:
@@ -69,7 +69,7 @@ class GitLabHttpSource:
         allowed_path_prefixes: tuple[str, ...],
     ) -> None:
         # Validate the base URL (Codex Low/SSRF): require a plain https URL with a host and no
-        # embedded credentials/query/fragment — we only ever hit `<base>/api/v4/...`.
+        # embedded credentials/query/fragment - we only ever hit `<base>/api/v4/...`.
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.query or parsed.fragment:
             raise ValueError(f"GITLAB_BASE_URL must be a plain https URL, got {base_url!r}")
@@ -87,7 +87,7 @@ class GitLabHttpSource:
         return urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS)  # noqa: S310 - validated https base (see __init__)
 
     def _get_json(self, path: str, params: dict[str, str] | None = None):
-        # Return the raw header object (http.client.HTTPMessage) — its `.get()` is CASE-INSENSITIVE,
+        # Return the raw header object (http.client.HTTPMessage) - its `.get()` is CASE-INSENSITIVE,
         # so pagination works even if a proxy lower-cases `X-Next-Page` (Codex High). A plain dict
         # would be case-sensitive and silently stop after page 1, tombstoning page>1 docs.
         with self._request(path, params) as resp:

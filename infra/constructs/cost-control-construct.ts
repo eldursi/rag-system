@@ -1,7 +1,7 @@
 // CostControlConstruct: the money backstop (ticket #14, ADR-0007 layer 3). A daily AWS Budgets
 // alarm publishes to an SNS topic; a circuit-breaker Lambda engages the kill-switch (a DynamoDB
 // item in the cost table). The real-time query-count cap + kill-switch CHECK already live in the
-// DynamoCostGuard adapter — this construct adds the automated trip.
+// DynamoCostGuard adapter - this construct adds the automated trip.
 //
 // No per-team logic anywhere (ADR-0005): one org-wide budget, one kill-switch.
 import { Duration } from 'aws-cdk-lib';
@@ -25,7 +25,7 @@ export interface CostControlConstructProps {
   readonly costTable: ITable;
   readonly partitionKeyName?: string; // default 'pk' (matches DynamoCostGuard)
   readonly killSwitchKey?: string; // default 'killswitch'
-  // Daily cost ceiling (USD). ADR-0007 sets ~£40/day (≈2× expected) — default 50 USD; tune after
+  // Daily cost ceiling (USD). ADR-0007 sets ~£40/day (≈2× expected) - default 50 USD; tune after
   // the bake-off bill is known. Breaching it trips the kill-switch.
   readonly dailyBudgetUsd?: number;
   // Ops-alerts topic (design Part 4), SEPARATE from the internal Budgets topic. When provided, a
@@ -51,13 +51,13 @@ export class CostControlConstruct extends Construct {
     });
     props.costTable.grant(breaker, 'dynamodb:PutItem'); // only needs to write the kill-switch item (Codex Low)
 
-    // If the breaker itself errors, the kill-switch may not trip on a budget breach — alarm on it.
+    // If the breaker itself errors, the kill-switch may not trip on a budget breach - alarm on it.
     if (props.opsTopic) {
       opsAlarm(this, 'CircuitBreakerErrorsAlarm', {
         topic: props.opsTopic,
         metric: breaker.metricErrors({ period: Duration.minutes(5) }),
         threshold: 1,
-        alarmDescription: 'Cost circuit-breaker Lambda erroring — the kill-switch may not trip on a budget breach',
+        alarmDescription: 'Cost circuit-breaker Lambda erroring - the kill-switch may not trip on a budget breach',
       });
     }
 
@@ -94,6 +94,6 @@ export class CostControlConstruct extends Construct {
     });
 
     // Region note: AWS Budgets is a global service; this construct still lives in the eu-west-1
-    // stack — no cross-region resources are created here.
+    // stack - no cross-region resources are created here.
   }
 }

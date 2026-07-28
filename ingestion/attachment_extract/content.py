@@ -1,5 +1,5 @@
 """Content helpers for attachment text extraction: S3 key scheme (captured binaries, extracted
-docs, the manifest) and the KB metadata sidecar. Deterministic and AWS-free — mirrors
+docs, the manifest) and the KB metadata sidecar. Deterministic and AWS-free - mirrors
 gitlab_export/confluence_export's content.py role.
 """
 from __future__ import annotations
@@ -21,10 +21,10 @@ def extracted_doc_key(att: CapturedAttachment) -> str:
 
 def build_sidecar(att: CapturedAttachment) -> str:
     """Typed metadataAttributes so citations resolve to the SOURCE PAGE (url) with the image
-    filename as the title — a user clicking the citation lands on the page holding the image.
+    filename as the title - a user clicking the citation lands on the page holding the image.
 
     Emits ``deprecated`` (slice 5) so every indexed doc carries it and the retrieval de-emphasis
-    filter stays reliable — extracted text inherits the source page's deprecation."""
+    filter stays reliable - extracted text inherits the source page's deprecation."""
     attributes = {
         "source": "confluence-attachment-extract",
         "space": att.space,

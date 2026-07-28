@@ -1,4 +1,4 @@
-"""Content/SHA/front-matter unit tests — the I1 foundation."""
+"""Content/SHA/front-matter unit tests - the I1 foundation."""
 import unittest
 
 from gitlab_export import content

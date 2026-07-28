@@ -7,7 +7,7 @@
 // seam. The live tier is not yet wired into the Router (v1 is agentic-by-default + exact); this
 // adapter is ready for the secondary Jira-live path.
 //
-// Invariants: #4 — never throw across the boundary; every failure becomes a typed LiveError in a
+// Invariants: #4 - never throw across the boundary; every failure becomes a typed LiveError in a
 // Result. Best-effort enrichment: per-issue problems are absorbed, only a total failure surfaces.
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { LiveContext } from '../../core/entities/entities.js';
@@ -18,7 +18,7 @@ import type { JiraHttp } from './client.js';
 export interface JiraLiveDataConfig {
   // Per-request time box (fail-soft): a slow Jira must not stall the answer path. Default 2s.
   readonly timeoutMs?: number;
-  // Hard cap on how many issues one call will fetch — bounds fan-out so a query that names many
+  // Hard cap on how many issues one call will fetch - bounds fan-out so a query that names many
   // keys can't open an unbounded number of concurrent requests (Codex M1). Default 20.
   readonly maxIssues?: number;
 }
@@ -31,7 +31,7 @@ type Outcome =
   | { kind: 'unavailable' };
 
 interface JiraIssueBody {
-  key?: string; // Jira echoes the CANONICAL key (handles moved/case-variant keys) — prefer it.
+  key?: string; // Jira echoes the CANONICAL key (handles moved/case-variant keys) - prefer it.
   fields?: { summary?: string; status?: { name?: string } };
 }
 
@@ -60,7 +60,7 @@ export class JiraLiveData implements LiveDataPort {
 
   async fetch(issueKeys: readonly string[]): Promise<Result<LiveContext[], LiveError>> {
     if (issueKeys.length === 0) return ok([]);
-    // Dedupe so a repeated key isn't fetched twice; cap fan-out at maxIssues (Codex M1 — bounded,
+    // Dedupe so a repeated key isn't fetched twice; cap fan-out at maxIssues (Codex M1 - bounded,
     // not a silent unbounded sweep). Order of enrichment is not contractual.
     const keys = [...new Set(issueKeys)].slice(0, this.maxIssues);
     const outcomes = await Promise.all(keys.map((k) => this.fetchOne(k)));
@@ -72,12 +72,12 @@ export class JiraLiveData implements LiveDataPort {
       if (o.kind === 'ok') contexts.push(o.context);
       else if (o.kind === 'timeout') timeouts++;
       else if (o.kind === 'unavailable') unavailable++;
-      // 'notfound' is intentionally ignored — a missing issue is not a failure.
+      // 'notfound' is intentionally ignored - a missing issue is not a failure.
     }
 
     // Best-effort: if we enriched anything, return it (partial live context still helps).
     if (contexts.length > 0) return ok(contexts);
-    // Nothing enriched: surface a typed soft-failure so the caller can note live was down — but a
+    // Nothing enriched: surface a typed soft-failure so the caller can note live was down - but a
     // pure batch of 404s is just "nothing to add", which is ok([]), not an error.
     if (unavailable > 0) return err({ kind: 'live/unavailable', message: 'Jira unavailable for all requested issues' });
     if (timeouts > 0) return err({ kind: 'live/timeout', message: `Jira timed out after ${this.timeoutMs}ms` });
@@ -108,7 +108,7 @@ export class JiraLiveData implements LiveDataPort {
         `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,status`,
         signal,
       );
-      // NOTE: Jira Cloud returns 404 for BOTH "not found" and "no permission to view" — we omit
+      // NOTE: Jira Cloud returns 404 for BOTH "not found" and "no permission to view" - we omit
       // both per ticket #13 (best-effort), so an omission is not proof the issue doesn't exist.
       if (res.status === 404) return { kind: 'notfound' };
       // 401/403 (auth/permission) and 5xx (Jira fault) are all "can't trust live" → unavailable.
@@ -125,7 +125,7 @@ export class JiraLiveData implements LiveDataPort {
         },
       };
     } catch (e) {
-      // Time box trip (TimeoutError/AbortError) vs network/parse error — both fail soft.
+      // Time box trip (TimeoutError/AbortError) vs network/parse error - both fail soft.
       const name = (e as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') return { kind: 'timeout' };
       return { kind: 'unavailable' };

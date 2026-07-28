@@ -27,5 +27,5 @@ class ConfluenceS3Store:
         self._s3.put_object(Bucket=self._bucket, Key=key, Body=body, ContentType=content_type)
 
     def delete(self, key: str) -> None:
-        # S3 DeleteObject is idempotent (deleting a missing key returns 204) — safe for re-runs.
+        # S3 DeleteObject is idempotent (deleting a missing key returns 204) - safe for re-runs.
         self._s3.delete_object(Bucket=self._bucket, Key=key)

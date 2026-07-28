@@ -20,7 +20,7 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
   });
 
   it('provisions BOTH the KB and its S3 data source custom resources', () => {
-    // KB + data source = two Lambda-backed custom resources (invariant #9 — KB only via the construct).
+    // KB + data source = two Lambda-backed custom resources (invariant #9 - KB only via the construct).
     template().resourceCountIs('AWS::CloudFormation::CustomResource', 2);
   });
 

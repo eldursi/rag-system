@@ -14,7 +14,7 @@ export default [
     rules: {},
   },
   {
-    // Invariant #2: no AWS SDK / CDK imports in core or modules — AWS only in adapters.
+    // Invariant #2: no AWS SDK / CDK imports in core or modules - AWS only in adapters.
     files: ['src/core/**/*.ts', 'src/modules/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: AWS_IMPORT_PATTERNS }],

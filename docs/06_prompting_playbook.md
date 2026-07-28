@@ -10,7 +10,7 @@ An `AGENTS.md` makes the agent *more likely* to comply; the verification loop *c
 2. `cdk bootstrap aws://<dev-account>/eu-west-1`.
 3. Wire enforcement gates before Slice 1.
 4. Put `AGENTS.md` at repo root.
-5. **VERIFY AWS launch-week facts before implementation (ADR-0011):** eu-west-1 Managed KB/connectors, S3 Vectors support, the managed-KB CDK/API path (native `Cfn` vs Lambda-backed custom resource), and the target agentic runtime operation shape. Pricing evidence is not a Step 0 blocker; reconcile it against the first real bill / before budget approval (ADR-0006). Write the chosen provisioning approach into `ManagedKbConstruct` before the agent builds Slice 1. *(2026-07-16: retrieval engine chosen — S3 Vectors, ADR-0017; no measured bake-off.)*
+5. **VERIFY AWS launch-week facts before implementation (ADR-0011):** eu-west-1 Managed KB/connectors, S3 Vectors support, the managed-KB CDK/API path (native `Cfn` vs Lambda-backed custom resource), and the target agentic runtime operation shape. Pricing evidence is not a Step 0 blocker; reconcile it against the first real bill / before budget approval (ADR-0006). Write the chosen provisioning approach into `ManagedKbConstruct` before the agent builds Slice 1. *(2026-07-16: retrieval engine chosen - S3 Vectors, ADR-0017; no measured bake-off.)*
 
 ## 2. Per-slice prompt template
 ```
@@ -36,7 +36,7 @@ Rules: don't change port signatures or other slices' files; don't change tests t
       message: 'AWS belongs in src/adapters only.' } ] }] } }
 ```
 
-### 3b. Boundaries & seams (fitness test — split per ADR-0012)
+### 3b. Boundaries & seams (fitness test - split per ADR-0012)
 ```ts
 // src/tests/ports.fitness.test.ts  (agents must NOT edit *.fitness.test.ts)
 // Real seams: must have >=2 REAL (production) adapters. A fake does NOT count.
@@ -46,7 +46,7 @@ const BOUNDARY_PORTS = ['ExactLookupPort','LiveDataPort','CostGuardPort','AuditL
 // assert each REAL_SEAM has >=2 non-fake files that `implements <PORT>`;
 // assert each BOUNDARY_PORT has exactly one non-fake adapter + one fake.
 ```
-Note: `RetrievalPort` is now a real seam in code — `BedrockRetrieval` (legacy Managed KB, `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) — it never had a production adapter; Python owns ingestion end-to-end and its seam (`KbSync`/`ObjectStore`) lives in `ingestion/common/ports.py`, outside this TS fitness test's scope.
+Note: `RetrievalPort` is now a real seam in code - `BedrockRetrieval` (legacy Managed KB, `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) - it never had a production adapter; Python owns ingestion end-to-end and its seam (`KbSync`/`ObjectStore`) lives in `ingestion/common/ports.py`, outside this TS fitness test's scope.
 
 ### 3c. Region pin (fitness test)
 Synthesize the app; assert every stack `env.region === 'eu-west-1'`.
@@ -73,7 +73,7 @@ Lint+test+synth gate every MR; prod is `when: manual` with `cdk diff` shown; lap
 `cdk synth` → `cdk diff --context env=dev` → `cdk deploy --context env=dev` (DEV only). Use `--context env=` switching so the same code targets dev locally and prod via CI.
 
 ## 6. Multi-agent strategy (honest)
-Most slices are a chain (4→5→6→7→8) — build sequentially. Genuinely parallel: independent source/tool slices once the KB seam is proven. One agent = one slice = one git worktree/branch; never two agents in the same files; each branch passes the full green checkpoint before merge.
+Most slices are a chain (4→5→6→7→8) - build sequentially. Genuinely parallel: independent source/tool slices once the KB seam is proven. One agent = one slice = one git worktree/branch; never two agents in the same files; each branch passes the full green checkpoint before merge.
 
 ## 7. Failure modes (and the answer)
 - Agent weakens a test → tests author-owned; `*.fitness.test.ts` off-limits; review test diffs.

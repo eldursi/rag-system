@@ -23,7 +23,7 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
   });
 
   // Verifies the query console is served from the SAME REST API (GET /), so it sits behind the
-  // resource-policy IP allowlist (ADR-0009), and that its Lambda has no corpus/data access — it
+  // resource-policy IP allowlist (ADR-0009), and that its Lambda has no corpus/data access - it
   // only renders a static page (it carries ENGINE_LABEL but never KNOWLEDGE_BASE_ID/COST_TABLE).
   it('serves the console on GET / from a data-free UI Lambda', () => {
     const template = synth();

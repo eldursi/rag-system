@@ -9,12 +9,12 @@ The docs contain AWS claims gathered during launch week for Bedrock Managed Know
 3. **Runtime API:** use `AgenticRetrieveStream`, verified on 2026-06-22 against the public AWS API reference, `@aws-sdk/client-bedrock-agent-runtime@3.1073.0`, and botocore `1.43.34`. The local AWS CLI `2.35.9` not exposing `agentic-retrieve-stream` is a CLI/streaming tooling gap, not a design blocker.
 4. **Pricing/billing:** current Agentic Retrieval pricing evidence is **not** a Step 0 blocker. Reconcile the measured comparison against the first available bill or Cost Explorer data before budget approval or choosing a `CUSTOM` model.
 
-**Update (2026-06-23 — live verification via `cdk deploy`, eu-west-1 acct 284455008985):** the
+**Update (2026-06-23 - live verification via `cdk deploy`, eu-west-1 acct <aws-account-id>):** the
 verification this ADR demanded has now happened against a live account, not just SDK types:
-1. **Availability** — confirmed: the Managed KB created and reached ACTIVE; the S3 data source reached AVAILABLE.
-2. **Provisioning API** — confirmed + CORRECTED: `CreateKnowledgeBase`(MANAGED) accepted as built. `CreateDataSource` first FAILED ("Connector type is required in connector parameters"); the live-correct shape is `dataSourceConfiguration.managedKnowledgeBaseConnectorConfiguration.connectorParameters = { type:'S3', version:'1', connectionConfiguration:{ bucketName, bucketOwnerAccountId }, filterConfiguration:{ inclusionPrefixes } }` (a bucket **name**, not ARN). Ingestion op is **`StartIngestionJob`** (not a separate `StartIngest`); an ingestion job indexed 10/10 docs. Metadata sidecars use the **typed** `metadataAttributes` form.
-3. **Runtime API** — `Retrieve` verified live (returned cited content). `AgenticRetrieveStream` still needs a live agentic-call proof (needs Bedrock model access enabled first).
-4. **Pricing/billing** — still to reconcile against the measured comparison bill.
+1. **Availability** - confirmed: the Managed KB created and reached ACTIVE; the S3 data source reached AVAILABLE.
+2. **Provisioning API** - confirmed + CORRECTED: `CreateKnowledgeBase`(MANAGED) accepted as built. `CreateDataSource` first FAILED ("Connector type is required in connector parameters"); the live-correct shape is `dataSourceConfiguration.managedKnowledgeBaseConnectorConfiguration.connectorParameters = { type:'S3', version:'1', connectionConfiguration:{ bucketName, bucketOwnerAccountId }, filterConfiguration:{ inclusionPrefixes } }` (a bucket **name**, not ARN). Ingestion op is **`StartIngestionJob`** (not a separate `StartIngest`); an ingestion job indexed 10/10 docs. Metadata sidecars use the **typed** `metadataAttributes` form.
+3. **Runtime API** - `Retrieve` verified live (returned cited content). `AgenticRetrieveStream` still needs a live agentic-call proof (needs Bedrock model access enabled first).
+4. **Pricing/billing** - still to reconcile against the measured comparison bill.
 
 **Consequences:**
 - Claims marked “resolved” in the architecture remain design baselines, not implementation proof.

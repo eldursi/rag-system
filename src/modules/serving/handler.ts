@@ -34,7 +34,7 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
-  // True when the answer shipped from a degraded path (exact fail-soft) — surfaced so the UI can
+  // True when the answer shipped from a degraded path (exact fail-soft) - surfaced so the UI can
   // badge it, mirroring the audit record (Codex review Findings 2 & 3).
   readonly degraded: boolean;
   // Share of retrieved passages the answer actually cited, 0–100 ("percentage of context" from
@@ -47,7 +47,7 @@ export interface ErrorBody extends ResponseDiagnostics {
 }
 
 export interface QueryResponse {
-  readonly status: number; // generic HTTP-style code — not an AWS type
+  readonly status: number; // generic HTTP-style code - not an AWS type
   readonly body: AnswerBody | ErrorBody;
 }
 

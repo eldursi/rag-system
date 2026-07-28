@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bake-off spike (Ticket #2 / docs/03 Step 1) — THE HINGE.
+Bake-off spike (Ticket #2 / docs/03 Step 1) - THE HINGE.
 
 Runs ~20 categorised real questions through the Managed Knowledge Base in three
 foundation-model configurations and records accuracy + cost + latency so the FM
@@ -15,7 +15,7 @@ This is a THROWAWAY spike (ADR-0001): console-or-boto3, NO CDK, NO src/ structur
 Its only job is to produce go/no-go evidence on the days-old managed core before we
 scaffold anything around it.
 
-ADR-0011 status — the agentic runtime shape is now verified against the public
+ADR-0011 status - the agentic runtime shape is now verified against the public
 `AgenticRetrieveStream` API reference plus current SDK service models
 (@aws-sdk/client-bedrock-agent-runtime 3.1073.0 and botocore 1.43.34). Local AWS CLI
 2.35.9 still does not expose the command because the CLI lags/does not cover these
@@ -45,7 +45,7 @@ import botocore
 MIN_BOTOCORE_VERSION = (1, 43, 34)
 
 # --------------------------------------------------------------------------------------
-# CONFIG — fill these from the console gate (docs/STEP0_CONSOLE_GATE.md). Do NOT guess.
+# CONFIG - fill these from the console gate (docs/STEP0_CONSOLE_GATE.md). Do NOT guess.
 # --------------------------------------------------------------------------------------
 REGION = "eu-west-1"  # invariant: eu-west-1 only
 
@@ -53,7 +53,7 @@ REGION = "eu-west-1"  # invariant: eu-west-1 only
 KNOWLEDGE_BASE_ID = "REPLACE_ME"  # VERIFY(step0): paste the KB id from the console
 
 # CUSTOM-mode model ARNs. Note the `eu.` inference-profile prefix may be REQUIRED in
-# eu-west-1 (VERIFY(step0) §3) — paste exactly what `aws bedrock list-foundation-models`
+# eu-west-1 (VERIFY(step0) §3) - paste exactly what `aws bedrock list-foundation-models`
 # / list-inference-profiles returns for this account.
 HAIKU_MODEL_ARN = "REPLACE_ME"   # e.g. arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku-...
 SONNET_MODEL_ARN = "REPLACE_ME"  # e.g. arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-sonnet-...
@@ -72,7 +72,7 @@ RESULTS_FILE = Path(__file__).parent / "results.csv"
 # Configs under test. `api` selects the operation; CUSTOM rows carry a modelArn.
 # POC DEFAULT = simple + MANAGED only -> total calls = len(questions) x 2 (keeps a small POC
 # under ~20 calls). Uncomment the CUSTOM rows for the FULL FM bake-off (the MANAGED-vs-CUSTOM
-# cost decision) — each added config costs another len(questions) calls and needs the
+# cost decision) - each added config costs another len(questions) calls and needs the
 # *_MODEL_ARN filled above.
 CONFIGS = [
     {"name": "simple",  "api": "retrieve", "model_arn": None},
@@ -82,7 +82,7 @@ CONFIGS = [
 ]
 
 # --------------------------------------------------------------------------------------
-# AWS calls — isolated so the VERIFY(step0) shapes live in one place, easy to correct.
+# AWS calls - isolated so the VERIFY(step0) shapes live in one place, easy to correct.
 # --------------------------------------------------------------------------------------
 runtime = boto3.client("bedrock-agent-runtime", region_name=REGION)
 
@@ -96,7 +96,7 @@ def run_simple(question: str) -> dict:
         retrievalQuery={"text": question},
     )
     passages = resp.get("retrievalResults", [])
-    # Retrieve returns passages, not a synthesised answer — show the top passage so a
+    # Retrieve returns passages, not a synthesised answer - show the top passage so a
     # human can judge whether the right evidence was found.
     answer = passages[0]["content"]["text"] if passages else "(no passages)"
     return {
@@ -179,7 +179,7 @@ def run_agentic(question: str, model_arn: str | None) -> dict:
         # Explorer before any ADR-0004/0006 decision.
         cost = underlying * PRICE_PER_UNDERLYING_RETRIEVE
         cost_note = "CUSTOM token bill not exposed by stream; reconcile in Cost Explorer"
-    else:  # MANAGED: flat — one agentic call + underlying retrieves, NO token charge
+    else:  # MANAGED: flat - one agentic call + underlying retrieves, NO token charge
         cost = PRICE_PER_AGENTIC_CALL_MANAGED + underlying * PRICE_PER_UNDERLYING_RETRIEVE
         cost_note = "MANAGED estimate from ADR-0006 pricing baseline"
 

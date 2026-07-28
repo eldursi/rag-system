@@ -52,7 +52,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  // A JSON body of literal "null" is valid JSON but not an object — must 400, not 500.
+  // A JSON body of literal "null" is valid JSON but not an object - must 400, not 500.
   it('returns 400 (not 500) for a JSON null body', async () => {
     const res = await handlerWith()(event('null', { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);

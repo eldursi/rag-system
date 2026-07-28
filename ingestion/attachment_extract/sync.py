@@ -1,10 +1,10 @@
 """AWS-free orchestrator for attachment text extraction. Invariants match the exporters:
 
-- Version-gated (I1): an attachment whose version already produced extracted text — OR a
-  terminal no-text verdict — is skipped. BDA is a paid call, so idempotency is cost control.
+- Version-gated (I1): an attachment whose version already produced extracted text - OR a
+  terminal no-text verdict - is skipped. BDA is a paid call, so idempotency is cost control.
 - Tombstones (F1): when a captured attachment disappears, its extracted doc + sidecar are
   deleted; deletes are SKIPPED for any key the current run still references (Codex 019f60c8
-  High #1 — an attachment moving between pages must never delete its own new extraction).
+  High #1 - an attachment moving between pages must never delete its own new extraction).
 - Checkpointing (Codex High #2): the manifest is written after EVERY successful paid call
   (merged with prior state for unvisited items), so a Lambda timeout can never lose paid work.
 - Time budget (Codex High #2): the core stops STARTING jobs when the caller's remaining wall
@@ -78,7 +78,7 @@ def _load_manifest(store: ObjectStore) -> dict:
 
 
 def _checkpoint(store: ObjectStore, prior: dict, next_manifest: dict, visited: set[str]) -> None:
-    """Persist progress WITHOUT losing state for refs not yet visited this run — a crash after a
+    """Persist progress WITHOUT losing state for refs not yet visited this run - a crash after a
     checkpoint must never cause a re-bill (unvisited entries keep their prior record) and never
     causes deletes (tombstoning only happens after a COMPLETE pass)."""
     merged = {ref: entry for ref, entry in prior.items() if ref not in visited}
@@ -91,7 +91,7 @@ def _refresh_unchanged_sidecar(
 ) -> tuple[dict, bool]:
     """Same version → the extracted TEXT is current; NEVER re-run the paid BDA call. But the
     sidecar METADATA (e.g. the page's deprecated flag) may have changed, so refresh the cheap
-    sidecar if its bytes differ (Codex High) — no re-extraction, no re-bill. Returns the manifest
+    sidecar if its bytes differ (Codex High) - no re-extraction, no re-bill. Returns the manifest
     entry to record and whether anything was written (for the caller's ``changed`` flag)."""
     entry = dict(prior_entry)
     key = entry.get("key")
@@ -123,14 +123,14 @@ def _extract_and_write(
     run_keys: set[str],
     result: ExtractResult,
 ) -> bool:
-    """Run the (paid) BDA extraction for one attachment and record the outcome — terminal
+    """Run the (paid) BDA extraction for one attachment and record the outcome - terminal
     no-text, transient failure, or a written extracted doc + sidecar. Checkpoints after every
     successful paid call (Codex High #2): a timeout after that point can never re-bill the work
     already done. Returns whether anything changed (for the caller's ``changed`` flag)."""
     try:
         text = extractor.extract(att)
     except TerminalExtractionError:
-        # This version will NEVER yield text — record it so the paid call is not repeated
+        # This version will NEVER yield text - record it so the paid call is not repeated
         # (Codex Medium #3). Any previously extracted doc for this ref becomes stale below
         # only via the tombstone pass if its key is no longer referenced.
         next_manifest[ref] = {"version": att.version, "status": _STATUS_NO_TEXT}
@@ -182,7 +182,7 @@ def run_extract(
         doc_key = extracted_doc_key(att)
         if doc_key in run_keys:
             # Two captured attachments resolving to one doc key would silently overwrite each
-            # other (Codex High #1) — surface it, keep the first.
+            # other (Codex High #1) - surface it, keep the first.
             result.failed.append(f"{ref}: duplicate extracted-doc key {doc_key}")
             continue
         visited.add(ref)

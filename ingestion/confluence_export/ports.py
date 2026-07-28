@@ -1,4 +1,4 @@
-"""Injected boundary Protocols — the seams that keep ``sync.py`` AWS-free and testable.
+"""Injected boundary Protocols - the seams that keep ``sync.py`` AWS-free and testable.
 
 Mirrors gitlab_export/ports.py: the orchestrator depends only on these Protocols; real
 implementations (boto3 S3, urllib Confluence client, Bedrock StartIngestionJob) live in

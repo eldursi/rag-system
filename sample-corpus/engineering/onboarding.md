@@ -15,11 +15,11 @@ identifiers: jira-key:PEOPLE-42
 ## Local setup
 - Install the toolchain from the team README. You deploy to **dev** from your laptop; **prod is CI
   only** with a manual approval gate.
-- Request office/VPN access — internal endpoints (like the deployer's `/internal/deploy`) and the
+- Request office/VPN access - internal endpoints (like the deployer's `/internal/deploy`) and the
   `/query` knowledge-base endpoint are reachable only from allowlisted networks.
 
 ## First week
-- Pair with your buddy on a small change behind a **feature flag** — that's how we ship safely.
+- Pair with your buddy on a small change behind a **feature flag** - that's how we ship safely.
 - Read the Incident Response Runbook and shadow an on-call shift before joining the rotation.
 - Skim the System Architecture Overview so you know who owns what.
 

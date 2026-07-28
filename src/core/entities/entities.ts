@@ -1,12 +1,12 @@
-// Ubiquitous-language types (docs/04_domain_model.md + CONTEXT.md). No AWS types here —
+// Ubiquitous-language types (docs/04_domain_model.md + CONTEXT.md). No AWS types here -
 // the managed backend's shapes never leak into core (invariant #2). Several concepts that
 // were "ours" in the self-managed design (chunking, merge, sufficiency) are now managed,
-// so this models routing, evidence handling, and answer policy — not retrieval internals.
+// so this models routing, evidence handling, and answer policy - not retrieval internals.
 
 export type Tier = 'simple' | 'exact' | 'agentic' | 'live';
 // 'answer' (was 'agentic'): dispatches to a generation call. On the legacy Managed KB adapter that
 // is `AgenticRetrieveStream` (managed multi-hop); on the ADR-0017 S3 Vectors adapter it is a
-// single-pass `RetrieveAndGenerate` — no multi-hop loop there. 'agentic' was a misnomer once the
+// single-pass `RetrieveAndGenerate` - no multi-hop loop there. 'agentic' was a misnomer once the
 // second engine existed (ADR-0012/0017); Tier keeps its own separate 'agentic' arm (routing tier
 // name, unaffected by this rename).
 export type RetrievalMode = 'simple' | 'answer';
@@ -53,14 +53,14 @@ export interface Citation {
 }
 
 // A citation as returned to the CALLER: the resolved supporting passage, so C1 ("every citation
-// references a real passage") is verifiable at the API boundary — unlike the internal Citation,
+// references a real passage") is verifiable at the API boundary - unlike the internal Citation,
 // which is just an index that means different things per tier (passage-span vs answer-span).
 // Answer-text highlight offsets are a deliberate v2 (their meaning differs across tiers).
 export interface ResponseCitation {
   readonly snippet: string;
   readonly title?: string;
   readonly sourceUri?: string;
-  // Source last-modified (epoch seconds) so the caller/UI can show a freshness date — the
+  // Source last-modified (epoch seconds) so the caller/UI can show a freshness date - the
   // user-facing "when" (slice 6). Absent when the source carried no date.
   readonly modifiedAt?: number;
 }
@@ -80,7 +80,7 @@ export interface Evidence {
   // with generateResponse=true. Absent on the simple/exact paths (which return raw passages).
   // The Router's synthesise() prefers it when present, else falls back to the top passage. This
   // keeps managed generation in the evidence path so AnswerPolicy stays the single grounding
-  // gate — there is no separate GenerationPort (ADR-0012).
+  // gate - there is no separate GenerationPort (ADR-0012).
   readonly generatedAnswer?: string;
 }
 

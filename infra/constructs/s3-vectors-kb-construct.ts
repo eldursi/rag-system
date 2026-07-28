@@ -1,11 +1,11 @@
-// S3VectorsKbConstruct: the ADR-0017 production retrieval index — a classic `VECTOR` Bedrock
+// S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
 // Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda,
 // unlike ManagedKbConstruct). Design: docs/11_s3_vectors_build_design.md Part 1.
 //
-// [VERIFY at first dev deploy — docs/11 register items 1/3/7/8]: the live create lifecycle, the
+// [VERIFY at first dev deploy - docs/11 register items 1/3/7/8]: the live create lifecycle, the
 // index parameter set (float32/1024/cosine) against the KB's requirements, the metadata caps
 // (1 KB / 35 filterable keys; ≤10 non-filterable), the chunking option set (one-way door: chunking
-// cannot change after data-source creation), and the least-privilege s3vectors:* action names —
+// cannot change after data-source creation), and the least-privilege s3vectors:* action names -
 // the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
 // deploy records the exact set. Evidence lands in docs/STEP0_CONSOLE_GATE.md.
 import { RemovalPolicy, Stack } from 'aws-cdk-lib';
@@ -16,7 +16,7 @@ import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import { Construct as ConstructBase } from 'constructs';
 
-// Titan Text Embeddings V2 — doc-confirmed for KB embeddings in eu-west-1 (01_architecture
+// Titan Text Embeddings V2 - doc-confirmed for KB embeddings in eu-west-1 (01_architecture
 // Fact-Check Status). 1024 is its default output dimension; float32 is the only S3 Vectors type.
 const EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = 1024;
@@ -37,7 +37,7 @@ export class S3VectorsKbConstruct extends ConstructBase {
   readonly knowledgeBaseId: string;
   readonly knowledgeBaseArn: string;
   // One data source PER prefix: the classic S3 data source allows AT MOST ONE inclusion prefix
-  // ("array with a maximum of one item" — CFN docs; Codex review 019f609c, High #2). Keyed by the
+  // ("array with a maximum of one item" - CFN docs; Codex review 019f609c, High #2). Keyed by the
   // prefix so each exporter triggers StartIngestionJob on ITS OWN data source.
   readonly dataSourceIds: Readonly<Record<string, string>>;
 
@@ -45,7 +45,7 @@ export class S3VectorsKbConstruct extends ConstructBase {
     super(scope, id);
     const stack = Stack.of(this);
 
-    // Vector bucket + index. NOTE: a vector bucket only deletes when EMPTY — dev teardown after a
+    // Vector bucket + index. NOTE: a vector bucket only deletes when EMPTY - dev teardown after a
     // real ingestion needs an empty-first step ([VERIFY] docs/11 register item 1/10).
     const vectorBucket = new CfnVectorBucket(this, 'VectorBucket');
     vectorBucket.applyRemovalPolicy(props.removalPolicy);
@@ -72,14 +72,14 @@ export class S3VectorsKbConstruct extends ConstructBase {
     // KB service role. Bedrock assumes it to read the corpus, call the embedding model, and
     // read/write the vector index. s3vectors ACTIONS are a service wildcard scoped to OUR bucket +
     // index resources only, until the first live deploy records the exact least-privilege set
-    // (docs/11 Part 1 — tighten before the slice's commit that follows that deploy).
+    // (docs/11 Part 1 - tighten before the slice's commit that follows that deploy).
     const role = new Role(this, 'KbRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
         conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
       }),
     });
-    role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy — no orphaned role under RETAIN (old M6 lesson)
-    // Read ONLY the indexed prefixes — not manifests (ingestion-state/) or raw attachments
+    role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN (old M6 lesson)
+    // Read ONLY the indexed prefixes - not manifests (ingestion-state/) or raw attachments
     // (confluence-attachments/), which are outside the KB's evidence surface (Codex Medium #5).
     for (const prefix of props.inclusionPrefixes) {
       props.corpusBucket.grantRead(role, `${prefix}*`);
@@ -116,9 +116,9 @@ export class S3VectorsKbConstruct extends ConstructBase {
     kb.node.addDependency(role);
 
     // Chunking is a ONE-WAY DOOR (docs/11 D2): changing it means recreating the data source and
-    // re-ingesting. Fixed 512 tokens / 20% overlap — confirm the live option set before the first
+    // re-ingesting. Fixed 512 tokens / 20% overlap - confirm the live option set before the first
     // deploy ([VERIFY] register item 7). One data source per prefix (max-one-inclusion-prefix
-    // CFN constraint — Codex High #2).
+    // CFN constraint - Codex High #2).
     const dataSourceIds: Record<string, string> = {};
     for (const prefix of props.inclusionPrefixes) {
       const suffix = prefix.replace(/\W+/g, '') || 'root';
@@ -126,7 +126,7 @@ export class S3VectorsKbConstruct extends ConstructBase {
         name: `${props.knowledgeBaseName}-s3-${suffix}`,
         knowledgeBaseId: kb.attrKnowledgeBaseId,
         // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from
-        // the index on the next sync (invariant #10 — never cite a tombstoned doc).
+        // the index on the next sync (invariant #10 - never cite a tombstoned doc).
         dataDeletionPolicy: 'DELETE',
         dataSourceConfiguration: {
           type: 'S3',

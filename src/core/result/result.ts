@@ -1,6 +1,6 @@
 // Result is the project-wide error channel (CLAUDE.md invariant #4): failures are
 // discriminated unions carried in a Result, never thrown across a module boundary.
-// Keeping this tiny and dependency-free is deliberate — no Either library is warranted
+// Keeping this tiny and dependency-free is deliberate - no Either library is warranted
 // (don't reinvent, but also don't pull a lib in for ~15 lines).
 
 export type Ok<T> = { readonly ok: true; readonly value: T };

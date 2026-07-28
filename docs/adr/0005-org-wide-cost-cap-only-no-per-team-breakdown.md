@@ -1,6 +1,6 @@
-# Org-wide cost cap only — no per-team breakdown
+# Org-wide cost cap only - no per-team breakdown
 
-The v3.1 docs design cost control around **per-team** reserve/reconcile, per-team quotas, and an Application Inference Profile *per team* for attribution ("org-wide means per-team quotas, not a single shared cap" — diagram §6). That is not feasible here: we **cannot do a per-team breakdown**, only org-wide caps.
+The v3.1 docs design cost control around **per-team** reserve/reconcile, per-team quotas, and an Application Inference Profile *per team* for attribution ("org-wide means per-team quotas, not a single shared cap" - diagram §6). That is not feasible here: we **cannot do a per-team breakdown**, only org-wide caps.
 
 **Decision:** cost control is **org-wide only**. A single org-wide cap (plus kill-switch) governs spend. No per-team enforcement, and no reliance on per-team attribution/tagging. This drops the identity→team mapping, the budget-splitting policy, and per-team counters from scope entirely.
 

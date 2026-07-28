@@ -5,7 +5,7 @@ import type { LiveContext } from '../../core/entities/entities.js';
 import type { LiveError } from '../../core/errors/errors.js';
 import type { LiveDataPort } from '../../modules/ports/live-data-port.js';
 
-// In-memory fake of the Jira live tool (test double — ADR-0012). Pass a LiveError to simulate a
+// In-memory fake of the Jira live tool (test double - ADR-0012). Pass a LiveError to simulate a
 // soft failure (Jira down/timeout) so the Router's fail-soft overlay path can be exercised.
 export class FakeLiveData implements LiveDataPort {
   constructor(private readonly failure?: LiveError) {}

@@ -1,7 +1,7 @@
-# Bake-off spike (Ticket #2 — the hinge)
+# Bake-off spike (Ticket #2 - the hinge)
 
 Throwaway spike that decides the foundation-model mode, router scope, and cost posture
-(ADR-0002/0004/0006). **No CDK, not part of `src/`** — delete after the decision is locked.
+(ADR-0002/0004/0006). **No CDK, not part of `src/`** - delete after the decision is locked.
 
 > Run **Step 0 first** (`docs/STEP0_CONSOLE_GATE.md`). This spike needs a Managed KB that
    > already exists with a managed vector store, model access enabled, and the verified
@@ -13,9 +13,9 @@ Throwaway spike that decides the foundation-model mode, router scope, and cost p
 
 For a quick proof-of-concept a ready-made synthetic set ships in this folder, so you can skip
 steps 1–2 of the full procedure below:
-- `sample_docs/` — 5 short synthetic internal docs.
-- `questions.json` — **8** questions with known-good answers (2 factual, 3 exact-identifier,
-  1 multi-hop, 2 refusal; **no `live`** — there is no Jira tier yet). This is a deliberate POC
+- `sample_docs/` - 5 short synthetic internal docs.
+- `questions.json` - **8** questions with known-good answers (2 factual, 3 exact-identifier,
+  1 multi-hop, 2 refusal; **no `live`** - there is no Jira tier yet). This is a deliberate POC
   subset, **not** the full 20-question / 5-category golden set described below and in
   `SCORING.md` (that is decision D2, built on the real corpus later).
 - `CONFIGS` in `bakeoff.py` is trimmed to **simple + MANAGED** (= 16 calls). Uncomment the
@@ -24,9 +24,9 @@ steps 1–2 of the full procedure below:
 Then: `aws s3 sync sample_docs/ s3://YOUR-BUCKET/rag-poc/`, point a Managed KB at it, set
 `KNOWLEDGE_BASE_ID` in `bakeoff.py`, and run. The `.venv` here already has boto3 installed.
 
-> **Model access — no pre-enable step (page retired Oct 2025).** Serverless foundation models
+> **Model access - no pre-enable step (page retired Oct 2025).** Serverless foundation models
 > (incl. the KB's embedding model) are **auto-enabled on first invocation** in all commercial
-> regions, and Knowledge Bases are explicitly covered — so the embedding model enables itself
+> regions, and Knowledge Bases are explicitly covered - so the embedding model enables itself
 > when the sync runs. The old "Bedrock → Model access → enable" step no longer exists.
 > Two things still apply: (1) **Anthropic models need a one-time use-case form** before first
 > use (console playground → pick an Anthropic model, or via API). This is *definitely* required
@@ -38,13 +38,13 @@ Then: `aws s3 sync sample_docs/ s3://YOUR-BUCKET/rag-poc/`, point a Managed KB a
 > "started") before running the script.
 > Ref: https://aws.amazon.com/about-aws/whats-new/2025/10/amazon-bedrock-automatic-enablement-serverless-foundation-models/
 
-> **Scoring is not apples-to-apples across the two configs — score them differently.**
+> **Scoring is not apples-to-apples across the two configs - score them differently.**
 > `run_simple` returns the **top retrieved passage** (raw evidence), while `MANAGED` returns a
 > **synthesised answer**. So:
-> - `simple` rows: judge *"did it retrieve the right evidence?"* — not "is this a clean answer."
+> - `simple` rows: judge *"did it retrieve the right evidence?"* - not "is this a clean answer."
 > - `MANAGED` rows: judge *"is the answer correct?"* against `expected`.
-> - **Refusal rows (R01/R02): only `MANAGED` can earn a 1.** `simple` cannot refuse — it always
->   hands back some passage — so it will (correctly) score 0 there. That is a *finding* (the
+> - **Refusal rows (R01/R02): only `MANAGED` can earn a 1.** `simple` cannot refuse - it always
+>   hands back some passage - so it will (correctly) score 0 there. That is a *finding* (the
 >   simple lane can't do grounded refusal; grounding lives on the agentic path per ADR-0008),
 >   not a scoring error to fix.
 
@@ -60,7 +60,7 @@ Then: `aws s3 sync sample_docs/ s3://YOUR-BUCKET/rag-poc/`, point a Managed KB a
    `SCORING.md` for the scoring rubric.
 3. **Fill the CONFIG block** in `bakeoff.py` from your Step-0 findings: `KNOWLEDGE_BASE_ID`
    and the two `*_MODEL_ARN`s (mind the `eu.` inference profile). CUSTOM token cost is **not**
-   computed from the stream (it doesn't expose token usage) — reconcile it in Cost Explorer.
+   computed from the stream (it doesn't expose token usage) - reconcile it in Cost Explorer.
 4. **Run:** `pip install -r requirements.txt && export AWS_REGION=eu-west-1 && python bakeoff.py run`
    → writes `results.csv` (one row per question × config).
 5. **Score:** fill the `score` column in `results.csv` (1 = correct, 0.5 = partial, 0 = wrong)
@@ -81,7 +81,7 @@ Then: `aws s3 sync sample_docs/ s3://YOUR-BUCKET/rag-poc/`, point a Managed KB a
 Record the outcome back into `docs/03_build_plan.md` and the relevant ADRs (Step 2 of the
 execution order).
 
-## API shapes — verified against the SDK (2026-06-22)
+## API shapes - verified against the SDK (2026-06-22)
 
 The `AgenticRetrieveStream` request/response shapes in `bakeoff.py` were verified by
 introspecting the real service model in **botocore 1.43.34**: the operation exists, and
@@ -93,4 +93,4 @@ and the output `stream` members (`responseEvent.text`, `result.generatedResponse
 Remaining unknowns are **runtime-only** and surface on the first live run (the script reports
 any error per row): IAM permissions, accepted enum values (e.g. `foundationModelType=MANAGED`),
 and the exact `traceEvent.attributes.step` strings used by the underlying-retrieve count
-heuristic (non-critical — it is floored at 2).
+heuristic (non-critical - it is floored at 2).

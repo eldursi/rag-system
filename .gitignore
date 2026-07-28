@@ -11,6 +11,6 @@ site/
 __pycache__/
 *.pyc
 
-# Bake-off spike outputs (throwaway — not committed)
+# Bake-off spike outputs (throwaway - not committed)
 spikes/bakeoff/questions.json
 spikes/bakeoff/results.csv

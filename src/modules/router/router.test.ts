@@ -86,7 +86,7 @@ describe('Router (on fakes)', () => {
 
   // Verifies the exact tier fails soft to exact-only evidence when the supplementary simple
   // Retrieve errors, because a deterministic identifier hit must not be lost to a retrieval
-  // hiccup (high-accuracy bar) — AND that the degradation is RECORDED on the outcome so it is
+  // hiccup (high-accuracy bar) - AND that the degradation is RECORDED on the outcome so it is
   // never silently swallowed (Codex review Findings 2 & 3).
   it('answers from exact evidence and records the degradation when the supplementary retrieve fails', async () => {
     const failingRetrieval: RetrievalPort = {
@@ -117,7 +117,7 @@ describe('Router (on fakes)', () => {
   });
 
   // Verifies a NON-transient supplementary error (invalid-query / permanent) is SURFACED, not
-  // masked by degradation — masking would hide a query-shaping or IAM/KB-config bug (Codex H2).
+  // masked by degradation - masking would hide a query-shaping or IAM/KB-config bug (Codex H2).
   it('surfaces a non-transient supplementary retrieve error instead of degrading', async () => {
     for (const kind of ['retrieval/invalid-query', 'retrieval/permanent'] as const) {
       const failingRetrieval: RetrievalPort = {
@@ -135,7 +135,7 @@ describe('Router (on fakes)', () => {
 
   // Verifies that with NO exact evidence (all identifiers missed) AND a transient supplementary
   // retrieve failure, the Router SURFACES the retrieval error instead of emitting a blank/refusal
-  // — there is nothing to fail soft to (Codex review 2026-06-22, H).
+  // - there is nothing to fail soft to (Codex review 2026-06-22, H).
   it('surfaces the retrieval error when exact evidence is empty and the supplementary retrieve fails', async () => {
     const emptyExact: ExactLookupPort = { async lookup() { return ok([]); } };
     const failingRetrieval: RetrievalPort = {
@@ -166,7 +166,7 @@ describe('Router (on fakes)', () => {
   });
 
   // Verifies liveDegraded survives even on the SURFACED-error branch (non-transient supplementary
-  // retrieve failure) so a concurrent Jira soft-failure stays observable in the audit log — the
+  // retrieve failure) so a concurrent Jira soft-failure stays observable in the audit log - the
   // error path previously dropped it (Codex review Medium).
   it('records liveDegraded even when a non-transient supplementary retrieve error is surfaced', async () => {
     const downJira = new FakeLiveData({ kind: 'live/unavailable', message: 'jira down' });
@@ -183,7 +183,7 @@ describe('Router (on fakes)', () => {
 
   // Verifies the live overlay is FAIL-SOFT: when Jira is down (LiveData errors) the exact tier
   // still ships a doc-only answer AND records liveDegraded, so the fail-soft is observable in the
-  // audit log — never silently swallowed (mirrors the retrieval fail-soft discipline).
+  // audit log - never silently swallowed (mirrors the retrieval fail-soft discipline).
   it('answers doc-only and records liveDegraded when the live Jira fetch fails', async () => {
     const downJira = new FakeLiveData({ kind: 'live/unavailable', message: 'jira down' });
     const router = new Router(deps({ liveData: downJira }));
@@ -198,7 +198,7 @@ describe('Router (on fakes)', () => {
     expect(outcome.liveDegraded).toBe(true);
   });
 
-  // Verifies a NON-jira-key query never touches the live tier (no wasted Jira call) — the overlay
+  // Verifies a NON-jira-key query never touches the live tier (no wasted Jira call) - the overlay
   // fetches only when a jira-key identifier is present.
   it('does not flag liveDegraded for an agentic (non-identifier) query', async () => {
     const router = new Router(deps({ liveData: new FakeLiveData({ kind: 'live/unavailable', message: 'x' }) }));

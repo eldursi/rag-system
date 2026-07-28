@@ -44,7 +44,7 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ pk: 'jira-key#PROJ-1234' }]);
   });
 
-  // A MISS (identifier not in the index) is OMITTED, not an error — the Router's supplementary
+  // A MISS (identifier not in the index) is OMITTED, not an error - the Router's supplementary
   // Retrieve + grounding handle it (exact tier = ExactLookup + Retrieve).
   it('omits identifiers that are not in the index (miss is not an error)', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', text: 'hit' }] } }));

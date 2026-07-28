@@ -3,7 +3,7 @@
 // thin edge of ticket #6.
 //
 // ACCESS (ADR-0009): the office/VPN IP allowlist is enforced by the API Gateway REST resource
-// policy (aws:SourceIp), NOT here — do not re-implement IP filtering in the Lambda (invariant #12).
+// policy (aws:SourceIp), NOT here - do not re-implement IP filtering in the Lambda (invariant #12).
 // This adapter only shapes request/response. AWS Lambda/event types are kept as a minimal local
 // interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
 import { handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
@@ -46,7 +46,7 @@ export function makeApiGatewayHandler(
     const sourceIp = event.requestContext?.identity?.sourceIp;
     // ADR-0009 logs EVERY /query request, including ones rejected at the edge (Codex full-review
     // M9). BEST-EFFORT on purpose: a rejected request never reached retrieval/cost, so we do NOT
-    // fail closed if the audit write fails — turning a 400 into a 500 on audit-backend pressure
+    // fail closed if the audit write fails - turning a 400 into a 500 on audit-backend pressure
     // would let a flood of malformed requests amplify into an outage. (The answered path in
     // handler.ts still fails closed, because there real data was accessed.)
     const reject = async (
@@ -79,7 +79,7 @@ export function makeApiGatewayHandler(
     } catch {
       return reject(400, 'invalid body encoding', 'invalid body encoding');
     }
-    // Parse defensively — a malformed body is a 400, not a 500.
+    // Parse defensively - a malformed body is a 400, not a 500.
     let parsed: unknown;
     try {
       parsed = raw === '' ? {} : JSON.parse(raw);
@@ -102,7 +102,7 @@ export function makeApiGatewayHandler(
     }
 
     // Idempotency key guards the org-wide cost counter against retries (B1). It MUST be a stable,
-    // client-supplied value (header or body) — a per-request id can't dedupe retries, so there is
+    // client-supplied value (header or body) - a per-request id can't dedupe retries, so there is
     // deliberately no server-generated fallback: absent key -> 400.
     const idempotencyKey = (
       header(event, 'x-idempotency-key') ??

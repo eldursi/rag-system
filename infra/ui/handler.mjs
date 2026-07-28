@@ -1,13 +1,13 @@
 // UI Lambda: serves the static RAG console page (index.html) on GET / of the same REST API that
-// serves /query, so the page sits behind the identical resource-policy IP allowlist (ADR-0009 —
+// serves /query, so the page sits behind the identical resource-policy IP allowlist (ADR-0009 -
 // CloudFront cannot enforce that allowlist, so the UI is served from the API itself).
 //
 // Stdlib-only, no bundler (same pattern as the Python exporters): the handler reads the sibling
 // index.html at cold start and substitutes {{ENGINE_LABEL}} so each deployed engine's console
-// announces which engine it is (managed KB vs S3 Vectors) — the owner runs both side by side.
+// announces which engine it is (managed KB vs S3 Vectors) - the owner runs both side by side.
 import { readFileSync } from "node:fs";
 
-// ENGINE_LABEL is substituted into the HTML, so escape it — today only trusted constants are
+// ENGINE_LABEL is substituted into the HTML, so escape it - today only trusted constants are
 // passed, but a future/custom label containing markup would otherwise be parsed as HTML (and the
 // page's CSP allows inline script, so it would not be blocked). Defense in depth.
 function escapeHtml(s) {

@@ -1,8 +1,6 @@
 # RAG System - Implementation Action Plan For The Proposed Architecture
 
-> This is the later-implementation plan for the 2026-07-12 target architecture. It combines the two subagent reviews: one for ingestion and document processing, one for retrieval and serving. It is not an implementation ticket list yet; use it to update `08_tickets.md` when the build starts.
->
-> **⚠️ Superseded framing — read `docs/adr/0017` + `docs/10` first (2026-07-16).** This plan treats S3 Vectors as a **"measured challenger, not the default until it wins."** **ADR-0017 replaced that:** S3 Vectors IS the chosen production target (cutover spot check, no measured bake-off), and the two-stack engine + hardening is now **built in code** (`cdk synth`-clean, not yet deployed) — so steps here phrased as "add the challenger only after the baseline works" are historical. The Phase-0 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) remain valid and are the open deploy gate. Active plan: `docs/10_next_phase_vertical_slices.md`.
+> This is the later-implementation plan for the target architecture (ADR-0017: the **S3 Vectors engine** as the chosen production target - a ~30-question cutover spot check decides, no measured bake-off). It combines the two subagent reviews (ingestion/document-processing and retrieval/serving). The two-stack engine + hardening is now **built in code** (`cdk synth`-clean, not yet deployed); the Phase-0 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) remain the open deploy gate. Not an implementation ticket list yet; use it to update `08_tickets.md`. Active plan: `docs/10_next_phase_vertical_slices.md`.
 
 ## Current And Proposed State
 
@@ -84,7 +82,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 5. Define the comparison scorecard: answer quality, citation quality, refusal behavior, freshness, latency, and measured cost.
 6. Verify the Managed Knowledge Base Confluence connector's multimodal behavior. AWS now documents 7 managed connectors including Confluence with a built-in multimodal parser (checked 2026-07-13); if it genuinely handles diagrams/attachments, the custom Confluence exporter may only be needed for the S3 Vectors engine (which indexes from the shared S3 evidence spine), not for the managed path.
 7. Decide the Haiku residency stance: the `eu.` cross-region inference profile routes across EU regions (data leaves eu-west-1 but stays in the EU geography). Verify in-region Haiku 4.5 invocation in eu-west-1 if strict in-region residency is required (ADR-0015 amendment).
-8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector — test the Phase 2 sidecar contract against that cap before committing to it.
+8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector - test the Phase 2 sidecar contract against that cap before committing to it.
 9. Prove the `AWS::S3Vectors` + `S3_VECTORS` knowledge-base create/update/delete lifecycle live. The CDK types exist (aws-cdk-lib 2.260.0, installed); runtime behavior in the target account is unproven.
 
 **Risks:**
@@ -165,8 +163,8 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 
 1. Refactor GitLab export so it writes raw/normalized documents, metadata sidecars, exact rows, and manifest state, then returns a sync summary.
 2. Stop making the GitLab export Lambda own `StartIngestionJob`; Step Functions should own sync orchestration.
-3. Treat the classic (customer-managed) Confluence connector as a proof spike only, not the default implementation path, while its documented path depends on OpenSearch Serverless. Note (2026-07-13): the Managed Knowledge Base now documents its own native Confluence connector with a built-in multimodal parser — run the Phase 0 verification before assuming Confluence needs custom export on the managed path.
-4. Add a custom Confluence-to-S3 exporter for diagram-heavy or multimodal spaces so screenshots, diagrams, tables, PDFs, audio, and video can be processed before indexing — the S3 Vectors engine indexes from the shared S3 evidence spine either way. *(Built 2026-07-14, docs/10 slice 2b/2c.)*
+3. Treat the classic (customer-managed) Confluence connector as a proof spike only, not the default implementation path, while its documented path depends on OpenSearch Serverless. Note (2026-07-13): the Managed Knowledge Base now documents its own native Confluence connector with a built-in multimodal parser - run the Phase 0 verification before assuming Confluence needs custom export on the managed path.
+4. Add a custom Confluence-to-S3 exporter for diagram-heavy or multimodal spaces so screenshots, diagrams, tables, PDFs, audio, and video can be processed before indexing - the S3 Vectors engine indexes from the shared S3 evidence spine either way. *(Built 2026-07-14, docs/10 slice 2b/2c.)*
 5. Keep Jira changing tickets live. Only curated stable Jira postmortems or runbooks should enter S3.
 
 **Risks:**
@@ -182,6 +180,12 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 - `infra/constructs/ingestion-construct.ts`
 - `docs/01_architecture.md`
 
+*(Built 2026-07-17: `confluence_export` now mirrors `gitlab_export`'s module shape - `config.py`
+(fail-fast `Config.from_env()`), `models.py`, `ports.py`, `content.py`, `sync.py`, `handler.py`. The
+shared SHA/sidecar/Protocol primitives common to all three exporters were consolidated into
+`ingestion/common/` - `hashing.py` (`content_sha`), `ports.py` (`KbSync`/`ObjectStore`/`NoopKbSync`),
+and `metadata.py` (extended with `serialize_sidecar`) - imported and re-exported per package.)*
+
 ## Phase 4 - Add Document Processing And Indexing
 
 **Goal:** make multimodal processing an explicit architecture plane, not an implicit connector feature.
@@ -190,7 +194,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 
 1. Add a document-processing construct and processing jobs.
 2. Classify raw S3 objects by type.
-3. Use Bedrock Data Automation where diagrams, screenshots, tables, PDFs, audio, or video matter, but measure extraction quality. Do not assume it fully understands technical diagrams or visual relationships. Run BDA as a standalone processing step writing text back to S3: standalone BDA is GA in eu-west-1, but the Bedrock KB built-in BDA parser option is us-west-2 preview only (checked 2026-07-13) — do not use the KB parser.
+3. Use Bedrock Data Automation where diagrams, screenshots, tables, PDFs, audio, or video matter, but measure extraction quality. Do not assume it fully understands technical diagrams or visual relationships. Run BDA as a standalone processing step writing text back to S3: standalone BDA is GA in eu-west-1, but the Bedrock KB built-in BDA parser option is us-west-2 preview only (checked 2026-07-13) - do not use the KB parser.
 4. Write normalized text and metadata sidecars back to S3.
 5. Write exact identifiers, freshness records, and tombstones to DynamoDB.
 6. Make processing output the only input to both retrieval candidates.
@@ -208,6 +212,10 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 - `infra/constructs/ingestion-construct.ts`
 - `tests/fitness/`
 
+*(Built 2026-07-17: the Python processing package is `ingestion/attachment_extract/`, now split
+`config.py`/`models.py`/`ports.py`/`content.py`/`sync.py`/`handler.py` - same shape as
+`gitlab_export`. Its construct is `infra/constructs/attachment-extract-construct.ts`.)*
+
 ## Phase 5 - Provision Both Retrieval Candidates
 
 **Goal:** stand up both engines so the cutover spot check (ADR-0017) can run.
@@ -223,7 +231,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 **Risks:**
 
 - S3 Vectors may underperform on exact identifiers and rare terms unless metadata filters and DynamoDB exact lookup compensate.
-- Bedrock reranking models (Amazon Rerank 1.0, Cohere Rerank 3.5) are not available in eu-west-1, so the S3 Vectors engine runs unreranked semantic retrieval while the legacy Managed Knowledge Base includes a built-in reranker — an accepted handicap (ADR-0015/0017).
+- Bedrock reranking models (Amazon Rerank 1.0, Cohere Rerank 3.5) are not available in eu-west-1, so the S3 Vectors engine runs unreranked semantic retrieval while the legacy Managed Knowledge Base includes a built-in reranker - an accepted handicap (ADR-0015/0017).
 - Candidate indexes drifting apart invalidates the comparison.
 - Response citation shapes may differ between candidates.
 
@@ -260,6 +268,13 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 - new Step Functions construct or module
 - `ingestion/gitlab_export/handler.py`
 - CloudWatch alarm definitions
+
+*(Built 2026-07-17: the Step Functions construct is `infra/constructs/sync-workflow-construct.ts`.
+The three Python-export constructs (`ingestion-construct.ts`, `confluence-ingestion-construct.ts`,
+`attachment-extract-construct.ts`) share their DLQ/Lambda/log-group/schedule/alarm bundle via a
+helper-in-original-scope, `infra/constructs/python-export-lambda.ts`, chosen over an L3 child
+construct specifically to keep CloudFormation logical IDs - and therefore the stateful DLQs/log
+groups - unchanged.)*
 
 ## Phase 7 - Build Retrieval Candidate Adapters
 
@@ -355,7 +370,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 4. Run no-op resync tests to prove unchanged docs are not rewritten.
 5. Run delete/rename canaries to prove tombstoned docs are not cited.
 6. Reconcile Cost Explorer or first-bill data before approving budget.
-7. Record the winner and delete the losing path.
+7. Run the ~30-question cutover spot check (ADR-0017 - owner go/no-go, not a measured winner); on go, cut over to the S3 Vectors engine and delete the legacy Managed KB path.
 
 **Verification order:**
 

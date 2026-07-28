@@ -1,7 +1,7 @@
 """Pure content helpers: normalization, SHA-gating hashes, a *constrained* front-matter
 parser, the S3 key scheme, and the KB metadata sidecar.
 
-Everything here is deterministic and import-free of AWS — it is the heart of invariant I1
+Everything here is deterministic and import-free of AWS - it is the heart of invariant I1
 (write only on real content change) and is exercised directly by tests/test_content.py.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ def normalize(text: str) -> str:
 
 
 def _strip_bom_and_unify_eol(text: str) -> str:
-    # A UTF-8 BOM or CRLF/CR endings must not hide a front-matter fence (Codex M6) — normalize
+    # A UTF-8 BOM or CRLF/CR endings must not hide a front-matter fence (Codex M6) - normalize
     # line endings and drop a leading BOM BEFORE looking for the fence.
     if text.startswith("﻿"):
         text = text[1:]
@@ -125,7 +125,7 @@ _DATE_KEYS = ("modified_at", "last_modified", "updated_at", "updated", "date")
 def _front_matter_deprecated(meta: dict[str, str]) -> bool:
     """True when the doc declares deprecation in front matter (``deprecated: true`` or
     ``status: deprecated``). Emitted on EVERY doc (default False) so the retrieval filter keeps
-    live docs — a doc MISSING the attribute could be dropped by a ``notEquals`` filter."""
+    live docs - a doc MISSING the attribute could be dropped by a ``notEquals`` filter."""
     lowered = {k.lower(): str(v).strip().lower() for k, v in meta.items()}
     if lowered.get("deprecated", "") in _DEPRECATED_TRUE:
         return True
@@ -148,7 +148,7 @@ def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
 
 def build_sidecar(doc: SourceDoc) -> str:
     """Serialize the KB metadata sidecar (``<file>.metadata.json``). Sorted keys + fixed separators
-    so identical metadata always serializes to identical bytes (I1 — the sidecar SHA must be stable).
+    so identical metadata always serializes to identical bytes (I1 - the sidecar SHA must be stable).
 
     Freshness metadata (slice 5): ``deprecated`` (always present, for retrieval de-emphasis) and
     ``modified_at`` (best-effort epoch, for recency filtering + slice 6's in-context dates).

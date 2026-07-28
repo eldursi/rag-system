@@ -1,4 +1,4 @@
-// Fitness test file: locks the design Part 4 observability guarantees — every Lambda/state-machine
+// Fitness test file: locks the design Part 4 observability guarantees - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
 // (API 5xx, Query Lambda health, ingestion DLQs, sync failures) alarm to the shared ops-alerts SNS
 // topic. The legacy RagStack is deliberately kept alarm-free (it is retired at cutover).
@@ -9,14 +9,14 @@ import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { RagStack } from '../../infra/app.js';
 
-describe('fitness: observability — alarms + log retention (design Part 4)', () => {
+describe('fitness: observability - alarms + log retention (design Part 4)', () => {
   const app = new App();
   const ingestion = buildIngestionStack(app, false);
   const retrieval = buildRetrievalStack(app, ingestion, false);
   const ingestionT = Template.fromStack(ingestion);
   const retrievalT = Template.fromStack(retrieval);
 
-  // Verifies the serving-side alarms exist AND that no alarm is silent — each must notify SNS, or
+  // Verifies the serving-side alarms exist AND that no alarm is silent - each must notify SNS, or
   // it is decoration. (The topic itself is the IngestionStack-owned shared ops topic.)
   it('RetrievalStack alarms API 5xx + Query Lambda health, every alarm wired to SNS', () => {
     retrievalT.hasResourceProperties('AWS::CloudWatch::Alarm', {
@@ -32,7 +32,7 @@ describe('fitness: observability — alarms + log retention (design Part 4)', ()
   });
 
   // Verifies each ingestion DLQ is alarmed (a DLQ message = a failed export that stops indexing),
-  // and that IngestionStack owns exactly ONE topic — the shared ops topic, no second cost topic.
+  // and that IngestionStack owns exactly ONE topic - the shared ops topic, no second cost topic.
   it('IngestionStack alarms every DLQ and owns the single shared ops topic', () => {
     ingestionT.resourceCountIs('AWS::SNS::Topic', 1);
     const alarms = ingestionT.findResources('AWS::CloudWatch::Alarm');
@@ -52,7 +52,7 @@ describe('fitness: observability — alarms + log retention (design Part 4)', ()
   });
 
   // Verifies EVERY Lambda in the target serving stack routes to an explicit log group (not just
-  // that some explicit groups exist) — so a Lambda added without one, which would default to a
+  // that some explicit groups exist) - so a Lambda added without one, which would default to a
   // never-expire group, fails here (Codex Low: the resource-level check alone let framework Lambdas
   // slip). Scoped to RetrievalStack: its Lambdas are all first-party; IngestionStack/RagStack carry
   // CDK-managed BucketDeployment/provider-framework Lambdas whose LoggingConfig we don't set here.
@@ -76,7 +76,7 @@ describe('fitness: observability — alarms + log retention (design Part 4)', ()
   });
 
   // Verifies the legacy RagStack stays alarm-free (retired at cutover) and keeps only its single
-  // cost/Budgets topic — protecting the decision not to instrument the stack being deleted.
+  // cost/Budgets topic - protecting the decision not to instrument the stack being deleted.
   it('the legacy RagStack has no ops alarms and keeps its single cost topic', () => {
     const ragT = Template.fromStack(new RagStack(new App(), 'RagStack', { env: { region: 'eu-west-1' } }));
     ragT.resourceCountIs('AWS::CloudWatch::Alarm', 0);

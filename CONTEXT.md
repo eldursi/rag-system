@@ -1,6 +1,6 @@
 # RAG System
 
-Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence, Jira), built on Amazon Bedrock Managed Knowledge Base. This is the ubiquitous language for the project — a glossary only. Decisions live in [`docs/adr/`](./docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](./docs/04_domain_model.md).
+Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence, Jira), built on Amazon Bedrock Managed Knowledge Base. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](./docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](./docs/04_domain_model.md).
 
 ## Language
 
@@ -11,7 +11,7 @@ The single deployed `RagStack` verified live on 2026-06-23. It proves the Bedroc
 _Avoid_: final architecture, target stack
 
 **Proposed target**:
-The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing — the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **built in code**, `cdk synth`-clean, not yet deployed.)_
+The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing - the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **built in code**, `cdk synth`-clean, not yet deployed.)_
 _Avoid_: current deployment, deployed split
 
 **Historic / superseded**:
@@ -102,7 +102,7 @@ The check that an Answer is supported by its Evidence; an Answer either passes o
 _Avoid_: hallucination check, fact-check
 
 **Refusal**:
-An honest "I couldn't find a grounded answer in the docs" returned when Evidence is insufficient — preferred over a confident guess.
+An honest "I couldn't find a grounded answer in the docs" returned when Evidence is insufficient - preferred over a confident guess.
 _Avoid_: fallback, error, no-answer
 
 ### Ingestion & freshness
@@ -116,7 +116,7 @@ A marker for a removed or changed document so it is excluded from the index and 
 _Avoid_: soft delete, deletion flag
 
 **Incremental Sync**:
-A sync that reprocesses only genuinely changed, new, or deleted documents — never re-embedding unchanged ones.
+A sync that reprocesses only genuinely changed, new, or deleted documents - never re-embedding unchanged ones.
 
 **Manifest**:
 The ingestion's record of prior per-document state (a content fingerprint per source document) used to decide what actually changed since the last run, so unchanged documents are not rewritten and removed ones are Tombstoned. Kept apart from the indexed corpus.
@@ -128,15 +128,15 @@ The rule that a source may be indexed only if its owner approves it for org-wide
 ### Cost & evaluation
 
 **Reservation**:
-A single unit of the org-wide daily query budget, claimed before an Agentic call. Org-wide only — there is no per-team breakdown.
+A single unit of the org-wide daily query budget, claimed before an Agentic call. Org-wide only - there is no per-team breakdown.
 _Avoid_: quota, per-team reserve, credit
 
-**Measured comparison** _(historical — superseded by ADR-0017, 2026-07-16)_:
+**Measured comparison** _(historical - superseded by ADR-0017, 2026-07-16)_:
 The side-by-side test between the Managed Knowledge Base baseline and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring. `CUSTOM` model mode can be a data point inside that comparison; it is not the primary architecture split. **ADR-0017 replaced this measured gate with an owner choice: S3 Vectors is the target, validated by a ~30-question _cutover spot check_ (see below), not a measured accuracy/cost bake-off.**
-_Avoid_: presenting it as the live architecture decision — the decision is made (ADR-0017)
+_Avoid_: presenting it as the live architecture decision - the decision is made (ADR-0017)
 
 **Cutover spot check** _(ADR-0017)_:
-The ~30-question side-by-side pass of both `/query` endpoints (legacy Managed KB vs the S3 Vectors engine) on identical frozen corpus; the owner judges answers, citations, and refusals and gives a written go/no-go. On go, the client endpoint flips to S3 Vectors and the legacy `RagStack` is deleted after a soak. This — not a measured bake-off — is what decides cutover.
+The ~30-question side-by-side pass of both `/query` endpoints (legacy Managed KB vs the S3 Vectors engine) on identical frozen corpus; the owner judges answers, citations, and refusals and gives a written go/no-go. On go, the client endpoint flips to S3 Vectors and the legacy `RagStack` is deleted after a soak. This - not a measured bake-off - is what decides cutover.
 _Avoid_: measured comparison, bake-off
 
 **Smoke Test**:

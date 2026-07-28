@@ -1,7 +1,7 @@
-# GitLab CI — RAG system green checkpoint (docs/06 prompting playbook, ticket #3 CI gates).
+# GitLab CI - RAG system green checkpoint (docs/06 prompting playbook, ticket #3 CI gates).
 # Enforces: tsc -> eslint (incl. no-AWS-in-core) -> vitest (unit + fitness) -> cdk synth.
 # AWS-FREE: `cdk synth` needs no credentials, so this whole pipeline runs without an AWS
-# account. Deploy stages are intentionally NOT enabled — they touch AWS and stay blocked
+# account. Deploy stages are intentionally NOT enabled - they touch AWS and stay blocked
 # until the bake-off gate (#2) is green (ADR-0013 / ADR-0011).
 #
 # Repo layout: rag-system/ is its OWN git repo (git root = this directory), so this file sits at

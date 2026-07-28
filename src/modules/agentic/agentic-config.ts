@@ -1,13 +1,13 @@
-// Enforces hard invariant #5 (CLAUDE.md): an agentic call ALWAYS sets maxAgentIteration —
+// Enforces hard invariant #5 (CLAUDE.md): an agentic call ALWAYS sets maxAgentIteration -
 // min 2, never unbounded. Centralised here as a pure builder so the (future) AWS adapter
 // physically cannot construct an agentic runtime request without a bounded iteration
 // count. AWS-free by design (ADR-0013): this is the invariant, not the API call.
 
 export const MIN_AGENT_ITERATION = 2; // project lower bound; target AWS minimum remains VERIFY
-export const MAX_AGENT_ITERATION = 3; // our ceiling — the cost knob on CUSTOM (ADR-0006)
+export const MAX_AGENT_ITERATION = 3; // our ceiling - the cost knob on CUSTOM (ADR-0006)
 
 // foundationModelType: MANAGED unless a slice pins a modelArn (invariant #7). The choice belongs
-// to ADR-0004/0006's open measured FM comparison — separate from ADR-0017's (decided)
+// to ADR-0004/0006's open measured FM comparison - separate from ADR-0017's (decided)
 // retrieval-engine choice.
 export type FoundationModel =
   | { readonly type: 'MANAGED' }

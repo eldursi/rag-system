@@ -3,7 +3,7 @@
 // (no Docker/bundling), EventBridge nightly, SQS DLQ, least-privilege IAM.
 //
 // Pages land under confluence/ (indexed by the KB data source); attachments (images/PDFs) land
-// under confluence-attachments/ (NOT indexed — raw multimodal evidence for the Bedrock Data
+// under confluence-attachments/ (NOT indexed - raw multimodal evidence for the Bedrock Data
 // Automation text-extraction slice). ADR-0010: only allowlisted, employee-readable spaces sync;
 // the Lambda fails closed with zero spaces configured.
 import { Duration } from 'aws-cdk-lib';
@@ -19,7 +19,7 @@ export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
   readonly knowledgeBaseId: string;
   readonly dataSourceId: string;
-  readonly confluenceSecret: ISecret; // JSON {"email": "...", "token": "..."} — Cloud Basic auth
+  readonly confluenceSecret: ISecret; // JSON {"email": "...", "token": "..."} - Cloud Basic auth
   readonly confluenceBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved spaces. Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
@@ -38,7 +38,7 @@ export class ConfluenceIngestionConstruct extends Construct {
     super(scope, id);
 
     // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
-    // StartIngestionJob grant) — construct IDs ('ConfluenceDlq', 'ExportFn') match this
+    // StartIngestionJob grant) - construct IDs ('ConfluenceDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
     const { fn } = addPythonExportLambda(this, {
@@ -55,19 +55,19 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
       },
-      // Nightly at 03:30 UTC — offset from the GitLab export (03:00) so the two
+      // Nightly at 03:30 UTC - offset from the GitLab export (03:00) so the two
       // StartIngestionJob triggers don't collide on the shared data source (ConflictException is
       // benign but noisy).
       schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
-      alarmDescription: 'Confluence export failed — messages in the Confluence DLQ',
+      alarmDescription: 'Confluence export failed - messages in the Confluence DLQ',
     });
     this.fn = fn;
 
-    // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns — indexed
-    // pages, raw attachments, and its manifest (never the whole bucket, never gitlab/) — plus its
+    // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns - indexed
+    // pages, raw attachments, and its manifest (never the whole bucket, never gitlab/) - plus its
     // Secrets Manager read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
     props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');

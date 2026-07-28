@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAG System — Two-Stack Architecture</title>
+<title>RAG System - Two-Stack Architecture</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -133,7 +133,7 @@
 
   <div class="eyebrow">RAG System · ADR-0016 / ADR-0017</div>
   <h1>Two-stack architecture</h1>
-  <p class="subtitle"><b>IngestionStack</b> owns the evidence; <b>RetrievalStack</b> owns the judgment; a one-way dependency (exported KB IDs) connects them. The <b>S3 Vectors engine</b> is the chosen target (ADR-0017) — built in code, <b>not yet deployed</b>.</p>
+  <p class="subtitle"><b>IngestionStack</b> owns the evidence; <b>RetrievalStack</b> owns the judgment; a one-way dependency (exported KB IDs) connects them. The <b>S3 Vectors engine</b> is the chosen target (ADR-0017) - built in code, <b>not yet deployed</b>.</p>
 
   <figure>
     <!-- viewBox on a strict 4px grid; arrows drawn before boxes -->
@@ -165,10 +165,10 @@
 
       <!-- ===== lane containers ===== -->
       <rect class="lane" x="24" y="44" width="912" height="168" rx="8"/>
-      <text class="lane-label" x="44" y="70">IngestionStack — owns the evidence</text>
+      <text class="lane-label" x="44" y="70">IngestionStack - owns the evidence</text>
 
       <rect class="lane" x="24" y="308" width="912" height="168" rx="8"/>
-      <text class="lane-label" x="44" y="334">RetrievalStack — owns the judgment</text>
+      <text class="lane-label" x="44" y="334">RetrievalStack - owns the judgment</text>
 
       <!-- ===== lane 1 nodes (y=92, h=96) ===== -->
       <g>
@@ -229,13 +229,13 @@
     <span><span class="sw focal"></span>Chosen target (ADR-0017)</span>
     <span><span class="sw plain"></span>Component</span>
     <span><span class="sw store"></span>Evidence store</span>
-    <span><span class="sw line"></span>Exported KB IDs — one-way</span>
+    <span><span class="sw line"></span>Exported KB IDs - one-way</span>
   </div>
 
   <div class="cards">
     <div class="card c1">
       <h3>Why the split</h3>
-      <p>Evidence production and query serving harden into each other fast. Splitting them along the real seam — with a one-way dependency — lets fitness tests assert stack ownership so resources can't drift back.</p>
+      <p>Evidence production and query serving harden into each other fast. Splitting them along the real seam - with a one-way dependency - lets fitness tests assert stack ownership so resources can't drift back.</p>
     </div>
     <div class="card c2">
       <h3>Standard, not Express <span class="k">ADR-0016</span></h3>
@@ -243,7 +243,7 @@
     </div>
     <div class="card c3">
       <h3>Open gate <span class="k">ADR-0017</span></h3>
-      <p>First dev deploy, then a ~30-question cutover spot check — then the legacy Managed KB is deleted.</p>
+      <p>First dev deploy, then a ~30-question cutover spot check - then the legacy Managed KB is deleted.</p>
     </div>
   </div>
 

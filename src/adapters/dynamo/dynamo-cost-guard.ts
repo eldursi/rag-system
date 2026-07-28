@@ -1,5 +1,5 @@
 // DynamoCostGuard: the production CostGuardPort adapter. Enforces the org-wide daily query-count
-// cap + kill-switch (ADR-0005/0007) as ONE atomic DynamoDB transaction — no per-team logic, no
+// cap + kill-switch (ADR-0005/0007) as ONE atomic DynamoDB transaction - no per-team logic, no
 // per-call cost reserve/reconcile (the cap is a flat count because MANAGED pricing is flat).
 //
 // Current proof: the cost table is provisioned by the single RagStack, and the cap + kill-switch
@@ -64,7 +64,7 @@ export class DynamoCostGuard implements CostGuardPort {
   }
 
   async authorizeAgenticCall(idempotencyKey: string): Promise<Result<Authorization, CostGuardError>> {
-    // A non-positive cap means "allow nothing" — block before any write so the missing-counter
+    // A non-positive cap means "allow nothing" - block before any write so the missing-counter
     // branch can't slip the first call through (Codex H2).
     if (this.config.dailyCap <= 0) {
       return ok({ decision: 'blocked', reason: 'org-wide daily cap reached', cause: 'cap' });

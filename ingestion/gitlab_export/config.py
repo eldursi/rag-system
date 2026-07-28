@@ -28,7 +28,7 @@ class Config:
     gitlab_token_secret_arn: str
     region: str
     # ADR-0010: ONLY these employee-readable, org-wide-approved projects are ingested. Empty is a
-    # hard error — we never default to "all projects" (that would risk indexing restricted repos).
+    # hard error - we never default to "all projects" (that would risk indexing restricted repos).
     allowed_projects: tuple[str, ...]
     # Optional path-prefix allowlist within those projects (e.g. "docs/,runbooks/"); empty = all.
     allowed_path_prefixes: tuple[str, ...]

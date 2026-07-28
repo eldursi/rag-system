@@ -1,89 +1,151 @@
 # Deploying the RAG system (`cdk deploy`)
 
-Everything is one stack — **`RagStack`** — so a single `cdk deploy` creates the whole system: the
-S3 corpus bucket, the Managed Knowledge Base + its S3 data source, the `/query` REST API + Guardrail,
-the GitLab ingestion Lambda (+ nightly schedule + DLQ), the cost cap tables + Budgets circuit-breaker,
-and (in dev) the seeded sample corpus.
+`infra/` now synthesizes **three** stacks (`cdk list`):
 
-> **Status: DEPLOYED & verified live (2026-06-23, eu-west-1, acct 284455008985).** `cdk bootstrap`
-> + `cdk deploy` created the full stack (`CREATE_COMPLETE`); the Managed KB reached ACTIVE, the S3
-> data source AVAILABLE, an ingestion job indexed the seed corpus (10/10 docs), and a live
-> `Retrieve` returned the right cited content. The three core `[VERIFY]` unknowns are now resolved
-> with live evidence (see "What the first deploy taught us" below).
+| Stack | Role | Status |
+|---|---|---|
+| **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
+| **`IngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **Built in code, NOT yet deployed.** Its first dev deploy is the open launch gate (ADR-0017). |
+| **`RetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `IngestionStack`. | **Built in code, NOT yet deployed.** |
+
+> **The target you deploy now is the S3 Vectors engine = `IngestionStack` + `RetrievalStack`** (ADR-0017).
+> `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
+> spot check passes, then it (and `ManagedKbConstruct`) is deleted. Because there are multiple stacks,
+> a **bare `cdk deploy` / `npm run deploy` no longer works** - you must name the stack(s) or pass `--all`.
+
+---
 
 ## Prerequisites that `cdk deploy` CANNOT create
-These are account-level or credential steps — not CloudFormation resources, so they must be done once
-**before** (or, for the token, after) deploy:
+Account-level or credential steps - not CloudFormation resources - done once **before** deploy (the
+GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 
-1. **AWS credentials** for the target account, region **eu-west-1** (invariant #1).
+1. **AWS credentials** for the target account, region **eu-west-1** (invariant #1):
+   ```bash
+   aws configure          # or: aws sso login
+   export AWS_REGION=eu-west-1
+   export AWS_DEFAULT_REGION=eu-west-1
+   aws sts get-caller-identity      # confirm you are in the RIGHT account
+   ```
+   The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB,
+   Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets). For **dev**, an admin role is
+   simplest; a least-privilege deploy policy is a pre-launch item, not a today item.
+
 2. **Bootstrap the environment** (one-time per account+region):
    ```bash
    npm ci
    npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
    ```
-3. **Enable Bedrock model access** in the eu-west-1 console (Bedrock → Model access) for the
-   Haiku-/Sonnet-class models. This is an account toggle the API/CDK can't set; without it the KB and
-   agentic calls fail.
-4. **(Only for real GitLab ingestion)** put the token into the secret CDK creates (see below). Not
-   needed for a dev deploy — the seeded sample corpus gives the KB content.
 
-## Deploy — dev (seeded sample corpus, no GitLab needed)
+3. **Enable Bedrock model access** (an account toggle the API/CDK can't set) -
+   Console → **Bedrock → Model access → Manage model access**, in **eu-west-1**:
+   - **Titan Text Embeddings V2** - the S3 Vectors classic `VECTOR` KB embeds chunks with it.
+   - **A Haiku-class model via its `eu.` inference profile** - `RetrieveAndGenerate` generation.
+   - *(Only if a `CUSTOM` FM variant is ever tested: also a Sonnet-class model.)*
+   > The **legacy `RagStack` (MANAGED) needs no customer model access** (invariant/live-confirmed). The
+   > **S3 Vectors engine DOES** - without Titan V2 + `eu.` Haiku enabled, KB creation and `RetrieveAndGenerate` fail.
+
+4. **Read the exact `eu.` Haiku inference-profile ARN live** (never typed - working-agreement rule) and
+   pass it to `RetrievalStack` as `--context modelArn=...`:
+   ```bash
+   aws bedrock list-inference-profiles --region eu-west-1 \
+     --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku')].[inferenceProfileId,inferenceProfileArn]" \
+     --output table
+   ```
+   Without `modelArn`, `RetrievalStack` synths fine but the query Lambda **fails fast at cold start**
+   (`missing required env var: MODEL_ARN`).
+
+5. **(Only for real ingestion)** GitLab / Confluence tokens - put into the secrets CDK creates, *after* deploy
+   (see below). Not needed for a dev deploy - the seeded sample corpus gives the KB content.
+
+---
+
+## Deploy - the S3 Vectors engine, dev (seeded sample corpus, no GitLab needed)
+`RetrievalStack` depends on `IngestionStack`, so deploy them together (CDK orders them):
 ```bash
-npm run deploy -- --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR>
+# Always diff first, with the SAME context flags you will deploy with
+npx cdk diff IngestionStack RetrievalStack \
+  --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
+  --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
+
+npx cdk deploy IngestionStack RetrievalStack --require-approval any-change \
+  --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
+  --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
 ```
-- `allowedCidrs` is **required in practice**: it defaults to the closed placeholder `203.0.113.0/24`,
-  so without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
-- A dev deploy seeds `sample-corpus/` into the bucket and leaves the nightly ingestion schedule OFF
-  (no GitLab configured), so nothing fails on a timer.
+- **`allowedCidrs` is required in practice**: it defaults to the closed placeholder `203.0.113.0/24`, so
+  without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
+- A dev deploy seeds `sample-corpus/` into the bucket and leaves the nightly sync **OFF** (no exporters
+  configured), so nothing fails on a timer.
+- This deploy **is** the open launch gate (ADR-0017): capture the live S3 Vectors KB create/update/delete
+  lifecycle, the exact profile ARN, and the sidecar-vs-`1 KB / 35-key` metadata cap into
+  `docs/STEP0_CONSOLE_GATE.md`.
 
-## Deploy — with real GitLab ingestion
+## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash
-# 1) deploy so the GitLab token secret exists
-npm run deploy -- --context allowedCidrs=<CIDR> --context gitlabProjects=group/repo-a,group/repo-b
+# 1) deploy so the token secrets exist (Step Functions sync turns ON once any exporter is configured)
+npx cdk deploy IngestionStack RetrievalStack --require-approval any-change \
+  --context allowedCidrs=<CIDR> --context modelArn=<ARN> \
+  --context gitlabProjects=group/repo-a,group/repo-b \
+  --context confluenceSpaces=ENG,OPS
 
-# 2) put the real read_repository PAT into the secret CDK created (find the ARN/name in the console
-#    or `aws secretsmanager list-secrets`)
+# 2) put the real read_repository PAT into the GitLab secret (find its ARN in the console or list-secrets)
 aws secretsmanager put-secret-value --region eu-west-1 \
-  --secret-id <GitlabToken secret ARN> --secret-string '{"token":"glpat-xxxxxxxx"}'
+  --secret-id <IngestionStack GitlabToken secret ARN> --secret-string '{"token":"glpat-xxxxxxxx"}'
+
+# 3) (if using Confluence) put the Cloud creds into the Confluence secret
+aws secretsmanager put-secret-value --region eu-west-1 \
+  --secret-id <IngestionStack ConfluenceToken secret ARN> --secret-string '{"email":"you@co.com","token":"xxxx"}'
 ```
-- With `gitlabProjects` set, the nightly schedule turns ON and the sample-corpus seed turns OFF.
+- With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
+  sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com),
-  `--context dailyCap=2000`.
+  `--context bdaProfileArn=<arn>` to switch on BDA attachment extraction.
+
+## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
+`RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
+```bash
+npm run diff -- RagStack --context allowedCidrs=<CIDR>
+npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjects=...]
+```
 
 ## Context flags
-| Flag | Default | Purpose |
-|---|---|---|
-| `allowedCidrs` | `203.0.113.0/24` (closed) | office/VPN CIDRs that may call `/query` (ADR-0009) |
-| `gitlabProjects` | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
-| `gitlabBaseUrl` | `https://gitlab.com` | self-managed GitLab base URL |
-| `dailyCap` | `2000` | org-wide daily query-count cap (ADR-0007) |
+| Flag | Applies to | Default | Purpose |
+|---|---|---|---|
+| `allowedCidrs` | Retrieval / Rag | `203.0.113.0/24` (closed) | office/VPN CIDRs that may call `/query` (ADR-0009) |
+| `modelArn` | Retrieval | _(none)_ | **required** `eu.` Haiku inference-profile ARN for `RetrieveAndGenerate` |
+| `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
+| `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
+| `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
+| `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; empty = attachment extraction OFF |
+| `dailyCap` | Retrieval / Rag | `2000` | org-wide daily query-count cap (ADR-0007) |
+| `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override (0–1) |
+| `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches) |
+| `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
 
 ## Workflow discipline (CLAUDE.md)
-- **Laptop → dev only.** Always `npm run diff` before `npm run deploy`.
+- **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
-- Tear down dev with `npm run destroy` (the corpus bucket auto-empties in dev; prod uses RETAIN).
+- Tear down dev with `npx cdk destroy IngestionStack RetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
 
-## What the first deploy taught us (the `[VERIFY]` items, now resolved live)
-The current proof provisions the Managed KB through `ManagedKbConstruct` with Lambda-backed custom
-resources. That path remains valid, but the old broad statement "no native CloudFormation support"
-is now too coarse: current AWS docs expose managed data-source pieces and S3 Vectors storage, while
-full native managed-KB create/update/delete coverage still needs target-account proof. The first
-deploy validated the custom-resource path and gave us the exact live shapes:
-- ✅ **`CreateKnowledgeBase` (MANAGED)** — accepted as built (`type: MANAGED`,
+## Cutover (ADR-0017)
+After the S3 Vectors engine is deployed and the ~30-question side-by-side cutover spot check passes
+(both `/query`s, identical frozen corpus, owner go/no-go): flip clients to the `RetrievalStack` endpoint,
+then delete `RagStack` and `ManagedKbConstruct`. This - not a measured accuracy/cost bake-off - decides the
+architecture.
+
+## What the first (legacy) deploy taught us (the `[VERIFY]` items, now resolved live)
+The 2026-06-23 proof provisions the Managed KB through `ManagedKbConstruct` with Lambda-backed custom
+resources. That path remains valid, but the old broad statement "no native CloudFormation support" is now
+too coarse: current AWS docs expose managed data-source pieces and S3 Vectors storage, while full native
+managed-KB create/update/delete coverage still needs target-account proof. The first deploy gave the exact
+live shapes:
+- ✅ **`CreateKnowledgeBase` (MANAGED)** - accepted as built (`type: MANAGED`,
   `embeddingModelType: MANAGED`, no storage config). KB reached **ACTIVE**.
-- ✅ **Data source `connectorParameters`** — the first attempt failed with *"Connector type is
-  required in connector parameters"*; corrected to `{ type:'S3', version:'1',
+- ✅ **Data source `connectorParameters`** - corrected to `{ type:'S3', version:'1',
   connectionConfiguration:{ bucketName, bucketOwnerAccountId }, filterConfiguration:{ inclusionPrefixes } }`
   (a bucket **name**, not ARN; prefixes under `filterConfiguration`). Data source now **AVAILABLE**.
-- ✅ **Ingestion op** — it's **`StartIngestionJob`** (our code), not a distinct `StartIngest`. An
-  ingestion job indexed 10/10 seed docs.
-- ✅ **Metadata sidecar** — the connector wants the **typed** `metadataAttributes`
+- ✅ **Ingestion op** - it's **`StartIngestionJob`**. An ingestion job indexed 10/10 seed docs.
+- ✅ **Metadata sidecar** - the connector wants the **typed** `metadataAttributes`
   (`{value:{type:'STRING',stringValue:…}}`); ingestion emits that.
 
-Still genuinely pre-launch (not "done"): enable **Bedrock model access** (account toggle), set real
-**office/VPN CIDRs** + the **GitLab token**, and run the **bake-off** (FM/accuracy/cost). Everything
-else (S3, DynamoDB, API Gateway, Lambda, SQS, SNS, Budgets, Secrets, Guardrail) is standard
-CloudFormation and deployed normally.
-
-> **Tip:** run `npm run diff -- --context <same flags as deploy>` — a bare `npm run diff` compares
-> the closed/no-GitLab/seeded default, which can mislead against a real-ingestion stack.
+The genuinely-open S3 Vectors items (first dev deploy, cutover) are tracked in `docs/STEP0_CONSOLE_GATE.md`
+and `docs/10_next_phase_vertical_slices.md`.

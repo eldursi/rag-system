@@ -7,7 +7,7 @@
 // measured FM comparison).
 //
 // Invariants honoured: #1 (eu-west-1 client, see client.ts), #2 (AWS types confined to this
-// adapter), #4 (no throwing across the boundary — every failure becomes a RetrievalError in a
+// adapter), #4 (no throwing across the boundary - every failure becomes a RetrievalError in a
 // Result), #5 (agentic calls ALWAYS bound maxAgentIteration via buildAgenticConfig), #7
 // (MANAGED unless a modelArn is pinned). The port is mode-parametrised, so a single adapter
 // covers both API paths: `Retrieve` (mode='simple', the bedrock-kb path) and
@@ -50,7 +50,7 @@ export interface BedrockRetrievalConfig {
 // The SDK-error→RetrievalError mapping moved to ./retrieval-error-map.ts, shared with the
 // S3VectorsRetrieval adapter so both engines speak one failure vocabulary.
 
-// Serialises a managed trace event for diagnosis without asserting its internal shape — per the
+// Serialises a managed trace event for diagnosis without asserting its internal shape - per the
 // glossary TraceEvent is managed-owned; we only surface it (04_domain_model / CONTEXT).
 function safeDetail(value: unknown): string | undefined {
   try {
@@ -62,7 +62,7 @@ function safeDetail(value: unknown): string | undefined {
 
 export class BedrockRetrieval implements RetrievalPort {
   // Client is injected so the composition root owns region-pinned wiring (client.ts) and tests
-  // pass a mock — keeping this adapter free of live AWS calls (ADR-0013).
+  // pass a mock - keeping this adapter free of live AWS calls (ADR-0013).
   constructor(
     private readonly client: RuntimeClient,
     private readonly config: BedrockRetrievalConfig,
@@ -75,7 +75,7 @@ export class BedrockRetrieval implements RetrievalPort {
 
   // simple/exact path → `Retrieve` (single-pass hybrid). Returns passages + one pointer citation
   // each (managed citations are index spans; C1), no synthesised answer.
-  // Pagination: we deliberately take only the first page — Retrieve returns ranked top-K results
+  // Pagination: we deliberately take only the first page - Retrieve returns ranked top-K results
   // and evidence wants the best passages, not the whole corpus, so `nextToken` is not followed.
   // `query.filters` is intentionally NOT mapped: MVP indexes an employee-readable, ACL-free
   // corpus (ADR-0010), so there is no metadata-filter use case yet; wire retrievalConfiguration
@@ -92,7 +92,7 @@ export class BedrockRetrieval implements RetrievalPort {
         text: r.content?.text ?? '',
         sourceUri: r.location?.s3Location?.uri ?? r.location?.confluenceLocation?.url,
       }));
-      // Retrieve returns evidence, not answer-level citations — build one pointer per passage so
+      // Retrieve returns evidence, not answer-level citations - build one pointer per passage so
       // the simple/exact paths still satisfy citation integrity (C1) through AnswerPolicy.
       const citations: Citation[] = passages.map((p, i) => ({
         startIndex: 0,
@@ -110,7 +110,7 @@ export class BedrockRetrieval implements RetrievalPort {
   private async retrieveAgentic(query: Query): Promise<Result<Evidence, RetrievalError>> {
     try {
       // Invariant #5: buildAgenticConfig makes it impossible to issue an unbounded agentic call.
-      // It THROWS on an out-of-range bound, so it lives inside the try — a misconfiguration must
+      // It THROWS on an out-of-range bound, so it lives inside the try - a misconfiguration must
       // become a typed Result, never escape across the port (invariant #4; Codex H1).
       const cfg = buildAgenticConfig({
         maxAgentIteration: this.config.maxAgentIteration ?? 2,
@@ -141,11 +141,11 @@ export class BedrockRetrieval implements RetrievalPort {
             },
           ],
           agenticRetrieveConfiguration,
-          // Guardrail BLOCK-only, applied in-call — but ONLY on CUSTOM. Confirmed live 2026-06-23:
+          // Guardrail BLOCK-only, applied in-call - but ONLY on CUSTOM. Confirmed live 2026-06-23:
           // AgenticRetrieveStream rejects an in-call guardrail on MANAGED ("Guardrail is only
           // supported when foundationModelType is CUSTOM"). On MANAGED the planning LLM is AWS's, so
           // grounding is enforced post-retrieval by AnswerPolicy's ApplyGuardrail instead (the
-          // Router runs every agentic answer through AnswerPolicy too) — no path ships ungrounded.
+          // Router runs every agentic answer through AnswerPolicy too) - no path ships ungrounded.
           ...(this.config.guardrail && cfg.foundationModel.type === 'CUSTOM'
             ? {
                 policyConfiguration: {
@@ -209,7 +209,7 @@ export class BedrockRetrieval implements RetrievalPort {
           for (const r of event.result.results ?? []) {
             // Extract the document source from the managed-KB result metadata (CONFIRMED live
             // 2026-06-23): `_source_uri` is the document's S3/HTTPS URI and `_document_title` its
-            // title — so agentic citations are verifiable at the boundary (C1), same as the simple
+            // title - so agentic citations are verifiable at the boundary (C1), same as the simple
             // Retrieve path. (`sourceRetriever.identifier` is just the retriever/KB id, not a doc URL.)
             const meta = (r.metadata ?? {}) as Record<string, unknown>;
             const sourceUri = typeof meta._source_uri === 'string' ? meta._source_uri : undefined;
@@ -236,12 +236,12 @@ export class BedrockRetrieval implements RetrievalPort {
     } catch (e) {
       return err(toRetrievalError(e));
     }
-    // No result event at all means we got nothing usable — surface it, don't return empty ok (M6).
+    // No result event at all means we got nothing usable - surface it, don't return empty ok (M6).
     if (!sawResult) {
       return err({ kind: 'retrieval/backend-unavailable', message: 'agentic stream produced no result event' });
     }
     const generatedAnswer = answer || chunks.join('') || undefined;
-    // A synthesised answer with NO supporting passages is ungroundable and uncitable — treat it as
+    // A synthesised answer with NO supporting passages is ungroundable and uncitable - treat it as
     // malformed evidence rather than letting a permissive grounding adapter ship it (Codex full
     // review, Medium). With passages present, AnswerPolicy still does the grounding check.
     if (generatedAnswer && passages.length === 0) {

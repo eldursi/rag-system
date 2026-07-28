@@ -1,4 +1,4 @@
-// Unit tests for S3VectorsRetrieval — injected mock client, ZERO live AWS calls. Covers the D3
+// Unit tests for S3VectorsRetrieval - injected mock client, ZERO live AWS calls. Covers the D3
 // mode mapping (simple=Retrieve / agentic=RetrieveAndGenerate), citation extraction
 // (location-first with metadata fallback), the two refusal-eligible empty-evidence cases (D5),
 // and the shared error mapping.
@@ -28,7 +28,7 @@ function namedError(name: string): Error {
   return e;
 }
 
-describe('S3VectorsRetrieval — simple mode (plain Retrieve, D3)', () => {
+describe('S3VectorsRetrieval - simple mode (plain Retrieve, D3)', () => {
   it('sends RetrieveCommand with the configured numberOfResults and maps passages', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(
@@ -53,7 +53,7 @@ describe('S3VectorsRetrieval — simple mode (plain Retrieve, D3)', () => {
       { text: 'passage one', sourceUri: 's3://corpus/doc1.md', title: 'Doc One' },
     ]);
     expect(result.value.citations).toEqual([{ startIndex: 0, endIndex: 11, passageRef: 0 }]);
-    expect(result.value.generatedAnswer).toBeUndefined(); // no generation on this lane — cost rule D3
+    expect(result.value.generatedAnswer).toBeUndefined(); // no generation on this lane - cost rule D3
     const cmd = sent[0] as RetrieveCommand;
     expect(cmd).toBeInstanceOf(RetrieveCommand);
     expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults).toBe(30);
@@ -71,7 +71,7 @@ describe('S3VectorsRetrieval — simple mode (plain Retrieve, D3)', () => {
   });
 });
 
-describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
+describe('S3VectorsRetrieval - agentic mode (RetrieveAndGenerate)', () => {
   const happyResponse = {
     sessionId: 's-1',
     output: { text: 'The deploy freeze starts Friday.' },
@@ -173,7 +173,7 @@ describe('S3VectorsRetrieval — agentic mode (RetrieveAndGenerate)', () => {
   });
 });
 
-describe('S3VectorsRetrieval — shared error mapping (invariant #4)', () => {
+describe('S3VectorsRetrieval - shared error mapping (invariant #4)', () => {
   const cases = [
     ['ValidationException', 'retrieval/invalid-query'],
     ['AccessDeniedException', 'retrieval/permanent'],
@@ -193,7 +193,7 @@ describe('S3VectorsRetrieval — shared error mapping (invariant #4)', () => {
   }
 });
 
-describe('S3VectorsRetrieval — deprecation suppression filter (slice 5)', () => {
+describe('S3VectorsRetrieval - deprecation suppression filter (slice 5)', () => {
   const RESPONSES = {
     retrieve: { retrievalResults: [] },
     generate: { output: { text: 'a' }, citations: [{ retrievedReferences: [{ content: { text: 'p' } }] }] },
@@ -237,7 +237,7 @@ describe('S3VectorsRetrieval — deprecation suppression filter (slice 5)', () =
   });
 });
 
-describe('S3VectorsRetrieval — chunk metadata + generation prompt (slice 6)', () => {
+describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', () => {
   // modified_at from the sidecar surfaces as passage.modifiedAt (simple path), tolerant of a
   // numeric string.
   it('surfaces modifiedAt from result metadata on the simple path', async () => {

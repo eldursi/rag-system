@@ -1,15 +1,15 @@
 // SyncWorkflowConstruct: the Standard Step Functions ingestion sync (docs/11 Part 2, ADR-0016
-// amendment — Standard, not Express: ingestion-job polling can exceed Express's 5-minute cap).
+// amendment - Standard, not Express: ingestion-job polling can exceed Express's 5-minute cap).
 //
 // Owns sync orchestration for the S3 Vectors engine: run each configured exporter, start its
 // data source's ingestion job (deterministic ClientToken from the execution name so a state
 // retry can't start a duplicate job), poll to a terminal state, alert ops SNS on failure.
 // When this workflow is active the exporters' own schedules are disabled and their in-Lambda
-// StartIngestionJob trigger is turned off (TRIGGER_INGESTION=false) — one sync owner.
+// StartIngestionJob trigger is turned off (TRIGGER_INGESTION=false) - one sync owner.
 //
 // Overlap: the nightly cadence (24h) with a 4h workflow timeout cannot self-overlap; a manual
 // run overlapping the nightly hits the API's ConflictException, which is CAUGHT and attaches to
-// the already-running job (polls the data source's latest job instead) — visible, not swallowed.
+// the already-running job (polls the data source's latest job instead) - visible, not swallowed.
 //
 // [VERIFY at first live run]: the aws-sdk service integration parameter casing, the IAM
 // authorization resources for the job APIs, ClientToken constraints, and the terminal status
@@ -40,16 +40,16 @@ import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 
 export interface SyncBranch {
-  readonly name: string; // e.g. 'gitlab' — used in state names and result paths
+  readonly name: string; // e.g. 'gitlab' - used in state names and result paths
   readonly exportFn: IFunction;
   readonly dataSourceId: string;
 }
 
 export interface SyncWorkflowConstructProps {
   readonly knowledgeBaseId: string;
-  readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters — empty is a caller bug
+  readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters - empty is a caller bug
   readonly schedule?: Schedule;
-  // The stack's shared ops-alerts topic (design Part 4) — required so the sync failure alarm and
+  // The stack's shared ops-alerts topic (design Part 4) - required so the sync failure alarm and
   // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
   // topic (the only caller today).
   readonly opsTopic: ITopic;
@@ -85,7 +85,7 @@ export class SyncWorkflowConstruct extends Construct {
     this.stateMachine = new StateMachine(this, 'SyncMachine', {
       stateMachineType: StateMachineType.STANDARD,
       definitionBody: DefinitionBody.fromChainable(tail),
-      timeout: Duration.hours(4), // overall guard — also bounds the poll loops (no counter needed)
+      timeout: Duration.hours(4), // overall guard - also bounds the poll loops (no counter needed)
       // Execution logging with bounded retention (design Part 3/4). ERROR level keeps the volume
       // (and cost) low while still capturing failed states for diagnosis.
       logs: { destination: opsLogGroup(this, 'SyncMachineLogs'), level: LogLevel.ERROR },
@@ -101,7 +101,7 @@ export class SyncWorkflowConstruct extends Construct {
       alarmDescription: 'Ingestion sync state machine had a failed execution',
     });
 
-    // Nightly owner of ingestion (03:00 UTC — replaces the exporters' own schedules).
+    // Nightly owner of ingestion (03:00 UTC - replaces the exporters' own schedules).
     new Rule(this, 'NightlySync', {
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
       targets: [new SfnStateMachine(this.stateMachine)],
@@ -155,7 +155,7 @@ export class SyncWorkflowConstruct extends Construct {
     getJob.next(verdict);
 
     // ConflictException = a job is already running on this data source (manual overlap or a
-    // self-heal race): ATTACH to it — list the latest job and poll that, don't fail the night.
+    // self-heal race): ATTACH to it - list the latest job and poll that, don't fail the night.
     const attachLatest = new CallAwsService(this, `AttachLatestJob-${n}`, {
       service: 'bedrockagent',
       action: 'listIngestionJobs',

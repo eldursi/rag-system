@@ -1,4 +1,4 @@
-// IngestionStack (ADR-0016/0017): owns the evidence — corpus bucket, GitLab export, exact-lookup
+// IngestionStack (ADR-0016/0017): owns the evidence - corpus bucket, GitLab export, exact-lookup
 // table, the S3 Vectors Knowledge Base + data source, and (until the Step Functions sync slice
 // lands) the export Lambda's own StartIngestionJob trigger. Fresh resources by design (docs/11
 // D1): nothing is migrated out of the legacy RagStack, which keeps serving until cutover.
@@ -29,7 +29,7 @@ export interface IngestionStackProps extends StackProps {
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
   // Seed sample-corpus/ so a dev KB has content without GitLab. Defaults to true only in dev
-  // (DESTROY) with no real projects configured — never auto-seed a prod corpus.
+  // (DESTROY) with no real projects configured - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
 }
 
@@ -51,7 +51,7 @@ export class IngestionStack extends Stack {
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
     // One ops-alerts topic for the whole system, created here (the lower stack in the one-way
-    // dependency) and shared to RetrievalStack. No subscriptions yet — the owner wires email/Slack.
+    // dependency) and shared to RetrievalStack. No subscriptions yet - the owner wires email/Slack.
     this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
 
     // The S3 corpus spine: ingestion writes here, the KB's S3 data source reads here.
@@ -92,14 +92,14 @@ export class IngestionStack extends Stack {
       });
     }
 
-    // GitLab token for ingestion — new secret owned by THIS stack (docs/11 Part 1): populated
+    // GitLab token for ingestion - new secret owned by THIS stack (docs/11 Part 1): populated
     // manually by the owner, manual rotation. The RagStack secret is not shared or migrated.
     const gitlabToken = new Secret(this, 'GitlabToken', {
       description: 'GitLab personal access token (read_repository) for the export Lambda (IngestionStack)',
     });
 
     // Sync ownership (docs/11 Part 2): when ANY exporter is configured, the Standard Step
-    // Functions workflow is the ONE sync owner — it runs the exporters and their ingestion
+    // Functions workflow is the ONE sync owner - it runs the exporters and their ingestion
     // jobs, so the Lambdas' own schedules stay off and their in-Lambda trigger is disabled.
     // Unconfigured exporters keep the pre-workflow defaults (everything off anyway).
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
@@ -113,7 +113,7 @@ export class IngestionStack extends Stack {
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
-      scheduleEnabled: false, // the workflow (or nothing) drives the export — never a second owner
+      scheduleEnabled: false, // the workflow (or nothing) drives the export - never a second owner
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
     });
@@ -138,7 +138,7 @@ export class IngestionStack extends Stack {
 
     // The Standard sync workflow (docs/11 Part 2): export → StartIngestionJob (deterministic
     // ClientToken; ConflictException attaches to the running job) → poll to terminal → ops SNS
-    // on failure. Created only when at least one exporter is configured — an empty workflow
+    // on failure. Created only when at least one exporter is configured - an empty workflow
     // would just fail nightly.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
@@ -151,7 +151,7 @@ export class IngestionStack extends Stack {
       new SyncWorkflowConstruct(this, 'SyncWorkflow', {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
-        opsTopic: this.opsTopic, // one shared ops topic — no second topic in this stack
+        opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
       });
     }
 

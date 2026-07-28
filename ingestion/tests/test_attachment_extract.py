@@ -1,5 +1,5 @@
-"""Unit tests for attachment text extraction — in-memory fakes, zero AWS calls. Covers:
-version-gated idempotency (BDA is paid — never re-extract unchanged), per-attachment fail-soft
+"""Unit tests for attachment text extraction - in-memory fakes, zero AWS calls. Covers:
+version-gated idempotency (BDA is paid - never re-extract unchanged), per-attachment fail-soft
 with retry-next-run, run budget, tombstones, manifest fail-closed, and sidecar attribution."""
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ class TestAttachmentExtract(unittest.TestCase):
         self.assertEqual(ex.calls, [])
 
     def test_page_move_keeps_the_new_extraction(self):
-        # Codex 019f60c8 High #1: attachment a1 moves from p1 to p2 — the old page's tombstone
+        # Codex 019f60c8 High #1: attachment a1 moves from p1 to p2 - the old page's tombstone
         # must not delete the new page's extraction, and the new location must be extracted.
         store, kb, ex = FakeStore(), FakeKb(), FakeExtractor()
         run_extract(catalog=FakeCatalog([att(page_id="p1")]), extractor=ex, store=store, kb=kb)

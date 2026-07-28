@@ -6,7 +6,7 @@
 // SDK BUNDLING (Codex full-review M7): the handler imports @aws-sdk/client-bedrock-agent. Managed
 // KB is brand new, so the Node 20 runtime's *bundled* SDK is very unlikely to carry the MANAGED
 // create/get/delete shapes at deploy time. So we BUNDLE the pinned SDK into the asset (NodejsFunction
-// + esbuild, externalModules:[]) rather than rely on the runtime — the same approach as the query
+// + esbuild, externalModules:[]) rather than rely on the runtime - the same approach as the query
 // Lambda. This guarantees the verified 3.1073.0 shapes ship.
 import { CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
@@ -25,7 +25,7 @@ export interface ManagedKbConstructProps {
   readonly knowledgeBaseName: string;
   // The S3 corpus bucket the managed connector reads (the ingestion spine + dev seed content).
   readonly corpusBucket: IBucket;
-  // S3 prefixes the data source crawls. Default ['gitlab/'] — keeps the ingestion-state/ manifest
+  // S3 prefixes the data source crawls. Default ['gitlab/'] - keeps the ingestion-state/ manifest
   // prefix out of the index.
   readonly inclusionPrefixes?: string[];
   // dev default DESTROY; prod passes RETAIN so the KB survives a stack replacement.
@@ -60,9 +60,9 @@ export class ManagedKbConstruct extends Construct {
         resources: [`arn:aws:bedrock:${stack.region}::foundation-model/*`],
       }),
     );
-    // The managed connector reads the corpus bucket as the KB's service role — grant S3 GetObject
+    // The managed connector reads the corpus bucket as the KB's service role - grant S3 GetObject
     // scoped to the crawled prefixes only (Codex Medium): the KB cannot read the ingestion-state/
-    // manifest's object contents. NOTE: grantRead still adds bucket-level s3:List* (Codex Low) — we
+    // manifest's object contents. NOTE: grantRead still adds bucket-level s3:List* (Codex Low) - we
     // deliberately leave listing bucket-wide rather than add an s3:prefix condition, because the
     // managed connector's exact list behavior is unproven ([VERIFY]) and an over-tight ListBucket
     // could deny it live; tighten with a prefix condition at the least-privilege DoD pass once the
@@ -71,7 +71,7 @@ export class ManagedKbConstruct extends Construct {
       props.corpusBucket.grantRead(kbRole, `${prefix.replace(/\/+$/, '')}/*`);
     }
 
-    // The custom-resource handlers — esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
+    // The custom-resource handlers - esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
     // (externalModules:[] forces the SDK INTO the bundle rather than using the runtime's older one).
     const onEvent = new NodejsFunction(this, 'KbOnEvent', {
       runtime: Runtime.NODEJS_20_X,
@@ -123,7 +123,7 @@ export class ManagedKbConstruct extends Construct {
       queryInterval: Duration.seconds(30),
       totalTimeout: Duration.minutes(30),
       // Bound the framework Lambda's log retention too (Codex Medium): ProviderProps.logGroup takes
-      // an explicit group (no LogRetention custom resource — which would change the CR fitness count).
+      // an explicit group (no LogRetention custom resource - which would change the CR fitness count).
       logGroup: opsLogGroup(this, 'KbProviderLogs'),
     });
 

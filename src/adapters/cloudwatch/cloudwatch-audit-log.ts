@@ -1,5 +1,5 @@
 // CloudWatchAuditLog: the production AuditLogPort adapter. Writes each /query audit event to a
-// dedicated CloudWatch Logs group/stream — the immutable audit trail that substitutes for
+// dedicated CloudWatch Logs group/stream - the immutable audit trail that substitutes for
 // per-user audit in the no-SSO MVP (ADR-0009).
 //
 // Current proof: the log group/stream IAM is provisioned by the single RagStack, and the /query
@@ -8,7 +8,7 @@
 // Modern CloudWatch Logs PutLogEvents no longer requires a sequenceToken, so there is no token
 // bookkeeping. The only lifecycle concern is a missing stream: we lazily CreateLogStream on the
 // first ResourceNotFoundException and retry once. Invariants: #1 (eu-west-1 client), #2 (AWS types
-// here), #4 (no throwing across the boundary — failures become a typed AuditLogError).
+// here), #4 (no throwing across the boundary - failures become a typed AuditLogError).
 import { PutLogEventsCommand, CreateLogStreamCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type AuditLogError } from '../../core/errors/errors.js';
@@ -44,7 +44,7 @@ export class CloudWatchAuditLog implements AuditLogPort {
     try {
       return this.checkRejected(await put());
     } catch (e) {
-      // The stream may not exist yet — create it once, then retry the put.
+      // The stream may not exist yet - create it once, then retry the put.
       if ((e as { name?: string } | null)?.name === 'ResourceNotFoundException') {
         try {
           await this.client.send(
@@ -54,7 +54,7 @@ export class CloudWatchAuditLog implements AuditLogPort {
             }),
           );
         } catch (createError) {
-          // A concurrent writer may have created it first — that's success, proceed to the retry
+          // A concurrent writer may have created it first - that's success, proceed to the retry
           // put. Any other create failure is fatal (Codex M3).
           if ((createError as { name?: string } | null)?.name !== 'ResourceAlreadyExistsException') {
             return err({ kind: 'audit/backend-unavailable', message: this.message(createError) });
@@ -77,7 +77,7 @@ export class CloudWatchAuditLog implements AuditLogPort {
     const info = resp.rejectedLogEventsInfo as
       | { tooNewLogEventStartIndex?: number; tooOldLogEventEndIndex?: number; expiredLogEventEndIndex?: number }
       | undefined;
-    // Fail closed only if an actual rejection index is present — an empty object is a no-op.
+    // Fail closed only if an actual rejection index is present - an empty object is a no-op.
     const rejected =
       info != null &&
       [info.tooNewLogEventStartIndex, info.tooOldLogEventEndIndex, info.expiredLogEventEndIndex].some(

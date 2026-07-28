@@ -5,7 +5,7 @@ import type { Evidence, Query, RetrievalMode } from '../../core/entities/entitie
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../../modules/ports/retrieval-port.js';
 
-// In-memory fake (a test double, NOT a production adapter — ADR-0012). Returns canned
+// In-memory fake (a test double, NOT a production adapter - ADR-0012). Returns canned
 // evidence so the Router / AnswerPolicy can be exercised with zero AWS (ADR-0013).
 export class FakeRetrieval implements RetrievalPort {
   // Allows tests to override evidence while defaulting to a valid cited passage for broad

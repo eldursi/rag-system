@@ -5,7 +5,7 @@ import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
 import type { LookupError } from '../../core/errors/errors.js';
 import type { ExactLookupPort } from '../../modules/ports/exact-lookup-port.js';
 
-// In-memory fake of the DynamoDB exact-lookup index (test double — ADR-0012).
+// In-memory fake of the DynamoDB exact-lookup index (test double - ADR-0012).
 export class FakeExactLookup implements ExactLookupPort {
   // Accepts preset matches so tests can pin exact evidence, while default behavior keeps the
   // exact tier usable in broad router tests.

@@ -1,6 +1,6 @@
-# RAG System — Implementation Tickets
+# RAG System - Implementation Tickets
 
-> Vertical tracer-bullet issues for the build, dependency-ordered. Derived from `03_build_plan.md` (execution order + slices) and the ADRs. Vocabulary follows `CONTEXT.md`; decisions follow `docs/adr/`. Not yet published to a tracker (no GitHub/GitLab remote configured) — this file is the source list.
+> Vertical tracer-bullet issues for the build, dependency-ordered. Derived from `03_build_plan.md` (execution order + slices) and the ADRs. Vocabulary follows `CONTEXT.md`; decisions follow `docs/adr/`. Not yet published to a tracker (no GitHub/GitLab remote configured) - this file is the source list.
 >
 > **Legend:** 🧑 = human spike (not an AFK-agent issue) · 🧱 = prefactor/foundation · 🎯 = vertical tracer bullet (demoable).
 >
@@ -12,7 +12,7 @@
 > circuit-breaker all live-tested), **#15** (eval harness scaffold runs as the gate).
 >
 > **ADR-0017 UPDATE (2026-07-16):** the owner chose the **S3 Vectors path as the production target**
-> — there is **no measured bake-off**; a ~30-question **cutover spot check** decides. The ADR-0016/0017
+> - there is **no measured bake-off**; a ~30-question **cutover spot check** decides. The ADR-0016/0017
 > two-stack split (`IngestionStack` + `RetrievalStack`), the S3 Vectors retrieval adapter, the Standard
 > Step Functions sync, Confluence multimodal capture + BDA extraction, and the docs/10 hardening
 > (response v2, ops alarms, freshness, chunk-metadata, **wired Jira live tier #13**) are all **built in
@@ -40,7 +40,7 @@ Confirm, in the **eu-west-1 console**, that the Managed Knowledge Base is GA, a 
 - [x] Managed-KB/vector-store and connector-presence findings written back to `01_architecture §8` ([VERIFY] A still partial only for Confluence configuration details)
 
 Added by the 2026-07-13 fact-check (ADR-0015/0016 amendments; details in `docs/09` Phase 0):
-- [ ] Managed KB Confluence connector multimodal behavior verified in the target account (AWS docs now list 7 managed connectors incl. Confluence with a built-in multimodal parser) — decides whether #12 needs a custom exporter on the managed path
+- [ ] Managed KB Confluence connector multimodal behavior verified in the target account (AWS docs now list 7 managed connectors incl. Confluence with a built-in multimodal parser) - decides whether #12 needs a custom exporter on the managed path
 - [ ] Live `S3_VECTORS` KB create/update/delete lifecycle proven (region + CFN/CDK shapes are doc-confirmed; `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0)
 - [ ] Metadata sidecar contract tested against the S3 Vectors engine's 1 KB / 35-key custom-metadata cap
 - [ ] Haiku residency stance decided: `eu.` inference profile routes across EU regions vs verified in-region Haiku 4.5 invocation
@@ -61,7 +61,7 @@ that path cannot be used with managed knowledge bases. The comparison script now
 `boto3==1.43.34` and uses the verified request/event-stream shape.
 
 ### Blocked by
-None — can start immediately.
+None - can start immediately.
 
 ### Status
 Complete as a gate for ticket #2 prep. Exact model IDs/inference profiles, a real KB id, a
@@ -73,7 +73,7 @@ ticket #1 blockers.
 ## 2 🧑 Cutover spot check: legacy Managed KB vs the S3 Vectors engine (ADR-0017)
 
 > **Reframed by ADR-0017 (2026-07-16).** This ticket was "measured comparison decides the retrieval
-> backend." The owner has since **chosen the S3 Vectors engine as the target** — there is no measured
+> backend." The owner has since **chosen the S3 Vectors engine as the target** - there is no measured
 > accuracy/cost bake-off. What remains is a qualitative **cutover spot check**: run ~30 real questions
 > through both `/query` endpoints on identical frozen corpus and take an owner go/no-go before deleting
 > the legacy Managed KB. First-bill reconciliation (ADR-0006) still happens, but it no longer *decides*
@@ -113,7 +113,7 @@ Scaffold the hexagonal skeleton: `src/core` (`Result`, errors, entities), `src/m
 
 ### Acceptance criteria
 - [x] `tsc`, `eslint`, `vitest`, `cdk synth` all green
-- [x] Fitness tests enforce: region, no-AWS-in-core, fake coverage for every port, current production adapter coverage, and `maxAgentIteration` set. *(2026-07-16: the S3 Vectors adapter now exists in code, so `RetrievalPort` is a real seam — the old retrieval-seam `todo` is resolved.)*
+- [x] Fitness tests enforce: region, no-AWS-in-core, fake coverage for every port, current production adapter coverage, and `maxAgentIteration` set. *(2026-07-16: the S3 Vectors adapter now exists in code, so `RetrievalPort` is a real seam - the old retrieval-seam `todo` is resolved.)*
 - [x] Stub router runs against fakes
 - [x] `*.fitness.test.ts` present and author-owned
 
@@ -127,7 +127,7 @@ port, an empty eu-west-1 CDK stack, and fitness tests. Verified with `npm run ty
 by the Step 0/1 gates.
 
 ### Blocked by
-- ~~#2 (start only once the core is proven viable)~~ — **exception granted (ADR-0013):** the AWS-free skeleton (ports, fakes, `Result`/errors, CDK app stub, CI fitness gates) may be built before the retrieval gate is green, since it makes zero AWS calls and is backend-agnostic. *(Historical note: that gate was "measured comparison"; ADR-0017 later replaced it with the cutover spot check.)* Hard stop before new AWS-touching **deploy** work remains governed by #1/#2 evidence (ADR-0011).
+- ~~#2 (start only once the core is proven viable)~~ - **exception granted (ADR-0013):** the AWS-free skeleton (ports, fakes, `Result`/errors, CDK app stub, CI fitness gates) may be built before the retrieval gate is green, since it makes zero AWS calls and is backend-agnostic. *(Historical note: that gate was "measured comparison"; ADR-0017 later replaced it with the cutover spot check.)* Hard stop before new AWS-touching **deploy** work remains governed by #1/#2 evidence (ADR-0011).
 
 ---
 
@@ -167,7 +167,7 @@ Provision both retrieval candidates in the `IngestionStack`. Keep the **Managed 
 create/delete polling, `iam:PassRole`, and a future `useNativeCfn` guard, live-proven for the
 legacy Managed Knowledge Base path. **The S3 Vectors engine is now built in code too:** the
 `IngestionStack` provisions the S3 Vectors vector bucket/index + a classic `VECTOR` KB and exports
-its IDs to `RetrievalStack` (`cdk synth`-clean). What remains is the **first dev deploy** — the live
+its IDs to `RetrievalStack` (`cdk synth`-clean). What remains is the **first dev deploy** - the live
 `S3_VECTORS` KB create/update/delete lifecycle is still `[VERIFY]` (docs/10 slice 1). So the
 acceptance boxes below are met in code/synth but not yet proven against the target account.
 
@@ -213,13 +213,13 @@ Add retrieval adapters behind `RetrievalPort`: the Managed Knowledge Base adapte
 - [x] A multi-hop question returns a synthesised Answer + Citations (agentic path, live-proven on the legacy KB)
 - [x] `maxAgentIteration` always set (unit-test enforced); never unbounded
 - [x] TraceEvents captured for diagnosis
-- [x] `RetrievalPort` has two production adapters: Managed Knowledge Base path (`BedrockRetrieval`) and S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND` — a real seam (built in code 2026-07-16; S3 Vectors path proven live only after the first dev deploy)
+- [x] `RetrievalPort` has two production adapters: Managed Knowledge Base path (`BedrockRetrieval`) and S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND` - a real seam (built in code 2026-07-16; S3 Vectors path proven live only after the first dev deploy)
 
 ### Implementation record (both adapters built 2026-07-16)
 `BedrockRetrieval` maps both simple `Retrieve` and agentic `AgenticRetrieveStream` behind
 `RetrievalPort`, with mocked tests and live baseline proof. **`S3VectorsRetrieval`
-(`src/adapters/bedrock/s3-vectors-retrieval.ts`) now sits behind the same port** — `simple`⇒
-`Retrieve`, `agentic`⇒`RetrieveAndGenerate` with the `eu.` Haiku profile — so `RetrievalPort` is a
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`) now sits behind the same port** - `simple`⇒
+`Retrieve`, `agentic`⇒`RetrieveAndGenerate` with the `eu.` Haiku profile - so `RetrievalPort` is a
 real seam. What remains is proving the S3 Vectors path live at the first dev deploy.
 
 ### Blocked by
@@ -260,7 +260,7 @@ The Router that performs QueryClassification and selects a Tier (simple / exact 
 ## 10 🎯 Grounding + graceful Refusal
 
 ### What to build
-A single **`AnswerPolicy` module** that applies grounding + graceful Refusal to **every** answer-producing path — simple, exact, agentic, live — not just agentic calls. The current proof found that in-call `policyConfiguration.bedrockGuardrailConfiguration` works only on `CUSTOM`; on the default `MANAGED` path, agentic and non-agentic answers both go through post-retrieval `ApplyGuardrail`. For contextual grounding, the decision is block/allow; do not generalize that to every Guardrails policy. On a failed grounding check, return a graceful Refusal ("I couldn't find a grounded answer in the docs") and log the block with its TraceEvent. Threshold moderate-high, provisional (ADR-0008).
+A single **`AnswerPolicy` module** that applies grounding + graceful Refusal to **every** answer-producing path - simple, exact, agentic, live - not just agentic calls. The current proof found that in-call `policyConfiguration.bedrockGuardrailConfiguration` works only on `CUSTOM`; on the default `MANAGED` path, agentic and non-agentic answers both go through post-retrieval `ApplyGuardrail`. For contextual grounding, the decision is block/allow; do not generalize that to every Guardrails policy. On a failed grounding check, return a graceful Refusal ("I couldn't find a grounded answer in the docs") and log the block with its TraceEvent. Threshold moderate-high, provisional (ADR-0008).
 
 ### Acceptance criteria
 - [ ] Ungrounded answers refused gracefully (not block-paged) on **all** paths (simple/exact/agentic/live)
@@ -284,7 +284,7 @@ block logging must be observed on deployed paths.
 ## 11 🎯 GitLab ingestion → S3
 
 ### What to build
-The GitLab export Lambda (Python): list only employee-readable repos/paths approved for org-wide retrieval (ADR-0010), SHA-gated idempotent writes of clean `.md` + `.metadata.json` to S3 (write only on real content change — invariant I1), tombstone removed/changed docs, write exact-lookup entries, and trigger the `IngestionStack` sync workflow. Nightly (EventBridge Scheduler). The sync workflow starts both retrieval candidates' `StartIngestionJob`s and polls completion.
+The GitLab export Lambda (Python): list only employee-readable repos/paths approved for org-wide retrieval (ADR-0010), SHA-gated idempotent writes of clean `.md` + `.metadata.json` to S3 (write only on real content change - invariant I1), tombstone removed/changed docs, write exact-lookup entries, and trigger the `IngestionStack` sync workflow. Nightly (EventBridge Scheduler). The sync workflow starts both retrieval candidates' `StartIngestionJob`s and polls completion.
 
 ### Acceptance criteria
 - [ ] GitLab docs are answerable with citations through the selected retrieval candidate
@@ -298,7 +298,7 @@ The GitLab export Lambda (Python): list only employee-readable repos/paths appro
 `ingestion/gitlab_export/` implements the export as a pure I1 core (SHA-gated idempotent writes,
 manifest diff, tombstoning) behind injected Protocol ports (`GitLabSource`/`ObjectStore`/
 `ExactIndex`/`KbSync`), with boto3 + python-gitlab adapters and a nightly Lambda handler. Only
-allowlisted employee-readable projects/paths are read (ADR-0010 — closed by default; empty
+allowlisted employee-readable projects/paths are read (ADR-0010 - closed by default; empty
 `ALLOWED_PROJECTS` is a hard error). Exact-index rows use the `kind#value` key scheme + `text`
 field that `DynamoExactLookup` reads. Tombstones delete the `.md` + sidecar + exact rows. Hardened
 after a Codex review: enumeration **fails closed** (a transient GitLab error never tombstones real
@@ -341,12 +341,12 @@ A `LiveDataPort` adapter that fetches LiveContext from Jira at query time when a
 ### Implementation record (WIRED 2026-07-16, commit `bad865f`)
 `src/adapters/jira/` implements `JiraLiveData` behind `LiveDataPort`: read-only GETs to Jira
 Cloud `/rest/api/3/issue/{key}`, each **time-boxed** via `AbortSignal.timeout` (default 2s), and
-**fail-soft** — per-issue 404s are omitted, a total outage maps to `live/unavailable`, a total
+**fail-soft** - per-issue 404s are omitted, a total outage maps to `live/unavailable`, a total
 timeout to `live/timeout`, and partial success returns the issues it could fetch (best-effort
-enrichment, never throws across the boundary — invariant #4). The HTTP/auth seam (`JiraHttp`,
+enrichment, never throws across the boundary - invariant #4). The HTTP/auth seam (`JiraHttp`,
 Basic email:token) is injected so mock tests prove the mapping with **zero network calls**
 (ADR-0013). `LiveDataPort` has one production adapter + one fake (a boundary port, not a real
-seam — ADR-0012). **Now WIRED into the Router (docs/10 slice 7):** the exact tier calls
+seam - ADR-0012). **Now WIRED into the Router (docs/10 slice 7):** the exact tier calls
 `liveOverlay()` for any jira-key identifier, merges the current status FAIL-SOFT into the doc
 evidence (a Jira outage degrades to a doc-only answer, `liveDegraded` recorded in the ADR-0009
 audit log), and the live status leads the answer text. Production default is `NoopLiveData` until
@@ -361,7 +361,7 @@ Jira credentials/behaviour unproven against a real instance.
 ## 14 🎯 Org-wide cost cap + kill-switch + Budgets alarm
 
 ### What to build
-`CostGuardPort` enforcing a real-time **org-wide query-count cap** (atomic DynamoDB counter, ~2,000/day, reject when over — ADR-0005/0007). Kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 — *not* an SSM param; `/rag/kill-switch` is the conceptual admin handle). Daily AWS Budgets alarm → circuit-breaker Lambda → flips the kill-switch item. No per-team breakdown; no per-call cost reserve/reconcile. **The `DynamoCostGuard` adapter is already implemented + mock-tested (the cap/kill-switch/idempotency transaction); the remaining work is the CDK construct — table, kill-switch admin path, Budgets alarm + SNS + circuit-breaker Lambda.**
+`CostGuardPort` enforcing a real-time **org-wide query-count cap** (atomic DynamoDB counter, ~2,000/day, reject when over - ADR-0005/0007). Kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 - *not* an SSM param; `/rag/kill-switch` is the conceptual admin handle). Daily AWS Budgets alarm → circuit-breaker Lambda → flips the kill-switch item. No per-team breakdown; no per-call cost reserve/reconcile. **The `DynamoCostGuard` adapter is already implemented + mock-tested (the cap/kill-switch/idempotency transaction); the remaining work is the CDK construct - table, kill-switch admin path, Budgets alarm + SNS + circuit-breaker Lambda.**
 
 ### Acceptance criteria
 - [ ] Org-wide daily query-count cap enforced in real time
@@ -389,13 +389,13 @@ The evaluation harness after the 2026-07-12 rethink: binding quality measurement
 
 ### Pre-gate implementation record
 `eval/` scaffolds the harness: pure scoring (`scoring.py`, 10 unit tests, zero AWS), a live runner
-(`run_eval.py` — `Retrieve` for retrieval cases + query-Lambda invoke for refusal cases, exits
+(`run_eval.py` - `Retrieve` for retrieval cases + query-Lambda invoke for refusal cases, exits
 non-zero below per-category bars = the CI gate), a STARTER `golden_set.json` over `sample-corpus/`,
 and placeholder `bars.json`. **Run live 2026-06-23** against the deployed KB: retrieval 100%
 (factual 2/2, exact 3/3, multi-hop 2/2); refusal 1/2 → gate correctly **FAILED** (exit 1), surfacing
 that refusal is non-deterministic on borderline queries. Deterministic retrieval+refusal scoring
 works now; the **LLM-judge answer-quality layer**, real-query harvesting, calibrated bars,
-and CI wiring remain (need the real corpus + a named owner — D1/D2).
+and CI wiring remain (need the real corpus + a named owner - D1/D2).
 
 ### Blocked by
 - #9, #10, #11, #12, #13 (must evaluate against the actual ingested sources, not just the retrieval paths)
@@ -420,24 +420,24 @@ Observability, runbooks, DLQs, throttling, an org-wide cost dashboard (no per-te
 
 ## Out of MVP scope (acknowledged, not ticketed for build)
 
-- **AgentCore Gateway** (was slice 10) — expose the KB as an MCP target *only if* you need MCP/session-memory/managed observability or to share the KB with other agents. Otherwise call the verified agentic runtime operation directly. **Optional fast-follow; not part of the 16 MVP tickets.**
-- **`GenerationPort` / self-synthesis** — deleted for MVP (ADR-0012); reintroduce only when a slice sets `generateResponse=false`.
-- **Per-user identity / SSO / `userContext` ACL** — deferred (ADR-0009/0010); required before any restricted source is indexed.
+- **AgentCore Gateway** (was slice 10) - expose the KB as an MCP target *only if* you need MCP/session-memory/managed observability or to share the KB with other agents. Otherwise call the verified agentic runtime operation directly. **Optional fast-follow; not part of the 16 MVP tickets.**
+- **`GenerationPort` / self-synthesis** - deleted for MVP (ADR-0012); reintroduce only when a slice sets `generateResponse=false`.
+- **Per-user identity / SSO / `userContext` ACL** - deferred (ADR-0009/0010); required before any restricted source is indexed.
 
 ---
 
-## Decision tickets (need a human owner — not AFK-agent work)
+## Decision tickets (need a human owner - not AFK-agent work)
 
 > The build tickets above can't fully close without these ratify decisions (`03_build_plan.md` §"Decisions the panel must ratify"). Assign an owner to each. They mostly land alongside the eval harness (ticket #15).
 
-### D1 🧑 Numeric eval bar per category — **Owner: TBD**
+### D1 🧑 Numeric eval bar per category - **Owner: TBD**
 Set the pass thresholds per query category (factual, exact-identifier, multi-hop, refusal) for retrieval accuracy + answer quality. This defines "green" for the org-wide launch gate (ticket #15). *Blocks org-wide launch.*
 
-### D2 🧑 Golden-set composition + owner — **Owner: TBD**
+### D2 🧑 Golden-set composition + owner - **Owner: TBD**
 Decide size (~100–150), category mix, and source provenance of the golden regression set; name its curator. Seeded from real pilot/comparison queries rather than invented examples. *Blocks #15.*
 
-### D3 🧑 Regression tolerance + eval re-validation cadence — **Owner: TBD**
+### D3 🧑 Regression tolerance + eval re-validation cadence - **Owner: TBD**
 Define how much per-category regression fails CI, and how often the golden set is re-validated against the live corpus. *Blocks #15 CI gate.*
 
-### D4 🧑 Nightly-freshness sign-off for highest-stakes docs — **Owner: TBD**
+### D4 🧑 Nightly-freshness sign-off for highest-stakes docs - **Owner: TBD**
 Confirm nightly GitLab sync is acceptable for runbooks/security, or scope the on-merge webhook fast-follow (ticket #11 note) into MVP. *Informs #11.*

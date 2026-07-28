@@ -3,7 +3,7 @@
 // (ADR-0013 discipline). Auth (Basic email:api-token) is baked in here, so the adapter never
 // touches credentials.
 //
-// No AWS SDK here (this is the Jira boundary, not AWS) — but it still lives under adapters/**,
+// No AWS SDK here (this is the Jira boundary, not AWS) - but it still lives under adapters/**,
 // honouring invariant #2 (core/modules stay dependency-free of I/O).
 
 export interface JiraHttpResponse {
@@ -30,7 +30,7 @@ export function makeJiraHttp(config: JiraClientConfig): JiraHttp {
   return {
     async get(path: string, signal: AbortSignal): Promise<JiraHttpResponse> {
       const res = await fetch(`${base}${path}`, {
-        method: 'GET', // read-only (ticket #13) — never mutate Jira
+        method: 'GET', // read-only (ticket #13) - never mutate Jira
         headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
         signal,
       });

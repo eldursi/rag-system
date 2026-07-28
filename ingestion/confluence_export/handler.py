@@ -1,7 +1,7 @@
 """Lambda entry point for the nightly Confluence export (EventBridge → this handler).
 
 Composition root: names boto3 + urllib adapters, delegates to the AWS-free sync.run_sync.
-Reuses the GitLab package's live-proven S3ObjectStore and BedrockKbSync adapters — one S3/KB
+Reuses the GitLab package's live-proven S3ObjectStore and BedrockKbSync adapters - one S3/KB
 behavior for both exporters.
 """
 from __future__ import annotations

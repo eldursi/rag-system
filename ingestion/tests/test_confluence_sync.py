@@ -1,4 +1,4 @@
-"""Unit tests for the Confluence export sync — in-memory fakes, zero AWS/network calls.
+"""Unit tests for the Confluence export sync - in-memory fakes, zero AWS/network calls.
 Covers: I1 idempotency (unchanged pages never rewritten), attachment capture with media-type
 allowlist, F1 tombstones for removed pages/attachments, fail-closed listing, image markers in
 extracted text, and the unconditional KB trigger."""
@@ -160,7 +160,7 @@ class TestConfluenceSync(unittest.TestCase):
 
     def test_corrupt_manifest_aborts_run_and_deletes_nothing(self):
         # Codex 019f609c Medium #3: a corrupt manifest treated as empty would forget every
-        # tracked object — removed pages would linger and keep being cited. Must fail closed.
+        # tracked object - removed pages would linger and keep being cited. Must fail closed.
         source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
         run_sync(source=source, store=store, kb=kb)

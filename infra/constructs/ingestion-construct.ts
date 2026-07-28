@@ -34,12 +34,12 @@ export interface IngestionConstructProps {
   readonly schedule?: Schedule;
   // Whether the nightly schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
   // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
-  // OFF — otherwise the nightly run is guaranteed to fail (no projects) and fill the DLQ.
+  // OFF - otherwise the nightly run is guaranteed to fail (no projects) and fill the DLQ.
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
   // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
   readonly triggerIngestion?: boolean;
-  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here — a
+  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here - a
   // message in the DLQ means a nightly export failed and indexing silently stopped. Omitted by the
   // legacy RagStack (being retired), so no alarm is created there.
   readonly opsTopic?: ITopic;
@@ -52,7 +52,7 @@ export class IngestionConstruct extends Construct {
     super(scope, id);
 
     // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
-    // StartIngestionJob grant) — construct IDs ('IngestionDlq', 'ExportFn') match this
+    // StartIngestionJob grant) - construct IDs ('IngestionDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
     const { fn } = addPythonExportLambda(this, {
@@ -76,13 +76,13 @@ export class IngestionConstruct extends Construct {
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
-      alarmDescription: 'GitLab export failed — messages in the ingestion DLQ',
+      alarmDescription: 'GitLab export failed - messages in the ingestion DLQ',
     });
     this.fn = fn;
 
     // Least-privilege grants DISTINCT to this exporter. Scope object access to the two prefixes
     // ingestion owns (Codex Medium): the corpus content under gitlab/ and the manifest under
-    // ingestion-state/ — not the whole bucket. (ListBucket stays bucket-wide via the grant
+    // ingestion-state/ - not the whole bucket. (ListBucket stays bucket-wide via the grant
     // helper; tighten with an s3:prefix condition at the least-privilege DoD pass.)
     props.corpusBucket.grantReadWrite(this.fn, 'gitlab/*'); // write/delete .md + sidecars
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest

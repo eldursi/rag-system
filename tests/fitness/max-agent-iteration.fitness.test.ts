@@ -31,7 +31,7 @@ describe('fitness: maxAgentIteration always bounded (#5)', () => {
     expect(buildAgenticConfig({ maxAgentIteration: 2 }).foundationModel).toEqual({ type: 'MANAGED' });
   });
 
-  // The real bedrock-agentic adapter must route through buildAgenticConfig — assertable only
+  // The real bedrock-agentic adapter must route through buildAgenticConfig - assertable only
   // once that adapter exists (blocked by the bake-off gate, ADR-0013/0011).
-  it.todo('bedrock-agentic adapter builds its request via buildAgenticConfig — blocked by #7 gate');
+  it.todo('bedrock-agentic adapter builds its request via buildAgenticConfig - blocked by #7 gate');
 });

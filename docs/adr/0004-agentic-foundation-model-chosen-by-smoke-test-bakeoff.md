@@ -8,5 +8,5 @@ The foundation model that drives the agentic retrieval loop (`AgenticRetrieveStr
 
 **Consequences:**
 - *Cheap model clears the bar* → use it; ship the 2-lane router (agentic-by-default + exact lookup); budget holds. (Best case.)
-- *Only the capable model clears the bar* → the accuracy-vs-cost conflict is real, and the resolution is a deliberate choice: raise the budget, accept the cost on 2-lane, or **go 4-lane** — route most traffic to the cheap simple lane and reserve the expensive capable-agentic path for genuinely complex queries. In that branch the real query classifier finally earns its keep (this is the link back to router scope in ADR-0003).
-- Model selection is therefore **empirical, decided against measured accuracy-and-cost** — not an up-front pick.
+- *Only the capable model clears the bar* → the accuracy-vs-cost conflict is real, and the resolution is a deliberate choice: raise the budget, accept the cost on 2-lane, or **go 4-lane** - route most traffic to the cheap simple lane and reserve the expensive capable-agentic path for genuinely complex queries. In that branch the real query classifier finally earns its keep (this is the link back to router scope in ADR-0003).
+- Model selection is therefore **empirical, decided against measured accuracy-and-cost** - not an up-front pick.

@@ -1,5 +1,5 @@
 // PythonExportLambda: the shared bundle behind the three Python export constructs
-// (ingestion-construct.ts, confluence-ingestion-construct.ts, attachment-extract-construct.ts) —
+// (ingestion-construct.ts, confluence-ingestion-construct.ts, attachment-extract-construct.ts) -
 // a 14-day SQS DLQ, a PYTHON_3_12 Lambda built from the same `ingestion/` asset (same exclude
 // list), a bounded-retention opsLogGroup, a nightly EventBridge Rule targeting the Lambda (with
 // the DLQ wired for failed async invocations), the verbatim `bedrock:StartIngestionJob` grant, and
@@ -7,7 +7,7 @@
 //
 // Deliberately a plain helper FUNCTION, not an L3 Construct subclass (Codex High review, Commit
 // 4): a child construct inserts a new construct-path segment, which changes every nested
-// resource's CloudFormation logical ID — CloudFormation would then delete+recreate the DLQ and
+// resource's CloudFormation logical ID - CloudFormation would then delete+recreate the DLQ and
 // log group, both of which are STATEFUL (in-flight failed messages / log history). Calling this
 // helper with the CALLER's OWN `this` as `scope`, and the SAME construct IDs the three
 // constructs already used, keeps every logical ID byte-identical. Verified: `cdk synth`
@@ -15,7 +15,7 @@
 // groups/rules/alarms it touches.
 //
 // Each construct's DISTINCT IAM (Confluence's Secrets Manager read, attachment's BDA grants +
-// prefixes) stays OUT of this helper — added by the caller after invoking it. The helper owns
+// prefixes) stays OUT of this helper - added by the caller after invoking it. The helper owns
 // only what is truly shared across all three.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
@@ -34,7 +34,7 @@ const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingesti
 const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'];
 
 export interface PythonExportLambdaProps {
-  // Construct IDs — MUST match each caller's pre-refactor IDs exactly so logical IDs don't move.
+  // Construct IDs - MUST match each caller's pre-refactor IDs exactly so logical IDs don't move.
   readonly dlqId: string;
   readonly fnId: string;
   readonly handler: string;
@@ -60,7 +60,7 @@ export interface PythonExportLambdaResult {
 export function addPythonExportLambda(scope: Construct, props: PythonExportLambdaProps): PythonExportLambdaResult {
   const stack = Stack.of(scope);
 
-  // DLQ for failed async invocations — a failed nightly run lands here for inspection/retry
+  // DLQ for failed async invocations - a failed nightly run lands here for inspection/retry
   // rather than vanishing.
   const dlq = new Queue(scope, props.dlqId, { retentionPeriod: Duration.days(14) });
 
@@ -86,7 +86,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     }),
   );
 
-  // Nightly schedule — created always, ENABLED only when the caller says so.
+  // Nightly schedule - created always, ENABLED only when the caller says so.
   new Rule(scope, props.scheduleId ?? 'NightlySchedule', {
     schedule: props.schedule,
     enabled: props.scheduleEnabled,

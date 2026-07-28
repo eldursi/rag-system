@@ -1,6 +1,6 @@
 // Shared infra configuration parsing + constants, used by RagStack (legacy single stack) and the
 // ADR-0017 IngestionStack/RetrievalStack pair. Extracted from app.ts so both stack files validate
-// context the same way — a CIDR or cap accepted by one stack must never be rejected by another.
+// context the same way - a CIDR or cap accepted by one stack must never be rejected by another.
 import { isIP } from 'node:net';
 
 export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only

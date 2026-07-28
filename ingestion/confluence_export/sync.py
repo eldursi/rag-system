@@ -1,10 +1,10 @@
 """The AWS-free Confluence sync orchestrator. Same invariants as the GitLab export:
 
-- I1: content-SHA-gated idempotent writes — an unchanged page/attachment is never rewritten, so
+- I1: content-SHA-gated idempotent writes - an unchanged page/attachment is never rewritten, so
   the KB never re-embeds it.
 - F1: pages that disappear from the listing are tombstoned (page .md + sidecar + their captured
   attachments all deleted); a tombstoned doc is never cited.
-- Fail closed: a listing error ABORTS the run before any tombstoning — an API hiccup must never
+- Fail closed: a listing error ABORTS the run before any tombstoning - an API hiccup must never
   mass-delete the corpus.
 - The KB sync trigger is UNCONDITIONAL (self-heals a previously failed ingestion job).
 """
@@ -25,7 +25,7 @@ def _load_manifest(store: ObjectStore) -> dict:
         parsed = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
         # FAIL CLOSED (Codex review 019f609c, Medium #3): a corrupt manifest must ABORT the run.
-        # Treating it as empty would silently forget every tracked object — removed pages and
+        # Treating it as empty would silently forget every tracked object - removed pages and
         # attachments would linger in S3 forever and keep being cited (violates F1).
         raise RuntimeError(f"confluence manifest at {content.MANIFEST_KEY} is corrupt; refusing to sync: {e}") from e
     if not isinstance(parsed, dict) or not isinstance(parsed.get("pages", {}), dict) or not isinstance(parsed.get("attachments", {}), dict):
@@ -45,8 +45,8 @@ def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> Syn
         key = content.page_key(page)
         text = content.page_text(page)
         sha = content.content_sha(text)
-        # Track the sidecar SHA independently of the body SHA (Codex High): metadata-only changes —
-        # e.g. a page LABELLED deprecated with no body edit — change the sidecar but not the body,
+        # Track the sidecar SHA independently of the body SHA (Codex High): metadata-only changes -
+        # e.g. a page LABELLED deprecated with no body edit - change the sidecar but not the body,
         # and must still rewrite the sidecar. Mirrors the GitLab exporter's sidecar_sha gate. A
         # sidecar-only change updates KB metadata WITHOUT re-embedding the (unchanged) body.
         sidecar = content.build_page_sidecar(page)

@@ -15,12 +15,12 @@ A customer request enters at the **API gateway**, which routes by path:
 ## How the services relate (multi-hop)
 `checkout-api` depends on **auth-service** to validate the caller, then on **ledger-service** to
 record the order. `ledger-service` in turn also calls **auth-service** for service-to-service
-validation. So **auth-service is a dependency of both checkout and ledger** — and is therefore the
+validation. So **auth-service is a dependency of both checkout and ledger** - and is therefore the
 single most critical service: an auth outage cascades into both (a SEV1).
 
 ## Data stores
-- **payments-db** — orders/payment intents, shared (read-only) with ledger.
-- **identity-db** — users, sessions, refresh tokens (auth-service only).
+- **payments-db** - orders/payment intents, shared (read-only) with ledger.
+- **identity-db** - users, sessions, refresh tokens (auth-service only).
 
 ## Cross-cutting
 - All inter-service calls carry a JWT with an `aud` claim (mismatch → AUTH-4031).

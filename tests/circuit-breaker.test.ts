@@ -1,5 +1,5 @@
 // Unit test for the budget circuit-breaker (infra/lambdas/circuit-breaker). Exercises the
-// client-injected core (engageKillSwitch) with a fake doc client — zero live AWS (ADR-0013).
+// client-injected core (engageKillSwitch) with a fake doc client - zero live AWS (ADR-0013).
 import { describe, it, expect } from 'vitest';
 import { engageKillSwitch, type DocClient } from '../infra/lambdas/circuit-breaker/index.js';
 

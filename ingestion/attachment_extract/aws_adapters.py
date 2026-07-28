@@ -5,7 +5,7 @@ GetDataAutomationStatus → read the standard output JSON from S3. Every shape h
 [VERIFY at the first live run] (ADR-0011): the request parameter names, the status values, the
 job-metadata layout, and the standard-output text fields. The output parser is deliberately
 TOLERANT (walks the JSON collecting known text-bearing fields) so minor shape drift degrades to
-less text, not a crash — but a job that FAILS or times out raises, and the sync core fails soft
+less text, not a crash - but a job that FAILS or times out raises, and the sync core fails soft
 per attachment.
 """
 from __future__ import annotations
@@ -21,9 +21,9 @@ from .ports import TerminalExtractionError
 # Standard-output fields that carry human-readable text across BDA document/image outputs.
 _TEXT_FIELDS = ("markdown", "summary", "text", "content")
 _TERMINAL_SUCCESS = "Success"
-# ClientError/ValidationError = OUR input can never work (unsupported media, bad request) —
+# ClientError/ValidationError = OUR input can never work (unsupported media, bad request) -
 # terminal, recorded in the manifest, never re-billed for the same version (Codex Medium #3).
-# ServiceError = AWS-side — transient, retried next run.
+# ServiceError = AWS-side - transient, retried next run.
 _TERMINAL_INPUT_FAILURES = ("ClientError", "ValidationError")
 _TRANSIENT_FAILURES = ("ServiceError",)
 
@@ -75,7 +75,7 @@ class BdaTextExtractor:
         timeout_seconds: float = 240.0,
     ) -> None:
         if not profile_arn:
-            raise ValueError("BDA profile ARN is required (read it from the console — never invented)")
+            raise ValueError("BDA profile ARN is required (read it from the console - never invented)")
         self._bda = bda_runtime_client
         self._s3 = s3_client
         self._bucket = bucket
@@ -105,7 +105,7 @@ class BdaTextExtractor:
                 return self._read_output(output_uri or f"s3://{self._bucket}/{out_prefix}job_metadata.json")
             if state in _TERMINAL_INPUT_FAILURES:
                 raise TerminalExtractionError(
-                    f"BDA rejected {attachment.key} ({state}): {status.get('errorMessage', '')} — "
+                    f"BDA rejected {attachment.key} ({state}): {status.get('errorMessage', '')} - "
                     "recorded; not retried until the attachment version changes"
                 )
             if state in _TRANSIENT_FAILURES:
@@ -120,7 +120,7 @@ class BdaTextExtractor:
         segments = 0
         texts: list[str] = []
         # job_metadata points at per-segment standard_output JSON files; read each and harvest
-        # text-bearing fields. Tolerant walk — [VERIFY] the exact layout at the first live run.
+        # text-bearing fields. Tolerant walk - [VERIFY] the exact layout at the first live run.
         for output in meta.get("output_metadata", []) if isinstance(meta, dict) else []:
             for segment in output.get("segment_metadata", []):
                 path = segment.get("standard_output_path")
@@ -129,14 +129,14 @@ class BdaTextExtractor:
                     texts.append(_collect_text(self._read_json(path)))
         if segments == 0:
             # No standard-output documents found at all: OUR parser doesn't match the live
-            # layout — a [VERIFY] shape gap, surfaced as transient so it retries after a fix.
-            # (The old fallback that harvested the metadata doc itself is deliberately GONE —
+            # layout - a [VERIFY] shape gap, surfaced as transient so it retries after a fix.
+            # (The old fallback that harvested the metadata doc itself is deliberately GONE -
             # operational metadata must never be indexed as evidence; Codex Low #5.)
-            raise RuntimeError(f"BDA job_metadata at {metadata_uri} referenced no standard output — verify the layout")
+            raise RuntimeError(f"BDA job_metadata at {metadata_uri} referenced no standard output - verify the layout")
         combined = "\n\n".join(t for t in texts if t).strip()
         if not combined:
             # The job succeeded and we parsed real output documents, but they carry no text:
-            # a genuinely text-free attachment. Terminal — never re-billed for this version.
+            # a genuinely text-free attachment. Terminal - never re-billed for this version.
             raise TerminalExtractionError(f"BDA output at {metadata_uri} contained no extractable text")
         return combined
 

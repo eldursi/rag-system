@@ -1,7 +1,7 @@
-"""Pure sync planning + manifest (de)serialization — the I1 / freshness decision core.
+"""Pure sync planning + manifest (de)serialization - the I1 / freshness decision core.
 
 ``plan_sync`` is a pure function: (SourceListing, prior Manifest) -> SyncPlan. No AWS, no clock,
-no randomness — so it is exhaustively unit-testable (tests/test_manifest.py) and the orchestrator
+no randomness - so it is exhaustively unit-testable (tests/test_manifest.py) and the orchestrator
 (sync.py) just executes the plan.
 """
 from __future__ import annotations
@@ -40,11 +40,11 @@ def _plan_identifiers(
     Owners are fetched docs PLUS docs that still exist but we couldn't fetch this run
     (seen-but-unfetched), whose prior identifiers are ``preserved_owners``. An identifier is a
     conflict (dropped, never overwritten) if (a) >1 fetched doc claims it, or (b) a preserved
-    owner still holds it while a fetched doc also claims it (Codex re-review High) — we must not
+    owner still holds it while a fetched doc also claims it (Codex re-review High) - we must not
     overwrite a live row pointing at a still-existing doc we merely failed to fetch.
 
     Puts are DIFFED (Codex re-review Medium): an identifier is re-written only when it is newly
-    indexed or its owning doc changed — so an all-unchanged run emits no identifier writes."""
+    indexed or its owning doc changed - so an all-unchanged run emits no identifier writes."""
     prior_keys: set[str] = set()
     preserved_owners: set[str] = set()  # identifiers owned by seen-but-unfetched docs → untouchable
     for s3_key, entry in previous.entries.items():
@@ -69,7 +69,7 @@ def _plan_identifiers(
             continue
         desired[key] = owners[0]
 
-    # Record, per fetched doc, which of its identifiers are indexed (desired) — for the manifest.
+    # Record, per fetched doc, which of its identifiers are indexed (desired) - for the manifest.
     indexed_per_key: dict[str, list[Identifier]] = {}
     for key, (ident, doc) in desired.items():
         indexed_per_key.setdefault(content.s3_key_for(doc.repo, doc.path), []).append(ident)
@@ -83,7 +83,7 @@ def _plan_identifiers(
         if key not in prior_keys or owner_plan.write_body or owner_plan.write_sidecar:
             puts.append((ident, doc))
 
-    # DELETE prior-indexed keys no longer desired — but never a preserved owner's key.
+    # DELETE prior-indexed keys no longer desired - but never a preserved owner's key.
     delete_keys = (prior_keys - set(desired.keys())) - preserved_owners
     deletes: list[Identifier] = []
     seen_del: set[str] = set()
@@ -110,7 +110,7 @@ def _with_indexed(plan: DocPlan, indexed: tuple[Identifier, ...]) -> DocPlan:
 
 
 def plan_sync(listing: SourceListing, previous: Manifest) -> SyncPlan:
-    """Decide, per doc, what to (re)write — and which prior docs to tombstone.
+    """Decide, per doc, what to (re)write - and which prior docs to tombstone.
 
     I1: a doc's .md / sidecar is only marked for write when its SHA differs from the prior
     manifest. Freshness: any s3_key in the prior manifest but absent from ``listing.seen_keys``
@@ -192,7 +192,7 @@ def serialize_manifest(manifest: Manifest) -> str:
 
 def deserialize_manifest(text: str | None) -> Manifest:
     """Tolerant load. A missing manifest (first run) yields an empty one. A CORRUPT manifest also
-    yields empty — but that is logged as a WARNING (Codex M8), because recovery then rewrites every
+    yields empty - but that is logged as a WARNING (Codex M8), because recovery then rewrites every
     object and re-embeds the whole corpus once; it is self-healing but not free."""
     if not text:
         return Manifest()

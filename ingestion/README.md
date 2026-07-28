@@ -2,7 +2,7 @@
 
 The one **custom-runtime ingestion source** we keep (ADR-0012, docs/01 §9): there is no native
 GitLab connector, so we export employee-readable Markdown into the S3 spine and let the managed
-KB's S3 connector index it. **No chunking/embedding/vector store here — that is managed.**
+KB's S3 connector index it. **No chunking/embedding/vector store here - that is managed.**
 
 > **Status: deployed proof, real-source configuration still open.** The pure logic, boto3 adapters,
 > Lambda handler, and `IngestionConstruct` are implemented; the current single `RagStack` deployed
@@ -12,7 +12,7 @@ KB's S3 connector index it. **No chunking/embedding/vector store here — that i
 
 ## What it does (ticket #11 / slice 3)
 - Lists **only allowlisted, employee-readable, org-wide-approved** repos/paths (ADR-0010,
-  invariant #13) — no "discover all projects" path. **Fails closed:** if an allowlisted repo can't
+  invariant #13) - no "discover all projects" path. **Fails closed:** if an allowlisted repo can't
   be enumerated, the whole sync aborts rather than mistaking the missing docs for deletions.
 - **SHA-gated idempotent writes (invariant I1):** writes a `.md` / `.metadata.json` object **only
   when its bytes actually changed** (content SHA of the cleaned body, recorded in an S3 manifest
@@ -23,7 +23,7 @@ KB's S3 connector index it. **No chunking/embedding/vector store here — that i
   **preserved**, not tombstoned.
 - Writes **exact-lookup** rows to DynamoDB for author-declared identifiers (front-matter
   `identifiers:`), keyed `kind#value` to match `DynamoExactLookup` (no invented heuristic
-  detection — that is the classifier's job, ticket #9). An identifier claimed by **more than one
+  detection - that is the classifier's job, ticket #9). An identifier claimed by **more than one
   doc is ambiguous → indexed for neither** (and counted as a conflict).
 - Triggers the managed KB's incremental sync (`StartIngestionJob`) **unconditionally each run**:
   the managed sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on
@@ -36,21 +36,21 @@ common/            # shared across gitlab_export/confluence_export/attachment_ex
                     #   hashing.py (content_sha), ports.py (KbSync/ObjectStore/NoopKbSync),
                     #   metadata.py (typed_attributes + serialize_sidecar)
 gitlab_export/
-  config.py        # Config.from_env() — fail-fast RuntimeError on missing required env vars
+  config.py        # Config.from_env() - fail-fast RuntimeError on missing required env vars
   models.py        # frozen dataclasses (SourceDoc, ManifestEntry, SyncPlan, ...)
-  content.py       # normalize, constrained front-matter parser, S3 keys — re-exports
+  content.py       # normalize, constrained front-matter parser, S3 keys - re-exports
                     #   content_sha/serialize_sidecar from common/ for back-compat
   manifest.py      # PURE plan_sync (I1/tombstone decision) + manifest (de)serialization
-  ports.py         # injected Protocols (GitLabSource, ObjectStore, ExactIndex) — KbSync now
+  ports.py         # injected Protocols (GitLabSource, ObjectStore, ExactIndex) - KbSync now
                     #   imports the shared Protocol from common/ports.py
-  sync.py          # orchestrator (depends only on ports — AWS-free)
+  sync.py          # orchestrator (depends only on ports - AWS-free)
   aws_adapters.py  # boto3 S3 / DynamoDB / Bedrock impls (imported only on live runs)
   gitlab_client.py # python-gitlab impl (imported only on live runs)
-  handler.py       # Lambda entry — the ingestion composition root
+  handler.py       # Lambda entry - the ingestion composition root
 tests/             # stdlib unittest + in-memory fakes (zero AWS)
 ```
 `confluence_export/` and `attachment_extract/` mirror this same shape (`config.py`, `models.py`,
-`ports.py`, `content.py`, `sync.py`, `handler.py`) as of 2026-07-17 — see their own modules for the
+`ports.py`, `content.py`, `sync.py`, `handler.py`) as of 2026-07-17 - see their own modules for the
 Confluence-page and attachment-extraction specifics; this README stays scoped to GitLab export.
 
 ## Front-matter contract (constrained subset, not general YAML)
@@ -72,7 +72,7 @@ cd ingestion && python3 -m unittest discover -s tests -t . -v
 
 ## Required env (live)
 `S3_BUCKET`, `EXACT_TABLE_NAME`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`,
-`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PROJECTS` (CSV, **required** — closed by default),
+`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PROJECTS` (CSV, **required** - closed by default),
 `ALLOWED_PATH_PREFIXES` (CSV, optional), `GITLAB_BASE_URL` (default gitlab.com),
 `AWS_REGION` (default eu-west-1, invariant #1).
 

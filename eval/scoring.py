@@ -1,4 +1,4 @@
-"""Pure scoring logic for the eval harness (ticket #15 scaffold) — no AWS, fully unit-testable.
+"""Pure scoring logic for the eval harness (ticket #15 scaffold) - no AWS, fully unit-testable.
 
 The harness scores two things DETERMINISTICALLY today (runnable without an LLM judge):
   - retrieval accuracy: did the expected source document appear in the top-k retrieved results?

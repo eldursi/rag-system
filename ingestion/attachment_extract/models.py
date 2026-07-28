@@ -1,5 +1,5 @@
 """Domain data shapes for attachment text extraction. Frozen dataclasses (plus one plain result
-dataclass), no boto3/network imports — mirrors gitlab_export/confluence_export's hexagonal
+dataclass), no boto3/network imports - mirrors gitlab_export/confluence_export's hexagonal
 discipline (models.py holds pure data, sync.py holds orchestration, aws_adapters.py holds boto3).
 """
 from __future__ import annotations

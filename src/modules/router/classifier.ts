@@ -3,7 +3,7 @@
 // over-build classification ahead of the eval-harness-gated final router scope (ADR-0002).
 import type { Identifier, Query, QueryClassification } from '../../core/entities/entities.js';
 
-// Deterministic identifier patterns (docs/01 §7 exact tier). Kept intentionally small —
+// Deterministic identifier patterns (docs/01 §7 exact tier). Kept intentionally small -
 // "don't over-engineer the classifier" (docs/01 §7). Each pattern that matches contributes
 // one Identifier. NOTE: precise error-code detection needs the catalogue from ticket #8 and
 // is deliberately left out of v1 (a bare CODE-1234 is ambiguous with a Jira key by regex).

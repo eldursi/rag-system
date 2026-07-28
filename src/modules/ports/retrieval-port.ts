@@ -5,7 +5,7 @@ import type { Evidence, Query, RetrievalMode } from '../../core/entities/entitie
 import type { RetrievalError } from '../../core/errors/errors.js';
 
 // RetrievalPort is the project's one REAL SEAM (ADR-0012): two production adapters will
-// implement it — `Retrieve` (simple/hybrid) and the verified agentic runtime operation.
+// implement it - `Retrieve` (simple/hybrid) and the verified agentic runtime operation.
 // `mode` selects which. No AWS types cross this boundary; `Query` already carries filters
 // and the (MVP-unused) userId, so the signature stays narrow.
 export interface RetrievalPort {

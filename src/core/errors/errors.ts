@@ -3,10 +3,10 @@
 // port keeps the failure vocabulary local to the seam it belongs to.
 
 export type RetrievalError =
-  // Transient — safe to fail soft on the exact tier (supplementary retrieve may recover later).
+  // Transient - safe to fail soft on the exact tier (supplementary retrieve may recover later).
   | { kind: 'retrieval/backend-unavailable'; message: string }
   | { kind: 'retrieval/timeout'; message: string }
-  // Permanent/contract failures — must SURFACE, never be masked by exact-tier degradation
+  // Permanent/contract failures - must SURFACE, never be masked by exact-tier degradation
   // (Codex review 2026-06-22): a malformed query (our bug) or a denied/missing resource
   // (IAM / wrong KB id) would otherwise hide indefinitely behind a degraded answer.
   | { kind: 'retrieval/invalid-query'; message: string }
@@ -37,7 +37,7 @@ export type IngestionError =
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
 // Best-effort human string from an unknown thrown value, without assuming Error. `unknown` in,
-// `unknown` out — no AWS types, so this is fine in core (invariant #2). Shared by every adapter
+// `unknown` out - no AWS types, so this is fine in core (invariant #2). Shared by every adapter
 // that maps a caught error into a typed *Error's `message` field.
 export const errorMessage = (e: unknown): string => (e as { message?: string } | null)?.message ?? String(e);
 

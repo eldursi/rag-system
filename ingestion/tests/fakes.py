@@ -1,4 +1,4 @@
-"""In-memory fakes for the ingestion ports — the Python mirror of src/adapters/fake/*.
+"""In-memory fakes for the ingestion ports - the Python mirror of src/adapters/fake/*.
 Let the I1 / tombstone logic be exercised with zero AWS (ADR-0013)."""
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class FakeKbSync:
 class FakeGitLab:
     """Fake GitLabSource. By default ``seen_keys`` is derived from the fetched docs (every doc
     listed was fetched). Pass ``extra_seen`` to simulate a file that exists but failed to fetch
-    (in seen_keys, absent from docs) — exercises the H1 preservation path."""
+    (in seen_keys, absent from docs) - exercises the H1 preservation path."""
 
     def __init__(self, docs: list[SourceDoc], extra_seen: tuple[str, ...] = ()) -> None:
         self._docs = docs

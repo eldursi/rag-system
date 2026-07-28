@@ -2,11 +2,11 @@
 #
 # The Lambda itself needs NO third-party packages: it uses the Python stdlib (urllib) for GitLab
 # and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
-# (no Docker) — see infra/constructs/ingestion-construct.ts.
+# (no Docker) - see infra/constructs/ingestion-construct.ts.
 #
 # This file pins boto3 only for LOCAL development/iteration parity (and matches the bake-off pin);
 # StartIngestionJob (the only managed-KB call ingestion makes) is a stable, long-standing
 # bedrock-agent operation present in the Lambda runtime SDK.
 boto3==1.43.34
 
-# Tests use only the stdlib unittest + in-memory fakes — no extra test deps, zero AWS calls.
+# Tests use only the stdlib unittest + in-memory fakes - no extra test deps, zero AWS calls.

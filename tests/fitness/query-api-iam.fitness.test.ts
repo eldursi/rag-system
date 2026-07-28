@@ -1,6 +1,6 @@
 // Fitness test: locks the security-critical IAM grants + Guardrail config that the Codex full
 // review (2026-06-22) added, so a future refactor of the constructs can't silently drop them and
-// still synth green. These are SYNTH-LEVEL assertions (no live AWS) — they guard regressions in:
+// still synth green. These are SYNTH-LEVEL assertions (no live AWS) - they guard regressions in:
 //   H1  cost Lambda needs dynamodb:TransactWriteItems (DynamoCostGuard does an atomic TransactWrite)
 //   H3  the Guardrail's contextual-grounding filter must BLOCK (ADR-0008 BLOCK-only)
 //   H5  the agentic loop needs bedrock:InvokeModelWithResponseStream + GetDocumentContent
@@ -18,7 +18,7 @@ function template(props: { removalPolicy?: RemovalPolicy } = {}): Template {
 
 describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => {
   // H1: grantReadWriteData does NOT include the transaction action, but the cost guard does the
-  // cap+kill-switch+idempotency as one TransactWrite — without this the first agentic call 403s.
+  // cap+kill-switch+idempotency as one TransactWrite - without this the first agentic call 403s.
   it('grants dynamodb:TransactWriteItems to the query Lambda', () => {
     expect(JSON.stringify(template().toJSON())).toContain('dynamodb:TransactWriteItems');
   });
@@ -30,7 +30,7 @@ describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => 
     expect(json).toContain('bedrock:GetDocumentContent');
   });
 
-  // H3: the contextual-grounding filter must be BLOCK (not the NONE default) — ADR-0008 BLOCK-only.
+  // H3: the contextual-grounding filter must be BLOCK (not the NONE default) - ADR-0008 BLOCK-only.
   it('synthesizes the Guardrail GROUNDING filter with Action BLOCK', () => {
     template().hasResourceProperties('AWS::Bedrock::Guardrail', {
       ContextualGroundingPolicyConfig: {
@@ -39,7 +39,7 @@ describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => 
     });
   });
 
-  // M6: the KB SERVICE role must follow the KB's removal policy — Retain under prod RETAIN (else
+  // M6: the KB SERVICE role must follow the KB's removal policy - Retain under prod RETAIN (else
   // stack deletion can orphan a retained KB pointing at a deleted role), Delete under dev DESTROY.
   // (We target the KB role by logical id; the API Gateway account-level CloudWatch role is always
   // Retain by CDK default and is unrelated.)

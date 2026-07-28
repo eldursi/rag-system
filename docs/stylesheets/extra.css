@@ -1,4 +1,6 @@
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,500;6..72,700&display=swap");
+/* Fonts are vendored locally (stylesheets/fonts.css, loaded first via mkdocs extra_css)
+   so the docs render offline / behind a firewall - no fonts.googleapis.com dependency.
+   Regenerate with scripts/vendor-fonts.mjs. */
 
 :root {
   --rag-paper: #f4f7fb;
@@ -17,18 +19,57 @@
   --rag-green-soft: #dff0e6;
   --rag-shadow: 0 18px 42px rgb(31 43 58 / 0.08);
   --rag-radius: 8px;
+
+  /* Themeable surfaces (overridden in the slate scheme below) */
+  --rag-panel: rgb(255 255 255 / 0.94);
+  --rag-panel-2: rgb(255 255 255 / 0.76);
+  --rag-header-bg: rgb(244 247 251 / 0.94);
+  --rag-code-bg: #f7f9fb;
+  --rag-code-fg: #213143;
+  --rag-pre-bg: #fbfcfe;
+  --rag-quote-bg: #f8fbfc;
+  --rag-grid-line: rgb(17 109 110 / 0.06);
 }
 
-[data-md-color-scheme="default"] {
+[data-md-color-scheme="slate"] {
+  --rag-paper: #0f151d;
+  --rag-surface: #161d27;
+  --rag-surface-2: #1d2631;
+  --rag-ink: #e9eef5;
+  --rag-muted: #9fb0c3;
+  --rag-line: #2a3542;
+  --rag-teal: #5cc0c1;
+  --rag-teal-soft: rgb(92 192 193 / 0.16);
+  --rag-amber: #e0a94a;
+  --rag-amber-soft: rgb(224 169 74 / 0.14);
+  --rag-rose: #e08794;
+  --rag-rose-soft: rgb(224 135 148 / 0.14);
+  --rag-green: #6fc99a;
+  --rag-green-soft: rgb(111 201 154 / 0.14);
+  --rag-shadow: 0 18px 42px rgb(0 0 0 / 0.36);
+
+  --rag-panel: rgb(22 29 39 / 0.94);
+  --rag-panel-2: rgb(29 38 49 / 0.7);
+  --rag-header-bg: rgb(15 21 29 / 0.94);
+  --rag-code-bg: #131a23;
+  --rag-code-fg: #cdd9e6;
+  --rag-pre-bg: #10161e;
+  --rag-quote-bg: #131c22;
+  --rag-grid-line: rgb(92 192 193 / 0.05);
+}
+
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
   --md-primary-fg-color: var(--rag-paper);
   --md-primary-bg-color: var(--rag-ink);
   --md-accent-fg-color: var(--rag-teal);
   --md-default-bg-color: var(--rag-paper);
   --md-default-fg-color: var(--rag-ink);
   --md-default-fg-color--light: var(--rag-muted);
+  --md-default-fg-color--lighter: var(--rag-muted);
   --md-typeset-a-color: var(--rag-teal);
-  --md-code-bg-color: #f7f9fb;
-  --md-code-fg-color: #213143;
+  --md-code-bg-color: var(--rag-code-bg);
+  --md-code-fg-color: var(--rag-code-fg);
   --md-footer-bg-color: var(--rag-paper);
   --md-footer-bg-color--dark: var(--rag-paper);
 }
@@ -39,7 +80,7 @@ html {
 
 body {
   background:
-    linear-gradient(90deg, rgb(17 109 110 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rag-grid-line) 1px, transparent 1px),
     var(--rag-paper);
   background-size: 48px 48px;
   color: var(--rag-ink);
@@ -50,7 +91,7 @@ body {
 .md-header,
 .md-tabs {
   border-bottom: 1px solid var(--rag-line);
-  background: rgb(244 247 251 / 0.94);
+  background: var(--rag-header-bg);
   color: var(--rag-ink);
   box-shadow: none;
   backdrop-filter: blur(14px);
@@ -69,7 +110,7 @@ body {
 .md-search__form {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
-  background: rgb(255 255 255 / 0.82);
+  background: var(--rag-panel-2);
   box-shadow: none;
 }
 
@@ -104,7 +145,7 @@ body {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
   padding: clamp(1.35rem, 2.6vw, 2.2rem);
-  background: rgb(255 255 255 / 0.94);
+  background: var(--rag-panel);
   box-shadow: var(--rag-shadow);
 }
 
@@ -120,7 +161,7 @@ body {
   border: 1px solid rgb(213 221 231 / 0.8);
   border-radius: var(--rag-radius);
   padding: 0.45rem 0.35rem;
-  background: rgb(255 255 255 / 0.72);
+  background: var(--rag-panel-2);
   box-shadow: 0 8px 20px rgb(31 43 58 / 0.035);
   scrollbar-width: thin;
   scrollbar-color: rgb(17 109 110 / 0.45) transparent;
@@ -253,8 +294,8 @@ body {
 .md-typeset kbd {
   border: 1px solid var(--rag-line);
   border-radius: 5px;
-  background: #f7f9fb;
-  color: #213143;
+  background: var(--rag-code-bg);
+  color: var(--rag-code-fg);
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.88em;
 }
@@ -268,14 +309,14 @@ body {
 .md-typeset pre {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
-  background: #fbfcfe;
+  background: var(--rag-pre-bg);
   box-shadow: none;
 }
 
 .md-typeset blockquote {
   border-left: 4px solid var(--rag-teal);
   border-radius: 0 var(--rag-radius) var(--rag-radius) 0;
-  background: #f8fbfc;
+  background: var(--rag-quote-bg);
   color: var(--rag-muted);
 }
 
@@ -376,18 +417,26 @@ body {
   border-color: rgb(17 109 110 / 0.28);
 }
 
-.md-typeset .tabbed-set,
+.md-typeset .tabbed-set {
+  border: 1px solid var(--rag-line);
+  border-radius: var(--rag-radius);
+  padding: 1rem;
+  background: var(--rag-panel);
+  box-shadow: var(--rag-shadow);
+}
+
 .md-typeset .mermaid {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
   padding: 1rem;
-  background: rgb(255 255 255 / 0.94);
+  /* Keep a light canvas so the light-themed Mermaid SVG stays legible in dark mode. */
+  background: #ffffff;
   box-shadow: var(--rag-shadow);
 }
 
 .md-footer {
   border-top: 1px solid var(--rag-line);
-  background: rgb(244 247 251 / 0.94);
+  background: var(--rag-header-bg);
   color: var(--rag-muted);
 }
 

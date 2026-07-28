@@ -1,7 +1,7 @@
-// RetrievalStack (ADR-0016/0017): owns the judgment — /query REST API + IP allowlist, the query
+// RetrievalStack (ADR-0016/0017): owns the judgment - /query REST API + IP allowlist, the query
 // Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
 // kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack
-// (KB id + exact table only — docs/11 Part 1's trimmed export surface).
+// (KB id + exact table only - docs/11 Part 1's trimmed export surface).
 import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
@@ -25,7 +25,7 @@ export interface RetrievalStackProps extends StackProps {
   readonly allowedCidrs?: readonly string[];
   // The eu. Haiku inference-profile ARN for RetrieveAndGenerate (context `modelArn`). Optional at
   // synth so the local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at
-  // cold start ("missing required env var: MODEL_ARN") — provide the PROVEN ARN before invoking
+  // cold start ("missing required env var: MODEL_ARN") - provide the PROVEN ARN before invoking
   // (working agreement: never invent a model ID).
   readonly modelArn?: string;
 }
@@ -40,7 +40,7 @@ export class RetrievalStack extends Stack {
     const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
-    // s3-vectors runtime toggles from CDK context (Codex Low — first-class IaC escape hatches):
+    // s3-vectors runtime toggles from CDK context (Codex Low - first-class IaC escape hatches):
     //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
     const numberOfResultsCtx = this.node.tryGetContext('numberOfResults');
     const numberOfResults =
@@ -49,7 +49,7 @@ export class RetrievalStack extends Stack {
     const generationPromptTemplate = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
 
     // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). The cap now meters
-    // RetrieveAndGenerate calls — same port, widened trigger (docs/11 D4).
+    // RetrieveAndGenerate calls - same port, widened trigger (docs/11 D4).
     const costTable = new Table(this, 'CostTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,

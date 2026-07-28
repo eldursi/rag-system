@@ -1,4 +1,4 @@
-"""Unit tests for the shared common/ primitives (slice-cleanup Commit 2) — the I1 SHA gate and
+"""Unit tests for the shared common/ primitives (slice-cleanup Commit 2) - the I1 SHA gate and
 the load-bearing sidecar serialization now live in exactly ONE place, used by all three
 exporters. These lock the byte-for-byte contract the per-package content.py/sync.py modules
 re-export."""
@@ -19,7 +19,7 @@ class TestContentSha(unittest.TestCase):
         self.assertNotEqual(content_sha("hello"), content_sha("hello!"))
 
     def test_matches_known_sha256_hex(self):
-        # sha256("hello") — a fixed, independently-verifiable vector.
+        # sha256("hello") - a fixed, independently-verifiable vector.
         self.assertEqual(
             content_sha("hello"),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
@@ -35,7 +35,7 @@ class TestSerializeSidecar(unittest.TestCase):
         out = serialize_sidecar({"b": "2", "a": "1"})
         parsed = json.loads(out)
         self.assertEqual(list(parsed["metadataAttributes"].keys()), ["a", "b"])
-        self.assertNotIn(" ", out)  # compact separators — no spaces after ',' or ':'
+        self.assertNotIn(" ", out)  # compact separators - no spaces after ',' or ':'
 
     def test_equals_the_old_inline_form_for_a_sample_dict(self):
         # The pre-consolidation inline form every sidecar builder used to write by hand.

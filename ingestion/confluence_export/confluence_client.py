@@ -1,8 +1,8 @@
-"""Stdlib-only Confluence Cloud REST client (urllib — same no-Docker/no-bundling rule as the
+"""Stdlib-only Confluence Cloud REST client (urllib - same no-Docker/no-bundling rule as the
 GitLab client). Read-only. Fail-closed: ANY listing failure raises, so the sync aborts before
 tombstoning (an API hiccup must never mass-delete the corpus).
 
-[VERIFY at first live run — docs/10 slice]: pagination against the real tenant, attachment
+[VERIFY at first live run - docs/10 slice]: pagination against the real tenant, attachment
 download redirects, and whether the selected spaces need extra expansions. Auth is Confluence
 Cloud Basic auth (email + API token).
 """
@@ -21,7 +21,7 @@ _MAX_PAGES = 10_000  # loop guard: a runaway pagination bug must not spin foreve
 
 def _require_results(payload: dict, what: str) -> list:
     """A listing response without a well-formed `results` list is MALFORMED, not empty. Treating
-    it as empty would silently produce a partial listing and tombstone real pages (fail closed —
+    it as empty would silently produce a partial listing and tombstone real pages (fail closed -
     Codex review 019f609c, Medium #4)."""
     results = payload.get("results")
     if not isinstance(results, list):
@@ -34,7 +34,7 @@ class ConfluenceHttpSource:
         if not spaces:
             raise ValueError("Confluence export requires at least one allowlisted space (ADR-0010: closed by default)")
         base = base_url.rstrip("/")
-        # Tolerate a base URL configured WITH the /wiki suffix — paths below add /wiki themselves,
+        # Tolerate a base URL configured WITH the /wiki suffix - paths below add /wiki themselves,
         # and a double /wiki/wiki 404s every call (Codex review 019f609c, Low #6).
         if base.endswith("/wiki"):
             base = base[: -len("/wiki")]
@@ -84,7 +84,7 @@ class ConfluenceHttpSource:
                 start += _PAGE_LIMIT
             else:
                 # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
-                # would tombstone every page beyond the guard — fail closed instead (Codex #4).
+                # would tombstone every page beyond the guard - fail closed instead (Codex #4).
                 raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
         return pages
 

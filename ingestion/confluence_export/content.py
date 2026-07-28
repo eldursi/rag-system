@@ -3,7 +3,7 @@
 The text conversion is deliberately simple (stdlib HTMLParser): block elements become line
 breaks, list items become bullets, and images/attachments become inline `[image: …]` markers so
 retrieval can SEE that a diagram exists at that point even before the BDA slice extracts its
-content. Identical input must always produce identical output — the content SHA gates rewrites
+content. Identical input must always produce identical output - the content SHA gates rewrites
 (invariant I1), so this conversion must stay deterministic.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .models import ConfluenceAttachment, ConfluencePage
 # working; the implementation lives in the neutral common.hashing module (slice-cleanup Commit 2).
 __all__ = ["content_sha"]
 
-# Indexed prefix: both engines' data sources crawl confluence/. Attachments live OUTSIDE it —
+# Indexed prefix: both engines' data sources crawl confluence/. Attachments live OUTSIDE it -
 # raw binaries are not indexable text; the BDA slice writes their extracted text INTO confluence/.
 PAGE_PREFIX = "confluence/"
 ATTACHMENT_PREFIX = "confluence-attachments/"
@@ -104,7 +104,7 @@ def build_page_sidecar(page: ConfluencePage) -> str:
 
 
 def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str, deprecated: bool = False) -> str:
-    """Provenance for a captured binary: which page it belongs to and where it came from — the
+    """Provenance for a captured binary: which page it belongs to and where it came from - the
     BDA slice reads this to attribute extracted text back to the source page. Carries the page's
     ``deprecated`` flag so the extracted text INHERITS it (slice 5: a deprecated page's diagrams
     are de-emphasised too)."""

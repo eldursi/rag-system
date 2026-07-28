@@ -1,7 +1,7 @@
 """Lambda entry point for the nightly attachment-extraction run (EventBridge → this handler).
 
 Composition root: wires the BDA + S3 adapters behind the ports, delegates to the AWS-free
-run_extract. BDA_PROFILE_ARN is REQUIRED — read from the console, injected via CDK context,
+run_extract. BDA_PROFILE_ARN is REQUIRED - read from the console, injected via CDK context,
 never invented (working agreement). Missing config fails fast at cold start.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     s3 = session.client("s3")
 
     # The wall-clock guard (Codex 019f60c8 High #2): the core stops STARTING paid jobs when the
-    # remaining Lambda time cannot fit one more, and checkpoints after every success — so a
+    # remaining Lambda time cannot fit one more, and checkpoints after every success - so a
     # 15-minute Lambda can never lose or repeat paid work regardless of MAX_ATTACHMENTS_PER_RUN.
     time_remaining = None
     if context is not None and hasattr(context, "get_remaining_time_in_millis"):
@@ -59,7 +59,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     }
     log.info("attachment extract complete: %s", json.dumps(summary))
     if result.failed:
-        # Surface per-attachment failures in metrics/logs without failing the whole run — they
+        # Surface per-attachment failures in metrics/logs without failing the whole run - they
         # retry naturally next night (version unchanged → still pending).
         log.warning("attachment extract had %d failures", len(result.failed))
     return summary

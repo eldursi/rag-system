@@ -5,16 +5,32 @@ use_directory_urls: false
 
 theme:
   name: material
+  # Don't let Material pull Roboto from Google Fonts - the docs must render offline /
+  # behind a firewall, and our own fonts (Inter/Newsreader/IBM Plex Mono) are vendored
+  # locally in stylesheets/fonts.css. `font: false` disables Material's webfont fetch.
+  font: false
   features:
     - navigation.sections
     - navigation.top
     - content.code.copy
   palette:
-    - scheme: default
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
       primary: custom
       accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
 
 extra_css:
+  - stylesheets/fonts.css
   - stylesheets/extra.css
 
 markdown_extensions:
@@ -28,8 +44,17 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
 
+# Mermaid diagrams are rendered by Material for MkDocs' built-in integration (triggered
+# by the superfences custom fence above). Material's loader is guarded by
+# `typeof mermaid == "undefined"`: by loading our own vendored, pinned copy first we make
+# Material use it instead of fetching mermaid@11 from unpkg at view-time - so the docs
+# render offline / behind a firewall. mermaid-init.js only disables the UMD startOnLoad
+# auto-run so it can't race Material. Keep these two in this order, and keep the version
+# pinned (see docs/javascripts/mermaid.min.js - mermaid 11.16.0). Never add a *second*
+# (e.g. CDN) mermaid copy: two copies race the same blocks and leave them unrendered.
 extra_javascript:
-  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
+  - javascripts/mermaid.min.js
+  - javascripts/mermaid-init.js
 
 nav:
   - Home: index.md
@@ -50,6 +75,7 @@ nav:
       - Agents Rules: 05_agents_md.md
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
+      - Deploy Runbook: DEPLOY.md
       - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
       - Handoff: HANDOFF.md
       - Claude Critical Review Prompt: CLAUDE_CRITICAL_REVIEW_PROMPT.md

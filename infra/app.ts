@@ -1,9 +1,11 @@
-// CDK app entry point. Defines the RAG data/KB stack (ticket #5/#6). Region is pinned to
-// eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
+// CDK app entry point. Synthesizes THREE stacks - the legacy RagStack plus the ADR-0016/0017
+// target split IngestionStack + RetrievalStack. Region is pinned to eu-west-1 (invariant #1); the
+// region fitness test asserts it on every stack.
 //
-// Current state: this single RagStack was deployed and live-verified on 2026-06-23. ADR-0015/0016
-// define the next target split into IngestionStack/RetrievalStack; that split is not implemented
-// here yet.
+// Current state: RagStack was deployed and live-verified on 2026-06-23 and keeps serving until
+// cutover. The ADR-0017 S3 Vectors engine (IngestionStack + RetrievalStack) is now BUILT here in
+// code - synth-clean, green through `npm run check` - but not yet deployed; its first dev deploy is
+// the open launch gate. See DEPLOY.md + docs/10.
 import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
@@ -44,7 +46,7 @@ export interface RagStackProps extends StackProps {
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
   // Seed sample-corpus/ into the bucket so a dev KB has content without GitLab. Defaults to true
-  // only when removalPolicy is DESTROY (i.e. dev) — never auto-seed a prod corpus.
+  // only when removalPolicy is DESTROY (i.e. dev) - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
 }
 
@@ -53,7 +55,7 @@ export class RagStack extends Stack {
     super(scope, id, props);
     // Invariant #1 enforced on the STACK itself, not just buildApp(): the exported RagStack can be
     // instantiated elsewhere, so fail fast if it's ever pinned to another region (Codex full-review
-    // L10). Only assert when the region is concrete (a token means env-agnostic synth — skip).
+    // L10). Only assert when the region is concrete (a token means env-agnostic synth - skip).
     if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
       throw new Error(`RagStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
     }
@@ -94,7 +96,7 @@ export class RagStack extends Stack {
       autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
     });
 
-    // The Managed KB + its S3 data source (Lambda-backed custom resources — invariant #9). The KB
+    // The Managed KB + its S3 data source (Lambda-backed custom resources - invariant #9). The KB
     // connector reads `corpusBucket` under the gitlab/ prefix.
     const managedKb = new ManagedKbConstruct(this, 'ManagedKb', {
       knowledgeBaseName: 'rag-managed-kb',
@@ -102,7 +104,7 @@ export class RagStack extends Stack {
       // Both engines index the same prefixes (gitlab/ + confluence/) so the ADR-0017 side-by-side
       // test compares identical corpora. [VERIFY at next deploy]: the MANAGED connector's
       // filterConfiguration.inclusionPrefixes is an array (live-confirmed with ONE item); the
-      // classic S3 data source caps it at one item per data source — if the managed connector
+      // classic S3 data source caps it at one item per data source - if the managed connector
       // rejects two, split into one managed data source per prefix like the S3 Vectors engine.
       inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
@@ -110,7 +112,7 @@ export class RagStack extends Stack {
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
     // Lands under gitlab/ so the data source indexes it. Default ON only in dev (DESTROY) AND when
-    // NO real GitLab projects are configured (Codex Medium) — so once real ingestion is wired the
+    // NO real GitLab projects are configured (Codex Medium) - so once real ingestion is wired the
     // seed stops, avoiding any collision with real gitlab/<repo>/ output.
     if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
       new BucketDeployment(this, 'SeedCorpus', {
@@ -153,7 +155,7 @@ export class RagStack extends Stack {
       scheduleEnabled: allowedProjects.length > 0,
     });
 
-    // Confluence multimodal capture for engine A — same exporter, this stack's bucket/KB, so the
+    // Confluence multimodal capture for engine A - same exporter, this stack's bucket/KB, so the
     // ADR-0017 side-by-side test sees identical Confluence content in both engines.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
@@ -169,7 +171,7 @@ export class RagStack extends Stack {
       scheduleEnabled: allowedSpaces.length > 0,
     });
 
-    // Image understanding (slice 2c) for engine A — same extractor against this stack's
+    // Image understanding (slice 2c) for engine A - same extractor against this stack's
     // bucket/KB, so the side-by-side test sees identical extracted text in both engines.
     new AttachmentExtractConstruct(this, 'AttachmentExtract', {
       corpusBucket,

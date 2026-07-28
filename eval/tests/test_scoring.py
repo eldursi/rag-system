@@ -1,4 +1,4 @@
-"""Unit tests for the eval scoring logic — zero AWS."""
+"""Unit tests for the eval scoring logic - zero AWS."""
 import sys
 import pathlib
 import unittest

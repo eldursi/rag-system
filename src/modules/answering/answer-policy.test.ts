@@ -88,7 +88,7 @@ describe('AnswerPolicy', () => {
       expect(res.value.refused).toBe(true);
       expect(res.value.text).toBe(REFUSAL_TEXT);
     }
-    expect(called).toBe(false); // grounding never called — refused at the gate
+    expect(called).toBe(false); // grounding never called - refused at the gate
   });
 
   it('refuses when evidence has no passages (nothing to ground)', async () => {
