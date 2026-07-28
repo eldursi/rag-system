@@ -74,10 +74,17 @@ proof (2026-06-23).
 a console `Retrieve` returning cited chunks. The first deploy *is* the verification.
 Code: `infra/ingestion-stack.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, the exporters.
 
-### 1.1 - Pre-deploy account readiness · `BLOCKED`
-- **Task:** dev AWS account in eu-west-1; enable **Bedrock model access** for the `eu.` Haiku
-  inference profile + Titan V2 embeddings; confirm S3 Vectors is enabled in the account.
-- **Acceptance:** `aws sts get-caller-identity` in the right account; model access granted.
+### 1.0 - Stack namespacing for the shared account · `DONE` (2026-07-28)
+- Renamed the target stacks `RagIngestionStack` / `RagRetrievalStack` (D-21) so they don't collide
+  with project-agent's live `IngestionStack` in shared account 284455008985. `cdk list` + synth green;
+  `RagIngestionStack` confirmed non-existent in CloudFormation (fresh create).
+
+### 1.1 - Pre-deploy account readiness · `BLOCKED` (owner console action)
+- **Task:** account 284455008985 / eu-west-1 confirmed reachable (SSO OK via the shared profile).
+  **Still needs the owner to enable Bedrock model access** for **Titan Text Embeddings V2** (KB
+  creation embeds with it) and a **Haiku-class model via its `eu.` inference profile** (slice-2
+  generation) - Console → Bedrock → Model access, eu-west-1. Confirm S3 Vectors is enabled.
+- **Acceptance:** model access granted (without Titan V2, `RagIngestionStack` KB creation fails).
 
 ### 1.2 - Deploy IngestionStack to dev + record live shapes · `TODO`
 - **Task:** `cdk diff --context env=dev` → `cdk deploy IngestionStack --context env=dev`. Prove the

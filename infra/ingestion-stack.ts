@@ -45,7 +45,7 @@ export class IngestionStack extends Stack {
   constructor(scope: Construct, id: string, props?: IngestionStackProps) {
     super(scope, id, props);
     if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
-      throw new Error(`IngestionStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
+      throw new Error(`RagIngestionStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
     }
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
@@ -170,7 +170,11 @@ export class IngestionStack extends Stack {
 
 // Kept separate from buildApp() so tests can build ONLY this stack cheaply.
 export function buildIngestionStack(app: App, isProd: boolean): IngestionStack {
-  return new IngestionStack(app, 'IngestionStack', {
+  // Stack NAME is namespaced 'Rag*' so it coexists with the separate project-agent stacks in the
+  // SAME shared AWS account (284455008985/eu-west-1) without colliding on the generic 'IngestionStack'
+  // name project-agent already owns live. rag-system and project-agent are independent projects that
+  // happen to share the account (decision-log D-21). Class name stays IngestionStack (internal).
+  return new IngestionStack(app, 'RagIngestionStack', {
     env: { region: 'eu-west-1' },
     terminationProtection: isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,

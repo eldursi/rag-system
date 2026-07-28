@@ -5,10 +5,10 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`IngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **Built in code, NOT yet deployed.** Its first dev deploy is the open launch gate (ADR-0017). |
-| **`RetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `IngestionStack`. | **Built in code, NOT yet deployed.** |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **Built in code, NOT yet deployed.** Its first dev deploy is the open launch gate (ADR-0017). |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **Built in code, NOT yet deployed.** |
 
-> **The target you deploy now is the S3 Vectors engine = `IngestionStack` + `RetrievalStack`** (ADR-0017).
+> **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
 > spot check passes, then it (and `ManagedKbConstruct`) is deleted. Because there are multiple stacks,
 > a **bare `cdk deploy` / `npm run deploy` no longer works** - you must name the stack(s) or pass `--all`.
@@ -45,13 +45,13 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    > **S3 Vectors engine DOES** - without Titan V2 + `eu.` Haiku enabled, KB creation and `RetrieveAndGenerate` fail.
 
 4. **Read the exact `eu.` Haiku inference-profile ARN live** (never typed - working-agreement rule) and
-   pass it to `RetrievalStack` as `--context modelArn=...`:
+   pass it to `RagRetrievalStack` as `--context modelArn=...`:
    ```bash
    aws bedrock list-inference-profiles --region eu-west-1 \
      --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku')].[inferenceProfileId,inferenceProfileArn]" \
      --output table
    ```
-   Without `modelArn`, `RetrievalStack` synths fine but the query Lambda **fails fast at cold start**
+   Without `modelArn`, `RagRetrievalStack` synths fine but the query Lambda **fails fast at cold start**
    (`missing required env var: MODEL_ARN`).
 
 5. **(Only for real ingestion)** GitLab / Confluence tokens - put into the secrets CDK creates, *after* deploy
@@ -60,14 +60,14 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 ---
 
 ## Deploy - the S3 Vectors engine, dev (seeded sample corpus, no GitLab needed)
-`RetrievalStack` depends on `IngestionStack`, so deploy them together (CDK orders them):
+`RagRetrievalStack` depends on `RagIngestionStack`, so deploy them together (CDK orders them):
 ```bash
 # Always diff first, with the SAME context flags you will deploy with
-npx cdk diff IngestionStack RetrievalStack \
+npx cdk diff RagIngestionStack RagRetrievalStack \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
 
-npx cdk deploy IngestionStack RetrievalStack --require-approval any-change \
+npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
 ```
@@ -82,18 +82,18 @@ npx cdk deploy IngestionStack RetrievalStack --require-approval any-change \
 ## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash
 # 1) deploy so the token secrets exist (Step Functions sync turns ON once any exporter is configured)
-npx cdk deploy IngestionStack RetrievalStack --require-approval any-change \
+npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<CIDR> --context modelArn=<ARN> \
   --context gitlabProjects=group/repo-a,group/repo-b \
   --context confluenceSpaces=ENG,OPS
 
 # 2) put the real read_repository PAT into the GitLab secret (find its ARN in the console or list-secrets)
 aws secretsmanager put-secret-value --region eu-west-1 \
-  --secret-id <IngestionStack GitlabToken secret ARN> --secret-string '{"token":"glpat-xxxxxxxx"}'
+  --secret-id <RagIngestionStack GitlabToken secret ARN> --secret-string '{"token":"glpat-xxxxxxxx"}'
 
 # 3) (if using Confluence) put the Cloud creds into the Confluence secret
 aws secretsmanager put-secret-value --region eu-west-1 \
-  --secret-id <IngestionStack ConfluenceToken secret ARN> --secret-string '{"email":"you@co.com","token":"xxxx"}'
+  --secret-id <RagIngestionStack ConfluenceToken secret ARN> --secret-string '{"email":"you@co.com","token":"xxxx"}'
 ```
 - With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
@@ -124,11 +124,11 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 ## Workflow discipline (CLAUDE.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
-- Tear down dev with `npx cdk destroy IngestionStack RetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
+- Tear down dev with `npx cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
 
 ## Cutover (ADR-0017)
 After the S3 Vectors engine is deployed and the ~30-question side-by-side cutover spot check passes
-(both `/query`s, identical frozen corpus, owner go/no-go): flip clients to the `RetrievalStack` endpoint,
+(both `/query`s, identical frozen corpus, owner go/no-go): flip clients to the `RagRetrievalStack` endpoint,
 then delete `RagStack` and `ManagedKbConstruct`. This - not a measured accuracy/cost bake-off - decides the
 architecture.
 

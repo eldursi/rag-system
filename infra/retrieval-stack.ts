@@ -34,7 +34,7 @@ export class RetrievalStack extends Stack {
   constructor(scope: Construct, id: string, props: RetrievalStackProps) {
     super(scope, id, props);
     if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
-      throw new Error(`RetrievalStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
+      throw new Error(`RagRetrievalStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
     }
     const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
@@ -88,7 +88,8 @@ export class RetrievalStack extends Stack {
 
 // Kept separate from buildApp() so tests can build the pair cheaply.
 export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd: boolean): RetrievalStack {
-  return new RetrievalStack(app, 'RetrievalStack', {
+  // Namespaced 'Rag*' to coexist with project-agent's stacks in the shared account (decision-log D-21).
+  return new RetrievalStack(app, 'RagRetrievalStack', {
     env: { region: 'eu-west-1' },
     terminationProtection: isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,

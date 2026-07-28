@@ -131,6 +131,17 @@ bill after the first deploy. Blocked on a live deploy.
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
+<a id="d-21"></a>
+### D-21 🟢 rag-system stacks are `Rag*`-namespaced; shares one AWS account with project-agent *(new, 2026-07-28)*
+rag-system and project-agent are **independent projects that share AWS account 284455008985 (eu-west-1)**.
+project-agent already runs a live `IngestionStack` (+ Auth/Agent/Web/Docs). rag-system's target stacks
+were named `IngestionStack`/`RetrievalStack` - a **hard collision**: a deploy would have CloudFormation
+treat rag-system's template as an *update to project-agent's live stack*. Fixed by namespacing rag-system's
+stacks → `RagStack` (legacy, already live), **`RagIngestionStack`**, **`RagRetrievalStack`**. Verified:
+`cdk list` shows the three `Rag*` names; `RagIngestionStack` does not yet exist in CloudFormation (fresh create).
+**Reverses if:** the projects move to separate accounts (then the prefix is harmless but unnecessary).
+**Do not** deploy any rag-system stack under a non-`Rag*` name into this account.
+
 <a id="d-20"></a>
 ### D-20 🟢 Adopt a PROJECT-PLAN board + this decision log *(new, 2026-07-28)*
 `docs/PROJECT-PLAN.md` is the single source of truth for *progress*; this log is the single source of
