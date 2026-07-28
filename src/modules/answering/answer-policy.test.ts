@@ -119,11 +119,14 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // Answerability judge (roadmap R1 / ADR-0008 amendment).
-  it('refuses when grounded but the answerability judge says it is a non-answer', async () => {
+  // Answerability judge (roadmap R1 / ADR-0008 amendment). Only runs on MODEL-GENERATED answers
+  // (evidence.generatedAnswer set) - the exact tier is deterministic passage text and stays LLM-free.
+  const generatedEvidence: Evidence = { ...evidence, generatedAnswer: 'a model-written answer' };
+
+  it('refuses when grounded but the answerability judge says a model answer is a non-answer', async () => {
     const trace = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, trace));
-    const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
+    const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', generatedEvidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
@@ -133,16 +136,28 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  it('answers when grounded AND the judge says it is answerable', async () => {
+  it('answers when a model answer is grounded AND the judge says it is answerable', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true));
-    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', generatedEvidence);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
   });
 
-  it('fails OPEN: ships the grounded answer when the judge backend errors (availability > catching soft-refusals)', async () => {
+  it('fails OPEN: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
-    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', generatedEvidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(false);
+      expect(res.value.citations).toHaveLength(1);
+    }
+  });
+
+  it('does NOT run the judge on the exact tier (no generatedAnswer) - keeps that tier LLM-free (D3)', async () => {
+    // A judge that would REFUSE (answerable=false) is wired, but the answer is exact-tier passage text
+    // (no generatedAnswer), so the judge must be skipped and the answer ships.
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false));
+    const res = await policy.finalise('AUTH-4031?', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(false);
