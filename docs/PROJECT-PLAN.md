@@ -212,21 +212,17 @@ Built and committed on `feat/pre-gate-implementation`, each Codex-reviewed, each
 ## Epic E - Evaluation harness + LLM judge  ·  `PARKED` (baseline measured 2026-07-28)
 
 Scaffold + live runner exist (`eval/`). Un-parks to gate **org-wide** rollout (not the pilot/cutover),
-per ADR-0002. **Live baseline on the deployed system (9-case starter golden set, `npm run eval:live`):
-retrieval categories 7/7 every run (factual 2/2, exact-identifier 3/3, multi-hop 2/2); refusal
-category is NON-DETERMINISTIC (0-2 of 2), so overall swings ~78-100%.**
+per ADR-0002. **Live baseline (9-case starter golden set, `npm run eval:live`): now 9/9 = 100%
+deterministically across runs** (was ~78-100% swinging) after **R1** shipped the answerability judge
+(`docs/14` R1, D-24) - the refusal category is now reliably 2/2.
 
-- **Finding (2026-07-28):** the refusal misses are **model soft-refusals shipped as answers**: asked
-  for out-of-corpus data (revenue, CEO address), the model sometimes hard-refuses (no citations →
-  `refused:true`) and sometimes honestly says "I could not find… the docs have no financial data"
-  (SAFE - no hallucination) but the app returns `refused:false` with a low-relevance citation, because
-  that "I don't know" text is itself grounded so the grounding gate passes it. This is the known
-  uncalibrated-threshold / non-deterministic-refusal issue (ADR-0008). **Retrieval accuracy is
-  perfect on the starter set; refusal reliability is the gap.** The principled fix is E2 (threshold
-  calibration) + E3 (LLM-judge) - NOT fragile phrase-matching that would risk the refusal invariant.
+- **Refusal reliability gap: FIXED (2026-07-28, R1).** The measured soft-refusal miss (grounded
+  "I couldn't find it" shipping as `refused:false`) is closed by the answerability judge; a top-1
+  score gate was proven insufficient (score overlap). ADR-0008 amended.
 - **E1** - owner-curated golden set (expand the 9-case starter to ~100-150 real cases). `TODO`
-- **E2** - calibrated numeric per-category bars. `TODO`
-- **E3** - LLM-judge answer-quality layer (also catches the soft-refusal gap above). `TODO`
+- **E2** - calibrated numeric per-category bars + **grounding/judge threshold calibration**. `TODO`
+- **E3** - broader answer-quality judge (faithfulness/relevancy) - prefer **Bedrock RAG Evaluation**
+  (GA, managed; `docs/16`). The narrow answerability judge (R1) already ships. `TODO`
 - **E4** - wire as the launch-gate CI check (harvested regression gate). `TODO`
 
 ---
