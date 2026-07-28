@@ -4,7 +4,8 @@
 //
 // [VERIFY at first dev deploy - docs/11 register items 1/3/7/8]: the live create lifecycle, the
 // index parameter set (float32/1024/cosine) against the KB's requirements, the metadata caps
-// (1 KB / 35 filterable keys; ≤10 non-filterable), the chunking option set (one-way door: chunking
+// (CORRECTED, D-25: 2 KB / 2048 bytes FILTERABLE + 40 KB total + 50 keys total per vector, ≤10
+// non-filterable - NOT the earlier "1 KB / 35-key"; live-confirmed 2048 B filterable), the chunking option set (one-way door: chunking
 // cannot change after data-source creation), and the least-privilege s3vectors:* action names -
 // the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
 // deploy records the exact set. Evidence lands in docs/STEP0_CONSOLE_GATE.md.

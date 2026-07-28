@@ -33,7 +33,7 @@ high-QPS consumer apps.
 | IaC (two-stack CDK) | ✅ | Squarely the prescriptive-guidance IaC-first pattern. |
 | Least-privilege structure | ✅ | Ports/adapters + no-AWS-in-core + ingest/query stack split = SRA role-splitting. |
 | Data ingestion / sync | ✅ | SHA-gated idempotent writes + tombstones + Standard SFN polling `StartIngestionJob` + BDA image extraction is on-pattern. |
-| Vector store (S3 Vectors) | ⚠️ | AWS-sanctioned for this cost-first internal profile, but the situational pick (not the OpenSearch default); semantic-only + 1 KB/35-key cap are real handicaps. |
+| Vector store (S3 Vectors) | ⚠️ | AWS-sanctioned for this cost-first internal profile, but the situational pick (not the OpenSearch default); semantic-only is the real handicap. (Metadata caps corrected per D-25: 2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable per vector - more generous than the old "1 KB/35-key".) |
 | Chunking | ⚠️ | Fixed 512/20%; AWS recommends **hierarchical** for complex/domain docs (roadmap R4). |
 | Auth (IP allowlist) | ⚠️ | Below IAM/Cognito/SSO reference; justified MVP (ADR-0009), documented risk. |
 | Data protection | ⚠️ | Encryption on, but **no KMS customer-managed keys** called out (SRA recommends CMK). |

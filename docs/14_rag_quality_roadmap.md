@@ -51,7 +51,10 @@ Index small child chunks for precise matching, return larger parents for generat
 widely adopted production pattern in 2025-2026" (firecrawl benchmark). Our fixed-512/20% is a *reasonable*
 baseline (recursive/fixed often beats semantic), so this is an upgrade, not a fix. **Caveats:** chunking is
 **frozen once a data source is created** → delete+recreate the data source + full re-sync (do it **before
-cutover**); parent-child multiplies vectors → mind the **1 KB / 35-key** S3 Vectors metadata cap; prove it
+cutover**); parent-child multiplies vectors → mind the S3 Vectors metadata caps (**corrected, D-25:
+2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable per vector** - more generous than the old
+"1 KB / 35-key" figure, and chunk text is non-filterable so it doesn't consume the filterable budget,
+making this MORE feasible than earlier assumed); prove it
 on the eval set first (win is corpus-dependent).
 
 ### R5. Evaluation (Bedrock RAG Evaluation + golden set as CI gate)  ·  effort M · prerequisite for calibrating R1

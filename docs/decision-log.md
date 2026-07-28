@@ -131,6 +131,18 @@ bill after the first deploy. Blocked on a live deploy.
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
+<a id="d-25"></a>
+### D-25 🟢 Corrected S3 Vectors metadata caps (the "1 KB / 35-key" figure was wrong) *(fact-check, 2026-07-28)*
+Earlier docs repeated a **1 KB / 35-key** custom-metadata cap. That is wrong. Per AWS
+([S3 Vectors limitations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html))
+and confirmed by our own live finding ([[d-22]], STEP0: 2048 bytes filterable): the real per-vector
+caps are **2 KB (2048 bytes) FILTERABLE metadata · 40 KB TOTAL metadata · 50 keys total · ≤10
+non-filterable keys**. **Consequence:** the roadmap ([[d-19]] context, `docs/14` R4) down-weighted
+**hierarchical (parent-child) chunking** citing the tighter wrong cap - but chunk text is now
+non-filterable (D-22), so it doesn't consume the 2 KB filterable budget, making R4 **more feasible**
+than the roadmap assumed. Historical "2026-07-13 fact-check" notes across the docs keep the old figure
+for provenance; this entry is the authoritative correction. **Reverses if:** AWS changes the S3 Vectors limits.
+
 <a id="d-24"></a>
 ### D-24 🟢 Deterministic refusal via an answerability judge, not a retrieval-score gate *(2026-07-28, roadmap R1, ADR-0008 amendment)*
 The measured non-deterministic-refusal gap ([[d-19]] Epic E finding) is fixed. A **top-1 retrieval-score
