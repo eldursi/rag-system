@@ -131,6 +131,20 @@ bill after the first deploy. Blocked on a live deploy.
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
+<a id="d-23"></a>
+### D-23 🟢 RAG generation uses Bedrock's default prompt; a custom promptTemplate breaks citations *(live finding, 2026-07-28)*
+First `RagRetrievalStack` deploy: a **custom generation `promptTemplate`** (the slice-6
+attribution/recency template, which was ON by default) makes `RetrieveAndGenerate` return citations
+with **empty `retrievedReferences`** - Bedrock's built-in prompt returns them populated. Because the
+app requires a citable reference per answer (C1), the custom template made **every** grounded query
+refuse. **Fix:** `resolveGenerationPromptTemplate` now defaults to `undefined` (Bedrock's own prompt);
+the custom template is retained but unwired and must not be used until a citation-preserving one is
+found. Also found: RetrieveAndGenerate with an `eu.` inference-profile ARN needs
+`bedrock:GetInferenceProfile`. `/query` grounded-answer + honest-refusal both live-verified.
+**Related:** Claude **Haiku 4.5 model access is not enabled**, so generation runs on the enabled
+**Sonnet 4.5** until the owner enables Haiku (then swap `MODEL_ARN`). **Reverses if:** AWS fixes
+citation attribution under custom prompt templates.
+
 <a id="d-22"></a>
 ### D-22 🟢 S3 Vectors index: KB-native text/metadata keys MUST be non-filterable; create-once params need destroy+recreate *(live finding, 2026-07-28)*
 First dev deploy of `RagIngestionStack` surfaced two live facts (evidence in `STEP0_CONSOLE_GATE.md`):

@@ -38,6 +38,37 @@ engine and it works end to end. Evidence captured live (never typed from memory)
 **Live IDs (this deploy):** KB `OXOWVCFAYP` · gitlab DS `TTRPXPXAAJ` · corpus bucket
 `ragingestionstack-corpusbucket36de2aaa-rheno4pspvze`. (IDs change on each recreate - read live.)
 
+## ✅ RagRetrievalStack (/query) - LIVE-VERIFIED (2026-07-28, same account)
+
+`cdk deploy RagRetrievalStack` stood up the `/query` REST API (39 resources) importing the
+IngestionStack exports. Endpoint `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/`.
+
+- **Grounded `/query` WORKS:** "What is the incident response process and who owns it?" →
+  `refused:false`, 1 citation, full grounded answer (SRE / epic SRE-204 / steps). Response v2
+  shape present (`lane`/`latencyMs`/`traceId`).
+- **Honest refusal WORKS:** "What is the capital of France?" → `refused:true`, 0 citations,
+  the standard refusal text.
+- **IP allowlist WORKS:** the request passed only because the caller IP (`/32`) was allowlisted.
+
+### Live findings that required code fixes
+
+4. **Inference-profile IAM:** RetrieveAndGenerate with an `eu.` inference-profile ARN needs
+   `bedrock:GetInferenceProfile` on the profile (error "Not authorized to call GetInferenceProfile").
+   Added to the query Lambda's s3-vectors policy (`query-api-construct.ts`). (D-22-adjacent)
+5. **The slice-6 custom generation `promptTemplate` breaks citations.** With a custom
+   `promptTemplate`, RetrieveAndGenerate returns citations with **empty `retrievedReferences`**
+   (Bedrock's default prompt returns them populated). The app requires a citable reference (C1), so
+   the custom template - **which was ON by default** - made EVERY grounded query refuse. **Fix:**
+   default `resolveGenerationPromptTemplate` to Bedrock's own prompt (undefined); the custom template
+   is retained but must not be used until a citation-preserving one is found. (D-23)
+
+### Model access (owner action still needed)
+- **Titan V2** enabled (KB works). **Claude Haiku 4.5 is NOT enabled** - direct invoke fails with
+  the AWS-Marketplace-subscription error. So `/query` currently runs generation on **Claude Sonnet
+  4.5** (which IS enabled) as `MODEL_ARN`. Enable Haiku 4.5 in Bedrock → Model access (eu-west-1),
+  then redeploy `RagRetrievalStack` with the Haiku profile ARN to move generation to the cheaper model.
+- **Live IDs:** guardrail `s0wh97f62ybp` · `/query` `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/`.
+
 ---
 
 > **✅ EFFECTIVELY PASSED via a live `cdk deploy` (2026-06-23, eu-west-1, acct <aws-account-id>).**

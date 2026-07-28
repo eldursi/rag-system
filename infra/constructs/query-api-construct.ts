@@ -166,9 +166,11 @@ export class QueryApiConstruct extends Construct {
     } else {
       // s3-vectors engine (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
       // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
-      // regions, so the underlying foundation-model grant is region-wildcarded - [VERIFY at first
-      // dev deploy] the exact resource set RetrieveAndGenerate authorizes against (docs/11
-      // register), then tighten. No AgenticRetrieveStream on this engine.
+      // regions, so the underlying foundation-model grant is region-wildcarded. LIVE-VERIFIED at the
+      // first dev deploy (2026-07-28): RetrieveAndGenerate with an inference-profile ARN also needs
+      // `bedrock:GetInferenceProfile` on the profile to RESOLVE it (without it: "Not authorized to
+      // call GetInferenceProfile"). Actions split by resource: model/profile actions target models
+      // + profiles; GetInferenceProfile targets only the profile.
       queryFn.addToRolePolicy(
         new PolicyStatement({
           effect: Effect.ALLOW,
@@ -178,6 +180,7 @@ export class QueryApiConstruct extends Construct {
             'bedrock:ApplyGuardrail',
             'bedrock:InvokeModel',
             'bedrock:InvokeModelWithResponseStream',
+            'bedrock:GetInferenceProfile',
           ],
           resources: [
             stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),

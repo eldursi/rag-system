@@ -306,9 +306,9 @@ describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', ()
 });
 
 describe('resolveGenerationPromptTemplate (slice 6 override validation)', () => {
-  it('uses the built-in default when unset or blank', () => {
-    expect(resolveGenerationPromptTemplate(undefined)).toContain('$search_results$');
-    expect(resolveGenerationPromptTemplate('   ')).toContain('$search_results$');
+  it("defaults to Bedrock's own prompt (undefined) when unset or blank - a custom template breaks RetrieveAndGenerate citations (live finding 2026-07-28)", () => {
+    expect(resolveGenerationPromptTemplate(undefined)).toBeUndefined();
+    expect(resolveGenerationPromptTemplate('   ')).toBeUndefined();
   });
   it("reverts to Bedrock's default (undefined) for 'off', case/space-insensitive", () => {
     expect(resolveGenerationPromptTemplate('off')).toBeUndefined();

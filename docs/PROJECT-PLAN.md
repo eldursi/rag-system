@@ -55,7 +55,7 @@ only · `*.fitness.test.ts` off-limits.
 | Epic | Theme | Deploy? | Status |
 |---|---|---|---|
 | **1** | IngestionStack - documents become a searchable S3 Vectors index (Slice 1) | ✅ deployed dev 2026-07-28 | `IN PROGRESS` (KB+ingest+retrieve LIVE; 1.3 sidecar + 1.5 IAM open) |
-| **2** | RetrievalStack + adapter - questions become cited answers (Slice 2) | dev deploy | `TODO` (code `CODE-COMPLETE`) |
+| **2** | RetrievalStack + adapter - questions become cited answers (Slice 2) | ✅ deployed dev 2026-07-28 | `IN PROGRESS` (grounded+refusal LIVE on Sonnet 4.5; Haiku access pending) |
 | **3** | Real documents, real access (Slice 3) | dev deploy | `BLOCKED` (real CIDRs/token) |
 | **4** | Cutover - one engine, reversibly (Slice 4) | flip endpoint, delete `RagStack` | `BLOCKED` (on 1–3 + owner go/no-go) |
 | **H** | Hardening + quality (docs/10 list) | with the slices | `DONE` items 1–7 · item 8 `BLOCKED` |
@@ -122,20 +122,22 @@ cited chunks, evidence recorded, fitness tests green (region pin, two-stack owne
 **Goal:** deploy `RetrievalStack`, prove the six live checks. Imports IngestionStack exports only.
 Code: `infra/retrieval-stack.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts`.
 
-### 2.1 - Read the exact `eu.` Haiku inference-profile ARN live · `TODO`
-- **Task:** read the exact profile ID from the console/API during this slice - **never typed from
-  memory**. Set `MODEL_ARN`.
-- **Acceptance:** the exact ARN recorded in `docs/STEP0_CONSOLE_GATE.md`; adapter uses it.
+### 2.1 - Read the `eu.` inference-profile ARN live · `DONE` (2026-07-28)
+- Read live: `eu.anthropic.claude-haiku-4-5-...` and `eu.anthropic.claude-sonnet-4-5-...`. **Haiku 4.5
+  model access is NOT enabled** (marketplace-subscription error on direct invoke); **Sonnet 4.5 IS
+  enabled**, so `MODEL_ARN` currently = the Sonnet profile. `[OWNER]` enable Haiku 4.5 → swap `MODEL_ARN`.
 
-### 2.2 - Deploy RetrievalStack + six live checks · `TODO`
-- **Task:** `cdk deploy RetrievalStack --context env=dev`. Verify: grounded **cited answer**;
-  **honest refusal** (`refused:true`); **403** off-allowlist; **429** over cost-cap; **429**
-  kill-switch; **audit rows** written. Confirm the multi-event `resultIndex` base against the live
-  stream (`bedrock-retrieval.ts` `[VERIFY]`).
-- **Acceptance:** all six pass in dev; response v2 shape (`lane`/`latencyMs`/`traceId`,
-  `degraded`/`contextUsagePercent`) present.
+### 2.2 - Deploy RagRetrievalStack + live checks · `IN PROGRESS` (2026-07-28)
+- **DONE:** deployed (39 resources); **grounded cited answer** live (`refused:false`, 1 citation),
+  **honest refusal** live (`refused:true`), **IP allowlist** proven (caller `/32` passed), response
+  v2 shape present. Audit rows written (`/rag/audit-retrieval`).
+- Fixes from this deploy: `bedrock:GetInferenceProfile` IAM (D-23); default generation prompt to
+  Bedrock's own so citations populate (D-23 - custom template returned 0 `retrievedReferences` → refusal).
+- **Remaining (structural, not yet live-exercised):** 403 off-allowlist + 429 over-cap + 429
+  kill-switch are pinned by fitness tests but not driven live (single test IP / 2000-query cap
+  impractical to trigger casually); drive the kill-switch path once before calling the epic DONE.
 
-*Epic done when:* the six live checks pass in dev.
+*Epic done when:* the remaining edge checks are exercised and generation runs on the owner-approved model.
 
 ---
 
