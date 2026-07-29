@@ -70,7 +70,9 @@ nav:
       - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
+      - Features Today: plans/features-today.md
       - Feature Plans: plans/README.md
+      - Frontend Chat Architecture: plans/frontend-chat-architecture-plan.md
       - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
       - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
   - Design & Build:
