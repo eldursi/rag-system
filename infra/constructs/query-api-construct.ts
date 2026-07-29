@@ -9,7 +9,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, LambdaIntegration, AuthorizationType } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, LambdaIntegration, AuthorizationType, Cors } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -234,7 +234,17 @@ export class QueryApiConstruct extends Construct {
         throttlingBurstLimit: props.throttleBurstLimit ?? 40,
       },
     });
-    api.root.addResource('query').addMethod('POST', new LambdaIntegration(queryFn), {
+    // CORS so the decoupled frontend (standalone SPA on CloudFront / a Backstage host - a DIFFERENT
+    // origin) can call these endpoints from the browser. Origin '*' is safe here because access is
+    // gated by the resource-policy IP ALLOWLIST (ADR-0009), not by origin: only allowlisted office/VPN
+    // IPs reach the API at all, CORS just lets their browser read the response. `x-idempotency-key` is
+    // allowlisted for the /query preflight.
+    const cors = {
+      allowOrigins: Cors.ALL_ORIGINS,
+      allowMethods: ['POST', 'OPTIONS'],
+      allowHeaders: [...Cors.DEFAULT_HEADERS, 'x-idempotency-key'],
+    };
+    api.root.addResource('query', { defaultCorsPreflightOptions: cors }).addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
     });
     // POST /feedback: same Lambda (entry.ts dispatches by resource path), same IP allowlist. Records
@@ -242,7 +252,7 @@ export class QueryApiConstruct extends Construct {
     // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
     // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
     if (props.feedbackTable) {
-      api.root.addResource('feedback').addMethod('POST', new LambdaIntegration(queryFn), {
+      api.root.addResource('feedback', { defaultCorsPreflightOptions: cors }).addMethod('POST', new LambdaIntegration(queryFn), {
         authorizationType: AuthorizationType.NONE,
       });
     }
