@@ -14,6 +14,16 @@ body {
     background: #0f1115;
     color: #eef0f3;
   }
+
+  /* Harmonise the embedded chat palette with THIS app's near-black page so no surface
+   * reads as a mismatched lighter box. The component ships a palette tuned for a #14161b
+   * host; on our #0f1115 page that showed the input/cards as pale rectangles. Pull the
+   * surfaces down to the page tone and let the 1px borders define the fields/cards. */
+  .rag-chat {
+    --rag-chat-bg: #0f1115;
+    --rag-chat-surface: #0f1115;
+    --rag-chat-border: #2a2f3a;
+  }
 }
 
 .app-shell {
