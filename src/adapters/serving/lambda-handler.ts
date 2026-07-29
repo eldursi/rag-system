@@ -34,7 +34,11 @@ export interface ApiGatewayProxyResult {
   readonly body: string;
 }
 
-const JSON_HEADERS = { 'content-type': 'application/json' };
+// CORS on EVERY response: the API Gateway `defaultCorsPreflightOptions` only handles the OPTIONS
+// preflight - in a Lambda-proxy integration the Lambda itself must echo Access-Control-Allow-Origin
+// on the actual POST response, or the browser blocks reading a successful answer ("Failed to fetch").
+// Origin '*' is safe: access is gated by the resource-policy IP allowlist (ADR-0009), not by origin.
+const JSON_HEADERS = { 'content-type': 'application/json', 'access-control-allow-origin': '*' };
 
 // Upper bound on a query (chars). Defence-in-depth on the no-auth, IP-allowlisted endpoint
 // (ADR-0009 accepts no per-user throttling): an unbounded body would flow straight into a paid
