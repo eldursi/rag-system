@@ -5,6 +5,10 @@ use_directory_urls: false
 
 theme:
   name: material
+  # Shared "search over docs" mark - same logo as the chat app, so both deployed URLs
+  # carry one visual identity. Self-contained SVG (no external fetch).
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   # Don't let Material pull Roboto from Google Fonts - the docs must render offline /
   # behind a firewall, and our own fonts (Inter/Newsreader/IBM Plex Mono) are vendored
   # locally in stylesheets/fonts.css. `font: false` disables Material's webfont fetch.

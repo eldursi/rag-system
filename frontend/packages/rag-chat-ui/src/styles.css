@@ -30,7 +30,10 @@
   max-width: 100%;
   font-family: var(--rag-chat-font);
   color: var(--rag-chat-fg);
-  background: var(--rag-chat-bg);
+  /* Adopt the host page's background instead of painting our own opaque panel - an opaque
+   * --rag-chat-bg here rendered as a mismatched box (e.g. #14161b component on a #0f1115 page).
+   * The inner surfaces (input, answer, citations) still provide the visual structure. */
+  background: transparent;
 }
 
 @media (prefers-color-scheme: dark) {
