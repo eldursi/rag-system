@@ -6,7 +6,9 @@ import tseslint from 'typescript-eslint';
 const AWS_IMPORT_PATTERNS = ['@aws-sdk/*', 'aws-cdk-lib', 'aws-cdk-lib/*', '@aws-cdk/*', 'aws-cdk'];
 
 export default [
-  { ignores: ['cdk.out/**', 'node_modules/**', 'dist/**', 'site/**', '.venv/**', '.venv-docs/**'] },
+  // `frontend/**` is a SEPARATE npm workspace with its own lint/build tooling (React/Vite/Backstage);
+  // the root (backend/CDK) lint must not reach into it.
+  { ignores: ['cdk.out/**', 'node_modules/**', 'dist/**', 'site/**', '.venv/**', '.venv-docs/**', 'frontend/**'] },
   {
     files: ['**/*.ts'],
     languageOptions: { parser: tseslint.parser },

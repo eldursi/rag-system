@@ -23,6 +23,8 @@ import { AttachmentExtractConstruct } from './constructs/attachment-extract-cons
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
+import { buildDocsStack, buildWebStack, DOCS_SITE_PATH, APP_DIST_PATH } from './web-stack.js';
+import { existsSync } from 'node:fs';
 import {
   ENV,
   DEFAULT_DAILY_CAP,
@@ -202,6 +204,12 @@ export function buildApp(): App {
   // Target engine (ADR-0016/0017): IngestionStack owns the evidence; RetrievalStack owns /query.
   const ingestion = buildIngestionStack(app, isProd);
   buildRetrievalStack(app, ingestion, isProd);
+
+  // Static-hosting stacks (published docs + standalone chat SPA) are added ONLY when their pre-built
+  // asset dir exists - so a plain `cdk synth` / CI run (no built assets) is unaffected. Build the
+  // assets first (`mkdocs build` / `vite build`), then deploy RagDocsStack / RagWebStack.
+  if (existsSync(DOCS_SITE_PATH)) buildDocsStack(app, isProd);
+  if (existsSync(APP_DIST_PATH)) buildWebStack(app, isProd);
   return app;
 }
 
