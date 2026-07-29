@@ -8,6 +8,11 @@ import type { FeedbackPort, FeedbackVerdict } from '../ports/feedback-port.js';
 // body would flow into DynamoDB). Generous for a real note, well under the DynamoDB 400 KB item cap.
 const MAX_COMMENT_CHARS = 2000;
 
+// Bound on traceId: it is the DynamoDB partition key (dynamo-feedback), whose value is hard-capped
+// at 2048 bytes - an over-long traceId would fail the write as a 502 instead of a clean 400. A real
+// traceId is a UUID-length id (~36 chars); 256 mirrors the /query idempotency-key cap and is ample.
+const MAX_TRACE_ID_CHARS = 256;
+
 export interface FeedbackRequest {
   readonly traceId: string;
   readonly verdict: FeedbackVerdict;
@@ -30,6 +35,9 @@ function isVerdict(v: unknown): v is FeedbackVerdict {
 export async function handleFeedback(req: FeedbackRequest, feedback: FeedbackPort): Promise<FeedbackResponse> {
   if (typeof req.traceId !== 'string' || req.traceId.trim() === '') {
     return { status: 400, body: { error: 'traceId is required' } };
+  }
+  if (req.traceId.length > MAX_TRACE_ID_CHARS) {
+    return { status: 400, body: { error: `traceId must be <= ${MAX_TRACE_ID_CHARS} chars` } };
   }
   if (!isVerdict(req.verdict)) {
     return { status: 400, body: { error: "verdict must be 'up' or 'down'" } };

@@ -27,7 +27,7 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 | Model access | 🟡 | Titan V2 + Sonnet 4.5 enabled; **Haiku 4.5 not enabled** [OWNER] (running on Sonnet) |
 | Reliability / DR | 🔴 | Single-region (eu-west-1 invariant); no DR/backup story yet |
 | Cost reconciliation | 🔴 | No real bill yet (first-bill reconciliation, ADR-0006) |
-| Security review | 🔴 | Not yet run (`/security-review` on the diff) |
+| Security review | 🟢 | **Run on the branch (2026-07-29): no HIGH/MEDIUM findings.** Input validation, IP allowlist (fail-closed), CORS `*` (safe behind allowlist), S3 (BLOCK_ALL + OAC), secrets (ARNs only, fetched at runtime), UI (escaped + CSP) all confirmed clean. 3 LOW defense-in-depth items: `/feedback` `traceId` now length-bounded (fixed); `/feedback` cost guard (ADR-0009-accepted); `InvokeModel` model-ARN scoping (deferred to the live ARN-verify gate). |
 | Cutover (retire legacy engine) | 🔴 | Needs the ~30-question spot check [OWNER] |
 
 **Summary:** the engine is **functionally proven in dev**; production readiness is gated on

@@ -36,6 +36,11 @@ describe('handleFeedback', () => {
     expect(res.status).toBe(400);
   });
 
+  it('400s an over-long traceId (DynamoDB partition-key cap) instead of failing the write as a 502', async () => {
+    const res = await handleFeedback({ traceId: 'x'.repeat(257), verdict: 'up' }, new FakeFeedback());
+    expect(res.status).toBe(400);
+  });
+
   it('502s when the store is unavailable (never affects an answer)', async () => {
     const res = await handleFeedback({ traceId: 't', verdict: 'up' }, new FakeFeedback(/* fail */ true));
     expect(res.status).toBe(502);
