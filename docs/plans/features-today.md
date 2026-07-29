@@ -5,13 +5,14 @@ backlog in `PROJECT-PLAN.md` Epic S). Newest at top. Backend for feedback is alr
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| 1 | **Report problems with responses** (user can flag a bad answer) | ✅ **BUILT** (backend live + UI in the shared component) | 👍/👎 "Report a problem" → comment → `POST /feedback {traceId, verdict, comment}`. Lives in `@rag/chat-ui` + the Backstage plugin (works identically in both). Backend live + smoke-covered. |
-| 2 | **Dual-deployment chat frontend** | ✅ **BUILT** (`frontend/`, code-complete; not yet hosted) | `@rag/chat-core` (headless) + `@rag/chat-ui` (standalone `<RagChat>`) + `apps/standalone` (Vite) + `@internal/plugin-rag` (Backstage). All build + test green. Design: `frontend-chat-architecture-plan.md`. **Remaining:** host the standalone app (RagWebStack: S3+CloudFront) + verify the Backstage plugin in a real Backstage host. |
+| 1 | **Report problems with responses** (user can flag a bad answer) | ✅ **LIVE + verified end-to-end** | 👍/👎 "Report a problem" → comment → `POST /feedback {traceId, verdict, comment}`. Lives in `@rag/chat-ui` + the Backstage plugin (works identically in both). **Browser-verified on the deployed app** (filled "What went wrong?", submitted, got "Thanks — reported"); `npm run smoke` also asserts `POST /feedback` returns 200. |
+| 2 | **Dual-deployment chat frontend** | ✅ **BUILT + hosted** (`frontend/`) | `@rag/chat-core` (headless) + `@rag/chat-ui` (standalone `<RagChat>`) + `apps/standalone` (Vite) + `@internal/plugin-rag` (Backstage). All build + test green (18 tests). **Standalone app hosted** on CloudFront (`RagWebStack`, browser-verified: query → grounded answer + citations + report-a-problem). **Remaining:** verify the Backstage plugin in a real Backstage host. |
+| 3 | **Citation freshness date** rendered as "21 Jan 1970" | ✅ **FIXED + deployed** | `modifiedAt` is epoch SECONDS but the frontend passed it to `new Date()` (expects ms). Fixed `×1000` in both `CitationCard` copies + corrected the core type doc. Redeployed `RagWebStack`. |
 
 ## Live (dev) URLs
 - **Docs site (published):** https://dmrk48kaxes01.cloudfront.net/ (RagDocsStack, CloudFront)
 - **`/query` API:** https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/ (RagRetrievalStack, IP-allowlisted)
-- **Standalone chat app:** RagWebStack (CloudFront) — deploying; URL in the stack output.
+- **Standalone chat app (published):** https://d2d74m9yuabw9c.cloudfront.net/ (RagWebStack, CloudFront)
 
 ## Already delivered today (context)
 - `/feedback` capture endpoint + DynamoDB store (eval harvesting) - live-verified, smoke-covered.
