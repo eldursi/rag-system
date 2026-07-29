@@ -1,9 +1,9 @@
-# AWS RAG architecture review — do we follow best practice?
+# AWS RAG architecture review - do we follow best practice?
 
 An honest assessment of this system against AWS's canonical RAG guidance (2025-2026). Short answer:
 **strongly aligned on IaC, cost control, ingestion, grounding, generation, and least-privilege
-structure; below best practice on exactly two things — retrieval accuracy (no rerank/hybrid) and
-evaluation — which matter more here because the charter is *high-accuracy* RAG.** The S3 Vectors,
+structure; below best practice on exactly two things - retrieval accuracy (no rerank/hybrid) and
+evaluation - which matter more here because the charter is *high-accuracy* RAG.** The S3 Vectors,
 IP-allowlist, single-region, and no-streaming choices are all **AWS-sanctioned trade-offs** for an
 internal, cost-capped MVP. Feeds `docs/15_production_readiness.md` and `docs/14_rag_quality_roadmap.md`.
 
@@ -44,25 +44,25 @@ high-QPS consumer apps.
 | **Evaluation** | ❌ | **Bedrock RAG Evaluation is GA** (managed LLM-judge) and not wired in; our eval is parked/uncalibrated. |
 
 ## Ranked gaps (with verdict: real deficiency vs justified trade-off)
-1. **No reranker + no hybrid search — ❌ real deficiency, partly forced.** AWS's #1/#2 accuracy levers.
+1. **No reranker + no hybrid search - ❌ real deficiency, partly forced.** AWS's #1/#2 accuracy levers.
    The forcing constraint is genuine (no Bedrock reranker in eu-west-1; classic-VECTOR-on-S3-Vectors is
    semantic-only), but for a *high-accuracy* charter it's the highest-impact gap. **Mitigations that stay
    in-region/in-store:** roadmap **R3** (wide retrieve + prompt reordering), and an **application-side
    rerank pass** (an LLM rerank call, or Cohere Rerank via a cross-region call - weigh against the
    eu-west-1 residency invariant). Hybrid search itself needs OpenSearch/Aurora (leaves ADR-0017).
-2. **Evaluation not wired — ❌ real deficiency, not justified.** [Bedrock RAG Evaluation is GA](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
+2. **Evaluation not wired - ❌ real deficiency, not justified.** [Bedrock RAG Evaluation is GA](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
    and purpose-built for this (LLM-judge over context relevance/coverage + faithfulness/correctness). The
    clearest "free AWS capability not turned on." **Action:** adopt it as (or alongside) roadmap **R5** -
    it may replace hand-rolling RAGAS, and it calibrates R1's thresholds.
-3. **No VPC/PrivateLink — ❌→⚠️ deficiency, weakly justified.** For an internal-only corpus, keeping
+3. **No VPC/PrivateLink - ❌→⚠️ deficiency, weakly justified.** For an internal-only corpus, keeping
    Bedrock/KB traffic off the public internet is standard SRA guidance and cheap. **New readiness item.**
-4. **IP allowlist vs IAM/SSO — ⚠️ justified MVP (ADR-0009).** Below reference; real gap the moment
+4. **IP allowlist vs IAM/SSO - ⚠️ justified MVP (ADR-0009).** Below reference; real gap the moment
    per-user accountability/ACLs are needed. Already a documented accepted risk.
-5. **S3 Vectors vs OpenSearch Serverless — ⚠️ justified.** AWS positions S3 Vectors for exactly this
+5. **S3 Vectors vs OpenSearch Serverless - ⚠️ justified.** AWS positions S3 Vectors for exactly this
    cost-first internal use; legitimate *provided retrieval accuracy is otherwise addressed* (gap #1).
-6. **Single-region / no DR — ⚠️ justified MVP.** The Lens would flag the absent recovery story.
-7. **No KMS CMK — ⚠️ minor, easy fix.** Adopt before any data-sensitivity increase.
-8. **REST / no streaming — ⚠️ justified.** `RetrieveAndGenerateStream` exists but the API-GW-REST +
+6. **Single-region / no DR - ⚠️ justified MVP.** The Lens would flag the absent recovery story.
+7. **No KMS CMK - ⚠️ minor, easy fix.** Adopt before any data-sensitivity increase.
+8. **REST / no streaming - ⚠️ justified.** `RetrieveAndGenerateStream` exists but the API-GW-REST +
    IP-allowlist requirement (ADR-0009) precludes client streaming; UX cost only, not correctness.
 
 ## What this changes in our plan (folded into docs/14 + docs/15)

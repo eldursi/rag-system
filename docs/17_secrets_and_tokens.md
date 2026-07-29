@@ -1,6 +1,6 @@
 # Secrets & tokens for a fresh-account deployment
 
-Everything you must supply to stand up the RAG system on a **new AWS account / new machine** — what
+Everything you must supply to stand up the RAG system on a **new AWS account / new machine** - what
 each value is, where to get it, its scope, and how to set it. Nothing here is baked into the code;
 it's all account-level toggles, deploy-time CDK **context**, or **Secrets Manager** values you
 populate after the first deploy. Companion to `12_production_deployment.md` (the deploy steps) and
@@ -20,7 +20,7 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 
 ---
 
-## 1. AWS account access (not a secret you store — your operator credentials)
+## 1. AWS account access (not a secret you store - your operator credentials)
 | What | How | Notes |
 |---|---|---|
 | AWS credentials for the account | `aws sso login` / `aws configure`, region **eu-west-1** | The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB, Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets, CloudFront). Admin for dev; a least-privilege deploy policy is a pre-launch item. |
@@ -31,7 +31,7 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 > `eval "$(aws configure export-credentials --profile <profile> --format env)"` first to export
 > temporary credentials, then deploy.
 
-## 2. Bedrock model access — an account console toggle (NOT a CDK resource)
+## 2. Bedrock model access - an account console toggle (NOT a CDK resource)
 Console → **Bedrock → Model access → Manage model access**, region **eu-west-1**. Enable:
 | Model | Why | Required? |
 |---|---|---|
@@ -46,7 +46,7 @@ aws bedrock list-inference-profiles --region eu-west-1 \
 ```
 
 ## 3. Deploy-time CDK context (non-secret config)
-Passed as `--context key=value` on `cdk deploy` (re-supply every deploy — context isn't persisted):
+Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - context isn't persisted):
 | Context flag | Value | Required? | Notes |
 |---|---|---|---|
 | `modelArn` | the `eu.` inference-profile ARN from §2 | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
@@ -59,7 +59,7 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy — cont
 | `bdaProfileArn` | a Bedrock Data Automation profile ARN | only for image extraction | Empty = BDA off. |
 | `dailyCap` | org-wide daily query cap (default 2000) | no | Cost guard (ADR-0007). |
 
-## 4. Secrets (Secrets Manager) — the actual tokens
+## 4. Secrets (Secrets Manager) - the actual tokens
 The CDK creates these **empty**; populate them **after** deploy. **Never echo a token to a terminal.**
 | Secret (logical id) | JSON shape | Token source | Scope |
 |---|---|---|---|
@@ -78,7 +78,7 @@ aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string '
 ```
 Rotating a token = another `put-secret-value` (no redeploy).
 
-## 5. Jira live tier (optional) — env on the query Lambda
+## 5. Jira live tier (optional) - env on the query Lambda
 The Jira overlay (current issue status at query time) is OFF unless all three are set on the query
 Lambda; otherwise the production default is a no-op. Provide `JIRA_BASE_URL`, `JIRA_EMAIL`,
 `JIRA_API_TOKEN` (a service account's Atlassian token). Wire them via the RetrievalStack (mirror the
@@ -91,9 +91,9 @@ Confluence secret pattern) rather than plaintext env.
 | Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API + `rag.apiBaseUrl: /api/proxy/rag`. Then only Backstage's egress IP needs allowlisting, and Backstage SSO gates users. See `docs/plans/frontend-chat-architecture-plan.md`. |
 
 ## 7. What is NOT needed (avoid over-provisioning)
-- **No customer Bedrock model access for the legacy `RagStack`** (MANAGED KB) — but you don't deploy `RagStack` to a fresh prod account anyway (only `RagIngestionStack` + `RagRetrievalStack`).
-- **No SSO/Cognito** for the MVP `/query` (IP allowlist only — ADR-0009). Backstage brings its own SSO if you use that leg.
-- **No OpenSearch / reranker credentials** — S3 Vectors is semantic-only (ADR-0017).
+- **No customer Bedrock model access for the legacy `RagStack`** (MANAGED KB) - but you don't deploy `RagStack` to a fresh prod account anyway (only `RagIngestionStack` + `RagRetrievalStack`).
+- **No SSO/Cognito** for the MVP `/query` (IP allowlist only - ADR-0009). Backstage brings its own SSO if you use that leg.
+- **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017).
 
 ## Security posture recap
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.

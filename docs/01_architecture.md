@@ -24,7 +24,7 @@ Status terms used in this document:
 | Status | Meaning |
 |---|---|
 | **Current deployed proof** | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
-| **Proposed target** | The 2026-07-12 four-plane architecture, split into `IngestionStack` and `RetrievalStack`. Chosen (ADR-0017) and **built in code (2026-07-16, `cdk synth`-clean, not yet deployed)**; the open work is the first dev deploy, then the cutover spot check. |
+| **Proposed target** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21). Chosen (ADR-0017) and **built in code, now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; `STEP0_CONSOLE_GATE.md`)**; the remaining open work is the cutover spot check, then deleting the legacy `RagStack`. |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
 | **Still verify** | Must be proven in the target AWS account before launch. |
@@ -130,7 +130,7 @@ Facts re-verified against current AWS documentation on **2026-07-13** (sources i
 
 - **S3 Vectors is GA in eu-west-1** (the 2025-12 GA launch included Ireland; 17 more regions added 2026-03). ADR-0015's region caveat is resolved on the docs side.
 - **Native provisioning shapes exist end to end:** CloudFormation `AWS::Bedrock::KnowledgeBase` accepts `Type: S3_VECTORS` + `S3VectorsConfiguration`, and the `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0 (installed in this repo). Live lifecycle behavior still needs target-account proof.
-- **Bedrock KB on S3 Vectors is semantic-only** (hybrid search is documented as OpenSearch-Serverless-only) and caps custom metadata at **1 KB and 35 keys per vector**, with no `startsWith`/`stringContains` filters and float32 embeddings only.
+- **Bedrock KB on S3 Vectors is semantic-only** (hybrid search is documented as OpenSearch-Serverless-only) and caps custom metadata at **2 KB filterable / 40 KB total / 50 keys per vector** (D-25 corrected the old "1 KB / 35-key"), with no `startsWith`/`stringContains` filters and float32 embeddings only.
 - **No Bedrock reranking in eu-west-1:** Amazon Rerank 1.0 and Cohere Rerank 3.5 do not list Ireland, while the legacy Managed Knowledge Base includes a built-in managed reranker - an accepted handicap of the chosen S3 Vectors engine (ADR-0015/0017).
 - **The Managed Knowledge Base documents 7 native connectors** (S3, SharePoint, Confluence, Web Crawler, Google Drive, OneDrive, Custom) with a built-in multimodal parser; the OpenSearch-Serverless tie applies to the *classic* Confluence connector, not the managed one. Verify the managed connector's multimodal behavior before building a custom Confluence exporter.
 - **Bedrock Data Automation (standalone) is GA in eu-west-1**, but the Bedrock KB built-in BDA *parser option* is us-west-2 preview only - multimodal processing must run standalone BDA writing text back to S3.

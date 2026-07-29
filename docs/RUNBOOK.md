@@ -18,7 +18,7 @@ export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
 | `RagRetrievalStack` | `/query` REST API + IP allowlist, cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
-| `RagStack` (legacy) | the old Managed-KB engine, kept until cutover | — |
+| `RagStack` (legacy) | the old Managed-KB engine, kept until cutover | - |
 
 Read live IDs: `aws bedrock-agent list-knowledge-bases` · `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 

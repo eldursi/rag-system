@@ -72,7 +72,7 @@ New stack `IngestionStack` (eu-west-1 asserted in constructor, like `RagStack`).
 |---|---|
 | Corpus bucket (S3) | Private, SSE-S3. Dev: auto-empty + DESTROY; prod: RETAIN |
 | Vector bucket (`AWS::S3Vectors::VectorBucket` L1) | Deletable only when empty - dev teardown needs an empty-first step `[VERIFY behavior]`; prod: RETAIN |
-| Vector index (`AWS::S3Vectors::Index` L1) | `dataType: float32`, dimension **1024** (Titan Text Embeddings V2), distance metric **cosine** `[VERIFY all three against the KB's requirements at creation]`. Non-filterable metadata keys (max 10): put the long fields there - source URL, title - so they don't eat the 1 KB filterable budget `[VERIFY cap mechanics in slice 0]` |
+| Vector index (`AWS::S3Vectors::Index` L1) | `dataType: float32`, dimension **1024** (Titan Text Embeddings V2), distance metric **cosine** `[VERIFY all three against the KB's requirements at creation]`. Non-filterable metadata keys (max 10): put the long fields there - source URL, title - so they don't eat the 2 KB filterable budget `[VERIFY cap mechanics in slice 0]` |
 | Knowledge Base (`CfnKnowledgeBase`) | `type: VECTOR`; `storageConfiguration.type: S3_VECTORS` with **`vectorBucketArn` + `indexArn`** (ARNs, not names - per CFN `S3VectorsConfiguration`); embedding model Titan V2 ARN |
 | KB service role (IAM) | May start permissive on the **first dev deploy only**, then tightened to the exact least-privilege actions + ARNs proven live (S3 read on corpus prefix, S3 Vectors query/put/delete on the index, `bedrock:InvokeModel` on Titan V2, KMS if used) before the slice's commit |
 | Data source (`CfnDataSource`) | S3 connector to the corpus bucket prefix; chunking per D2 |
@@ -236,7 +236,7 @@ then these are estimates, not commitments.
    **first successful ingestion** → query → update → destroy (incl. empty-the-bucket-first
    behavior).
 2. Exact `eu.` Haiku inference-profile ID + one successful `RetrieveAndGenerate` with it.
-3. Sidecar fields vs the 1 KB filterable / 35-key cap; non-filterable key behavior (max 10)
+3. Sidecar fields vs the 2 KB filterable / 40 KB total / 50-key cap (D-25 corrected the old "1 KB / 35-key"); non-filterable key behavior (max 10)
    for URL/title.
 4. In-call guardrail: exact `generationConfiguration.guardrailConfiguration` shape +
    `guardrailAction` response behavior (D5).

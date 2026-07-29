@@ -49,7 +49,7 @@ A launch is ready when **all** of these are green:
 
 ## 3. The path (phased, prioritized)
 
-### Phase 1 - Quality hardening (autonomous, code) — highest ROI, do first
+### Phase 1 - Quality hardening (autonomous, code) - highest ROI, do first
 1. **R1: deterministic pre-generation score gate + canonical refusal sentinel** - fixes the measured
    non-deterministic refusal. Needs a small **ADR-0008 amendment**. (`docs/14` R1)
 2. **R3: wider `Retrieve` (top-k 20-40) + prompt-side reordering** - recovers most of the no-reranker loss.

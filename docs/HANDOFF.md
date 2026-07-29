@@ -35,8 +35,8 @@ describes the deployed single-stack system until the split lands.
 **Fact-check (2026-07-13, against current AWS docs - recorded as ADR-0015/0016 amendments):** S3
 Vectors is **GA in eu-west-1** and the native CFN/CDK shapes exist (`S3_VECTORS` storage type;
 `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0, installed) - the challenger is buildable natively.
-Constraints now on record: KB-on-S3-Vectors is **semantic-only** with a **1 KB / 35-key**
-custom-metadata cap; **no Bedrock reranker is available in eu-west-1** (Managed KB keeps its built-in
+Constraints now on record: KB-on-S3-Vectors is **semantic-only** with a **2 KB-filterable / 50-key**
+custom-metadata cap (D-25 corrected the old "1 KB / 35-key"); **no Bedrock reranker is available in eu-west-1** (Managed KB keeps its built-in
 reranker - accepted challenger handicap); the `eu.` Haiku profile routes across EU regions (residency
 decision pending); the sync state machine is **Standard** Step Functions (Express's 5-minute cap can't
 cover ingestion-job polling); standalone BDA is GA in eu-west-1 but the KB's BDA parser option is
@@ -44,14 +44,15 @@ us-west-2 preview only. New nuance for #12: the Managed KB now documents **7 nat
 including Confluence with a built-in multimodal parser** - verify it before building a custom
 Confluence exporter. Pre-implementation checks live in `docs/09` Phase 0.
 
-## Current state addendum (2026-07-16 - ADR-0017 build, code-complete not yet deployed)
+## Current state addendum (2026-07-16 - ADR-0017 build, code-complete not yet deployed; DEPLOYED TO DEV 2026-07-28, live-verified)
 
 Everything above this line describes the **2026-06-23 single-stack deployed proof** and the
 2026-07-12/13 *plan*. Since then the owner locked **ADR-0017** (the S3 Vectors path IS the
 production target; no bake-off *gate* - a ~30-question cutover spot check decides), and the
 target architecture has been **built in code** on `feat/pre-gate-implementation`. It is
-`cdk synth`-clean and green through `npm run check` + the Python suite, but **not yet deployed** -
-the slice-1 first dev deploy that stands up the S3 Vectors engine is still the open gate.
+`cdk synth`-clean and green through `npm run check` + the Python suite, and **deployed to dev
+(2026-07-28, live-verified)** - the slice-1 first dev deploy that stood up the S3 Vectors engine
+landed 2026-07-28; the remaining gate is now the ~30-question cutover spot check.
 
 **Built since the addendum (each Codex-reviewed, findings fixed, regression-locked):**
 - **Two-stack split (ADR-0016) is real code now:** `IngestionStack` (corpus bucket, GitLab +
@@ -167,9 +168,9 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 *Plan reading rule:* tickets (`08`) = **order**; slices (`03`) = **done**. They don't map 1:1.
 
 ## How to start (the plan)
-> **Updated 2026-07-16 (ADR-0017 + current-state addendum above):** the steps below were written when the repo was one `RagStack` and a measured bake-off was the gate. Both changed - see the addendum near the top. The accurate current plan is: (1) the legacy `RagStack` is still the live proof; (2) the ADR-0017 two-stack S3 Vectors engine is **built in code** (`IngestionStack` + `RetrievalStack`, Step Functions sync included), `cdk synth`-clean but **not yet deployed**; (3) the gate is now the **first dev deploy** of that engine then the **~30-question cutover spot check** (ADR-0017), **not** a measured accuracy/cost comparison; (4) resolve launch inputs before production use.
+> **Updated 2026-07-16 (ADR-0017 + current-state addendum above):** the steps below were written when the repo was one `RagStack` and a measured bake-off was the gate. Both changed - see the addendum near the top. The accurate current plan is: (1) the legacy `RagStack` is still the live proof; (2) the ADR-0017 two-stack S3 Vectors engine is **built in code** (`RagIngestionStack` + `RagRetrievalStack`, Step Functions sync included), `cdk synth`-clean and **deployed to dev (2026-07-28, live-verified)**; (3) the first dev deploy of that engine landed (2026-07-28), so the remaining gate is the **~30-question cutover spot check** (ADR-0017), **not** a measured accuracy/cost comparison; (4) resolve launch inputs before production use.
 1. **Start from the deployed proof.** The legacy single `RagStack` has live proof for Managed KB creation, S3 data source, seed ingestion, `/query`, exact lookup, agentic retrieval, IP allowlist, cost cap, kill switch, and circuit breaker - it keeps serving until cutover.
-2. **The ADR-0016/0017 two-stack split is now real code (not yet deployed).** `IngestionStack` + `RetrievalStack` + the S3 Vectors adapter + Standard Step Functions sync all synthesize alongside `RagStack`; the open work is the first dev **deploy**, not the build.
+2. **The ADR-0016/0017 two-stack split is now real code, deployed to dev (2026-07-28, live-verified).** `RagIngestionStack` + `RagRetrievalStack` + the S3 Vectors adapter + Standard Step Functions sync all synthesize alongside `RagStack`; the first dev **deploy** landed 2026-07-28, so the remaining gate is the cutover spot check.
 3. **Cutover, not a measured comparison, is the gate (ADR-0017).** Run the ~30-question spot check across both `/query`s on identical frozen corpus; on the owner's go, flip the endpoint and delete `RagStack`/`ManagedKbConstruct`.
 4. **Resolve launch inputs before production use.** Configure real office/VPN CIDRs, GitLab token/projects, selected Confluence path, source-owner approvals, and (for org-wide rollout) calibrated eval bars; reconcile the first real bill.
 
@@ -187,7 +188,7 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **0013** Explicitly permits the AWS-free skeleton before the measured-comparison gate, but keeps all AWS-touching work blocked.
 - **0014** Use CDK/AWS libraries where they carry real weight; hand-roll only the tiny local `Result` core. *(Amended 2026-07-12: Strands Agents pre-sanctioned if a future slice needs a real multi-tool loop; serving stays framework-free until then.)*
 - **0015** Challenger architecture: keep the live Managed KB path; stand up a classic `VECTOR` KB + **S3 Vectors engine** (native CFN/CDK, Titan V2, `RetrieveAndGenerate` + eu. Haiku-class, same `AnswerPolicy` gate). ~~Measured accuracy + real bills decide~~ **→ retrieval gate superseded by 0017 (owner chose S3 Vectors; cutover spot check decides)**; the technical shape of the arm stands. *(Amended 2026-07-13: S3 Vectors GA in eu-west-1; semantic-only + 1 KB/35-key metadata cap; no Bedrock reranker in eu-west-1 - accepted handicap; `eu.` profile residency decision is Phase 0.)*
-- **0016** Split `RagStack` into **IngestionStack** + **RetrievalStack**, one-way dependency via exported KB IDs; Standard (not Express) Step Functions owns ingestion sync polling. **Now built in code (2026-07-16, `cdk synth`-clean, not yet deployed).**
+- **0016** Split `RagStack` into **RagIngestionStack** + **RagRetrievalStack**, one-way dependency via exported KB IDs; Standard (not Express) Step Functions owns ingestion sync polling. **Now built in code (2026-07-16, `cdk synth`-clean) and deployed to dev (2026-07-28, live-verified).**
 - **0017** **Owner chose the S3 Vectors path as the production target** (2026-07-14) - supersedes ADR-0015's bake-off *gate* (keeps the arm's technical shape). No measured comparison; a ~30-question **cutover spot check** decides, then the legacy Managed KB (incl. the custom-resource Lambda) is deleted. Accepted risks: semantic-only, no eu-west-1 reranker, no managed agentic multi-hop, 1 KB/35-key metadata cap, `eu.` Haiku EU-wide routing. Plan: `docs/10`.
 
 ## Architecture shape

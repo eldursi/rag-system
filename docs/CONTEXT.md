@@ -20,7 +20,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Current deployed proof:** the single deployed `RagStack` verified on 2026-06-23. It proves the Bedrock path works, but it is not the final architecture.
 
-**Proposed target:** the ADR-0015/0016 two-stack architecture across the four planes. _(Updated 2026-07-16: **ADR-0017** made the **S3 Vectors path** the chosen production target - no measured bake-off - and the two-stack split is now **built in code** (`cdk synth`-clean, not yet deployed), no longer only "decided architecture.")_
+**Proposed target:** the ADR-0015/0016 two-stack architecture across the four planes. _(Updated 2026-07-16: **ADR-0017** made the **S3 Vectors path** the chosen production target - no measured bake-off - and the two-stack split is now **built in code** and **deployed to dev (2026-07-28, live-verified)**, no longer only "decided architecture.")_
 
 **Historic / superseded:** older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and active ADRs.
 

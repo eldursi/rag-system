@@ -68,7 +68,7 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 > allowlist resets to the closed placeholder `203.0.113.0/24` so `/query` 403s for everyone. A redeploy
 > that drops either flag takes the live API down.
 
-**Recommended (removes the footgun above):** use the helper — it reads the model ARN *live* from
+**Recommended (removes the footgun above):** use the helper - it reads the model ARN *live* from
 Bedrock (never typed) and auto-detects your public IP, then diffs (default) or deploys:
 ```bash
 export AWS_PROFILE=<your-sso-profile>            # or: eval "$(aws configure export-credentials --profile <p> --format env)"

@@ -1,6 +1,6 @@
 # RAG System - Implementation Action Plan For The Proposed Architecture
 
-> This is the later-implementation plan for the target architecture (ADR-0017: the **S3 Vectors engine** as the chosen production target - a ~30-question cutover spot check decides, no measured bake-off). It combines the two subagent reviews (ingestion/document-processing and retrieval/serving). The two-stack engine + hardening is now **built in code** (`cdk synth`-clean, not yet deployed); the Phase-0 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) remain the open deploy gate. Not an implementation ticket list yet; use it to update `08_tickets.md`. Active plan: `docs/10_next_phase_vertical_slices.md`.
+> This is the later-implementation plan for the target architecture (ADR-0017: the **S3 Vectors engine** as the chosen production target - a ~30-question cutover spot check decides, no measured bake-off). It combines the two subagent reviews (ingestion/document-processing and retrieval/serving). The two-stack engine + hardening is now **built in code** and **deployed to dev (2026-07-28, live-verified)**; the slice-1 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) landed 2026-07-28, and the remaining gate is the ~30-question cutover spot check. Not an implementation ticket list yet; use it to update `08_tickets.md`. Active plan: `docs/10_next_phase_vertical_slices.md`.
 
 ## Current And Proposed State
 
@@ -82,7 +82,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 5. Define the comparison scorecard: answer quality, citation quality, refusal behavior, freshness, latency, and measured cost.
 6. Verify the Managed Knowledge Base Confluence connector's multimodal behavior. AWS now documents 7 managed connectors including Confluence with a built-in multimodal parser (checked 2026-07-13); if it genuinely handles diagrams/attachments, the custom Confluence exporter may only be needed for the S3 Vectors engine (which indexes from the shared S3 evidence spine), not for the managed path.
 7. Decide the Haiku residency stance: the `eu.` cross-region inference profile routes across EU regions (data leaves eu-west-1 but stays in the EU geography). Verify in-region Haiku 4.5 invocation in eu-west-1 if strict in-region residency is required (ADR-0015 amendment).
-8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector - test the Phase 2 sidecar contract against that cap before committing to it.
+8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 2 KB filterable / 40 KB total / 50 keys per vector (D-25 corrected the old "1 KB / 35-key") - test the Phase 2 sidecar contract against that cap before committing to it.
 9. Prove the `AWS::S3Vectors` + `S3_VECTORS` knowledge-base create/update/delete lifecycle live. The CDK types exist (aws-cdk-lib 2.260.0, installed); runtime behavior in the target account is unproven.
 
 **Risks:**
@@ -136,7 +136,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 2. Define typed `.metadata.json` sidecars for every normalized object.
 3. Required metadata fields should include source URL, title, owner, source type, modified time, access class, deprecation status, canonical document ID, content SHA, sidecar SHA, tombstone status, and last sync run.
 4. Preserve the invariant that unchanged content is not rewritten or re-embedded.
-5. Budget the filterable sidecar payload for the S3 Vectors engine's cap: Bedrock KB on S3 Vectors allows only 1 KB of custom metadata and 35 keys per vector (ADR-0015 amendment), and long source URLs and titles count against it.
+5. Budget the filterable sidecar payload for the S3 Vectors engine's cap: Bedrock KB on S3 Vectors allows only 2 KB filterable / 40 KB total / 50 keys per vector (ADR-0015 amendment), and long source URLs and titles count against it.
 6. Decide whether source manifests live fully in DynamoDB or whether S3 manifests remain as a replay artifact.
 
 **Recommended decision:** use DynamoDB as the operational source-manifest table and keep S3 manifests only as replay/debug artifacts.

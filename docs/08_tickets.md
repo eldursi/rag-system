@@ -16,10 +16,10 @@
 > two-stack split (`IngestionStack` + `RetrievalStack`), the S3 Vectors retrieval adapter, the Standard
 > Step Functions sync, Confluence multimodal capture + BDA extraction, and the docs/10 hardening
 > (response v2, ops alarms, freshness, chunk-metadata, **wired Jira live tier #13**) are all **built in
-> code** (`cdk synth`-clean, green through `npm run check` + Python tests, **not yet deployed**). So
+> code** (`cdk synth`-clean, green through `npm run check` + Python tests, and **deployed to dev (2026-07-28, live-verified)**). So
 > ticket #2's "measured comparison" is superseded by the cutover check, and #13's "not wired" note
-> below is stale (now wired). Remaining gate: the **first dev deploy** of the S3 Vectors engine, then
-> the cutover check; plus **#12** Confluence live exercise, calibrated real-query evaluation (#15,
+> below is stale (now wired). The **first dev deploy** of the S3 Vectors engine landed (2026-07-28);
+> the remaining gate is the ~30-question **cutover check**; plus **#12** Confluence live exercise, calibrated real-query evaluation (#15,
 > gates org-wide rollout), and the deferred ops tracks (#4 multi-account CI/CD, #16 observability, SSO).
 > Acceptance boxes that require the *real corpus / prod accounts / a live deploy* stay unchecked; see
 > `docs/HANDOFF.md` + `docs/10_next_phase_vertical_slices.md` for detail.
@@ -42,7 +42,7 @@ Confirm, in the **eu-west-1 console**, that the Managed Knowledge Base is GA, a 
 Added by the 2026-07-13 fact-check (ADR-0015/0016 amendments; details in `docs/09` Phase 0):
 - [ ] Managed KB Confluence connector multimodal behavior verified in the target account (AWS docs now list 7 managed connectors incl. Confluence with a built-in multimodal parser) - decides whether #12 needs a custom exporter on the managed path
 - [ ] Live `S3_VECTORS` KB create/update/delete lifecycle proven (region + CFN/CDK shapes are doc-confirmed; `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0)
-- [ ] Metadata sidecar contract tested against the S3 Vectors engine's 1 KB / 35-key custom-metadata cap
+- [ ] Metadata sidecar contract tested against the S3 Vectors engine's 2 KB-filterable / 50-key custom-metadata cap (D-25 corrected the old "1 KB / 35-key")
 - [ ] Haiku residency stance decided: `eu.` inference profile routes across EU regions vs verified in-region Haiku 4.5 invocation
 
 ### Research record

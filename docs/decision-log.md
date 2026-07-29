@@ -214,7 +214,7 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 | 0010 | Index only employee-readable corpus | [[D-16]] |
 | 0011 | AWS claims require implementation verification | [[D-06]] |
 | 0012 | Split adapter rule: boundary vs real seam | [[D-04]] |
-| 0013 | Allow AWS-free skeleton before bake-off gate | — |
+| 0013 | Allow AWS-free skeleton before bake-off gate | - |
 | 0014 | Library strategy: hand-roll only the `Result` core | [[D-17]] |
 | 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
 | 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |

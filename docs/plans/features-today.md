@@ -5,7 +5,7 @@ backlog in `PROJECT-PLAN.md` Epic S). Newest at top. Backend for feedback is alr
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| 1 | **Report problems with responses** (user can flag a bad answer) | ✅ **LIVE + verified end-to-end** | 👍/👎 "Report a problem" → comment → `POST /feedback {traceId, verdict, comment}`. Lives in `@rag/chat-ui` + the Backstage plugin (works identically in both). **Browser-verified on the deployed app** (filled "What went wrong?", submitted, got "Thanks — reported"); `npm run smoke` also asserts `POST /feedback` returns 200. |
+| 1 | **Report problems with responses** (user can flag a bad answer) | ✅ **LIVE + verified end-to-end** | 👍/👎 "Report a problem" → comment → `POST /feedback {traceId, verdict, comment}`. Lives in `@rag/chat-ui` + the Backstage plugin (works identically in both). **Browser-verified on the deployed app** (filled "What went wrong?", submitted, got "Thanks - reported"); `npm run smoke` also asserts `POST /feedback` returns 200. |
 | 2 | **Dual-deployment chat frontend** | ✅ **BUILT + hosted** (`frontend/`) | `@rag/chat-core` (headless) + `@rag/chat-ui` (standalone `<RagChat>`) + `apps/standalone` (Vite) + `@internal/plugin-rag` (Backstage). All build + test green (18 tests). **Standalone app hosted** on CloudFront (`RagWebStack`, browser-verified: query → grounded answer + citations + report-a-problem). **Remaining:** verify the Backstage plugin in a real Backstage host. |
 | 3 | **Citation freshness date** rendered as "21 Jan 1970" | ✅ **FIXED + deployed** | `modifiedAt` is epoch SECONDS but the frontend passed it to `new Date()` (expects ms). Fixed `×1000` in both `CitationCard` copies + corrected the core type doc. Redeployed `RagWebStack`. |
 

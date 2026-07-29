@@ -1,6 +1,6 @@
 # RAG System
 
-**An internal, org-wide, high-accuracy RAG assistant over your GitLab, Confluence, and Jira docs — built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
+**An internal, org-wide, high-accuracy RAG assistant over your GitLab, Confluence, and Jira docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
 
 Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. No hallucinated answers, no per-user auth to manage for the MVP, one org-wide cost cap.
 
@@ -19,7 +19,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
-    <span>Org-wide query cap, kill switch, and Budgets alarm — no runaway spend.</span>
+    <span>Org-wide query cap, kill switch, and Budgets alarm - no runaway spend.</span>
   </div>
 </div>
 
@@ -74,9 +74,9 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. Two things are live and one architecture is chosen:
 
-- ✅ **Legacy `RagStack`** (Managed Bedrock KB) — deployed and serving.
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) — built and **deployed to dev**; the chat app and docs site above run against it.
-- ⏳ **Cutover** — the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
+- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - deployed and serving.
+- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**; the chat app and docs site above run against it.
+- ⏳ **Cutover** - the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
 
 ---
 
@@ -99,16 +99,16 @@ Use this status model while reading the rest of the docs:
 | **Live / deployed** | Exists and serving in AWS today. |
 | **Built, not yet cut over** | Coded, tested, deployed to dev; awaiting the cutover spot check. |
 | **Still verify** | Must be proven in *your* target account before launch: Confluence behavior, S3 Vectors limits, Bedrock Data Automation quality, pricing (first bill), real-query quality. |
-| **Historic / superseded** | Older pre-gate plans and earlier drafts — context only. Current docs and ADRs win. |
+| **Historic / superseded** | Older pre-gate plans and earlier drafts - context only. Current docs and ADRs win. |
 | **Excluded** | Deliberately out of scope. OpenSearch and other high standing-cost search platforms are excluded on cost. |
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB keeps serving until the cutover spot check passes, then its constructs — including the custom-resource Lambda — are deleted. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no `eu-west-1` reranker, no managed agentic multi-hop, and the S3 Vectors metadata cap.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB keeps serving until the cutover spot check passes, then its constructs - including the custom-resource Lambda - are deleted. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no `eu-west-1` reranker, no managed agentic multi-hop, and the S3 Vectors metadata cap.
 
 ## Main links
 
-- [Documentation index](00_README.md) — the full map, with verified facts
+- [Documentation index](00_README.md) - the full map, with verified facts
 - [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
 - [Deploy guide](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md)
 - [Build plan](03_build_plan.md) · [Implementation tickets](08_tickets.md) · [Glossary](CONTEXT.md)

@@ -441,7 +441,7 @@
   <div class="cards">
     <div class="card"><h4>Retrieval core <span class="tag live">AWS-owned</span></h4><p>Managed KB with two runtime operations: <code>Retrieve</code> (single-pass hybrid search) and <code>AgenticRetrieveStream</code> (multi-hop, planned by a managed LLM, always bounded by <code>maxAgentIteration</code> 2–3).</p></div>
     <div class="card"><h4>Application layer <span class="tag live">Yours</span></h4><p>TypeScript, hexagonal. Tiered router, exact-identifier lookup, org-wide cost cap, one grounding policy for every path, audit logging, and a <strong>wired</strong> Jira live tier.</p></div>
-    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three synthesized stacks (aws-cdk-lib 2.260.0): legacy <code>RagStack</code> (live) plus the target <code>IngestionStack</code> + <code>RetrievalStack</code> - built in code, <code>cdk synth</code>-clean, not yet deployed.</p></div>
+    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three synthesized stacks (aws-cdk-lib 2.260.0): legacy <code>RagStack</code> (live) plus the target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code> - built in code, <code>cdk synth</code>-clean, deployed to dev (2026-07-28, live-verified).</p></div>
     <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>GitLab (<strong><code>.md</code> changes only</strong>) + custom Confluence multimodal export + BDA attachment extraction → S3 evidence spine. SHA-gated so unchanged docs are never re-embedded; deletes are tombstoned.</p></div>
   </div>
   <div class="callout">
@@ -631,13 +631,13 @@
     </div>
     <div class="arm challenger">
       <h4>Target - S3 Vectors engine <span class="tag live">chosen</span></h4>
-      <div class="sub">Built in code · token-metered, Haiku-cheap · not yet deployed</div>
+      <div class="sub">Built in code · token-metered, Haiku-cheap · deployed to dev (2026-07-28, live-verified)</div>
       <ul>
         <li>Classic <code>VECTOR</code> KB on S3 Vectors, Titan V2 embeddings</li>
         <li><code>RetrieveAndGenerate</code> + <code>eu.</code> Haiku-class model</li>
         <li><strong>Semantic-only</strong> - no hybrid search on S3 Vectors</li>
         <li><strong>No reranker in eu-west-1</strong> - accepted handicap</li>
-        <li>1 KB / 35-key custom-metadata cap per vector</li>
+        <li>2 KB-filterable / 50-key custom-metadata cap per vector (D-25 corrected the old "1 KB / 35-key")</li>
       </ul>
     </div>
   </div>
@@ -651,11 +651,11 @@
 <!-- ================= 10 TARGET ================= -->
 <section class="lesson reveal" id="target">
   <div class="lesson-head"><span class="lesson-num">10</span><h2>Target architecture - the two-stack split</h2></div>
-  <p>The legacy <code>RagStack</code> packs ingestion, retrieval, and serving into one deployment lifecycle. ADR-0016 splits it along the real seam - evidence production vs. query serving - with a one-way dependency (exported KB IDs). This split is <strong>now built in code</strong> (<code>cdk synth</code>-clean, not yet deployed). A properly-generated view is in <a href="architecture-diagram.html">the standalone architecture diagram</a>:</p>
+  <p>The legacy <code>RagStack</code> packs ingestion, retrieval, and serving into one deployment lifecycle. ADR-0016 splits it along the real seam - evidence production vs. query serving - with a one-way dependency (exported KB IDs). This split is <strong>now built in code</strong> (<code>cdk synth</code>-clean, deployed to dev (2026-07-28, live-verified)). A properly-generated view is in <a href="architecture-diagram.html">the standalone architecture diagram</a>:</p>
 
   <div class="diagram"><div class="diagram-inner">
     <div class="lane ingest">
-      <div class="lane-label">IngestionStack - owns the evidence</div>
+      <div class="lane-label">RagIngestionStack - owns the evidence</div>
       <div class="lane-boxes">
         <div class="node"><b>Source exporters</b><small>GitLab · custom Confluence-to-S3 (diagram-heavy spaces)</small></div>
         <div class="node"><b>S3 evidence spine</b><small>raw/ + normalized/ + .metadata.json sidecars + manifests + tombstones</small></div>
@@ -666,7 +666,7 @@
     </div>
     <div class="flow-arrow">▼ &nbsp;exported KB IDs (one-way) &nbsp;▼</div>
     <div class="lane retrieve">
-      <div class="lane-label">RetrievalStack - owns the judgment</div>
+      <div class="lane-label">RagRetrievalStack - owns the judgment</div>
       <div class="lane-boxes">
         <div class="node"><b>/query REST API</b><small>resource-policy IP allowlist</small></div>
         <div class="node hot"><b>Retrieval strategy</b><small>classify → exact → candidate select → filters → freshness → rerank</small></div>
@@ -684,7 +684,7 @@
 <section class="lesson reveal" id="launch">
   <div class="lesson-head"><span class="lesson-num">11</span><h2>What stands between you and launch</h2></div>
   <div class="cards">
-    <div class="card"><h4>First dev deploy <span class="tag open">the gate</span></h4><p>Stand up <code>IngestionStack</code> + <code>RetrievalStack</code> in dev and prove the live S3 Vectors KB lifecycle, the exact <code>eu.</code> Haiku profile ID, and the sidecar vs the 1 KB/35-key metadata cap. All still <code>[VERIFY]</code>.</p></div>
+    <div class="card"><h4>First dev deploy <span class="tag live">done</span></h4><p>Done 2026-07-28: <code>RagIngestionStack</code> + <code>RagRetrievalStack</code> stood up in dev (eu-west-1), slice-1 passed - live S3 Vectors KB lifecycle proven, exact <code>eu.</code> Haiku profile ID read live, sidecar fits the 2 KB-filterable / 50-key metadata cap. The remaining gate is the ~30-question cutover spot check.</p></div>
     <div class="card"><h4>Cutover spot check <span class="tag open">ADR-0017</span></h4><p>~30 real questions through both <code>/query</code>s on identical frozen corpus; owner go/no-go; on go, flip the endpoint and delete the legacy <code>RagStack</code>.</p></div>
     <div class="card"><h4>Eval harness <span class="tag open">#15</span></h4><p>Scaffold runs live; needs an owner-curated golden set, calibrated numeric bars, and the LLM-judge layer. Gates <em>org-wide</em> rollout.</p></div>
     <div class="card"><h4>Confluence live proof <span class="tag open">#12</span></h4><p>Capture + BDA extraction are built; exercise selected spaces, auth, attachments, and deletes against a real instance.</p></div>
@@ -715,7 +715,7 @@
 </section>
 
 <footer>
-  Guided walkthrough regenerated 2026-07-16 from <code>CLAUDE.md</code>, <code>docs/00_README.md</code>, <code>docs/01_architecture.md</code>, <code>docs/10_next_phase_vertical_slices.md</code>, <code>docs/HANDOFF.md</code>, <code>docs/adr/0017</code>, and the repo source tree - reflecting the ADR-0017 S3 Vectors target (built in code, not yet deployed), the built hardening slices, the wired Jira live tier, and GitLab <code>.md</code>-only ingestion.
+  Guided walkthrough regenerated 2026-07-16 from <code>CLAUDE.md</code>, <code>docs/00_README.md</code>, <code>docs/01_architecture.md</code>, <code>docs/10_next_phase_vertical_slices.md</code>, <code>docs/HANDOFF.md</code>, <code>docs/adr/0017</code>, and the repo source tree - reflecting the ADR-0017 S3 Vectors target (built in code, deployed to dev (2026-07-28, live-verified)), the built hardening slices, the wired Jira live tier, and GitLab <code>.md</code>-only ingestion.
 </footer>
 
 </div>
