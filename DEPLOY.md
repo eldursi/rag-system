@@ -124,11 +124,20 @@ plain `cdk synth`/CI run is unaffected. Build the assets first, then deploy:
 mkdocs build                       # -> site/
 npx cdk deploy RagDocsStack --require-approval never   # -> CloudFront URL (stack output)
 
-# Standalone chat app: build it pointed at your /query API, then deploy
+# Standalone chat app - use the helper (reads the /query URL from RagRetrievalStack, bakes it in,
+# verifies it landed in the bundle, then deploys). This guards the footgun below.
+./scripts/deploy-web.sh                                 # or --no-deploy to build+verify only
+
+# ...equivalent by hand (MUST set VITE_RAG_API_BASE_URL or the app ships pointing at localhost:3000,
+# giving "Failed to fetch" in the browser while the API itself is healthy):
 cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" \
   npm run -w standalone build && cd ..
 npx cdk deploy RagWebStack --require-approval never     # -> CloudFront URL (stack output)
 ```
+> ⚠️ **The chat app's backend URL is baked in at BUILD time** (`VITE_RAG_API_BASE_URL`). A plain
+> `npm run build` defaults it to `http://localhost:3000`, so the deployed app POSTs to localhost and
+> the browser shows **"Failed to fetch"** even though `/query` is healthy. `scripts/deploy-web.sh`
+> prevents this by reading the live endpoint and asserting it is present in the bundle before deploy.
 - Both serve from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
 - The app calls `/query` + `/feedback` cross-origin - the API has CORS enabled; access is still gated
   by the **IP allowlist** (the browser's office/VPN IP must be in `allowedCidrs`).
