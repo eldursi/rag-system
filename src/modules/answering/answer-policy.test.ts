@@ -60,6 +60,28 @@ describe('AnswerPolicy', () => {
     }
   });
 
+  // RetrieveAndGenerate emits the same source as several passages (distinct passageRefs);
+  // content-identical citations must collapse to one card, not repeat the source.
+  it('dedupes citations that are DIFFERENT passages but the SAME source content', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true));
+    const dupContent: Evidence = {
+      passages: [
+        { text: 'Deploys go through the deployer.', sourceUri: 's3://runbook', title: 'Runbook' },
+        { text: 'Deploys go through the deployer.', sourceUri: 's3://runbook', title: 'Runbook' },
+      ],
+      citations: [
+        { startIndex: 0, endIndex: 1, passageRef: 0 },
+        { startIndex: 5, endIndex: 6, passageRef: 1 }, // distinct ref, identical content -> deduped
+      ],
+    };
+    const res = await policy.finalise('how do we deploy', 'Deploys go through the deployer.', dupContent);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.citations).toHaveLength(1);
+      expect(res.value.citations[0].title).toBe('Runbook');
+    }
+  });
+
   // Verifies ungrounded answers become graceful refusals, because ADR-0008 forbids returning
   // confident guesses or block pages.
   it('refuses gracefully (not a block) when ungrounded (invariant R1/G1)', async () => {
