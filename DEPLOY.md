@@ -98,6 +98,24 @@ aws secretsmanager put-secret-value --region eu-west-1 \
 - With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
 
+## Publish the docs site + host the standalone app (S3 + CloudFront)
+Two optional static-hosting stacks are added to the app **only when their built assets exist**, so a
+plain `cdk synth`/CI run is unaffected. Build the assets first, then deploy:
+```bash
+# Docs site (project-agent-style): build the MkDocs site, then deploy it
+mkdocs build                       # -> site/
+npx cdk deploy RagDocsStack --require-approval never   # -> CloudFront URL (stack output)
+
+# Standalone chat app: build it pointed at your /query API, then deploy
+cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" \
+  npm run -w standalone build && cd ..
+npx cdk deploy RagWebStack --require-approval never     # -> CloudFront URL (stack output)
+```
+- Both serve from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
+- The app calls `/query` + `/feedback` cross-origin - the API has CORS enabled; access is still gated
+  by the **IP allowlist** (the browser's office/VPN IP must be in `allowedCidrs`).
+- The app's API URL is baked in at `vite build`, so on a fresh account rebuild with your own endpoint.
+
 ## Verify a deploy (smoke test)
 After any `RagRetrievalStack` deploy, run the smoke test from an **allowlisted** machine - it asserts the live
 contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
