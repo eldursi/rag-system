@@ -28,7 +28,8 @@ function isHttpUrl(value: string | undefined): value is string {
 
 function formatFreshness(modifiedAt: number | undefined): string | null {
   if (modifiedAt === undefined) return null;
-  const date = new Date(modifiedAt);
+  // `modifiedAt` is epoch SECONDS (from the `modified_at` sidecar); JS Date wants milliseconds.
+  const date = new Date(modifiedAt * 1000);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }

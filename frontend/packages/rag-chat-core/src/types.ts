@@ -10,7 +10,7 @@ export interface RagCitation {
   title?: string;
   sourceUri?: string;
   snippet?: string;
-  /** Epoch millis; freshness signal for the cited source. */
+  /** Epoch SECONDS (matches the backend `modified_at` sidecar); freshness signal for the cited source. */
   modifiedAt?: number;
 }
 

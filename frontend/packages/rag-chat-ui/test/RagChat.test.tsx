@@ -37,7 +37,7 @@ const groundedAnswer: RagAnswer = {
       title: 'Sky FAQ',
       sourceUri: 'https://docs.example.com/sky',
       snippet: 'Blue light scatters more than red light.',
-      modifiedAt: Date.parse('2026-01-01T00:00:00Z'),
+      modifiedAt: Date.parse('2026-01-01T00:00:00Z') / 1000, // epoch SECONDS, matching the backend contract
     },
   ],
   refused: false,
