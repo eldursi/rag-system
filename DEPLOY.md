@@ -60,16 +60,34 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 ---
 
 ## Deploy - the S3 Vectors engine, dev (seeded sample corpus, no GitLab needed)
-`RagRetrievalStack` depends on `RagIngestionStack`, so deploy them together (CDK orders them):
+`RagRetrievalStack` depends on `RagIngestionStack`, so deploy them together (CDK orders them).
+
+> ⚠️ **`RagRetrievalStack` needs BOTH `--context modelArn=…` AND `--context allowedCidrs=…` on EVERY
+> deploy.** Both defaults are intentionally safe but self-breaking: omit `modelArn` and the query
+> Lambda 502s at cold start (`missing required env var: MODEL_ARN`); omit `allowedCidrs` and the
+> allowlist resets to the closed placeholder `203.0.113.0/24` so `/query` 403s for everyone. A redeploy
+> that drops either flag takes the live API down.
+
+**Recommended (removes the footgun above):** use the helper — it reads the model ARN *live* from
+Bedrock (never typed) and auto-detects your public IP, then diffs (default) or deploys:
 ```bash
-# Always diff first, with the SAME context flags you will deploy with
+export AWS_PROFILE=<your-sso-profile>            # or: eval "$(aws configure export-credentials --profile <p> --format env)"
+./scripts/deploy-dev.sh                          # cdk diff only (safe default)
+./scripts/deploy-dev.sh --deploy                 # actually deploy both stacks
+# Override auto-detection when needed:
+ALLOWED_CIDRS=<office/VPN CIDR> ./scripts/deploy-dev.sh --deploy   # stable range instead of your /32
+MODEL_ARN=<arn> ./scripts/deploy-dev.sh --deploy                  # pin a specific profile
+```
+
+**Manual (equivalent):** always diff first, with the SAME context flags you will deploy with:
+```bash
 npx cdk diff RagIngestionStack RagRetrievalStack \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
-  --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
 
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
-  --context modelArn=<eu.-haiku-profile-ARN-from-prereq-4>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
 ```
 - **`allowedCidrs` is required in practice**: it defaults to the closed placeholder `203.0.113.0/24`, so
   without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
