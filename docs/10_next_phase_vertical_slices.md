@@ -109,8 +109,8 @@ no-go: stop, failing questions to the owner (likely reopens ADR-0017 risk 3, mul
 
 ## Hardening and quality (after it works, in this order)
 
-> **Status (2026-07-16): items 1–3, 5, 6, 7 BUILT and committed on
-> `feat/pre-gate-implementation` (each green through `npm run check` + Python tests, each
+> **Status (2026-07-16): items 1–3, 5, 6, 7 BUILT and committed on `main` (built on the
+> since-merged `feat/pre-gate-implementation`; each green through `npm run check` + Python tests, each
 > Codex-reviewed with findings fixed). Item 4 built as a framework-free static console (not
 > shadcn - see below). Item 8 (first-bill reconciliation) still pending a real deploy + bill.**
 > These are local, code-and-synth-verified; they still await the slice-1 first dev deploy that

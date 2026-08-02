@@ -49,7 +49,7 @@ Confluence exporter. Pre-implementation checks live in `docs/09` Phase 0.
 Everything above this line describes the **2026-06-23 single-stack deployed proof** and the
 2026-07-12/13 *plan*. Since then the owner locked **ADR-0017** (the S3 Vectors path IS the
 production target; no bake-off *gate* - a ~30-question cutover spot check decides), and the
-target architecture has been **built in code** on `feat/pre-gate-implementation`. It is
+target architecture has been **built in code** on `main` (built on the since-merged `feat/pre-gate-implementation`). It is
 `cdk synth`-clean and green through `npm run check` + the Python suite, and **deployed to dev
 (2026-07-28, live-verified)** - the slice-1 first dev deploy that stood up the S3 Vectors engine
 landed 2026-07-28; the remaining gate is now the ~30-question cutover spot check.

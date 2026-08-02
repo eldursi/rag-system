@@ -24,5 +24,5 @@ backlog in `PROJECT-PLAN.md` Epic S). Newest at top. Backend for feedback is alr
 
 ## Definition of done (per feature)
 - Green through `npm run check` + relevant live verification.
-- Committed on `feat/pre-gate-implementation` with the feature's own commit.
+- Committed on `feat/pre-gate-implementation` (since merged into `main`) with the feature's own commit.
 - Docs/board updated; the report-problem path exercised end-to-end.

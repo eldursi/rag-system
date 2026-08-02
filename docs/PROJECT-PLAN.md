@@ -193,7 +193,7 @@ office machine.
 
 ## Epic H - Hardening + quality (docs/10 list)
 
-Built and committed on `feat/pre-gate-implementation`, each Codex-reviewed, each green in code.
+Built and committed on `feat/pre-gate-implementation` (since merged into `main` and the branch deleted), each Codex-reviewed, each green in code.
 `CODE-COMPLETE` until the slice-1 deploy exercises them end to end.
 
 | # | Item | Status |
