@@ -1,0 +1,68 @@
+# RAG System
+
+Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
+
+> **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`CLAUDE.md`](CLAUDE.md) and [`docs/00_README.md`](docs/00_README.md).
+
+## Live endpoints (dev)
+
+Shared dev account `284455008985`, eu-west-1. `/query` is **IP-allowlisted** (ADR-0009) - a non-allowlisted IP gets `403`. IDs change on each recreate; read them live from stack outputs.
+
+| Surface | URL |
+|---|---|
+| `/query` API (`RagRetrievalStack`) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` |
+| Docs site (`RagDocsStack`) | https://dmrk48kaxes01.cloudfront.net/ |
+| Standalone chat app (`RagWebStack`) | https://d2d74m9yuabw9c.cloudfront.net/ |
+
+Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet enabled). Live deploy evidence: [`docs/STEP0_CONSOLE_GATE.md`](docs/STEP0_CONSOLE_GATE.md).
+
+## Architecture at a glance
+
+- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal export + BDA attachment extraction, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
+- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `RetrievalPort`, alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
+- **Access:** MVP `/query` is API Gateway REST + resource-policy IP allowlist. No per-user SSO yet.
+- **Corpus rule:** index only content approved for org-wide employee retrieval.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `infra/` | AWS CDK app - the three stacks + constructs |
+| `src/` | Application layer (core / modules / adapters), TypeScript |
+| `ingestion/` | Python exporters (GitLab, Confluence, attachment extraction) |
+| `eval/` | Eval harness scaffold (golden set, scoring) |
+| `frontend/` | Headless chat core + standalone app + Backstage plugin |
+| `sample-corpus/` | Seed docs used for dev deploys |
+| `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
+| `scripts/` | `deploy-dev.sh`, `deploy-web.sh`, `smoke.mjs`, seed sidecar gen |
+
+## Quick start
+
+```bash
+npm ci
+npm run check   # tsc -> eslint -> vitest (unit + fitness) -> cdk synth
+cd ingestion && python3 -m unittest discover -s tests -t .
+```
+
+## Deploy
+
+- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live, auto-detects your IP).
+- **Fresh production account:** [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
+- **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
+- **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+
+> Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` and `--context allowedCidrs=<office/VPN CIDRs>` on every deploy; both defaults are safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
+
+## Documentation
+
+Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). Key entry points:
+
+- [`CLAUDE.md`](CLAUDE.md) - front door + decision ledger + hard invariants.
+- [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) - execution board (single source of truth for progress).
+- [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
+- [`docs/adr/`](docs/adr/) - the 17 architecture decision records (authoritative when they conflict with prose).
+- [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - "what's left to launch."
+
+## CI
+
+The current CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `npm run check`). Note: this repo is hosted on GitHub, which does **not** run `.gitlab-ci.yml` - there is no active CI here yet. Adding a `.github/workflows/` mirror is a pending task.

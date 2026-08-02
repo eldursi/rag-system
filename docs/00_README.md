@@ -15,6 +15,23 @@ Document status:
 
 The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven; the legacy Bedrock Managed-KB proof runs alongside until the ~30-question cutover spot check passes, then is deleted. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) - see `15_production_readiness.md`.
 
+## Live endpoints (dev)
+
+Deployed to the shared dev account `284455008985`, eu-west-1 (first dev deploy 2026-07-28; IDs change on each recreate - read live from stack outputs). `/query` is **IP-allowlisted** (ADR-0009) - a request from a non-allowlisted IP gets `403`.
+
+| Surface | URL | Stack |
+|---|---|---|
+| **`/query` API** | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` | `RagRetrievalStack` (`QueryApiEndpoint` output) |
+| **Docs site** | https://dmrk48kaxes01.cloudfront.net/ | `RagDocsStack` (CloudFront) |
+| **Standalone chat app** | https://d2d74m9yuabw9c.cloudfront.net/ | `RagWebStack` (CloudFront) |
+
+Read the current values live instead of trusting this table:
+```bash
+aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-west-1 \
+  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text
+```
+Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not yet enabled). Live deploy evidence: `STEP0_CONSOLE_GATE.md`.
+
 ## Status Legend
 
 | Status | Meaning |
