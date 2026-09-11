@@ -36,7 +36,22 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
    ```
 
-3. **Enable Bedrock model access** (an account toggle the API/CDK can't set) -
+3. **Activate the `project` cost-allocation tag** (Billing console; **do this first — it is not
+   retroactive and can take up to 24 h**) - Console → **Billing and Cost Management → Cost
+   allocation tags → User-defined cost allocation tags** → select **`project`** → **Activate**.
+   (The key only appears in that list after at least one tagged resource exists, so on a brand-new
+   account: deploy once, then come back and activate.)
+   > **Why this is a deploy step and not an optimisation.** `buildApp()` stamps
+   > `project=rag-system` on every resource (`infra/app.ts`), and the daily `CfnBudget` filters on
+   > `user:project$rag-system` (`COST_TAG_FILTER`, `infra/config.ts`) so that **`project-agent`,
+   > which shares this AWS account (D-21), cannot trip our kill-switch with its own spend**
+   > (ADR-0018). Until the tag is **activated**, that filter matches **no spend at all**: the budget
+   > never reaches 100 %, the circuit breaker never runs, and **the money backstop is silently
+   > inert** — no alarm, no error, just no protection. Activation applies only to usage recorded
+   > *after* it is switched on. **Verify** with a tag-scoped Cost Explorer query (filter
+   > Tag `project = rag-system`) before relying on the breaker.
+
+4. **Enable Bedrock model access** (an account toggle the API/CDK can't set) -
    Console → **Bedrock → Model access → Manage model access**, in **eu-west-1**:
    - **Titan Text Embeddings V2** - the S3 Vectors classic `VECTOR` KB embeds chunks with it.
    - **A Haiku-class model via its `eu.` inference profile** - `RetrieveAndGenerate` generation.
@@ -44,7 +59,7 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    > The **legacy `RagStack` (MANAGED) needs no customer model access** (invariant/live-confirmed). The
    > **S3 Vectors engine DOES** - without Titan V2 + `eu.` Haiku enabled, KB creation and `RetrieveAndGenerate` fail.
 
-4. **Read the exact `eu.` Haiku inference-profile ARN live** (never typed - working-agreement rule) and
+5. **Read the exact `eu.` Haiku inference-profile ARN live** (never typed - working-agreement rule) and
    pass it to `RagRetrievalStack` as `--context modelArn=...`:
    ```bash
    aws bedrock list-inference-profiles --region eu-west-1 \
@@ -54,7 +69,7 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    Without `modelArn`, `RagRetrievalStack` synths fine but the query Lambda **fails fast at cold start**
    (`missing required env var: MODEL_ARN`).
 
-5. **(Only for real ingestion)** GitLab / Confluence tokens - put into the secrets CDK creates, *after* deploy
+6. **(Only for real ingestion)** GitLab / Confluence tokens - put into the secrets CDK creates, *after* deploy
    (see below). Not needed for a dev deploy - the seeded sample corpus gives the KB content.
 
 ---
@@ -83,19 +98,20 @@ MODEL_ARN=<arn> ./scripts/deploy-dev.sh --deploy                  # pin a specif
 ```bash
 npx cdk diff RagIngestionStack RagRetrievalStack \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
-  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
-  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 ```
 - **`allowedCidrs` is required in practice**: it defaults to the closed placeholder `203.0.113.0/24`, so
   without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
 - A dev deploy seeds `sample-corpus/` into the bucket and leaves the nightly sync **OFF** (no exporters
   configured), so nothing fails on a timer.
-- This deploy **is** the open launch gate (ADR-0017): capture the live S3 Vectors KB create/update/delete
-  lifecycle, the exact profile ARN, and the sidecar-vs-`1 KB / 35-key` metadata cap into
-  `docs/STEP0_CONSOLE_GATE.md`.
+- This deploy was the open launch gate (ADR-0017) and it **passed on 2026-07-28**: the live S3 Vectors KB
+  create/update/delete lifecycle, the profile ARN, and the sidecar-vs-metadata-cap evidence (the real cap is
+  **2 KB filterable / 50 keys**, D-25 - the old "1 KB / 35-key" figure was wrong) are recorded in
+  `docs/STEP0_CONSOLE_GATE.md`. The remaining gate is the ~30-question cutover spot check.
 
 ## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash

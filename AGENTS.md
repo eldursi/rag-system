@@ -10,7 +10,7 @@ Ambient rules for AI coding agents. `CLAUDE.md` is the detailed session guide. A
 - **Built hardening (docs/10):** ops alarms + log retention, response v2, query console UI, `modified_at` freshness + deprecation suppression, chunk-metadata-in-prompt, wired Jira live tier.
 - **Legacy deployed proof:** one single `RagStack`, live-verified 2026-06-23 in `eu-west-1` (still running).
 - **2026-07-13 fact-check (ADR-0015/0016 amendments, still valid):** S3 Vectors is GA in eu-west-1 with native CFN/CDK shapes (aws-cdk-lib ≥ 2.260.0); KB-on-S3-Vectors is semantic-only with a 2 KB-filterable / 50-key custom-metadata cap (D-25 corrected the "1 KB / 35-key" figure quoted in the original 2026-07-13 note); no Bedrock reranker in eu-west-1 (accepted handicap); the sync workflow is Standard Step Functions, not Express.
-- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine (KB lifecycle, exact `eu.` Haiku profile ID, sidecar-vs-metadata-cap - all `[VERIFY]`), then the cutover spot check; plus real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
+- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine is **DONE** (2026-07-28, live-verified; KB lifecycle, sidecar-vs-metadata-cap resolved - `docs/STEP0_CONSOLE_GATE.md`). The remaining gate is the ~30-question cutover spot check; plus Haiku 4.5 model access (**generation currently runs on Sonnet 4.5**, not the documented Haiku), real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
 
 ## Hard Invariants
 
@@ -26,7 +26,7 @@ Ambient rules for AI coding agents. `CLAUDE.md` is the detailed session guide. A
 10. **Corpus:** index only employee-readable, source-owner-approved content.
 11. **Confluence:** diagram-heavy or multimodal spaces use custom Confluence-to-S3 export. The classic (customer-managed) connector is proof-only while its documented path depends on OpenSearch Serverless. The Managed KB's native Confluence connector (documented 2026-07-13 with a built-in multimodal parser) needs target-account proof before it replaces custom export.
 12. **Jira:** changing tickets stay live lookup. Ingest only curated stable Jira postmortems or runbooks.
-13. **Cost:** org-wide query-count cap, kill switch, and Budgets circuit breaker. No per-team cost logic.
+13. **Cost:** org-wide query-count cap, kill switch, and Budgets circuit breaker. No per-team cost logic. The daily Budget MUST keep its `user:project$rag-system` cost filter (ADR-0018): `project-agent` shares this AWS account, and an unfiltered budget lets its spend trip our kill-switch. The filter is inert until `project` is activated as a cost-allocation tag in the Billing console (`DEPLOY.md` prereq 3).
 14. **Tests:** do not weaken tests to pass. Treat `*.fitness.test.ts` as architecture guardrails.
 
 ## Verification Rule

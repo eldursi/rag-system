@@ -10,7 +10,7 @@ This page mirrors the root `AGENTS.md` for MkDocs navigation. The root `AGENTS.m
 - **Built hardening (docs/10):** ops alarms + log retention, response v2, query console UI, `modified_at` freshness + deprecation suppression, chunk-metadata-in-prompt, wired Jira live tier.
 - **Legacy deployed proof:** one single `RagStack`, live-verified 2026-06-23 in `eu-west-1` (still running).
 - **2026-07-13 fact-check (ADR-0015/0016 amendments, still valid):** S3 Vectors is GA in eu-west-1 with native CFN/CDK shapes (aws-cdk-lib ≥ 2.260.0); KB-on-S3-Vectors is semantic-only with a 2 KB-filterable / 50-key custom-metadata cap (D-25 corrected the "1 KB / 35-key" figure quoted in the original 2026-07-13 note); no Bedrock reranker in eu-west-1 (accepted handicap); the sync workflow is Standard Step Functions, not Express.
-- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine (KB lifecycle, exact `eu.` Haiku profile ID, sidecar-vs-metadata-cap - all `[VERIFY]`), then the cutover spot check; plus real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
+- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine is **DONE** (2026-07-28, live-verified; KB lifecycle, sidecar-vs-metadata-cap resolved - `docs/STEP0_CONSOLE_GATE.md`). The remaining gate is the ~30-question cutover spot check; plus Haiku 4.5 model access (**generation currently runs on Sonnet 4.5**, not the documented Haiku), real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
 
 ## Hard Invariants
 

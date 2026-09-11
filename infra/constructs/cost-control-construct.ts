@@ -14,6 +14,7 @@ import { PolicyStatement, Effect, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
+import { COST_TAG_FILTER } from '../config.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
@@ -32,6 +33,11 @@ export interface CostControlConstructProps {
   // circuit-breaker-errors alarm publishes here: if the breaker Lambda is erroring, the money
   // backstop may not be tripping when it should. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
+  // Budget cost filter in AWS Budgets tag grammar (`user:<TagKey>$<TagValue>`). Defaults to this
+  // project's cost-allocation tag so the budget measures ONLY this project's spend. Pass a
+  // different value only if the tag scheme changes; passing undefined is NOT supported, because an
+  // unfiltered budget silently re-couples this kill-switch to every other project in the account.
+  readonly costTagFilter?: string;
 }
 
 export class CostControlConstruct extends Construct {
@@ -79,6 +85,11 @@ export class CostControlConstruct extends Construct {
         budgetType: 'COST',
         timeUnit: 'DAILY',
         budgetLimit: { amount: props.dailyBudgetUsd ?? 50, unit: 'USD' },
+        // SCOPED to this project's cost-allocation tag. Without this filter the budget is
+        // account-wide, and project-agent - which shares this account (D-21) - would trip our
+        // kill-switch by spending its own money. See COST_TAG_FILTER in infra/config.ts for the
+        // Billing-console activation step this depends on.
+        costFilters: { TagKeyValue: [props.costTagFilter ?? COST_TAG_FILTER] },
       },
       notificationsWithSubscribers: [
         {

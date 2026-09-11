@@ -11,7 +11,7 @@ The single deployed `RagStack` verified live on 2026-06-23. It proves the Bedroc
 _Avoid_: final architecture, target stack
 
 **Proposed target**:
-The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing - the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **built in code**, `cdk synth`-clean, not yet deployed.)_
+The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing - the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **deployed & live-verified in dev** (2026-07-28) as `RagIngestionStack` + `RagRetrievalStack`. Production cutover is still open.)_
 _Avoid_: current deployment, deployed split
 
 **Historic / superseded**:

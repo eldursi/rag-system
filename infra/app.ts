@@ -6,7 +6,7 @@
 // cutover. The ADR-0017 S3 Vectors engine (IngestionStack + RetrievalStack) is now BUILT here in
 // code - synth-clean, green through `npm run check` - but not yet deployed; its first dev deploy is
 // the open launch gate. See DEPLOY.md + docs/10.
-import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
+import { App, Stack, RemovalPolicy, Tags, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
@@ -28,6 +28,8 @@ import { existsSync } from 'node:fs';
 import {
   ENV,
   DEFAULT_DAILY_CAP,
+  COST_TAG_KEY,
+  COST_TAG_VALUE,
   DEFAULT_ALLOWED_CIDRS,
   CORPUS_PREFIX,
   INDEXED_PREFIXES,
@@ -195,6 +197,10 @@ export function buildApp(): App {
   // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
   // Dev (default) stays DESTROY + auto-clean for cheap teardown.
   const isProd = app.node.tryGetContext('env') === 'prod';
+  // Stamp every resource in every stack with the cost-allocation tag. This is what makes the daily
+  // Budget in CostControlConstruct measure THIS project only - project-agent shares the account
+  // (D-21), and an unfiltered budget would let its spend trip our kill-switch.
+  Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE);
   // Legacy engine (ADR-0017): keeps serving until the cutover soak completes, then is deleted.
   new RagStack(app, 'RagStack', {
     env: ENV,

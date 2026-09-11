@@ -5,6 +5,21 @@ import { isIP } from 'node:net';
 
 export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
 export const DEFAULT_DAILY_CAP = 2000;
+
+// Cost-allocation tag stamped on every resource in this app (see buildApp) and used to SCOPE the
+// daily Budget to this project's own spend. project-agent shares this AWS account (decision-log
+// D-21); an UNFILTERED cost budget counts its spend too, so project-agent could trip THIS project's
+// kill-switch and take /query offline. The filter is what keeps the two independent.
+//
+// PREREQUISITE, and it fails silently: `project` must be activated as a cost-allocation tag in the
+// Billing console (Billing > Cost allocation tags > User-defined). Until it is activated, the
+// filter matches NO spend and the budget never fires - the money backstop is inert rather than
+// wrong-but-loud. Activation applies only to usage recorded after it is switched on, and can take
+// up to 24h. Verify with a scoped Cost Explorer query before relying on the breaker.
+export const COST_TAG_KEY = 'project';
+export const COST_TAG_VALUE = 'rag-system';
+// AWS Budgets tag-filter grammar: `user:<TagKey>$<TagValue>`.
+export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
 // RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
 export const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'] as const;
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it

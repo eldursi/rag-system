@@ -160,19 +160,21 @@ Do not treat these as finished:
 
 ## What to do next
 
-**Updated 2026-07-16:** the "before implementation" framing below is largely done - the two-stack
-S3 Vectors engine (`IngestionStack` + `RetrievalStack`, custom Confluence-to-S3 export, BDA
-attachment extraction, `/query` + citations/refusal/trace/audit/cost-guard) is **built in code**,
-`cdk synth`-clean and green through `npm run check` + Python tests. The decisions that still stand
+**Updated 2026-07-28:** the "before implementation" framing below is largely done - the two-stack
+S3 Vectors engine (`RagIngestionStack` + `RagRetrievalStack`, custom Confluence-to-S3 export, BDA
+attachment extraction, `/query` + citations/refusal/trace/audit/cost-guard) is built, green through
+`npm run check` + Python tests, and **deployed & live-verified in dev (2026-07-28,
+`STEP0_CONSOLE_GATE.md`)**. The decisions that still stand
 as accepted constraints: the four-plane model; OpenSearch stays out; Jira stays live lookup for
 changing tickets. The retrieval decision is settled - **S3 Vectors is the chosen target (ADR-0017),
 not a measured challenger.**
 
 The real next steps (see `docs/10_next_phase_vertical_slices.md`):
 
-1. **First dev deploy** of `IngestionStack` + `RetrievalStack` - the open gate. Record live proof in
-   `STEP0_CONSOLE_GATE.md`: S3 Vectors KB create/update/delete lifecycle, the exact `eu.` Haiku
-   inference-profile ARN, and the metadata sidecar vs the 2 KB-filterable / 50-key cap (all still `[VERIFY]`).
+1. ~~**First dev deploy** of `RagIngestionStack` + `RagRetrievalStack`~~ - **DONE 2026-07-28**, live
+   proof in `STEP0_CONSOLE_GATE.md`: S3 Vectors KB create/update/delete lifecycle, the `eu.`
+   inference-profile ARN, and the metadata sidecar vs the 2 KB-filterable / 50-key cap. Still owner-gated:
+   **Haiku 4.5 model access - generation currently runs on Sonnet 4.5**, not the documented Haiku.
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
    Confluence spaces with source-owner sign-off; real office/VPN CIDRs on the allowlist.
 3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen

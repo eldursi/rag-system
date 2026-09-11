@@ -73,6 +73,18 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     t.resourceCountIs('AWS::SNS::Subscription', 1);
   });
 
+  // The budget MUST stay scoped to this project's cost-allocation tag. project-agent shares this
+  // AWS account (D-21); an unfiltered COST budget measures the whole account, so its spend would
+  // trip OUR kill-switch and stop /query answering. Dropping the filter is silent - the budget
+  // still synthesizes and still fires, just on the wrong money - so it is asserted here.
+  it('scopes the daily budget to this project, so a co-tenant project cannot trip our kill-switch', () => {
+    template().hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: Match.objectLike({
+        CostFilters: { TagKeyValue: ['user:project$rag-system'] },
+      }),
+    });
+  });
+
   it('creates the GitLab and Confluence credential secrets for ingestion', () => {
     template().resourceCountIs('AWS::SecretsManager::Secret', 2);
   });

@@ -26,7 +26,8 @@ Managed KB keeps serving until a ~30-question cutover spot check passes, then it
 
 <a id="d-02"></a>
 ### D-02 🟢 Two-stack split: IngestionStack + RetrievalStack (ADR-0016)
-One-way dependency via exported IDs. Built in code 2026-07-16 (synth-clean, not yet deployed).
+One-way dependency via exported IDs. Built in code 2026-07-16 (synth-clean); **deployed &
+live-verified in dev 2026-07-28** as `RagIngestionStack` + `RagRetrievalStack` (D-21 namespacing).
 Legacy `RagStack` synthesizes alongside for the side-by-side cutover.
 
 <a id="d-03"></a>
@@ -101,6 +102,9 @@ Express's 5-minute cap cannot cover ingestion-job polling.
 ### D-14 🟢 Cost control is org-wide query-count cap only (ADR-0005/0007)
 ~2,000/day + kill-switch + Budgets alarm. **Never** reintroduce per-team logic (invariant 8).
 Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([[D-18]]).
+*(Amended 2026-09-11, ADR-0018: "org-wide" = **this project**, not the shared account. The daily
+Budget is filtered to `user:project$rag-system` so project-agent ([[D-21]]) cannot trip our
+kill-switch. Inert until `project` is activated as a cost-allocation tag in the Billing console.)*
 
 <a id="d-15"></a>
 ### D-15 🟢 `/query` access = REST API + resource-policy IP allowlist (ADR-0009)
@@ -190,6 +194,9 @@ stacks → `RagStack` (legacy, already live), **`RagIngestionStack`**, **`RagRet
 `cdk list` shows the three `Rag*` names; `RagIngestionStack` does not yet exist in CloudFormation (fresh create).
 **Reverses if:** the projects move to separate accounts (then the prefix is harmless but unnecessary).
 **Do not** deploy any rag-system stack under a non-`Rag*` name into this account.
+*(2026-09-11, ADR-0018: the shared account also coupled the **money** backstop - the daily Budget was
+unfiltered, so project-agent's spend could trip our kill-switch. Now tag-scoped. Bedrock throughput
+quotas and the Lambda concurrency pool are per-account and remain shared - no tag fixes those.)*
 
 <a id="d-20"></a>
 ### D-20 🟢 Adopt a PROJECT-PLAN board + this decision log *(new, 2026-07-28)*
@@ -219,3 +226,4 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 | 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
 | 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |
 | 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |
+| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) | [[D-14]] [[D-21]] |

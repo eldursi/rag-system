@@ -65,10 +65,17 @@ nav:
   - Documentation Index: 00_README.md
   - Architecture:
       - Core Architecture: 01_architecture.md
+      - System Architecture (code-grounded): system/architecture.md
+      - System Diagrams: system/diagrams.md
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
       - AWS Architecture Review (best practices): 16_aws_architecture_review.md
       - Visual Architecture Review: architecture-review-2026-07-12/index.html
+  - System Reference:
+      - Functional Requirements: system/functional-requirements.md
+      - Non-Functional Requirements: system/non-functional-requirements.md
+      - Dependencies: system/dependencies.md
+      - Services: system/services.md
   - Planning & Status:
       - Production Readiness Plan: 15_production_readiness.md
       - Project Plan (progress board): PROJECT-PLAN.md
@@ -117,6 +124,7 @@ nav:
       - ADR 0015: adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
       - ADR 0016: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
       - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
+      - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
 
 validation:
   nav:
