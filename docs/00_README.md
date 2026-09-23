@@ -96,6 +96,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 - `HANDOFF.md`: implementation snapshot.
 
 **Operations & deployment:**
+- `manual-cdk-deployment.md`: human-operated deployment runbook, including the safe dev CDK path, the protected production path, and a principal-engineer review.
 - `../DEPLOY.md`: day-to-day / dev deploy reference. `RUNBOOK.md`: ops (kill-switch, alarms, re-ingest, rollback).
 - `STEP0_CONSOLE_GATE.md`: live AWS deploy evidence.
 

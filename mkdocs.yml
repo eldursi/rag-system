@@ -100,6 +100,7 @@ nav:
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
       - Deploy Guide: DEPLOY.md
+      - Human CDK Deployment Guide: manual-cdk-deployment.md
       - Production Deployment (separate account): 12_production_deployment.md
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md

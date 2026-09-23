@@ -23,6 +23,7 @@ import { AttachmentExtractConstruct } from './constructs/attachment-extract-cons
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
+import { productionContextIsAllowed } from './production-deploy-guard.js';
 import { buildDocsStack, buildWebStack, DOCS_SITE_PATH, APP_DIST_PATH } from './web-stack.js';
 import { existsSync } from 'node:fs';
 import {
@@ -206,7 +207,7 @@ export function buildApp(): App {
   // `--context env=prod` switches on production safety: RETAIN data/KB on stack replacement and
   // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
   // Dev (default) stays DESTROY + auto-clean for cheap teardown.
-  const isProd = app.node.tryGetContext('env') === 'prod';
+  const isProd = productionContextIsAllowed(app.node.tryGetContext('env'));
   // Stamp every resource in every stack with the cost-allocation tag. This is what makes the daily
   // Budget in CostControlConstruct measure THIS project only - project-agent shares the account
   // (D-21), and an unfiltered budget would let its spend trip our kill-switch.
