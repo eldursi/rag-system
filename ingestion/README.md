@@ -25,6 +25,12 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
   `identifiers:`), keyed `kind#value` to match `DynamoExactLookup` (no invented heuristic
   detection - that is the classifier's job, ticket #9). An identifier claimed by **more than one
   doc is ambiguous → indexed for neither** (and counted as a conflict).
+- Exact rows contain a bounded, cleaned Markdown evidence excerpt, never just a document title.
+  Deprecated or body-empty documents are ineligible for Exact Match; a live→deprecated transition
+  removes its prior exact row. `tests/fixtures/exact_index_contract.json` is the Python-writer /
+  TypeScript-reader contract fixture for the Dynamo item shape. Rows carry
+  `exactEvidenceVersion: 1`; the reader rejects unversioned legacy title-only rows, so re-index
+  before enabling the reader change in a destination environment.
 - Triggers the managed KB's incremental sync (`StartIngestionJob`) **unconditionally each run**:
   the managed sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on
   the next nightly run rather than leaving the KB stale.

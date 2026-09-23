@@ -110,6 +110,19 @@ class TestRunSync(unittest.TestCase):
         sync([], store=store, exact=exact)  # doc deleted
         self.assertNotIn(ident.key, exact.rows)
 
+    def test_deprecated_document_removes_its_exact_row(self):
+        # P4: a deprecation transition must close the Exact Match path as well as semantic search.
+        store, exact = FakeStore(), FakeExactIndex()
+        ident = Identifier("route", "/checkout")
+        sync([doc("a.md", body="current runbook", ids=(ident,))], store=store, exact=exact)
+        result, _store, exact, _kb = sync(
+            [doc("a.md", body="---\nstatus: deprecated\n---\ncurrent runbook", ids=(ident,))],
+            store=store,
+            exact=exact,
+        )
+        self.assertEqual(result.identifiers_removed, 1)
+        self.assertNotIn(ident.key, exact.rows)
+
     def test_corrupt_manifest_aborts_before_deleting_prior_evidence_or_exact_rows(self):
         # P3-text / E3: never infer deletion ownership from corrupt state. A source listing that
         # no longer contains the document must not remove its S3 evidence or exact row until an

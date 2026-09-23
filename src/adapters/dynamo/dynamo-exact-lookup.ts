@@ -40,6 +40,8 @@ function identifierKey(id: Identifier): string {
 
 interface ExactIndexItem {
   text?: string;
+  // Unversioned rows are the legacy title-only contract and cannot safely be used as evidence.
+  exactEvidenceVersion?: unknown;
   sourceUri?: string;
   title?: string;
   // The partition-key attribute name is configurable, so read it dynamically (not a fixed `pk`).
@@ -93,6 +95,11 @@ export class DynamoExactLookup implements ExactLookupPort {
       for (const [key, id] of byKey) {
         const item = itemByKey.get(key);
         if (!item) continue; // miss → omit (Router supplements with Retrieve)
+        if (item.exactEvidenceVersion !== 1) {
+          // Do not silently accept a legacy title-only item as a valid Exact Match. A deployment
+          // must re-index under the writer's v1 evidence contract before this reader is enabled.
+          return err({ kind: 'lookup/backend-unavailable', message: `exact-index row ${key} has unsupported evidence version` });
+        }
         if (!item.text) {
           // A row that EXISTS but has no text is a corrupt index entry - fail loudly rather than
           // cite empty evidence (data-contract failure, Codex M). Distinct from a miss.

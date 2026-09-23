@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import logging
 
+from . import content
 from .models import Identifier, SourceDoc
 
 log = logging.getLogger(__name__)
+
+# Reader and writer intentionally share this persisted row contract. Increment only with a
+# migration plan: unversioned title-only rows must never be mistaken for answerable evidence.
+EXACT_EVIDENCE_VERSION = 1
 
 
 class S3ObjectStore:
@@ -47,13 +52,16 @@ class DynamoExactIndex:
         self._pk = partition_key
 
     def put_identifier(self, identifier: Identifier, doc: SourceDoc) -> None:
+        text = content.exact_evidence_text(doc)
+        if not text.strip():
+            raise ValueError(f"cannot write empty exact evidence for {identifier.key}")
         self._table.put_item(
             Item={
                 self._pk: identifier.key,
-                # 'text' is required by the lookup adapter (a row with no text is treated as a
-                # corrupt entry and fails the lookup) - use the doc title as the exact passage,
-                # with the URL as the citation source.
-                "text": doc.title or doc.path,
+                "exactEvidenceVersion": EXACT_EVIDENCE_VERSION,
+                # 'text' is required by the lookup adapter and is the deterministic Markdown
+                # evidence itself, not merely a title. See tests/fixtures/exact_index_contract.json.
+                "text": text,
                 "title": doc.title,
                 "sourceUri": doc.url,
                 "repo": doc.repo,

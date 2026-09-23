@@ -90,6 +90,29 @@ class TestIdentifierPlanning(unittest.TestCase):
         plan = plan_of([doc("a.md", ids=(Identifier("route", "/x"),))], Manifest())
         self.assertEqual([i.key for i, _ in plan.identifier_puts], ["route#/x"])
 
+    def test_new_deprecated_document_has_no_exact_identifier(self):
+        plan = plan_of(
+            [doc("a.md", body="---\nstatus: deprecated\n---\nold instructions", ids=(Identifier("route", "/x"),))],
+            Manifest(),
+        )
+        self.assertEqual(plan.identifier_puts, ())
+        self.assertEqual(plan.docs[0].indexed_identifiers, ())
+
+    def test_body_empty_document_has_no_exact_identifier(self):
+        plan = plan_of([doc("a.md", body="---\ntitle: Empty\n---\n", ids=(Identifier("route", "/x"),))], Manifest())
+        self.assertEqual(plan.identifier_puts, ())
+        self.assertEqual(plan.docs[0].indexed_identifiers, ())
+
+    def test_live_to_deprecated_removes_the_existing_exact_identifier(self):
+        ident = Identifier("route", "/x")
+        prior = manifest_after([doc("a.md", body="current instructions", ids=(ident,))])
+        plan = plan_of(
+            [doc("a.md", body="---\ndeprecated: true\n---\ncurrent instructions", ids=(ident,))],
+            prior,
+        )
+        self.assertEqual([i.key for i in plan.identifier_deletes], ["route#/x"])
+        self.assertEqual(plan.docs[0].indexed_identifiers, ())
+
     def test_identifier_change_puts_new_and_deletes_old(self):
         prior = manifest_after([doc("a.md", ids=(Identifier("route", "/old"),))])
         plan = plan_of([doc("a.md", ids=(Identifier("route", "/new"),))], prior)

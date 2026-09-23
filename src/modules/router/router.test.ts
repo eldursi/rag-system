@@ -1,6 +1,7 @@
 // Router tests: exercise routing policy on fake adapters so the application contract is
 // proven before real AWS adapters exist.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
@@ -13,6 +14,13 @@ import { ok, err } from '../../core/result/result.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
+
+const EXACT_CONTRACT_FIXTURE = JSON.parse(
+  readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
+) as {
+  identifier: { kind: 'route'; value: '/checkout' };
+  exact_row: { text: string; title: string; sourceUri: string };
+};
 
 // Builds default Router dependencies with override hooks so each test can isolate one branch
 // without duplicating the fake graph.
@@ -59,6 +67,34 @@ describe('Router (on fakes)', () => {
       const [citation] = res.value.citations;
       expect(citation).toBeDefined();
       expect(citation.snippet.length).toBeGreaterThan(0); // resolved passage text, not an index
+    }
+  });
+
+  it('answers a realistic identifier query from supported Python-written exact evidence', async () => {
+    const exactLookup: ExactLookupPort = {
+      async lookup() {
+        return ok([{
+          identifier: EXACT_CONTRACT_FIXTURE.identifier,
+          passage: {
+            text: EXACT_CONTRACT_FIXTURE.exact_row.text,
+            title: EXACT_CONTRACT_FIXTURE.exact_row.title,
+            sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
+          },
+        }]);
+      },
+    };
+    const router = new Router(deps({ exactLookup, liveData: new NoopLiveData() }));
+
+    const res = await router.route({ text: 'Explain /checkout' });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(false);
+      expect(res.value.text).toBe(EXACT_CONTRACT_FIXTURE.exact_row.text);
+      expect(res.value.citations).toContainEqual(expect.objectContaining({
+        snippet: EXACT_CONTRACT_FIXTURE.exact_row.text,
+        sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
+      }));
     }
   });
 

@@ -60,6 +60,10 @@ def _plan_identifiers(
     # Count claimants per identifier across FETCHED docs.
     claimants: dict[str, list[tuple[Identifier, SourceDoc]]] = {}
     for doc in docs:
+        # Exact rows are a second evidence projection, not an escape hatch around the semantic
+        # deprecation predicate. Empty documents likewise have no answerable exact evidence.
+        if not content.is_exact_eligible(doc):
+            continue
         for ident in doc.identifiers:
             claimants.setdefault(ident.key, []).append((ident, doc))
 

@@ -2,6 +2,7 @@
 // client so the BatchGet mapping + miss/failure semantics are proven with ZERO live AWS calls
 // (ADR-0013). A live integration test against a real table is gate-blocked.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { DynamoExactLookup, type DocClient } from './dynamo-exact-lookup.js';
 import type { Identifier } from '../../core/entities/entities.js';
 
@@ -21,6 +22,12 @@ function mockClient(handler: (input: any) => unknown): DocClient & { inputs: any
 
 const JIRA: Identifier = { kind: 'jira-key', value: 'PROJ-1234' };
 const FLAG: Identifier = { kind: 'feature-flag', value: 'new_checkout_flag' };
+const CONTRACT_FIXTURE = JSON.parse(
+  readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
+) as {
+  identifier: Identifier;
+  exact_row: { pk: string; exactEvidenceVersion: 1; text: string; title: string; sourceUri: string };
+};
 
 describe('DynamoExactLookup (mock client, no AWS calls)', () => {
   // Maps returned items back to their identifier via the composite pk, into ExactMatch evidence.
@@ -28,7 +35,7 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     const client = mockClient(() => ({
       Responses: {
         [TABLE]: [
-          { pk: 'jira-key#PROJ-1234', text: 'PROJ-1234 is closed.', sourceUri: 's3://docs/jira.md', title: 'Jira' },
+          { pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'PROJ-1234 is closed.', sourceUri: 's3://docs/jira.md', title: 'Jira' },
         ],
       },
     }));
@@ -44,10 +51,26 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ pk: 'jira-key#PROJ-1234' }]);
   });
 
+  it('consumes the answerable row emitted by the Python exact-index writer', async () => {
+    const client = mockClient(() => ({ Responses: { [TABLE]: [CONTRACT_FIXTURE.exact_row] } }));
+    const res = await new DynamoExactLookup(client, CFG).lookup([CONTRACT_FIXTURE.identifier]);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value).toEqual([{
+        identifier: CONTRACT_FIXTURE.identifier,
+        passage: {
+          text: CONTRACT_FIXTURE.exact_row.text,
+          title: CONTRACT_FIXTURE.exact_row.title,
+          sourceUri: CONTRACT_FIXTURE.exact_row.sourceUri,
+        },
+      }]);
+    }
+  });
+
   // A MISS (identifier not in the index) is OMITTED, not an error - the Router's supplementary
   // Retrieve + grounding handle it (exact tier = ExactLookup + Retrieve).
   it('omits identifiers that are not in the index (miss is not an error)', async () => {
-    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', text: 'hit' }] } }));
+    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA, FLAG]);
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -73,7 +96,7 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
   // A non-default partition-key attribute is read on BOTH request and response (Codex M:
   // previously the response read a hardcoded `pk`, silently dropping all hits).
   it('honours a non-default partitionKeyName on request and response', async () => {
-    const client = mockClient(() => ({ Responses: { [TABLE]: [{ identifierKey: 'jira-key#PROJ-1234', text: 'hit' }] } }));
+    const client = mockClient(() => ({ Responses: { [TABLE]: [{ identifierKey: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, { tableName: TABLE, partitionKeyName: 'identifierKey' }).lookup([JIRA]);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value).toHaveLength(1);
@@ -87,8 +110,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
       Responses: {
         // deliberately reversed vs the request order [JIRA, FLAG]
         [TABLE]: [
-          { pk: 'feature-flag#new_checkout_flag', text: 'flag' },
-          { pk: 'jira-key#PROJ-1234', text: 'jira' },
+          { pk: 'feature-flag#new_checkout_flag', exactEvidenceVersion: 1, text: 'flag' },
+          { pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'jira' },
         ],
       },
     }));
@@ -100,7 +123,16 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
   // A row that EXISTS but is missing `text` is a corrupt index entry → fail loudly, never cite
   // empty evidence (Codex M).
   it('fails when a matched row is missing text', async () => {
-    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', sourceUri: 's3://x' }] } }));
+    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, sourceUri: 's3://x' }] } }));
+    const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('lookup/backend-unavailable');
+  });
+
+  it('rejects an unversioned legacy title-only row instead of treating it as evidence', async () => {
+    const client = mockClient(() => ({
+      Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', text: 'Legacy title' }] },
+    }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('lookup/backend-unavailable');
