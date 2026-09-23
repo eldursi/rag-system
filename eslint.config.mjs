@@ -8,7 +8,11 @@ const AWS_IMPORT_PATTERNS = ['@aws-sdk/*', 'aws-cdk-lib', 'aws-cdk-lib/*', '@aws
 export default [
   // `frontend/**` is a SEPARATE npm workspace with its own lint/build tooling (React/Vite/Backstage);
   // the root (backend/CDK) lint must not reach into it.
-  { ignores: ['cdk.out/**', 'node_modules/**', 'dist/**', 'site/**', '.venv/**', '.venv-docs/**', 'frontend/**'] },
+  // `.claude/**` covers agent worktrees, which git places INSIDE the repo. Without it, `eslint .`
+  // walks another worktree's built `frontend/` output - and the existing `frontend/**` pattern is
+  // root-anchored, so it does not match `.claude/worktrees/*/frontend/`. That made the root
+  // checkpoint fail on a rule this config does not even load, for a file nobody edited.
+  { ignores: ['cdk.out/**', 'node_modules/**', 'dist/**', 'site/**', '.venv/**', '.venv-docs/**', 'frontend/**', '.claude/**'] },
   {
     files: ['**/*.ts'],
     languageOptions: { parser: tseslint.parser },
