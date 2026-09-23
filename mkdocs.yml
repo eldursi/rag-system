@@ -77,6 +77,7 @@ nav:
       - Dependencies: system/dependencies.md
       - Services: system/services.md
   - Planning & Status:
+      - Current Next-Agent Handoff: NEXT_AGENT_HANDOFF.md
       - Production Readiness Plan: 15_production_readiness.md
       - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md

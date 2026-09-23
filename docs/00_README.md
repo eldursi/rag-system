@@ -102,7 +102,8 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 - `PROJECT-PLAN.md`: the execution board (Epics 1–4 deploy path, H hardening, E eval, S backlog) - single source of truth for *progress*.
 - `decision-log.md`: lightweight numbered log (D-01…) for sub-ADR decisions + live findings.
 - `plans/`: per-feature "proposal, not yet built" docs (e.g. shadcn query console, multi-turn chat).
-- `HANDOFF.md`: implementation snapshot.
+- `NEXT_AGENT_HANDOFF.md`: current branch status, validation, remaining work and the no-deployment boundary for a successor agent.
+- `HANDOFF.md`: historical implementation snapshot.
 
 **Operations & deployment:**
 - `manual-cdk-deployment.md`: human-operated deployment runbook, including the safe dev CDK path, the protected production path, and a principal-engineer review.
