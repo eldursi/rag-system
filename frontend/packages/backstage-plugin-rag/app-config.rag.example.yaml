@@ -1,0 +1,26 @@
+# Merge this file into the destination Backstage app's production configuration. It is not a
+# runnable configuration: every replace-me value is deliberately non-routable. Never copy the
+# `dangerously-allow-unauthenticated` credential mode into a trial host.
+#
+# This template assumes Backstage's current proxy-backend. Confirm the destination Backstage
+# version mounts `@backstage/plugin-proxy-backend` and that its effective configuration does not
+# set backend.auth.dangerouslyDisableDefaultAuthPolicy=true.
+backend:
+  auth:
+    dangerouslyDisableDefaultAuthPolicy: false
+
+proxy:
+  endpoints:
+    '/rag':
+      # QueryApiEndpoint from the reviewed RagRetrievalStack deployment. Keep the /prod stage;
+      # the proxy removes only /api/proxy/rag and preserves /query or /feedback.
+      target: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
+      # Explicit even though current Backstage defaults to require. Do not forward the Backstage
+      # credential to API Gateway: RAG admission is its source-IP resource policy.
+      credentials: require
+      # The plugin only issues POST /query and POST /feedback. No broad proxy tunnel.
+      allowedMethods: [POST]
+
+rag:
+  # The browser reaches Backstage, never the API Gateway URL directly.
+  apiBaseUrl: /api/proxy/rag

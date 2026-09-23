@@ -72,11 +72,19 @@ paths against the app's route tree.)
 ### 4. Configure the proxy + API base URL
 
 ```yaml
-# app-config.yaml
+# app-config.production.yaml - merge the shipped app-config.rag.example.yaml, then replace every
+# non-routable placeholder with the reviewed destination value.
+backend:
+  auth:
+    # Must stay false. Confirm the effective configuration, including any environment overrides.
+    dangerouslyDisableDefaultAuthPolicy: false
+
 proxy:
   endpoints:
     '/rag':
       target: 'https://<rag-api>/prod' # the deployed RAG /query + /feedback API Gateway stage
+      credentials: require
+      allowedMethods: [POST]
 
 rag:
   apiBaseUrl: '/api/proxy/rag' # this is also the plugin's built-in default — see below
@@ -85,6 +93,49 @@ rag:
 `rag.apiBaseUrl` is optional — the plugin defaults to `/api/proxy/rag` (Backstage's standard
 `proxy-backend` path prefix) if the key is absent, so step 4's `rag:` block is only needed if you
 want to override the default or point at a differently-named proxy endpoint.
+
+`app-config.rag.example.yaml` ships with the package and gives the same fail-closed configuration
+with a non-routable target. It is a merge template, not an executable host configuration. The
+destination host must load `@backstage/plugin-proxy-backend`; it must not set
+`backend.auth.dangerouslyDisableDefaultAuthPolicy=true`; and the effective `/rag` proxy endpoint
+must keep `credentials: require`. Backstage's proxy documentation defines `require` as accepting
+only Backstage user or service credentials, and warns that the global dangerous auth override makes
+per-endpoint credential settings ineffective.
+
+The target RAG deployment needs two independently reviewed network settings:
+
+- `allowedCidrs` contains only the actual public egress CIDR(s) of the Backstage backend, not each
+  employee browser or a guessed range.
+- `allowedOrigins` contains the exact public Backstage browser origin, for example
+  `https://backstage.example.com`. The proxy may retain the browser `Origin` when it calls API
+  Gateway; allowing that exact origin makes the Lambda's P1 origin admission deterministic while
+  the API Gateway source-IP policy still prevents a browser from bypassing Backstage.
+
+Do not add an API Gateway credential header to this generic proxy template. The RAG API's current
+admission boundary is the reviewed source-IP resource policy, and a shared injected credential
+would turn every signed-in Backstage user into an unrestricted upstream caller. A future API-level
+identity design needs a separate ADR and a purpose-built backend plugin.
+
+### 5. Validate the real host before trial access
+
+After the reviewed deployment and host configuration are in place, capture command output and the
+operator/date for all of the following. These are destination proofs, not claims made by this
+repository:
+
+1. Build the exact plugin tarball (`npm run backstage:install && npm run backstage:check` from
+   `frontend/`), install that tarball or an approved internal-registry equivalent into the actual
+   `packages/app`, and prove the `/rag` route and sidebar link render in the target Backstage
+   version.
+2. From a logged-out browser/session, request `/api/proxy/rag/query` and record a denial. From an
+   authenticated employee session, submit a query and record the corresponding successful proxy
+   request. Confirm the effective proxy config is `credentials: require`, not merely that a login
+   page is visible.
+3. From the Backstage backend, record its observed egress address and prove it is admitted by API
+   Gateway. From a non-allowlisted network, prove direct API access is denied. Do not infer either
+   result from a configured CIDR alone.
+4. In the real page, exercise a grounded answer, an honest refusal, an unavailable/freshness pause
+   response, citations, and both feedback verdicts. Preserve the trace IDs and anonymized evidence
+   needed for the P6/P7 records.
 
 ### Why route through the Backstage proxy (the security win)
 

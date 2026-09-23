@@ -14,7 +14,9 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "backstage:install": "cd packages/backstage-plugin-rag && npm ci --legacy-peer-deps --no-workspaces",
+    "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm run pack:check)"
   },
   "devDependencies": {
     "typescript": "^5.5.4",
