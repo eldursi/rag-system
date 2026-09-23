@@ -31,6 +31,7 @@ import { NoopFeedback } from './adapters/fake/noop-feedback.js';
 import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
+import { deadlineAwareClient } from './adapters/request-deadline.js';
 
 export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
@@ -99,8 +100,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     .map((source) => source.trim())
     .filter(Boolean);
 
-  const agentRuntime = makeBedrockAgentRuntimeClient();
-  const docClient = makeDynamoDocumentClient();
+  const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
+  const docClient = deadlineAwareClient(makeDynamoDocumentClient());
   // One guardrail id/version drives BOTH the in-call guardrail and the post-answer GroundingPort
   // (ApplyGuardrail) - docs/01 §10 / docs/11 D5.
   const guardrailId = required('GUARDRAIL_ID');
@@ -172,7 +173,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       maxFreshnessSeconds: requiredPositiveInt('MAX_FRESHNESS_SECONDS'),
     }),
     answerPolicy: new AnswerPolicy(
-      new GuardrailsGrounding(makeBedrockRuntimeClient(), {
+      new GuardrailsGrounding(deadlineAwareClient(makeBedrockRuntimeClient()), {
         guardrailIdentifier: guardrailId,
         guardrailVersion,
       }),
@@ -181,7 +182,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       // deterministic refusal - the fix for the measured non-deterministic-refusal gap that a top-1
       // score gate can't catch (docs/14 R1). Fails open, so a judge outage never refuses good answers.
       backend === 's3-vectors' && env.ANSWERABILITY_CHECK !== 'off'
-        ? new BedrockAnswerability(makeBedrockRuntimeClient(), { modelArn: required('MODEL_ARN') })
+        ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: required('MODEL_ARN') })
         : undefined,
     ),
     liveData: buildLiveData(env),
@@ -193,7 +194,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     ? new DynamoFeedback(docClient, { tableName: env.FEEDBACK_TABLE_NAME })
     : new NoopFeedback();
 
-  const auditLog = new CloudWatchAuditLog(makeCloudWatchLogsClient(), {
+  const auditLog = new CloudWatchAuditLog(deadlineAwareClient(makeCloudWatchLogsClient()), {
     logGroupName: required('AUDIT_LOG_GROUP'),
     logStreamName: required('AUDIT_LOG_STREAM'),
   });

@@ -4,12 +4,12 @@
 // arrives, so importing this module is side-effect-light; it is the only module that runs
 // createProductionApp().
 import { createProductionApp } from '../../compose.js';
-import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
+import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent, type LambdaInvocationContext } from './lambda-handler.js';
 
 const app = createProductionApp();
 const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
 const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy);
 const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy);
 
-export const handler = (event: ApiGatewayProxyEvent) =>
-  event.resource === '/feedback' ? feedbackHandler(event) : queryHandler(event);
+export const handler = (event: ApiGatewayProxyEvent, context: LambdaInvocationContext) =>
+  event.resource === '/feedback' ? feedbackHandler(event) : queryHandler(event, context);

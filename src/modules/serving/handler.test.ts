@@ -4,10 +4,44 @@ import { describe, it, expect } from 'vitest';
 import { handleQuery } from './handler.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
+import { Router } from '../router/router.js';
+import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
+import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
+import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
+import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import { FakeLiveData } from '../../adapters/fake/fake-live-data.js';
+import { AnswerPolicy } from '../answering/answer-policy.js';
 
 // Groups handler behavior around the serialized response contract, because API Gateway should
 // remain a thin transport adapter.
 describe('handleQuery (on fakes)', () => {
+  it('returns and audits a typed timeout before the Lambda hard-stop reserve', async () => {
+    const router = new Router({
+      // An unresponsive first boundary is enough to prove the serving deadline, rather than
+      // relying on a Bedrock mock whose transport behaviour may hide the failure mode.
+      freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+      liveData: new FakeLiveData(),
+    });
+    const audit = new FakeAuditLog();
+
+    const res = await handleQuery(router, audit, {
+      text: 'how does billing work?',
+      idempotencyKey: 'deadline-test',
+      traceId: 'deadline-trace',
+      deadlineMs: 1,
+    });
+
+    expect(res.status).toBe(504);
+    expect('kind' in res.body && res.body.kind).toBe('retrieval/timeout');
+    expect(audit.events).toContainEqual(expect.objectContaining({
+      traceId: 'deadline-trace', outcome: 'error', errorKind: 'retrieval/timeout', status: 504,
+    }));
+  });
+
   // Verifies normal answers are serialized as HTTP-style 200 responses, because the Lambda
   // adapter should only translate this shape to API Gateway.
   it('returns 200 with an answer for an agentic query', async () => {

@@ -2,5 +2,5 @@
 // not the concrete client, so tests inject a fake and no adapter reaches for AWS types it doesn't
 // need. Lives in adapters/ (AWS boundary), never core (invariant #2).
 export interface AwsSendClient {
-  send(command: unknown): Promise<unknown>;
+  send(command: unknown, options?: { abortSignal?: AbortSignal }): Promise<unknown>;
 }

@@ -34,6 +34,14 @@ export interface ApiGatewayProxyResult {
   readonly body: string;
 }
 
+export interface LambdaInvocationContext {
+  getRemainingTimeInMillis(): number;
+}
+
+// The hard Lambda timeout is 25s. Keep four seconds for serialisation and the required audit
+// write after cancellation rather than letting the runtime terminate the process mid-request.
+export const QUERY_DEADLINE_AUDIT_RESERVE_MS = 4_000;
+
 export interface BrowserRequestPolicy {
   // Origins permitted to make browser requests directly to this API. An empty list deliberately
   // disables direct browser access while allowing originless server-to-server calls, including the
@@ -56,8 +64,8 @@ export function makeApiGatewayHandler(
   router: Router,
   auditLog: AuditLogPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
-): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
-  return async (event) => {
+): (event: ApiGatewayProxyEvent, context?: LambdaInvocationContext) => Promise<ApiGatewayProxyResult> {
+  return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
     // ADR-0009 logs EVERY /query request, including ones rejected at the edge (Codex full-review
@@ -148,6 +156,7 @@ export function makeApiGatewayHandler(
       sourceIp,
       idempotencyKey,
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
+      ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
     };
     const response = await handleQuery(router, auditLog, req);
     return json(response.status, response.body, origin, browserPolicy);

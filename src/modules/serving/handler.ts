@@ -8,6 +8,9 @@ import type { Answer, Query, Tier } from '../../core/entities/entities.js';
 import type { AppError } from '../../core/errors/errors.js';
 import type { Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js';
+import { withRequestDeadline } from '../../adapters/request-deadline.js';
+import { classify } from '../router/classifier.js';
+import { err } from '../../core/result/result.js';
 
 // This is the AWS-FREE half of ticket #6: the post-gate API Gateway + Lambda adapter wraps
 // it, while the concrete audit sink is hidden behind AuditLogPort. No AWS types here.
@@ -20,6 +23,9 @@ export interface QueryRequest {
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
   readonly traceId?: string;
+  // Set only by the Lambda edge. It leaves time for the required audit write before the hard
+  // Lambda timeout; local callers intentionally run without a transport deadline.
+  readonly deadlineMs?: number;
 }
 
 // Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
@@ -112,7 +118,37 @@ export async function handleQuery(
   const query: Query = { text: req.text, sourceIp: req.sourceIp };
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
-  const routed = await router.routeWithMetadata(query);
+  const controller = req.deadlineMs === undefined ? undefined : new AbortController();
+  const timer = controller
+    ? setTimeout(() => controller.abort(new Error('query request deadline exceeded')), req.deadlineMs)
+    : undefined;
+  let routed: Awaited<ReturnType<Router['routeWithMetadata']>>;
+  try {
+    if (!controller) {
+      routed = await router.routeWithMetadata(query);
+    } else {
+      const timedOut = new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+      });
+      try {
+        routed = await withRequestDeadline(
+          controller.signal,
+          () => Promise.race([router.routeWithMetadata(query), timedOut]),
+        );
+      } catch {
+        // The cancellation signal is propagated to every production AWS SDK call by the
+        // composition-root client wrappers. Do not wait for a transport to notice it: return the
+        // typed timeout while the reserved Lambda time remains available for the audit write.
+        if (!controller.signal.aborted) throw new Error('query routing failed outside the request deadline');
+        routed = {
+          tier: classify(query).tier,
+          result: err({ kind: 'retrieval/timeout', message: 'query request deadline exceeded' }),
+        };
+      }
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const latencyMs = Date.now() - start;
   const diagnostics: ResponseDiagnostics = { lane: routed.tier, latencyMs, traceId };
   const response = match(routed.result, {
