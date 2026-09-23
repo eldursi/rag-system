@@ -23,6 +23,29 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 | **P7 — destination integration and pilot** | `IN PROGRESS` (2026-09-23) | The Backstage plugin ships a fail-closed host configuration template (`credentials: require`, POST-only proxy, non-routable API target) and a repeatable isolated install/typecheck/build/package gate. F6 fixed (2026-09-23): the shared runtime `@rag/chat-core` is compiled into `dist/vendor/chat-core/` at build time and the emitted specifiers are rewritten to relative paths, so the tarball is self-contained and a host needs neither this repository nor a registry entry. `@rag/chat-core` moved to `devDependencies` (its lockfile regenerated), source imports are untouched, and the plugin README's install instructions were corrected - they previously advertised a registry version that does not exist. The regression (`npm run backstage:portability`) packs the real tarball, unpacks it outside the repository and fails if anything it ships imports something it does not carry; it is mutation-tested and runs in CI (F7). Target account/IAM/model/network, approved source configuration, actual Backstage build/authenticated and logged-out proxy tests, manual query/citation/refusal/feedback/pause smoke, experimental label and Hiba go/no-go remain required. No deployment occurred. |
 | **P8b — evaluated general-use gate** | `IN PROGRESS` (2026-09-23) | Added a fail-closed P8b promotion-record validator. It rejects placeholder or incomplete evidence and requires a harvested-real-query set reference/hash, raw-query retention ≤30 days plus explicit derived-data policy, human/judge calibration records, numeric bars for answer usefulness/citation support/refusal behavior/Exact Match quality, observed trial evidence, harvested regression/CI record and explicit owner `go`. The checked-in example is intentionally rejected; local validator and existing eval tests pass. This is a structural evidence guard, not an LLM judge, real-query evaluation, actual CI run or endorsement. Those controlled destination/trial artifacts remain required before general use. |
 
+### Post-review hardening (2026-09-23, beyond F1-F7)
+
+Three later reviews - an adversarial pass over the F1-F7 repairs, an AWS/clean-architecture review,
+and a comparison against AWS's published RAG reference architectures - found defects the original
+seven did not cover. These are committed on `fix/final-review-findings` and, like everything else
+on this board, are **proven locally only**.
+
+| Fix | Status | Recorded evidence |
+|---|---|---|
+| **Defects in the F4/F5 repairs themselves** | `CODE-COMPLETE` (2026-09-23) | An incomplete migration run closed the migration window, stranding legacy exact rows permanently; `serialize_manifest` then discarded the fix by hardcoding the version constant. The lease allowed a run to re-acquire its own lease, which a Step Functions task retry would have used to start a second exporter on one source. A direct invocation leaked the lease. The DynamoDB test double re-implemented the lease rules instead of evaluating the condition expression, so deleting a clause left every test green. All fixed and mutation-tested. See [D-28](decision-log.md#d-28), [D-29](decision-log.md#d-29). |
+| **Guardrail input limits** | `CODE-COMPLETE` (2026-09-23) | The edge accepts 4 000-character questions; Bedrock's contextual-grounding check documents a 1 000-character query maximum, and nothing shortened it. Clamped in the adapter with the truncation recorded in the trace, so a check run on shortened input never looks like a check run on the whole thing. [D-32](decision-log.md#d-32). |
+| **Serving fail-open defaults** | `CODE-COMPLETE` (2026-09-23) | The retrieval engine defaulted to the weaker adapter, silently dropping the deprecated-document filter (an ADR-0010 control) and the answerability judge; it is now required with no default. The query Lambda could outlive API Gateway's integration timeout, producing an uncorrelatable gateway 504 while the Lambda completed and audited the query as answered. Lambda reduced to 25 s and memory set explicitly. [D-33](decision-log.md#d-33). |
+| **Cross-source lease privilege** | `CODE-COMPLETE` (2026-09-23) | Both exporters carried an identical `lock#*` condition, so either could take, forge or delete the other source's lease - defeating across sources the exclusion D-28 provides within one. Scoped per source. [D-34](decision-log.md#d-34). |
+| **Frontend response trust and backend discovery** | `CODE-COMPLETE` (2026-09-23) | A partial `/query` body produced an answer whose `citations` was `undefined`, which both render surfaces dereference with no error boundary - a white screen. Normalised at the contract boundary. The Backstage plugin hardcoded a same-origin proxy path and now resolves it via `discoveryApi`; an unused `@backstage/theme` dependency that dragged MUI v5 into every host was removed. [D-30](decision-log.md#d-30). |
+
+**Known open, not yet implemented:** the freshness window has **no slack** - a 24 h schedule plus a
+4 h machine timeout equals exactly the 28 h limit - so a single missed or incomplete nightly sync
+closes answering the following working morning. A second scheduled run per window is the
+highest-value outstanding change. Also open: alarms that cannot currently fire (both export DLQ
+alarms are unreachable, and the sync alarm watches only `ExecutionsFailed`), an unconditioned
+Budgets SNS topic policy, a guardrail-threshold knob that is a no-op, and a daily cap calibrated
+for a pricing model the system no longer uses.
+
 **Status key:**
 - `TODO` - not started.
 - `IN PROGRESS` - being worked now.

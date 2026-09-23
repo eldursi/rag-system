@@ -342,7 +342,7 @@ export class QueryApiConstruct extends Construct {
       opsAlarm(this, 'QueryFnDurationAlarm', {
         topic,
         metric: queryFn.metricDuration({ period: Duration.minutes(5), statistic: 'p95' }),
-        threshold: queryTimeout.toMilliseconds() * 0.8, // 80% of the 30s timeout
+        threshold: queryTimeout.toMilliseconds() * 0.8, // 80% of the query timeout (derived, not pinned)
         alarmDescription: 'Query Lambda p95 duration approaching the timeout',
       });
     }

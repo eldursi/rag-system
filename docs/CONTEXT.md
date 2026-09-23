@@ -30,7 +30,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **S3 Vectors engine** _(was "S3 Vectors challenger"; ADR-0017, 2026-07-16)_: a classic Bedrock `VECTOR` Knowledge Base backed by S3 Vectors (Titan V2, `RetrieveAndGenerate` + `eu.` Haiku). **ADR-0017 made this the chosen production target**, not a measured challenger - the legacy Managed Knowledge Base path runs in parallel only until a ~30-question **cutover spot check** passes, then it is deleted.
 
-**RetrievalPort:** the application interface that hides retrieval backends from core logic. **Now a real seam (2026-07-16):** two production adapters - `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine) - both sit behind it, selected by `RETRIEVAL_BACKEND`.
+**RetrievalPort:** the application interface that hides retrieval backends from core logic. **Now a real seam (2026-07-16):** two production adapters - `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine) - both sit behind it, selected by `RETRIEVAL_BACKEND`, which is **required** - it has no default, because defaulting chose the weaker adapter and silently dropped the deprecated-document filter and the answerability judge ([[D-33]]).
 
 **Simple retrieval:** a single-pass retrieval path for straightforward factual questions.
 

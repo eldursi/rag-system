@@ -65,7 +65,7 @@ plugin API; a bare component would not). Two parts:
    ```yaml
    # app-config.yaml (Backstage)
    proxy: { endpoints: { '/rag': { target: 'https://<rag-api>/prod', headers: {} } } }
-   rag: { apiBaseUrl: '/api/proxy/rag' }
+   rag: { apiBaseUrl: '/api/proxy/rag' } // superseded: now optional, resolved via discoveryApi (D-30)
    ```
 
 ## The "report a problem" feature (features-today #1) - lives in the shared component

@@ -307,7 +307,7 @@ flowchart LR
 
 ## 6. The decoupling design (so you can change things around)
 
-Retrieval candidate and lane selection go through `RetrievalPort`. **Ports** define contracts; **adapters** hold AWS specifics. There are now **two production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`) and the chosen S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND` - so `RetrievalPort` is a real seam in code (ADR-0015/0017).
+Retrieval candidate and lane selection go through `RetrievalPort`. **Ports** define contracts; **adapters** hold AWS specifics. There are now **two production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`) and the chosen S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33) - so `RetrievalPort` is a real seam in code (ADR-0015/0017). Note the seam reverts to hypothetical when ADR-0017's cutover deletes the legacy adapter.
 
 **Terminology (used throughout these docs and the architecture reviews):**
 - **Module** - a unit of code with an interface (what callers see) and an implementation (what it hides). A **deep** module hides a lot behind a small interface; a **shallow** module's interface is nearly as complex as its implementation (it earns little).

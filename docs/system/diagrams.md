@@ -187,7 +187,7 @@ graph TD
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
         APIGW["API Gateway REST - resource policy IP allowlist, stage prod"]
-        QFN["Lambda QueryFn - the composed app, Node 20, 30s, reserved concurrency 20"]
+        QFN["Lambda QueryFn - the composed app, Node 24, 25s, 512 MB, reserved concurrency 20"]
         UIFN["Lambda UiFn - static query console on GET /"]
         GR["Bedrock Guardrail - contextual grounding, BLOCK only, threshold 0.7"]
         COST["DynamoDB CostTable - counter, kill switch"]
