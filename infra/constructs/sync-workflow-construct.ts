@@ -221,10 +221,12 @@ export class SyncWorkflowConstruct extends Construct {
         DataSourceId: branch.dataSourceId,
         IngestionJobId: JsonPath.stringAt(`$.${n}Job.JobId`),
       },
-      resultSelector: {
-        'State.$': '$.IngestionJob.Status',
-        'DocumentsFailed.$': '$.IngestionJob.Statistics.NumberOfDocumentsFailed',
-      },
+      // Select the job WHOLE rather than dereferencing into it. A resultSelector path that does
+      // not exist raises States.Runtime, which AWS documents as not retriable and not catchable
+      // by States.ALL - it would kill the execution outright, past the lease release. Bedrock does
+      // not guarantee `Statistics` on a job that has not started producing them, so reading it
+      // here would make a normal early poll fatal. The Choice below guards for presence instead.
+      resultSelector: { 'Job.$': '$.IngestionJob' },
       resultPath: `$.${n}Status`,
     });
     getJob.addCatch(notifyFail, { resultPath: '$.error' });
@@ -270,24 +272,30 @@ export class SyncWorkflowConstruct extends Construct {
       .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)
       .otherwise(notifyIncomplete);
 
+    const failedDocs = `$.${n}Status.Job.Statistics.NumberOfDocumentsFailed`;
     const verdict = new Choice(this, `IngestionDone-${n}`)
-      // COMPLETE alone is insufficient: a job with document failures cannot assert the snapshot
-      // is fully indexed. A missing statistic fails closed via the COMPLETE branch below.
+      // COMPLETE alone is insufficient: a job with document failures cannot assert the snapshot is
+      // fully indexed. The IsPresent guard is required, not decorative - AWS documents it as the
+      // way to make a comparison evaluate only when the key exists. A COMPLETE job whose statistic
+      // is missing therefore falls through to the failure rule below rather than being read as a
+      // clean zero, which is what "fails closed" has to mean here.
       .when(
         Condition.and(
-          Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'),
-          Condition.numberEquals(`$.${n}Status.DocumentsFailed`, 0),
+          Condition.stringEquals(`$.${n}Status.Job.Status`, 'COMPLETE'),
+          Condition.isPresent(failedDocs),
+          Condition.numberEquals(failedDocs, 0),
         ),
         exportVerdict,
       )
       .when(
         Condition.or(
-          Condition.stringEquals(`$.${n}Status.State`, 'FAILED'),
-          Condition.stringEquals(`$.${n}Status.State`, 'STOPPED'),
-          Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'),
+          Condition.stringEquals(`$.${n}Status.Job.Status`, 'FAILED'),
+          Condition.stringEquals(`$.${n}Status.Job.Status`, 'STOPPED'),
+          Condition.stringEquals(`$.${n}Status.Job.Status`, 'COMPLETE'),
         ),
         notifyFail,
       )
+      // Still running, or a status we do not recognise: keep polling. The 4h machine timeout bounds it.
       .otherwise(wait);
     wait.next(getJob);
     getJob.next(verdict);

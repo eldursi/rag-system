@@ -193,7 +193,13 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     const definition = JSON.stringify(configured.toJSON());
     expect(definition).toContain('MarkFresh-gitlab');
     expect(definition).toContain('MarkFresh-confluence');
-    expect(definition).toContain('DocumentsFailed');
+    expect(definition).toContain('NumberOfDocumentsFailed');
+    // A COMPLETE job with a MISSING failure statistic must not be read as a clean zero. The
+    // presence guard is what makes that fall through to the failure rule instead.
+    expect(definition).toContain('IsPresent');
+    // And the statistic must not be dereferenced in the resultSelector, where a missing path is an
+    // uncatchable States.Runtime error rather than a Choice that simply does not match.
+    expect(definition).not.toContain('IngestionJob.Statistics');
     expect(definition).toContain('NumericEquals\\\":0');
     expect(definition).not.toContain('AttachLatestJob');
   });
