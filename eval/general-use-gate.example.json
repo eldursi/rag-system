@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "gate": "endorsed-general-use",
+  "status": "not-approved",
+  "caseSet": {
+    "kind": "harvested-real-queries",
+    "reference": "replace-me-with-controlled-case-set-reference",
+    "sha256": "replace-me-with-64-hex-sha256",
+    "rawQueryRetentionDays": 30,
+    "derivedDatasetPolicy": {
+      "kind": "not-retained"
+    }
+  },
+  "calibration": {
+    "humanLabelRecord": "replace-me-with-human-calibration-record",
+    "judgeRunRecord": "replace-me-with-judge-calibration-record",
+    "methodRecord": "replace-me-with-judge-method-record"
+  },
+  "categoryBars": {
+    "answer-usefulness": 0.0,
+    "citation-support": 0.0,
+    "refusal-behavior": 0.0,
+    "exact-match-quality": 0.0
+  },
+  "observedExperimentalOperation": "replace-me-with-trial-observation-record",
+  "regressionGate": {
+    "caseSetReference": "replace-me-with-harvested-regression-set-reference",
+    "ciJobRecord": "replace-me-with-GitLab-CI-job-record"
+  },
+  "decision": {
+    "outcome": "keep-experimental",
+    "record": "replace-me-with-owner-go-no-go-record"
+  }
+}

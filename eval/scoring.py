@@ -7,7 +7,8 @@ The harness scores two things DETERMINISTICALLY today (runnable without an LLM j
 Answer-quality (faithfulness/correctness) needs an LLM-as-judge and is the next layer (ADR-0002):
 the case schema already carries `expectAnswerContains` hooks for it, but judging is out of scope
 for this deterministic scaffold. Per-category accuracy is compared against configurable bars; the
-runner exits non-zero when a category is below its bar (the CI regression gate).
+runner exits non-zero when a category is below its bar. The starter bars are not a CI/promotion
+gate until P8b supplies a harvested real-query set, calibration and an approved gate record.
 """
 from __future__ import annotations
 

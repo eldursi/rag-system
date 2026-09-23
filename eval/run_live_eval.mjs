@@ -4,8 +4,10 @@
 //
 // Scores three deterministic signals per case (the LLM-judge answer-quality layer is still parked -
 // ADR-0002 / Epic E): retrieval (expectSource cited), refusal (refused matches shouldRefuse),
-// and a keyword hook (expectAnswerContains). Exits non-zero if overall pass-rate < BAR so it can
-// gate a deploy. Node stdlib only; run from an ALLOWLISTED IP.
+// and a keyword hook (expectAnswerContains). Exits non-zero if overall pass-rate < BAR as a useful
+// starter regression signal. It cannot gate deployment or P8b general use: its sample cases and
+// bar are uncalibrated and it has no LLM-judge/human-calibration evidence. Node stdlib only; run
+// from an ALLOWLISTED IP.
 //
 // Usage:  RAG_BASE_URL=".../prod/" node eval/run_live_eval.mjs
 import { readFileSync } from 'node:fs';

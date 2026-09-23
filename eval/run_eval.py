@@ -1,5 +1,7 @@
-"""Eval harness runner (ticket #15 scaffold). Runs the golden set against a LIVE knowledge base and
-exits non-zero if any category falls below its bar - the CI regression gate.
+"""Eval harness runner (ticket #15 scaffold). Runs the starter set against a LIVE knowledge base and
+exits non-zero if any category falls below its placeholder bar. It is a diagnostic/regression
+mechanic, not the P8b CI or endorsed-general-use gate until a harvested real-query set, calibrated
+judge and approved general-use record exist.
 
   python3 eval/run_eval.py --kb-id <KB_ID> [--region eu-west-1] [--query-fn <queryLambdaName>] [--top-k 5]
 
