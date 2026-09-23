@@ -1,3 +1,8 @@
+import {
+  RAG_ERROR_KIND,
+  RAG_TIMEOUT_ABORT_REASON,
+  type RagClientErrorKind,
+} from './errors.js';
 import type {
   RagAnswer,
   RagCitation,
@@ -22,7 +27,20 @@ export interface RagClientOptions {
   fetchImpl?: typeof fetch;
 }
 
-export interface RagQueryOptions {
+export interface RagRequestOptions {
+  /**
+   * Aborts the in-flight request. Passed straight to `fetch`, so the connection is actually torn
+   * down rather than merely ignored - the difference between "the user stopped waiting" and "the
+   * browser is still holding a socket open for a tab that no longer exists".
+   *
+   * Abort with one of the `RAG_*_ABORT_REASON` values (see `errors.ts`) to have the resulting
+   * error come back as `kind: 'timeout'` or `kind: 'cancelled'`; a bare `abort()` is reported as
+   * a cancellation.
+   */
+  signal?: AbortSignal;
+}
+
+export interface RagQueryOptions extends RagRequestOptions {
   /** Idempotency key sent as `x-idempotency-key`. A fresh UUID is generated if omitted. */
   idempotencyKey?: string;
 }
@@ -54,6 +72,14 @@ export class RagClient {
   /** POST `/query` with `{ text }`. Resolves to `{ok:true, answer}` or `{ok:false, status, error}` — never rejects. */
   async query(text: string, opts?: RagQueryOptions): Promise<RagResult> {
     const idempotencyKey = opts?.idempotencyKey ?? generateIdempotencyKey();
+    const signal = opts?.signal;
+
+    // Short-circuit an already-aborted signal. `fetch` would do this itself, but a host-supplied
+    // `fetchImpl` (Backstage's wrapper, a proxy, a polyfill) need not, and an abort that still
+    // sent the request would bill a query nobody is waiting for.
+    if (signal?.aborted) {
+      return { ok: false, status: 0, error: toRequestError(signal.reason, signal) };
+    }
 
     let baseUrl: string;
     try {
@@ -61,7 +87,15 @@ export class RagClient {
     } catch (err) {
       // A host that cannot tell us where the API is cannot be asked a question. Reported as a
       // normal error result, because this method's contract is that it never rejects.
-      return { ok: false, status: 0, error: toNetworkError(err, 'Could not resolve the RAG API URL') };
+      return { ok: false, status: 0, error: toRequestError(err, signal, 'Could not resolve the RAG API URL') };
+    }
+
+    // Re-checked, because resolving the base URL is an async round-trip in the host that matters
+    // most: Backstage's `discoveryApi.getBaseUrl()`. An abort landing inside that window used to
+    // still send the request - and, with a `fetchImpl` that ignores an already-aborted signal,
+    // wait on it forever.
+    if (signal?.aborted) {
+      return { ok: false, status: 0, error: toRequestError(signal.reason, signal) };
     }
 
     let response: Response;
@@ -73,19 +107,21 @@ export class RagClient {
           'x-idempotency-key': idempotencyKey,
         },
         body: JSON.stringify({ text }),
+        ...(signal ? { signal } : {}),
       });
     } catch (err) {
-      return { ok: false, status: 0, error: toNetworkError(err) };
+      return { ok: false, status: 0, error: toRequestError(err, signal) };
     }
 
     let body: unknown;
     try {
       body = await response.json();
     } catch (err) {
+      // An abort can land here too: the headers arrived, the body read did not finish.
       return {
         ok: false,
         status: response.status,
-        error: toNetworkError(err, 'Response body was not valid JSON'),
+        error: toRequestError(err, signal, 'Response body was not valid JSON'),
       };
     }
 
@@ -98,15 +134,23 @@ export class RagClient {
   }
 
   /** POST `/feedback`. Resolves to `{ok:true}` on a 2xx response, `{ok:false}` otherwise — never rejects. */
-  async submitFeedback(input: RagFeedbackInput): Promise<RagFeedbackResult> {
+  async submitFeedback(
+    input: RagFeedbackInput,
+    opts?: RagRequestOptions
+  ): Promise<RagFeedbackResult> {
+    const signal = opts?.signal;
+    if (signal?.aborted) return { ok: false };
     try {
       const response = await this.fetchImpl(`${await this.resolveBaseUrl()}/feedback`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(input),
+        ...(signal ? { signal } : {}),
       });
       return { ok: response.ok };
     } catch {
+      // Feedback has no error surface beyond ok/not-ok, so an abort needs no kind of its own
+      // here - a cancelled report is simply a report that did not land.
       return { ok: false };
     }
   }
@@ -209,5 +253,45 @@ function toRagError(body: unknown, status: number): RagError {
 
 function toNetworkError(err: unknown, fallbackMessage = 'Network error'): RagError {
   const message = err instanceof Error ? err.message : fallbackMessage;
-  return { error: message, kind: 'network_error' };
+  return { error: message, kind: RAG_ERROR_KIND.network };
+}
+
+/**
+ * Map a failed request to an error, telling an abort apart from a genuine network failure.
+ *
+ * Everything used to collapse into `kind: 'network_error'`, which meant a UI could not tell the
+ * user whether the connection died, whether their own Stop press worked, or whether the client
+ * gave up waiting - three situations needing three different sentences, and only one of them a
+ * reason to suspect the network.
+ */
+function toRequestError(err: unknown, signal?: AbortSignal, fallbackMessage?: string): RagError {
+  const abortKind = abortKindOf(err, signal);
+  if (abortKind === RAG_ERROR_KIND.timeout) {
+    return { error: 'The request timed out.', kind: abortKind };
+  }
+  if (abortKind === RAG_ERROR_KIND.cancelled) {
+    return { error: 'The request was cancelled.', kind: abortKind };
+  }
+  return toNetworkError(err, fallbackMessage);
+}
+
+/** `'timeout'` / `'cancelled'` if this failure was an abort, `null` if it was a real failure. */
+function abortKindOf(err: unknown, signal?: AbortSignal): RagClientErrorKind | null {
+  const errName = nameOf(err);
+  // The signal is the authority: a host `fetchImpl` may reject with its own wrapper error rather
+  // than the spec'd AbortError, so an aborted signal counts even when the name says otherwise.
+  if (!signal?.aborted && errName !== 'AbortError' && errName !== 'TimeoutError') {
+    return null;
+  }
+  const isTimeout =
+    errName === 'TimeoutError' ||
+    signal?.reason === RAG_TIMEOUT_ABORT_REASON ||
+    err === RAG_TIMEOUT_ABORT_REASON ||
+    // `AbortSignal.timeout()` aborts with a TimeoutError DOMException as its reason.
+    nameOf(signal?.reason) === 'TimeoutError';
+  return isTimeout ? RAG_ERROR_KIND.timeout : RAG_ERROR_KIND.cancelled;
+}
+
+function nameOf(value: unknown): string {
+  return isRecord(value) && typeof value.name === 'string' ? value.name : '';
 }
