@@ -1,0 +1,190 @@
+"""F4 regression: exclusive source ownership, taken BEFORE any export mutation.
+
+Overlap protection used to begin at StartIngestionJob - after the exporter had already written
+S3 objects, exact rows and the manifest. A manual run overlapping the nightly could therefore let
+an OLDER export finish last and win: its stale body, its exact row and its manifest overwrote the
+newer ones. A later Bedrock ConflictException cannot undo writes that already landed, and if the
+first job had finished, the second start could succeed too.
+
+The lease closes that window. It is acquired by the exporter itself, as its first action, so there
+is no gap between "ownership proven" and "writing starts", and it is held through indexing so the
+watermark cannot be recorded by a run that no longer owns the source.
+
+Safety of expiry is by construction, not by hope: the lease outlives the exporter's own Lambda
+timeout, so an expired lease proves the writer is gone rather than merely quiet. That relationship
+is asserted in infra (see the sync-workflow fitness test), and the lease logic itself is here.
+"""
+from __future__ import annotations
+
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from common.lease import SourceLocked, DynamoSourceLease, lease_source
+
+
+class _ConditionalCheckFailed(Exception):
+    """Stands in for botocore's ClientError with that code, without importing botocore."""
+
+    def __init__(self) -> None:
+        super().__init__("conditional request failed")
+        self.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+
+class FakeTable:
+    """Minimal DynamoDB Table double that actually evaluates the lease condition."""
+
+    def __init__(self, item: dict | None = None) -> None:
+        self.item = item
+        self.puts: list[dict] = []
+        self.deletes: list[dict] = []
+
+    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803 - boto3 casing
+        held = self.item
+        if held is not None and ConditionExpression is not None:
+            values = ExpressionAttributeValues or {}
+            # Evaluates the real expression the adapter sends: free when the lease has lapsed, or
+            # when the caller already owns it (a task retry must not deadlock against itself).
+            free = (
+                held.get("leaseExpiresAt", "") <= values[":now"]
+                or held.get("leaseOwner") == values[":me"]
+            )
+            if not free:
+                raise _ConditionalCheckFailed()
+        self.item = dict(Item)
+        self.puts.append(dict(Item))
+
+    def delete_item(self, Key, ConditionExpression=None, **kwargs):  # noqa: N803
+        self.deletes.append(Key)
+        self.item = None
+
+
+def _lease(table, seconds=14400):
+    return DynamoSourceLease(table, lease_seconds=seconds)
+
+
+NOW = datetime(2026, 9, 23, 3, 0, 0, tzinfo=timezone.utc)
+
+
+class TestAcquire(unittest.TestCase):
+    def test_acquires_an_unheld_source(self):
+        table = FakeTable()
+        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
+        self.assertEqual(table.item["leaseOwner"], "nightly-1")
+        self.assertEqual(table.item["pk"], "lock#gitlab")
+
+    def test_expiry_outlives_the_writer_so_a_live_owner_is_never_displaced(self):
+        table = FakeTable()
+        _lease(table, seconds=14400).acquire("gitlab", owner="nightly-1", now=NOW)
+        self.assertEqual(table.item["leaseExpiresAt"], "2026-09-23T07:00:00Z")
+
+    def test_a_second_execution_cannot_take_a_live_lease(self):
+        table = FakeTable()
+        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
+        with self.assertRaises(SourceLocked):
+            _lease(table).acquire("gitlab", owner="manual-2", now=NOW + timedelta(minutes=5))
+        self.assertEqual(table.item["leaseOwner"], "nightly-1")  # incumbent keeps ownership
+
+    def test_an_expired_lease_is_reclaimable(self):
+        table = FakeTable()
+        _lease(table, seconds=3600).acquire("gitlab", owner="dead-1", now=NOW)
+        _lease(table, seconds=3600).acquire("gitlab", owner="manual-2", now=NOW + timedelta(hours=2))
+        self.assertEqual(table.item["leaseOwner"], "manual-2")
+
+    def test_the_same_execution_may_reacquire_its_own_lease(self):
+        # A Step Functions task retry must not deadlock the run against itself.
+        table = FakeTable()
+        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
+        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW + timedelta(minutes=1))
+        self.assertEqual(table.item["leaseOwner"], "nightly-1")
+
+    def test_sources_are_locked_independently(self):
+        table = FakeTable()
+        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
+        other = FakeTable()
+        _lease(other).acquire("confluence", owner="manual-2", now=NOW)
+        self.assertEqual(other.item["pk"], "lock#confluence")
+
+    def test_an_unexpected_error_is_not_swallowed_as_a_lock_conflict(self):
+        class Boom(FakeTable):
+            def put_item(self, **kwargs):
+                raise RuntimeError("table on fire")
+
+        with self.assertRaises(RuntimeError):
+            _lease(Boom()).acquire("gitlab", owner="nightly-1", now=NOW)
+
+
+class TestRelease(unittest.TestCase):
+    def test_release_clears_the_lease(self):
+        table = FakeTable()
+        lease = _lease(table)
+        lease.acquire("gitlab", owner="nightly-1", now=NOW)
+        lease.release("gitlab", owner="nightly-1")
+        self.assertIsNone(table.item)
+
+    def test_releasing_a_lease_owned_by_someone_else_is_not_an_error(self):
+        # The owner may have already expired and been displaced; losing that race is not a failure,
+        # and must never take the new owner's lease away.
+        table = FakeTable()
+        lease = _lease(table)
+        lease.acquire("gitlab", owner="nightly-1", now=NOW)
+
+        def refuse(Key, ConditionExpression=None, **kwargs):  # noqa: N803
+            raise _ConditionalCheckFailed()
+
+        table.delete_item = refuse
+        lease.release("gitlab", owner="nightly-1")  # no raise
+
+
+class TestLeaseSourceWiring(unittest.TestCase):
+    """The composition-root helper both exporters call before their first write."""
+
+    def setUp(self):
+        self.table = FakeTable()
+        self.factory = lambda name: self.table
+
+    def _env(self, **over):
+        env = {
+            "SOURCE_NAME": "gitlab",
+            "CONTROL_TABLE_NAME": "control",
+            "SOURCE_LEASE_SECONDS": "14400",
+        }
+        env.update(over)
+        return env
+
+    def test_takes_the_lease_for_the_invoking_execution(self):
+        lease, source, owner = lease_source(
+            self.factory, self._env(), {"owner": "nightly-7"}, "req-1"
+        )
+        self.assertIsNotNone(lease)
+        self.assertEqual((source, owner), ("gitlab", "nightly-7"))
+        self.assertEqual(self.table.item["leaseOwner"], "nightly-7")
+
+    def test_a_direct_invocation_is_still_exclusive(self):
+        # Falling back to the request id keeps two direct invocations from sharing one anonymous
+        # owner that either could displace.
+        _lease_, _source, owner = lease_source(self.factory, self._env(), {}, "req-1")
+        self.assertEqual(owner, "req-1")
+        with self.assertRaises(SourceLocked):
+            lease_source(self.factory, self._env(), {}, "req-2")
+
+    def test_no_control_table_means_no_lease_rather_than_a_crash(self):
+        # The standalone/legacy shape predates the workflow and has only ever had one writer.
+        lease, source, owner = lease_source(
+            self.factory, self._env(CONTROL_TABLE_NAME=""), {}, "req-1"
+        )
+        self.assertIsNone(lease)
+        self.assertEqual(source, "gitlab")
+        self.assertEqual(self.table.puts, [])
+
+    def test_a_missing_source_name_is_a_configuration_error(self):
+        with self.assertRaises(ValueError):
+            lease_source(self.factory, self._env(SOURCE_NAME=""), {}, "req-1")
+
+    def test_a_held_source_stops_the_export_before_it_writes(self):
+        lease_source(self.factory, self._env(), {"owner": "nightly-7"}, "req-1")
+        with self.assertRaises(SourceLocked):
+            lease_source(self.factory, self._env(), {"owner": "manual-8"}, "req-2")
+
+
+if __name__ == "__main__":
+    unittest.main()

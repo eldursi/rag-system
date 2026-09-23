@@ -7,9 +7,13 @@
 // When this workflow is active the exporters' own schedules are disabled and their in-Lambda
 // StartIngestionJob trigger is turned off (TRIGGER_INGESTION=false) - one sync owner.
 //
-// Overlap: the nightly cadence (24h) with a 4h workflow timeout cannot self-overlap. A manual
-// run overlapping the nightly fails on ConflictException and alerts ops; it never attaches to a
-// different execution's job, because that job cannot verify this run's source snapshot.
+// Overlap (F4): overlap protection used to begin at StartIngestionJob, which is far too late -
+// by then the exporter has already written S3 objects, exact rows and the manifest, so a manual
+// run racing the nightly could let an OLDER export land last and overwrite newer evidence.
+// Each branch now LEASES its source (`lock#<source>` on the control table). The exporter takes
+// the lease as its first action, before any mutation, and the branch holds it through indexing,
+// releasing it only after the watermark decision. A run that cannot take the lease exports
+// nothing, alerts, and skips the branch.
 //
 // Freshness (F3): a branch records its source watermark only when BOTH the ingestion job reached
 // COMPLETE with zero document failures AND the exporter reported a COMPLETE export. An export
@@ -34,7 +38,7 @@ import {
   JsonPath,
   type IChainable,
 } from 'aws-cdk-lib/aws-stepfunctions';
-import { LambdaInvoke, CallAwsService, SnsPublish, DynamoPutItem, DynamoAttributeValue } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { LambdaInvoke, CallAwsService, SnsPublish, DynamoPutItem, DynamoDeleteItem, DynamoAttributeValue } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -44,6 +48,14 @@ import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+
+// The workflow timeout doubles as the source-lease duration (F4). Deriving both from ONE constant
+// is what makes lease expiry safe: no execution can outlive its own lease, and the exporter's
+// Lambda timeout (10 minutes) is an order of magnitude shorter still - so a lapsed lease proves
+// the writer is dead, never merely slow. Raising the timeout without raising the lease would
+// reintroduce the window where an expired owner is still writing.
+export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
+export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
 
 export interface SyncBranch {
   readonly name: string; // e.g. 'gitlab' - used in state names and result paths
@@ -94,7 +106,7 @@ export class SyncWorkflowConstruct extends Construct {
     this.stateMachine = new StateMachine(this, 'SyncMachine', {
       stateMachineType: StateMachineType.STANDARD,
       definitionBody: DefinitionBody.fromChainable(tail),
-      timeout: Duration.hours(4), // overall guard - also bounds the poll loops (no counter needed)
+      timeout: SYNC_MACHINE_TIMEOUT, // overall guard - also bounds the poll loops, and sets the lease
       // Execution logging with bounded retention (design Part 3/4). ERROR level keeps the volume
       // (and cost) low while still capturing failed states for diagnosis.
       logs: { destination: opsLogGroup(this, 'SyncMachineLogs'), level: LogLevel.ERROR },
@@ -129,19 +141,62 @@ export class SyncWorkflowConstruct extends Construct {
   ): IChainable {
     const n = branch.name;
 
+    const syncFailed = new Fail(this, `SyncFailed-${n}`, { cause: `${n} ingestion did not complete` });
+
+    // Release the source lease (F4) so a failed run does not lock the source out for the whole
+    // lease window. Conditional on still owning it: if this execution already expired and another
+    // run took over, taking ITS lease away would be the bug. A refused or failed delete is
+    // therefore expected and simply falls through - lease expiry is the backstop.
+    const releaseLock = (id: string): DynamoDeleteItem =>
+      new DynamoDeleteItem(this, id, {
+        table: freshnessTable,
+        key: { pk: DynamoAttributeValue.fromString(`lock#${n}`) },
+        conditionExpression: 'leaseOwner = :me',
+        expressionAttributeValues: {
+          ':me': DynamoAttributeValue.fromString(JsonPath.stringAt('$$.Execution.Name')),
+        },
+        resultPath: JsonPath.DISCARD,
+      });
+
+    const releaseOnFail = releaseLock(`ReleaseLockOnFailure-${n}`);
+    releaseOnFail.addCatch(syncFailed, { resultPath: JsonPath.DISCARD });
+    releaseOnFail.next(syncFailed);
+
     const notifyFail = new SnsPublish(this, `NotifyFailure-${n}`, {
       topic: this.opsTopic,
       subject: `RAG ingestion sync failed (${n})`,
       message: TaskInput.fromJsonPathAt('$'),
-    }).next(new Fail(this, `SyncFailed-${n}`, { cause: `${n} ingestion did not complete` }));
+      resultPath: JsonPath.DISCARD,
+    }).next(releaseOnFail);
+
+    // A source already owned by a live execution is not a fault in THIS run - the other run owns
+    // the writes. Skip the branch entirely (no export, no index, no watermark) and let the owner
+    // finish. Deliberately no release here: we never held this lease.
+    const notifyConflict = new SnsPublish(this, `NotifyConflict-${n}`, {
+      topic: this.opsTopic,
+      subject: `RAG ingestion skipped (${n}) - source already owned by a running sync`,
+      message: TaskInput.fromJsonPathAt('$'),
+      resultPath: JsonPath.DISCARD,
+    });
+    notifyConflict.next(onSuccess);
 
     const exportTask = new LambdaInvoke(this, `Export-${n}`, {
       lambdaFunction: branch.exportFn,
       payloadResponseOnly: true,
+      // F4: the exporter leases the source before its first mutation, so it has to know which
+      // execution it is acting for. The execution name is unique per run and is what the lease
+      // records, so ownership can be checked again when the lease is released.
+      payload: TaskInput.fromObject({
+        owner: JsonPath.stringAt('$$.Execution.Name'),
+        source: n,
+      }),
       // Snapshot capture is returned by the exporter before it reads the source. Preserve it until
       // the matching ingestion job completes; do not substitute a completion timestamp.
       resultPath: `$.${n}Export`,
     });
+    // Specific before general: a lock conflict must not be swallowed by the generic failure path,
+    // which would release a lease this execution does not own.
+    exportTask.addCatch(notifyConflict, { errors: ['SourceLocked'], resultPath: '$.error' });
     exportTask.addCatch(notifyFail, { resultPath: '$.error' });
 
     // Poll loop: Wait 60s → GetIngestionJob → Choice. The 4h machine timeout bounds the loop.
@@ -174,7 +229,16 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: JsonPath.DISCARD,
     });
     markFresh.addCatch(notifyFail, { resultPath: '$.error' });
-    markFresh.next(onSuccess);
+
+    // One release for both watermark outcomes, reached only AFTER the branch has recorded or
+    // deliberately withheld its source watermark - so the lease genuinely spans export through
+    // indexing, and a run that lost ownership can never mark its source fresh.
+    const release = releaseLock(`ReleaseLock-${n}`);
+    // A failed release leaves the lease to expire on its own. That is a delay, not a correctness
+    // problem, and failing here would starve the next branch of its own sync.
+    release.addCatch(onSuccess, { resultPath: JsonPath.DISCARD });
+    release.next(onSuccess);
+    markFresh.next(release);
 
     // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
     // that S3 holds the whole source. When a listed file could not be read, the exporter preserves
@@ -190,7 +254,7 @@ export class SyncWorkflowConstruct extends Construct {
     });
     // Deliberately NOT a Fail: one source's unreadable file must not stop the other branches from
     // syncing and recording their own verified snapshots.
-    notifyIncomplete.next(onSuccess);
+    notifyIncomplete.next(release);
 
     const exportVerdict = new Choice(this, `ExportComplete-${n}`)
       .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)

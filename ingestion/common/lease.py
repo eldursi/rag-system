@@ -1,0 +1,139 @@
+"""Exclusive source ownership for the ingestion sync (F4).
+
+Overlap protection used to start at StartIngestionJob, which is far too late: by then the
+exporter has already written S3 objects, exact-index rows and the manifest. Two executions -
+typically a manual run overlapping the nightly - could both export, and whichever finished LAST
+won, so an older snapshot could overwrite newer evidence. Bedrock's ConflictException cannot undo
+writes that already landed, and once the first job finishes the second start can succeed too.
+
+A source is therefore leased before the first mutation and held through indexing:
+
+* The exporter takes the lease as its FIRST action, in the same process that does the writing, so
+  there is no window between proving ownership and using it.
+* The sync workflow releases it only after the branch has recorded (or deliberately withheld) the
+  source watermark, so a run that lost ownership can never mark its source fresh.
+* Expiry is safe by construction rather than by timing luck: the lease outlives the exporter's own
+  Lambda timeout by a wide margin, so a lapsed lease proves the writer is dead, not merely slow.
+  An expired owner cannot still be writing when ownership transfers.
+
+Attribute names are a cross-language contract with the release step in
+infra/constructs/sync-workflow-construct.ts - keep them in sync. They are also deliberately NOT
+DynamoDB reserved words (`owner` is reserved; `leaseOwner` is not), so the expressions stay
+readable without attribute-name aliases.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+
+log = logging.getLogger(__name__)
+
+LOCK_PK_PREFIX = "lock#"
+OWNER_ATTR = "leaseOwner"
+EXPIRES_ATTR = "leaseExpiresAt"
+
+# Free when nobody holds it, when the incumbent's lease has lapsed, or when the caller is already
+# the owner (a Step Functions task retry must not deadlock the run against itself).
+_ACQUIRE_CONDITION = (
+    f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now OR {OWNER_ATTR} = :me"
+)
+_RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
+
+
+class SourceLocked(Exception):
+    """Another live execution owns this source. The caller must not export or index it.
+
+    The exception class name is the Step Functions catch selector - see the `SourceLocked` catch
+    on the export task in sync-workflow-construct.ts. Renaming this class changes that contract.
+    """
+
+
+def _iso(moment: datetime) -> str:
+    """UTC ISO-8601 with a Z suffix - lexicographic order matches chronological order, which is
+    what makes the plain string comparison in the condition expression correct."""
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _is_conditional_failure(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    if not isinstance(response, dict):
+        return False
+    return response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
+
+
+class DynamoSourceLease:
+    """Leases one source at a time on the control table (``lock#<source>``)."""
+
+    def __init__(self, table, lease_seconds: int) -> None:
+        self._table = table
+        self._lease_seconds = lease_seconds
+
+    def acquire(self, source: str, owner: str, now: datetime | None = None) -> str:
+        """Take exclusive ownership of ``source``, or raise :class:`SourceLocked`.
+
+        Returns the lease expiry, which the caller may log. Any error that is NOT a conditional
+        check failure propagates unchanged: an unavailable control table is an outage, not a
+        licence to export without ownership.
+        """
+        moment = now or datetime.now(timezone.utc)
+        expires_at = _iso(moment + timedelta(seconds=self._lease_seconds))
+        try:
+            self._table.put_item(
+                Item={
+                    "pk": f"{LOCK_PK_PREFIX}{source}",
+                    OWNER_ATTR: owner,
+                    EXPIRES_ATTR: expires_at,
+                    "acquiredAt": _iso(moment),
+                },
+                ConditionExpression=_ACQUIRE_CONDITION,
+                ExpressionAttributeValues={":now": _iso(moment), ":me": owner},
+            )
+        except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
+            if _is_conditional_failure(exc):
+                raise SourceLocked(
+                    f"source {source} is already owned by another sync execution"
+                ) from exc
+            raise
+        log.info("acquired %s lease for %s until %s", source, owner, expires_at)
+        return expires_at
+
+    def release(self, source: str, owner: str) -> None:
+        """Give up ownership. Losing the lease to a new owner is not an error - it means this
+        execution had already expired, and taking the incumbent's lease away would be the bug."""
+        try:
+            self._table.delete_item(
+                Key={"pk": f"{LOCK_PK_PREFIX}{source}"},
+                ConditionExpression=_RELEASE_CONDITION,
+                ExpressionAttributeValues={":me": owner},
+            )
+        except Exception as exc:  # noqa: BLE001
+            if _is_conditional_failure(exc):
+                log.warning("lease for %s was no longer owned by %s; leaving it alone", source, owner)
+                return
+            raise
+
+
+def lease_source(table_factory, env, event, request_id: str) -> tuple[object | None, str, str]:
+    """Composition-root helper: take the source lease if this deployment has a control table.
+
+    Returns ``(lease, source, owner)``; ``lease`` is None when no control table is configured,
+    which is the standalone/legacy shape that predates the sync workflow and has only ever had a
+    single writer. Raises :class:`SourceLocked` when another live execution owns the source - the
+    caller must then export nothing.
+
+    ``owner`` is the Step Functions execution name when the workflow invoked us. Falling back to
+    the Lambda request id keeps a direct invocation exclusive too, rather than sharing one
+    anonymous owner that every caller could displace.
+    """
+    source = env.get("SOURCE_NAME", "")
+    if not source:
+        raise ValueError("SOURCE_NAME must be configured so the export can lease its source")
+    table_name = env.get("CONTROL_TABLE_NAME")
+    if not table_name:
+        return None, source, ""
+    owner = (event or {}).get("owner") or request_id
+    lease = DynamoSourceLease(
+        table_factory(table_name), lease_seconds=int(env.get("SOURCE_LEASE_SECONDS", "14400"))
+    )
+    lease.acquire(source, owner=owner)
+    return lease, source, owner

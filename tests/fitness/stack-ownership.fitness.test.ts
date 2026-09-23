@@ -247,4 +247,93 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       expect(state).not.toContain('"Type":"Fail"');
     }
   });
+
+  // F4: overlap protection used to begin at StartIngestionJob - after the exporter had already
+  // written S3 objects, exact rows and the manifest. A manual run racing the nightly could let an
+  // OLDER export land last and overwrite newer evidence, and Bedrock's ConflictException cannot
+  // undo writes that already happened. Each source is now leased before the first mutation and
+  // held through indexing.
+  it('each source is leased before export and released only after the watermark decision', () => {
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    const machine = Object.values(
+      configured.findResources('AWS::StepFunctions::StateMachine'),
+    )[0] as { Properties: { DefinitionString: unknown } };
+    const flatten = (node: unknown): string => {
+      if (typeof node === 'string') return node;
+      if (Array.isArray(node)) return node.map(flatten).join('');
+      if (node && typeof node === 'object') {
+        const join = (node as Record<string, unknown>)['Fn::Join'];
+        if (Array.isArray(join)) return flatten(join[1]);
+        return '';
+      }
+      return '';
+    };
+    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
+
+    for (const branch of ['gitlab', 'confluence']) {
+      // The exporter is told which execution it acts for, so the lease records a real owner.
+      expect(definition).toContain('"owner.$":"$$.Execution.Name"');
+
+      // A lock conflict is caught SPECIFICALLY, ahead of the generic failure path - otherwise the
+      // generic path would release a lease this execution never owned.
+      expect(definition).toContain('"ErrorEquals":["SourceLocked"]');
+      expect(definition).toContain(`"Next":"NotifyConflict-${branch}"`);
+      const exportState = definition.slice(definition.indexOf(`"Export-${branch}":{`));
+      expect(exportState.indexOf('SourceLocked')).toBeLessThan(exportState.indexOf('States.ALL'));
+
+      // Skipping a contended branch must neither index nor mark fresh, and must NOT release the
+      // lease the other execution is holding.
+      const conflict = definition.slice(definition.indexOf(`"NotifyConflict-${branch}":{`));
+      const conflictState = conflict.slice(0, conflict.indexOf('}}') + 2);
+      expect(conflictState).not.toContain('ReleaseLock');
+      expect(conflictState).not.toContain('MarkFresh');
+
+      // Release is conditional on still owning the lease: an expired run must never strip the
+      // lease from whoever took over.
+      expect(definition).toContain(`"ReleaseLock-${branch}"`);
+      expect(definition).toContain('"ConditionExpression":"leaseOwner=:me"');
+      expect(definition).toContain('":me":{"S.$":"$$.Execution.Name"}');
+
+      // Both watermark outcomes - recorded or deliberately withheld - lead to the same release,
+      // so the lease genuinely spans export through indexing.
+      const marked = definition.slice(definition.indexOf(`"MarkFresh-${branch}":{`));
+      expect(marked.slice(0, marked.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
+      const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
+      expect(incomplete.slice(0, incomplete.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
+    }
+  });
+
+  // The property that makes handing a lapsed lease to another execution SAFE rather than merely
+  // convenient: the lease outlives the writer. If a lease could expire while its owner's Lambda
+  // was still running, an expired owner would keep writing after ownership transferred - exactly
+  // the lost update F4 describes.
+  it('a source lease outlives the exporter that holds it', () => {
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    const exporters = Object.values(
+      configured.findResources('AWS::Lambda::Function'),
+    ).filter((fn) => {
+      const handler = (fn as { Properties?: { Handler?: string } }).Properties?.Handler ?? '';
+      return handler.endsWith('_export.handler.lambda_handler');
+    }) as Array<{ Properties: { Timeout: number; Environment: { Variables: Record<string, string> } } }>;
+
+    expect(exporters).toHaveLength(2);
+    for (const fn of exporters) {
+      const leaseSeconds = Number(fn.Properties.Environment.Variables.SOURCE_LEASE_SECONDS);
+      expect(leaseSeconds).toBeGreaterThan(fn.Properties.Timeout);
+      // Not a marginal gap - the writer is long dead before its lease can lapse.
+      expect(leaseSeconds).toBeGreaterThanOrEqual(fn.Properties.Timeout * 10);
+      expect(fn.Properties.Environment.Variables.SOURCE_NAME).toMatch(/^(gitlab|confluence)$/);
+      expect(fn.Properties.Environment.Variables.CONTROL_TABLE_NAME).toBeDefined();
+    }
+  });
 });

@@ -43,6 +43,15 @@ export interface IngestionConstructProps {
   // message in the DLQ means a nightly export failed and indexing silently stopped. Omitted by the
   // legacy RagStack (being retired), so no alarm is created there.
   readonly opsTopic?: ITopic;
+  // The control table holding the source-ownership lease (F4). The exporter takes the lease as
+  // its FIRST action, before any S3/exact/manifest mutation, so two overlapping executions can
+  // never both write this source. Optional: a legacy/standalone stack without the sync workflow
+  // simply runs unleased, exactly as before.
+  readonly controlTable?: ITable;
+  // How long the lease is held. It MUST exceed this Lambda's own timeout by a wide margin, so an
+  // expired lease proves the writer is dead rather than merely slow - that is what makes handing
+  // ownership to another execution safe. The sync workflow passes its machine timeout.
+  readonly leaseSeconds?: number;
 }
 
 export class IngestionConstruct extends Construct {
@@ -70,6 +79,13 @@ export class IngestionConstruct extends Construct {
         ALLOWED_PROJECTS: props.allowedProjects.join(','),
         ALLOWED_PATH_PREFIXES: (props.allowedPathPrefixes ?? []).join(','),
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
+        SOURCE_NAME: 'gitlab',
+        ...(props.controlTable
+          ? {
+              CONTROL_TABLE_NAME: props.controlTable.tableName,
+              SOURCE_LEASE_SECONDS: String(props.leaseSeconds ?? 14400),
+            }
+          : {}),
         // AWS_REGION is set by the Lambda runtime; config.py reads it (defaults to eu-west-1).
       },
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
@@ -88,5 +104,8 @@ export class IngestionConstruct extends Construct {
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
+    // The source-ownership lease (F4): read-modify-write of the single `lock#<source>` item.
+    props.controlTable?.grantReadWriteData(this.fn);
+
   }
 }

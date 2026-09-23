@@ -11,6 +11,7 @@ import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { addPythonExportLambda } from './python-export-lambda.js';
@@ -31,6 +32,15 @@ export interface ConfluenceIngestionConstructProps {
   readonly triggerIngestion?: boolean;
   // Ops-alerts topic (design Part 4): a DLQ-not-empty alarm publishes here. Omitted by RagStack.
   readonly opsTopic?: ITopic;
+  // The control table holding the source-ownership lease (F4). The exporter takes the lease as
+  // its FIRST action, before any S3/exact/manifest mutation, so two overlapping executions can
+  // never both write this source. Optional: a legacy/standalone stack without the sync workflow
+  // simply runs unleased, exactly as before.
+  readonly controlTable?: ITable;
+  // How long the lease is held. It MUST exceed this Lambda's own timeout by a wide margin, so an
+  // expired lease proves the writer is dead rather than merely slow - that is what makes handing
+  // ownership to another execution safe. The sync workflow passes its machine timeout.
+  readonly leaseSeconds?: number;
 }
 
 export class ConfluenceIngestionConstruct extends Construct {
@@ -57,6 +67,13 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
         CAPTURE_ATTACHMENTS: props.captureAttachments ? 'true' : 'false',
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
+        SOURCE_NAME: 'confluence',
+        ...(props.controlTable
+          ? {
+              CONTROL_TABLE_NAME: props.controlTable.tableName,
+              SOURCE_LEASE_SECONDS: String(props.leaseSeconds ?? 14400),
+            }
+          : {}),
       },
       // Nightly at 03:30 UTC - offset from the GitLab export (03:00) so the two
       // StartIngestionJob triggers don't collide on the shared data source (ConflictException is
@@ -78,5 +95,8 @@ export class ConfluenceIngestionConstruct extends Construct {
     }
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
+    // The source-ownership lease (F4): read-modify-write of the single `lock#<source>` item.
+    props.controlTable?.grantReadWriteData(this.fn);
+
   }
 }

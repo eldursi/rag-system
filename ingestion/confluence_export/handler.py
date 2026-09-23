@@ -11,6 +11,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
+from common.lease import lease_source
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 from gitlab_export.aws_adapters import BedrockKbSync
 
@@ -57,6 +58,14 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         kb = NoopKbSync()
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
+
+    # F4: exclusive source ownership, taken before the first mutation (see gitlab_export.handler).
+    lease_source(
+        lambda name: session.resource("dynamodb").Table(name),
+        os.environ,
+        event,
+        getattr(context, "aws_request_id", "direct-invoke"),
+    )
 
     captured_at = snapshot_captured_at()
     result = run_sync(

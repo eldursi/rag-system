@@ -19,7 +19,7 @@ import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
 import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
-import { SyncWorkflowConstruct, type SyncBranch } from './constructs/sync-workflow-construct.js';
+import { SyncWorkflowConstruct, SOURCE_LEASE_SECONDS, type SyncBranch } from './constructs/sync-workflow-construct.js';
 import { CORPUS_PREFIX, INDEXED_PREFIXES, parseBoolean, parseCsv } from './config.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
@@ -145,6 +145,9 @@ export class IngestionStack extends Stack {
       scheduleEnabled: false, // the workflow (or nothing) drives the export - never a second owner
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
+      // F4: exclusive source ownership, taken before the first write and held through indexing.
+      controlTable: this.freshnessTable,
+      leaseSeconds: SOURCE_LEASE_SECONDS,
     });
 
     // Confluence page text is indexed under confluence/. Attachment capture is deliberately OFF
@@ -163,6 +166,9 @@ export class IngestionStack extends Stack {
       scheduleEnabled: false, // the workflow (or nothing) drives the export
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
+      // F4: exclusive source ownership, taken before the first write and held through indexing.
+      controlTable: this.freshnessTable,
+      leaseSeconds: SOURCE_LEASE_SECONDS,
     });
 
     // The Standard sync workflow: export → StartIngestionJob (deterministic ClientToken) → poll
