@@ -1,6 +1,12 @@
 # Implementation plan: RAG correctness, architecture and deployment improvements
 
-**Status:** final review proposal, not yet built. Hiba Eldursi confirmed the scope and shared understanding on 22 September 2026. Ready for principal-engineer review; implementation and destination-account verification remain pending.
+**Status (updated 2026-09-23):** the **scope** below remains authoritative and owner-confirmed. The
+**implementation is no longer pending** - most slices are built and locally proven on branch
+`fix/final-review-findings`. This document deliberately does not track per-slice status;
+[`docs/PROJECT-PLAN.md`](../PROJECT-PLAN.md) is the live board, and
+[`docs/decision-log.md`](../decision-log.md) D-27 to D-35 records the contracts the work
+established. Nothing has been deployed: no AWS call has been made, so every slice still owes its
+destination evidence. Original status line: Hiba Eldursi confirmed the scope and shared understanding on 22 September 2026. Ready for principal-engineer review; implementation and destination-account verification remain pending.
 **Scope:** strengthen evidence integrity, query admission, browser access, operational guarantees and repeatable deployment of the existing S3 Vectors system into a dedicated AWS account. Owner-approved first release: an optional all-employee experimental trial with GitLab and Confluence text in the destination account. Calibrated evaluation gates later promotion to endorsed general use, following the explicit ADR-0002 amendment. One engineer delivers it without a fixed deadline. Attachments/BDA and live Jira are deferred. Backstage is required at pilot launch; production deployment remains through GitLab CI. No SLA is required for this internal service. Preserve the existing application architecture unless a change closes a demonstrated gap. New retrieval engines, unrestricted corpus access, broad framework adoption and application feature expansion are outside this proposal.
 **Depends on / touches:** ADR-0002/0007/0008/0009/0010/0012/0016/0017/0018; Router, AnswerPolicy, serving adapters, CostGuard, Python ingestion, exact-index contract, CDK configuration, CI and deployment documentation.
 **Decision records:** ADR-0007 records accepted per-attempt counting, and ADR-0002 now permits the all-employee experimental trial before its calibrated evaluation gate (both implementation/release pending). D-26 records scope, Backstage, GitLab CI, retention, freshness and query-pause choices. A stronger targeted withdrawal design is not selected. No SSO, document ACL, region or retrieval-engine change is proposed.

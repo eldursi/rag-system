@@ -2,7 +2,16 @@
 
 **Status:** ✅ BUILT + hosted (2026-07-29). `frontend/` ships `@rag/chat-core` + `@rag/chat-ui` +
 `apps/standalone` (hosted on CloudFront, browser-verified) + `@internal/plugin-rag` (Backstage; not
-yet verified in a real host). Supersedes the standalone-only `shadcn-query-console-plan.md` (that plan
+yet verified in a real host).
+
+**Updated 2026-09-23 - the Backstage leg changed after this plan was written.** Its package could
+not have been installed by any host: it depended on a sibling through `file:`, which exists only in
+this repository, so the published tarball was unusable (D-30). The shared runtime is now compiled
+into `dist/vendor/chat-core/` and a portability check packs the real tarball, unpacks it outside the
+repo and fails if anything it ships imports something it does not carry. The plugin also no longer
+hardcodes `/api/proxy/rag`; it resolves the proxy through `discoveryApi`, which stays correct when
+the app and backend are served from different origins. `rag.apiBaseUrl` is now optional, and the
+host must set `proxy.reviveConsumedRequestBodies: true` or both POST bodies can arrive empty. Supersedes the standalone-only `shadcn-query-console-plan.md` (that plan
 became the "standalone UI" leg here). Features-today #2. The design below is retained as the record.
 **Scope:** IN - a reusable chat/query frontend that connects to the RAG backend (`/query` + `/feedback`)
 and ships as BOTH a **Backstage plugin** and a **standalone web app**, with a built-in **"report a

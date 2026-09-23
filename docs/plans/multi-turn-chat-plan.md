@@ -1,6 +1,21 @@
 # Implementation plan: multi-turn conversational follow-ups (S1)
 
-**Status:** proposal, not yet built. Companion to `docs/decision-log.md` and
+**Status:** proposal, not yet built.
+
+!!! danger "Blocking constraint found 2026-09-23 - resolve before building this"
+    AWS states that the Bedrock Guardrails **contextual grounding check does not support
+    "Conversational QA / Chatbot use cases"**
+    ([docs](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)).
+    That check is `AnswerPolicy`'s grounding gate - the cross-path control ADR-0008 relies on for
+    graceful refusal, and invariant #6. So multi-turn as designed collides head-on with the single
+    mechanism that stops this system shipping ungrounded answers. It is not a detail to discover
+    mid-build: **decide first** whether follow-ups re-ground each turn against freshly retrieved
+    evidence (keeping the gate intact), or whether the gate changes shape - which needs an ADR
+    amendment, not a plan.
+
+    Related and cheaper than it looks: `RetrieveAndGenerate` returns a server-managed `sessionId`
+    that carries multi-turn context for free. You cannot mint it yourself. `[VERIFY]` its TTL
+    before depending on it. Companion to `docs/decision-log.md` and
 `docs/PROJECT-PLAN.md` (backlog item **S1**). Nothing here is coded, deployed, or committed
 except this document.
 **Scope:** IN - a colleague can ask a follow-up ("what about staging?") and get an answer that

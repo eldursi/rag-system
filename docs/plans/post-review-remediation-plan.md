@@ -45,6 +45,19 @@ Done first because every other claim inherits it. See [D-35](../decision-log.md#
   rather than weakened. `compose.ts` now refuses to build the target engine with nothing to enforce.
 - Both mutation-tested; all three CI jobs re-run from an untouched checkout.
 
+**Landed since Phase 0 (2026-09-23), each merged from an isolated worktree and independently
+re-verified rather than taken on the implementing agent's report:**
+
+- **Guardrail version pinning.** `groundingThreshold` was a silent no-op: the `GuardrailVersion`
+  resource was byte-identical across thresholds, so ADR-0008's calibration knob shipped nothing.
+  Verified by synthesizing at 0.7 and 0.95 and diffing.
+- **Budgets topic conditioned** (`StringEquals` on `aws:SourceAccount`, `ArnLike` on
+  `aws:SourceArn`), **circuit breaker validates its message** instead of treating receipt as
+  "over budget", and **engaging the kill switch now alerts** - it previously went dark silently.
+  Conditions read back out of the synthesized template.
+- **Daily cap 2000 -> 10** (owner decision). A deliberately conservative day-one number: the cap is
+  a cliff with no per-caller fairness, so it must be raised before any all-employee announcement.
+
 **Still open in Phase 0:** decide whether `RagDocsStack`/`RagWebStack` should remain
 `existsSync`-gated (5 stacks locally, 3 in CI) or become context-driven, and add a test pinning the
 expected stack set.
