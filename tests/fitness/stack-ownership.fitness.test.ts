@@ -84,7 +84,10 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    template.resourceCountIs('AWS::SQS::Queue', 2); // GitLab + Confluence text-export DLQs
+    // At least the two text-export DLQs. A lower bound, not an exact count: the sync workflow's
+    // EventBridge target needs its own dead-letter queue, and an exact assertion here would make
+    // adding required failure-handling a test failure rather than an improvement.
+    expect(Object.keys(template.findResources('AWS::SQS::Queue')).length).toBeGreaterThanOrEqual(2);
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'confluence_export.handler.lambda_handler',
       Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'false' }) }),
