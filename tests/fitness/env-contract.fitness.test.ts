@@ -1,0 +1,123 @@
+// FITNESS (author-owned - do not weaken): the deploy-time env-var contract.
+//
+// `infra/constructs/query-api-construct.ts` WRITES ~15 environment variables onto the query
+// Lambda. `src/compose.ts` READS them. Every name is a bare string literal on both sides, and
+// there is no compiler link in either direction: `src` never imports `infra`, and `infra` refers
+// to `src` only as a file PATH for esbuild. Nothing but this test makes the two agree.
+//
+// Why that matters more than an ordinary duplication: the failure is not symmetric.
+//   - Drop a REQUIRED name (KNOWLEDGE_BASE_ID, GUARDRAIL_ID, RETRIEVAL_BACKEND, MODEL_ARN on the
+//     s3-vectors engine, ...) and `createProductionApp` throws on the FIRST invocation after
+//     deploy. Loud, but only in production, and only once traffic arrives.
+//   - Drop an OPTIONAL one and nothing fails at all - the policy silently inverts. A missing
+//     SUPPRESS_DEPRECATED leaves deprecated-document suppression ON (safe), but a missing
+//     TRUSTED_ORIGINS silently disables browser access, and a missing FEEDBACK_TABLE_NAME
+//     silently swaps DynamoFeedback for NoopFeedback - feedback is accepted and discarded.
+//
+// So this synthesises the real stack, takes the real variable names off the real Lambda, and
+// boots the real composition root with them. It is the only place the two halves meet.
+import { describe, it, expect } from 'vitest';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { createProductionApp } from '../../src/compose.js';
+
+// A PRODUCTION-SHAPED context. This matters: synthesising with CDK defaults produces a stack that
+// never ships. `parseProductionConfig` (infra/deployment-config.ts) calls `assertExactKeys` over
+// this exact key list and validates each one - modelArn must be an eu-west-1 inference-profile
+// ARN, captureAttachments must be false, and so on - so a sanctioned deploy cannot omit them.
+// Testing the default synth instead would report "MODEL_ARN missing" as a defect when it is
+// simply a variable the dev default does not set and production always does.
+//
+// Keep in step with PRODUCTION_STACKS' context list in infra/deployment-config.ts.
+const PRODUCTION_CONTEXT: Record<string, unknown> = {
+  modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
+  dailyCap: '10',
+  allowedCidrs: '203.0.113.0/24',
+  allowedOrigins: 'https://backstage.example.test',
+  // Non-empty is load-bearing: freshnessSources derives from these two, and an empty pair makes
+  // FRESHNESS_REQUIRED_SOURCES empty, which compose rejects outright on the s3-vectors engine.
+  gitlabProjects: 'group/repo',
+  gitlabBaseUrl: 'https://gitlab.example.test',
+  confluenceSpaces: 'ENG',
+  confluenceBaseUrl: 'https://example.atlassian.net',
+  captureAttachments: 'false',
+  groundingThreshold: '0.7',
+  numberOfResults: '12',
+  suppressDeprecated: 'true',
+  generationPromptTemplate: 'off',
+  queryDecomposition: 'off',
+  opsAlertEmail: 'ops@example.test',
+};
+
+// Pulls the query Lambda's environment block out of the synthesised template. Identified by
+// KNOWLEDGE_BASE_ID rather than by logical id, so a construct rename does not silently make this
+// test assert nothing (the /-serving UI Lambda in the same stack has its own, different block).
+function queryLambdaEnv(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const app = new App({ context: { ...PRODUCTION_CONTEXT, ...overrides } });
+  const ingestion = buildIngestionStack(app, false);
+  const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
+  const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
+  );
+  expect(fns, 'exactly one query Lambda in RagRetrievalStack').toHaveLength(1);
+  return (fns[0] as any).Properties.Environment.Variables as Record<string, unknown>;
+}
+
+// CloudFormation resolves table names, guardrail ids and log-group names at DEPLOY time, so in the
+// template they are intrinsics ({"Ref": ...} / {"Fn::GetAtt": ...}), not strings. compose only
+// cares that a name is PRESENT and non-empty, so substituting a placeholder for each unresolved
+// value tests exactly the thing that can drift - the KEY SET - without pretending to test values.
+function asDeployedEnv(vars: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(vars)) {
+    out[name] = typeof value === 'string' ? value : `resolved-at-deploy-${name}`;
+  }
+  return out;
+}
+
+describe('fitness: the query Lambda env contract satisfies the composition root', () => {
+  it('composes the production app from exactly the variables infra deploys', () => {
+    const env = asDeployedEnv(queryLambdaEnv());
+    // No try/catch: a throw here IS the finding, and its message names the missing variable.
+    expect(() => createProductionApp(env)).not.toThrow();
+  });
+
+  // The engine gate. `compose.ts` requires MODEL_ARN on the s3-vectors path in TWO places (the
+  // retrieval adapter and the answerability judge), while infra only sets it when the modelArn
+  // prop is present. That conditional is invisible from the application side.
+  it('deploys MODEL_ARN whenever it deploys the s3-vectors engine', () => {
+    const vars = queryLambdaEnv();
+    expect(vars.RETRIEVAL_BACKEND, 'the production engine').toBe('s3-vectors');
+    expect(vars.MODEL_ARN, 's3-vectors requires MODEL_ARN at cold start').toBeDefined();
+  });
+
+  // The dev default deliberately omits modelArn, and that is FINE - `parseProductionConfig`
+  // refuses to build a deploy without it. Pinned so nobody "fixes" the omission by giving
+  // MODEL_ARN a default, which is exactly the fail-open shape RETRIEVAL_BACKEND was un-defaulted
+  // to avoid. The guarantee lives in the deploy gate, not in a fallback value.
+  it('leaves MODEL_ARN unset on the dev default, where the deploy gate is what enforces it', () => {
+    const app = new App();
+    const ingestion = buildIngestionStack(app, false);
+    const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
+    const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+      (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
+    );
+    expect((fns[0] as any).Properties.Environment.Variables.MODEL_ARN).toBeUndefined();
+  });
+
+  // Guards the direction that fails silently rather than loudly. These four change BEHAVIOUR by
+  // their absence, so a drop is invisible: no throw, no alarm, a healthy-looking deployment.
+  it('deploys every variable whose ABSENCE would silently change behaviour', () => {
+    const vars = queryLambdaEnv();
+    // Absent => the freshness gate has nothing to check and admits every query.
+    expect(vars.FRESHNESS_REQUIRED_SOURCES, 'freshness gate needs its source list').toBeDefined();
+    // Absent => requiredPositiveInt throws; present but wrong => the 28-hour rule moves silently.
+    expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour rule').toBe(String(28 * 60 * 60));
+    // Absent => entry.ts computes an empty allowlist and every browser request is rejected.
+    expect(vars.TRUSTED_ORIGINS, 'browser access').toBe('https://backstage.example.test');
+    // Absent => the application defaults, which is the fail-OPEN case compose deliberately removed.
+    expect(vars.RETRIEVAL_BACKEND, 'engine must be stated, never inferred').toBeDefined();
+  });
+});
