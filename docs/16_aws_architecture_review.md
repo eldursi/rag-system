@@ -7,6 +7,11 @@ evaluation - which matter more here because the charter is *high-accuracy* RAG.*
 IP-allowlist, single-region, and no-streaming choices are all **AWS-sanctioned trade-offs** for an
 internal, cost-capped MVP. Feeds `docs/15_production_readiness.md` and `docs/14_rag_quality_roadmap.md`.
 
+> **Status boundary.** This is an architecture/trade-off review of the current CDK design;
+> “aligned” means the design implements the control, not that it has been proven in a destination
+> AWS account. Current implementation state and remaining operational proof are in
+> `NEXT_AGENT_HANDOFF.md`.
+
 ## The canonical AWS reference shape
 AWS's guidance ([Well-Architected **Generative AI Lens**](https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/generative-ai-lens.html),
 [Bedrock **Knowledge Bases**](https://aws.amazon.com/bedrock/knowledge-bases/), the

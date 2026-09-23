@@ -5,18 +5,23 @@ Six views of the same system, each drawn from the code cited in
 `RagIngestionStack` plus `RagRetrievalStack` — because that is what the current code composes by
 default. The legacy single `RagStack` is shown only where it is still load-bearing.
 
+> **Status boundary:** these are the current CDK/runtime design, not proof of deployed resources.
+> The current source configuration is text-only; attachment capture is absent unless explicitly
+> enabled. See [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md) for acceptance still required.
+
 > These diagrams are checked by `npm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
 > one stray semicolon silently blanks that diagram *and* every diagram after it.
 >
-> **Generation model.** Wherever a diagram names the generation model, it names both states,
-> because they differ: the **currently deployed** model is
+> **Generation model.** Wherever a diagram names the generation model, it names both the
+> historical dev record and the intended configuration. The historical dev record named
 > `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` — the only literal generation model ID in the repo,
 > resolved to an ARN by `scripts/deploy-dev.sh:35-40` — while the **intended** model is a Haiku-class
 > `eu.` inference profile, named only in code comments and never committed as a literal
 > (`infra/retrieval-stack.ts:26-29`, `infra/constructs/query-api-construct.ts:31-34`,
 > `src/adapters/bedrock/s3-vectors-retrieval.ts:165-166`). The swap is owner-gated on Haiku 4.5
-> model access (`CLAUDE.md:73`).
+> model access. In the current target, `MODEL_ARN` is required configuration rather than an
+> inferred model choice; deployment cannot safely proceed without an owner-supplied ARN.
 
 ---
 
@@ -165,8 +170,9 @@ graph LR
 
 ## 3. Deployment
 
-AWS resources and the one-way stack dependency. `RagRetrievalStack` imports exactly three things
-from `RagIngestionStack` — the Knowledge Base id, the exact-lookup table, and the shared ops topic.
+AWS resources and the one-way stack dependency. `RagRetrievalStack` imports five narrow values
+from `RagIngestionStack` — Knowledge Base ID, exact table, freshness/control table, configured
+freshness-source list, and shared operations topic.
 Every compute unit is Lambda or Step Functions. There is no ECS, Fargate or container anywhere.
 
 ```mermaid
@@ -174,12 +180,13 @@ graph TD
     subgraph ing["RagIngestionStack - owns the evidence"]
         BUCK["S3 corpus bucket - gitlab/, confluence/, confluence-attachments/, ingestion-state/"]
         EXT["DynamoDB ExactIndexTable"]
+        FRESH["DynamoDB FreshnessTable - watermark, pause, lease"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine"]
         KB["Bedrock Knowledge Base - type VECTOR, storage S3_VECTORS"]
         DS["Two S3 data sources - one per indexed prefix, FIXED_SIZE 512 tokens, 20 percent overlap"]
-        LGL["Lambda - GitLab export, Python 3.12"]
-        LCF["Lambda - Confluence export, Python 3.12"]
-        LBD["Lambda - attachment extract via Bedrock Data Automation"]
+        LGL["Lambda - GitLab export, Python 3.14"]
+        LCF["Lambda - Confluence page-text export, Python 3.14"]
+        LBD["Optional Lambda - attachment extract via Bedrock Data Automation"]
         SFN["Step Functions Standard - nightly sync at 03:00 UTC, 4 hour timeout"]
         DLQ["Three SQS dead letter queues"]
         OPS["SNS OpsAlerts topic"]
@@ -192,7 +199,7 @@ graph TD
         GR["Bedrock Guardrail - contextual grounding, BLOCK only, threshold 0.7"]
         COST["DynamoDB CostTable - counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
-        AUD["CloudWatch Logs - /rag/audit-retrieval, 1 year"]
+        AUD["CloudWatch Logs - /rag/audit-retrieval, one month"]
         BRK["Lambda circuit breaker"]
         BUDG["AWS Budgets daily alarm - tag-scoped - plus internal SNS topic"]
     end
@@ -227,22 +234,22 @@ graph TD
     QFN --> FB
     QFN --> AUD
     QFN --> EXT
+    QFN --> FRESH
     BUDG --> BRK
     BRK -->|"engage kill switch item"| COST
     QFN -.alarms.-> OPS
     BRK -.alarms.-> OPS
 
-    ret -.->|"imports knowledgeBaseId, exactTable, opsTopic"| ing
+    ret -.->|"imports KB ID, exact table, freshness table/sources, ops topic"| ing
 ```
 
 ---
 
 ## 4. Sequence: document ingestion
 
-One nightly run of one branch. Three things to notice: the SHA gate means unchanged documents are
-never rewritten and therefore never re-embedded, the `ClientToken` is deterministic so a state
-retry cannot start a duplicate paid job, and a `ConflictException` attaches to the running job
-rather than failing the night.
+One nightly run of one branch. The SHA gate means unchanged documents are never rewritten and
+therefore never re-embedded; a per-source lease excludes overlapping writers; and only a complete
+export plus successful, zero-failure ingestion can create a query-admission watermark.
 
 ```mermaid
 sequenceDiagram
@@ -251,11 +258,12 @@ sequenceDiagram
     participant EX as Export Lambda - Python
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus bucket
-    participant DDB as DynamoDB exact index
+    participant DDB as DynamoDB exact index and freshness control
     participant KB as Bedrock Knowledge Base
     participant SNS as SNS OpsAlerts
 
     EB->>SF: start execution
+    SF->>DDB: acquire source lease
     SF->>EX: invoke export
     EX->>SRC: list documents
     alt listing fails
@@ -277,8 +285,8 @@ sequenceDiagram
         EX-->>SF: summary
         SF->>KB: StartIngestionJob with deterministic ClientToken
         alt ConflictException
-            KB-->>SF: a job is already running
-            SF->>KB: ListIngestionJobs and attach to the latest
+            KB-->>SF: conflict
+            SF->>SF: retry this start — never attach another execution's job
         end
         loop until terminal
             SF->>SF: wait 60 seconds
@@ -286,10 +294,18 @@ sequenceDiagram
         end
         alt COMPLETE
             KB-->>SF: COMPLETE
-            SF->>SF: next branch or succeed
+            alt exporter complete and zero document failures
+                SF->>DDB: persist source watermark
+                SF->>SF: publish freshness heartbeat after durable write
+                SF->>DDB: release source lease
+            else incomplete export or document failure
+                SF->>SNS: alert and withhold watermark
+                SF->>DDB: release source lease
+            end
         else FAILED or STOPPED
             KB-->>SF: FAILED
             SF->>SNS: publish failure and fail the execution
+            SF->>DDB: release source lease
         end
     end
 ```

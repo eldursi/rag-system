@@ -1,5 +1,14 @@
 # RAG System Documentation Index
 
+> **Current-state notice (2026-09-23).** This index preserves historical deployment evidence; it
+> does not prove the current branch is deployed in any destination account. The current code target
+> is `RagIngestionStack` + `RagRetrievalStack` in `eu-west-1`, with text-only source ingestion by
+> default, a 28-hour freshness/pause gate, explicit trusted origins, Node 24 query deadline
+> handling, and a default agentic cap of 10/day. Start with
+> [`NEXT_AGENT_HANDOFF.md`](NEXT_AGENT_HANDOFF.md) for current status and
+> [`01_architecture.md`](01_architecture.md) for the reconciled architecture. Treat historical
+> “live” assertions below as evidence to re-check in the destination account.
+
 Start here.
 
 This documentation describes an internal RAG system on AWS in `eu-west-1`.

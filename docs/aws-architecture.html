@@ -50,9 +50,9 @@
 <body>
 <div class="diagram">
   <h1>RAG System &mdash; AWS Architecture (S3 Vectors engine)</h1>
-  <p class="sub">The deployed two-stack target (ADR-0017), eu-west-1. Ingestion is split from
-  retrieval; both feed one Amazon Bedrock Knowledge Base on Amazon S3 Vectors. Icon colours follow
-  AWS service categories. Companion to <code>01_architecture.md</code> and
+  <p class="sub">The current two-stack target (ADR-0017), designed for eu-west-1. Ingestion is split
+  from retrieval; both feed one Amazon Bedrock Knowledge Base on Amazon S3 Vectors. This is a
+  code-grounded architecture diagram, not deployment proof. Icon colours follow AWS service categories. Companion to <code>01_architecture.md</code> and
   <code>16_aws_architecture_review.md</code>.</p>
 
   <!-- SOURCES -->
@@ -64,7 +64,7 @@
       </span><span><div class="t">GitLab</div><div class="d">Markdown (.md) docs, read-only PAT</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#1868DB"/><path d="M11 25c4-7 9-8 15-3-3 6-8 7-15 3z" fill="#fff"/><path d="M29 15c-4 7-9 8-15 3 3-6 8-7 15-3z" fill="#9CC7FF"/></svg>
-      </span><span><div class="t">Confluence</div><div class="d">pages + images (multimodal)</div></span></div>
+      </span><span><div class="t">Confluence</div><div class="d">page text; attachments are explicit opt-in</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#1868DB"/><path d="M20 9l6 6-6 6-6-6z" fill="#fff"/><path d="M26 21l5 5-5 5-5-5z" fill="#9CC7FF"/></svg>
       </span><span><div class="t">Jira</div><div class="d">live issue status (not indexed)</div></span></div>
@@ -81,7 +81,7 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><path d="M14 12l6 8-6 8h4l6-8-6-8z" fill="#fff"/></svg>
-          </span><span><div class="t">Export Lambdas</div><div class="d">GitLab / Confluence / BDA (Python, stdlib)</div></span></div>
+          </span><span><div class="t">Export Lambdas</div><div class="d">GitLab / Confluence text (Python 3.14); BDA is optional</div></span></div>
         </div>
         <div class="flow">&darr;</div>
         <div class="row">
@@ -93,7 +93,7 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><circle cx="14" cy="14" r="3" fill="#fff"/><circle cx="26" cy="14" r="3" fill="#fff"/><circle cx="20" cy="26" r="3" fill="#fff"/><path d="M14 14h12M20 14v12" stroke="#fff" stroke-width="2"/></svg>
-          </span><span><div class="t">Step Functions sync</div><div class="d">StartIngestionJob, poll-to-terminal (Standard)</div></span></div>
+          </span><span><div class="t">Step Functions sync</div><div class="d">lease → export → ingest/poll → watermark decision (Standard)</div></span></div>
         </div>
       </div>
       <div class="stackgrid">
@@ -110,7 +110,7 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--database)"/><ellipse cx="20" cy="14" rx="8" ry="3.2" fill="#fff"/><path d="M12 14v12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V14" stroke="#fff" stroke-width="2" fill="none"/></svg>
-          </span><span><div class="t">DynamoDB</div><div class="d">exact-identifier lookup table</div></span></div>
+          </span><span><div class="t">DynamoDB</div><div class="d">exact lookup + source watermarks, pause and leases</div></span></div>
         </div>
         <div class="row">
           <div class="svc"><span class="ic">
@@ -122,7 +122,7 @@
     <div class="row" style="margin-top:.6rem">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><path d="M12 16h16l-8 9z" fill="#fff"/></svg>
-      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: 5xx, DLQ, Lambda errors, sync failures</div></span></div>
+      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: API/Lambda, KB ingestion and sync outcomes</div></span></div>
     </div>
   </div>
 
@@ -142,7 +142,7 @@
       <div class="flow" style="flex:0 0 auto;align-self:center">&rarr;</div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><path d="M14 12l6 8-6 8h4l6-8-6-8z" fill="#fff"/></svg>
-      </span><span><div class="t">Query Lambda</div><div class="d">router: exact tier + RAG tier</div></span></div>
+      </span><span><div class="t">Query Lambda</div><div class="d">Node 24, 25 s; freshness → exact/RAG → audited answer</div></span></div>
     </div>
     <div class="flow">&darr;</div>
     <div class="row">
@@ -165,7 +165,7 @@
       </span><span><div class="t">Circuit breaker Lambda</div><div class="d">Budgets alarm &rarr; engages kill-switch</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--network)"/><rect x="12" y="12" width="16" height="12" rx="2" fill="#fff"/><path d="M12 27h16" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">Query console (UI)</div><div class="d">framework-free static page at GET / (shadcn planned)</div></span></div>
+      </span><span><div class="t">Query console (UI)</div><div class="d">framework-free same-origin page at GET /; separate SPA and Backstage plugin exist</div></span></div>
     </div>
   </div>
 
@@ -180,9 +180,9 @@
     <b><span class="dot" style="background:var(--mgmt)"></span>Management (CloudWatch)</b>
   </div>
 
-  <p class="note"><b>Legacy path (being retired):</b> a single <code>RagStack</code> using a Bedrock
-  <em>Managed</em> Knowledge Base + agentic retrieval also runs, in parallel, until the ~30-question
-  cutover spot check passes (ADR-0017), then it is deleted. <b>Not shown:</b> the KMS CMK,
+  <p class="note"><b>Legacy path (cutover-only in code):</b> a single <code>RagStack</code> using a Bedrock
+  <em>Managed</em> Knowledge Base remains for the ADR-0017 cutover process. Historical deployment
+  records must be re-checked in the destination account before relying on them. <b>Not shown:</b> the KMS CMK,
   VPC/PrivateLink, and KB observability logs recommended by the AWS review (<code>16_aws_architecture_review.md</code>)
   as production-hardening follow-ups. Icons are simplified AWS-category-coloured glyphs (offline-safe),
   not the official AWS Architecture Icon assets.</p>

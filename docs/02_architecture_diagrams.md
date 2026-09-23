@@ -1,8 +1,10 @@
-# RAG System - Architecture Diagrams & Data Flows (v3.4)
+# RAG System - Architecture Diagrams & Data Flows
 
-> Visual companion to `01_architecture.md`. Diagrams are labeled as **current deployed proof**, **target
-> (S3 Vectors engine - now DEPLOYED & live-verified in dev 2026-07-28; see `01_architecture.md` status +
-> `STEP0_CONSOLE_GATE.md`)**, or **legacy/superseded**. The target is the ADR-0017 **S3 Vectors engine** (the chosen production target - no measured bake-off; a ~30-question cutover spot check decides), split into `IngestionStack` and `RetrievalStack` by lifecycle; the legacy **Managed Knowledge Base path** runs in parallel only until the cutover passes, then is deleted. Where a diagram shows both engines side by side, read it that way - not as an accuracy/cost bake-off. Mermaid - renders in GitHub, most wikis, Cursor preview.
+> Visual companion to `01_architecture.md`. The current target is the ADR-0017 **S3 Vectors engine**,
+> split into `RagIngestionStack` and `RagRetrievalStack`; the legacy Managed-KB path is retained in
+> code only for the cutover process. These diagrams describe repository architecture, not deployed
+> AWS state. For the current, code-grounded workflow diagrams use `system/diagrams.md`; deployment
+> evidence and remaining acceptance are in `NEXT_AGENT_HANDOFF.md`.
 
 ---
 
@@ -10,8 +12,8 @@
 
 | Label | Meaning |
 |---|---|
-| **Current deployed proof** | Exists today as one deployed `RagStack`. Useful proof, not the final architecture. |
-| **Proposed target** | Recommended 2026-07-12 architecture. Not fully implemented yet. |
+| **Historical deployment proof** | Earlier evidence about a `RagStack`; re-check it in the intended account. |
+| **Current target** | Implemented CDK/runtime design. Locally verified only until destination acceptance is recorded. |
 | **Legacy/superseded** | Kept for history or comparison. Do not implement from it without reconciling with `09_implementation_action_plan.md`. |
 
 ---
@@ -20,10 +22,10 @@
 
 These four planes are the primary reading model for the system. A plane is a major part of the system with a clear job.
 
-- **Plane 1 - Source sync / acquisition:** get the latest approved GitLab content and custom Confluence-to-S3 exports for diagram-heavy or multimodal spaces; keep Jira changing tickets live.
-- **Plane 2 - Document processing / indexing:** turn text and images into replayable evidence, metadata, embeddings, and indexes.
-- **Plane 3 - Retrieval strategy:** classify, retrieve, rerank, prefer newer sources, suppress deprecated content, cite, and refuse when ungrounded.
-- **Plane 4 - Serving / interaction:** expose the controlled `/query` API first. Add a frontend later, after the API response shape is stable.
+- **Plane 1 - Source sync / acquisition:** get latest approved GitLab Markdown and Confluence page text; keep changing Jira tickets live.
+- **Plane 2 - Document processing / indexing:** normalise text into replayable S3 evidence, metadata, exact identifiers, and the S3 Vectors KB.
+- **Plane 3 - Retrieval strategy:** fail closed on source freshness, classify, prefer exact identifiers, suppress deprecated evidence, cite, ground, and refuse when unsupported.
+- **Plane 4 - Serving / interaction:** expose the controlled `/query` API to the standalone SPA, Backstage plugin, or same-origin console.
 
 Key terms:
 - **Metadata** means facts about a document, such as owner, source URL, modified date, access class, and deprecation status.
@@ -36,16 +38,16 @@ This is the at-a-glance overview; the per-plane detail follows in sections 2–5
 ```mermaid
 flowchart LR
     subgraph P1["1 · Source sync"]
-        SRC[GitLab · Confluence<br/>Jira snapshots]
+        SRC[GitLab Markdown · Confluence page text<br/>Jira live lookup]
     end
 
     subgraph P2["2 · Processing & indexing"]
         SPINE[(S3 evidence spine<br/>+ metadata sidecars)]
-        KB[(Knowledge Base · S3 Vectors<br/>+ DynamoDB exact)]
+        KB[(Knowledge Base · S3 Vectors<br/>+ DynamoDB exact/freshness)]
     end
 
     subgraph P3["3 · Retrieval strategy"]
-        ROUTER[Classify · retrieve · rerank<br/>ground · cite · refuse]
+        ROUTER[Freshness admit · classify · retrieve<br/>ground · cite · refuse]
     end
 
     subgraph P4["4 · Serving"]
@@ -81,11 +83,9 @@ sequenceDiagram
     GL->>S3: write raw/clean docs + metadata sidecars
     GL->>DDB: update repo/path content SHA, last_seen_at, tombstones
     SCH->>CF: sync approved diagram-heavy spaces/pages
-    CF->>S3: write page exports, attachments, images where multimodal matters
+    CF->>S3: write page-text exports and metadata sidecars
     CF->>DDB: update page id, modified_at, owners, access_class
-    NCF-->>NCF: separate KB connector path for text-heavy spaces - bypasses S3 unless mirrored
     JR-->>JR: live lookup only for changing tickets
-    JR-->>S3: optional curated stable snapshots for postmortems/runbooks
 ```
 
 **Justification.** This plane answers: "What is the latest approved source material?" It owns freshness, delete/rename detection, access status, and provenance. Jira stays secondary because changing tickets should be fetched live, not treated as stable source material.
@@ -98,16 +98,15 @@ Native text-heavy Confluence is a separate proof-only connector path while AWS d
 
 ```mermaid
 flowchart TB
-    RAW[(S3 raw GitLab + Confluence + curated snapshots)]
+    RAW[(S3 GitLab Markdown + Confluence page text)]
     TYPE{Document type}
     TEXT[Markdown/HTML/text normalization]
-    IMG[Images, tables, diagrams, PDFs, audio/video]
-    BDA[Bedrock Data Automation]
+    IMG[Optional attachment capture]
+    BDA[Optional Bedrock Data Automation]
     DOCS[(KB-ready text + extracted multimodal content)]
     META[Metadata sidecars]
-    EXACT[(DynamoDB exact identifiers + freshness)]
-    KBA[Managed Knowledge Base path]
-    KBB[S3 Vectors engine]
+    EXACT[(DynamoDB exact identifiers + freshness control)]
+    KBB[S3 Vectors Knowledge Base]
     SF[Step Functions sync + poll completion]
 
     RAW --> TYPE
@@ -116,7 +115,6 @@ flowchart TB
     DOCS --> META
     META --> EXACT
     META --> SF
-    SF --> KBA
     SF --> KBB
 ```
 
@@ -131,25 +129,24 @@ flowchart TB
     Q[User query]
     CLASS[Classify: identifier? source? freshness-sensitive? live ticket?]
     EXACT[DynamoDB exact lookup]
-    FILTER[Metadata filters: source, access, freshness, not deprecated]
-    RETA[Managed Knowledge Base path: Retrieve / AgenticRetrieveStream]
+    FRESH[Freshness gate: watermark present, unpaused, less than 28 hours]
+    FILTER[Metadata filter: not deprecated]
     RETB[S3 Vectors engine: RetrieveAndGenerate / Retrieve]
-    RERANK[Rerank + source ordering + freshness priority]
+    MERGE[Exact evidence + retrieved evidence + optional Jira overlay]
     CITE[Citation integrity check]
     AP[AnswerPolicy grounding]
     OUT[Answer or graceful refusal]
     JIRA[Jira live overlay - secondary]
 
     Q --> CLASS
+    Q --> FRESH --> CLASS
     CLASS --> EXACT
     CLASS --> FILTER
-    FILTER --> RETA
     FILTER --> RETB
-    EXACT --> RERANK
-    RETA --> RERANK
-    RETB --> RERANK
-    CLASS -.live ticket.-> JIRA --> RERANK
-    RERANK --> CITE --> AP --> OUT
+    EXACT --> MERGE
+    RETB --> MERGE
+    CLASS -.live ticket.-> JIRA --> MERGE
+    MERGE --> CITE --> AP --> OUT
 ```
 
 **Justification.** This plane answers: "Which evidence should be trusted for this query?" One Retrieval Strategy module should own exact-match priority, retrieval candidate selection, metadata filters, newer-source priority, deprecation rules, reranking, fallback, trace, citations, and refusal.
@@ -288,7 +285,11 @@ sequenceDiagram
 
 ---
 
-## 9. Proposed target - query to answer
+## 9. Historical legacy query flow (not the current S3 Vectors target)
+
+> This preserved diagram describes the Managed-KB/`AgenticRetrieveStream` design. The current
+> target query flow is in `system/diagrams.md`: freshness admission first, Exact Match plus
+> `Retrieve` for identifier queries, and guarded `RetrieveAndGenerate` for generated answers.
 
 ```mermaid
 sequenceDiagram
@@ -329,7 +330,7 @@ sequenceDiagram
 
 ---
 
-## 10. Managed runtime behavior to verify - agentic retrieval internals
+## 10. Historical managed-runtime behavior — legacy path only
 
 ```mermaid
 flowchart TD
@@ -355,7 +356,11 @@ flowchart TD
 
 ---
 
-## 11. Org-wide cost control
+## 11. Cost-control concept (update the invocation name for the target)
+
+> The current target applies the shared daily cap to generated `RetrieveAndGenerate` requests;
+> Exact Match does not consume the cap. The diagram retains the old "agentic" vocabulary because
+> it documents the legacy Managed-KB operation.
 
 ```mermaid
 flowchart TB

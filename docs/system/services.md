@@ -6,6 +6,10 @@ declared in the CDK stacks and the file that declares them.
 Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack constructor and in
 `infra/config.ts`). CloudFront and AWS Budgets are global services used from the regional stacks.
 
+> **Current-state boundary.** This inventory is read from the current CDK/runtime source. It does
+> not prove that any named resource exists in an AWS account. Deployment status and remaining
+> acceptance work are in [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md).
+
 ## Stacks
 
 | Stack (CFN name) | Built by | Role |
@@ -76,11 +80,12 @@ and post-answer via `ApplyGuardrail` (`src/adapters/bedrock/guardrails-grounding
   and `infra/constructs/sync-workflow-construct.ts`.
 
 ### 4. Amazon Bedrock — Data Automation (BDA)
-`infra/constructs/attachment-extract-construct.ts`: converts captured Confluence images/PDFs under
-`confluence-attachments/` into indexed text under `confluence/<space>/attachments/`. IAM:
-`bedrock:InvokeDataAutomationAsync`, `bedrock:GetDataAutomationStatus` (currently on `*`, marked
-`[VERIFY at first live run]`). **Off by default** — no `bdaProfileArn` context means the schedule is
-disabled and the Lambda fails fast at cold start.
+`infra/constructs/attachment-extract-construct.ts`: when explicitly enabled, converts captured
+Confluence images/PDFs under `confluence-attachments/` into indexed text under
+`confluence/<space>/attachments/`. IAM: `bedrock:InvokeDataAutomationAsync`,
+`bedrock:GetDataAutomationStatus` (currently on `*`, marked `[VERIFY at first live run]`). It is
+**not provisioned by default**: `captureAttachments=true` creates the extractor; that enabled
+Lambda fails closed at cold start if its required BDA configuration is absent.
 
 ### 5. Amazon S3
 | Logical ID | Stack / file | Purpose |
@@ -100,18 +105,19 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 |---|---|---|
 | `CostTable` | `RagStack`, `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts` |
 | `ExactIndexTable` | `RagStack`, `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
+| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lease. Query admission batch-reads it strongly consistently and blocks every answer lane when paused, missing or older than 28 hours. |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set |
 
 ### 8. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
-| `QueryApi/QueryFn` | `NODEJS_20_X`, 30 s, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback` |
-| `QueryApi/UiFn` | `NODEJS_20_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it inherits the API's IP allowlist |
-| `CostControl/CircuitBreaker` | `NODEJS_20_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Budgets breach → writes the kill-switch item |
-| `Ingestion/ExportFn` | `PYTHON_3_12`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | Nightly GitLab export |
-| `ConfluenceIngestion/ExportFn` | `PYTHON_3_12`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Nightly Confluence export |
-| `AttachmentExtract/ExtractFn` | `PYTHON_3_12`, 15 min, 512 MB | `infra/constructs/attachment-extract-construct.ts` → `ingestion/attachment_extract/handler.py` | Nightly BDA extraction |
-| `ManagedKb/Kb{OnEvent,IsComplete,DsOnEvent,DsIsComplete}` + 2 `Provider` framework functions | `NODEJS_20_X` | `infra/constructs/managed-kb-construct.ts` | Managed-KB custom resources (legacy stack only) |
+| `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
+| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it inherits the API's IP allowlist |
+| `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
+| `Ingestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
+| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
+| `AttachmentExtract/ExtractFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/attachment-extract-construct.ts` → `ingestion/attachment_extract/handler.py` | Optional BDA extraction; absent unless `captureAttachments=true` |
+| `ManagedKb/Kb{OnEvent,IsComplete,DsOnEvent,DsIsComplete}` + 2 `Provider` framework functions | `NODEJS_24_X` | `infra/constructs/managed-kb-construct.ts` | Managed-KB custom resources (legacy stack only) |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 
 The three Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
@@ -121,15 +127,18 @@ construct, deliberately — so logical IDs of the stateful DLQ/log groups never 
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
 `rag-query-api-<backend>` (`rag-query-api-managed-kb` / `rag-query-api-s3-vectors`), stage `prod`,
 throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
-table is supplied), `GET /` (console). CORS is open (`Cors.ALL_ORIGINS` + `x-idempotency-key`).
+table is supplied), `GET /` (console). CORS is **off by default**. When `allowedOrigins` contains
+exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
+enforces the same allowlist, including `x-idempotency-key`; wildcard origins are rejected.
 Access control is a **resource policy IP allowlist** — ALLOW-invoke followed by a DENY with
 `NotIpAddress: aws:SourceIp` against `allowedCidrs` (ADR-0009; invariant #12: REST + resource policy,
 explicitly **not** HTTP API + WAF). `AuthorizationType.NONE` on every method — there is no Cognito,
 no authorizer, no WAF.
 
 ### 10. Amazon CloudWatch Logs
-- Audit sinks: `AuditLogGroup` — `/rag/audit` (`RagStack`) and `/rag/audit-retrieval`
-  (`RagRetrievalStack`), `RetentionDays.ONE_YEAR`. Written by `src/adapters/cloudwatch/cloudwatch-audit-log.ts`.
+- Audit sinks: `/rag/audit` belongs to the legacy `RagStack`; `/rag/audit-retrieval` belongs to
+  `RagRetrievalStack`. Target audit and operational logs retain for **one month**. Written by
+  `src/adapters/cloudwatch/cloudwatch-audit-log.ts`.
 - Operational groups: every Lambda and the state machine get an explicit `ONE_MONTH` group via
   `opsLogGroup()` (`infra/constructs/log-retention.ts`) rather than the deprecated `logRetention` prop.
 - **Vended log delivery from the Knowledge Base**: `KbLogs` (log group), `KbLogSource`
@@ -142,13 +151,16 @@ no authorizer, no WAF.
 ### 11. Amazon CloudWatch (alarms)
 Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK:
 `KbIngestionFailureAlarm`, `Api5xxAlarm`, `QueryFnErrorsAlarm`, `QueryFnThrottlesAlarm`,
-`QueryFnDurationAlarm` (p95 > 80 % of the 30 s timeout), `DlqAlarm` ×3 (one per exporter),
-`SyncFailedExecutionsAlarm`, `CircuitBreakerErrorsAlarm`.
+`QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), exporter DLQ alarms, sync failed/timed-out/
+aborted alarms, the EventBridge target-DLQ alarm, `CircuitBreakerErrorsAlarm`, and the
+kill-switch-engaged alarm. The current blind spots — synchronous workflow invocations do not use an
+export Lambda DLQ, and execution outcome alarms do not detect a successful-but-incomplete export —
+are tracked in `NEXT_AGENT_HANDOFF.md`.
 
 ### 12. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
-| `OpsAlerts` | `infra/ingestion-stack.ts:53-55` (display name `rag-ops-alerts`) | One ops topic for both stacks. The synthesized stack declares **no subscriptions**, so nothing in this repo routes these alarms to a human — the owner wires email/Slack post-deploy. Live subscriber state was not queried |
+| `OpsAlerts` | `infra/ingestion-stack.ts:53-55` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 13. Amazon SQS
@@ -157,19 +169,21 @@ EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionD
 `ExtractDlq`.
 
 ### 14. Amazon EventBridge (Scheduler rules)
-`NightlySchedule` rules created by `python-export-lambda.ts`, enabled only when the source is
-configured: GitLab **03:00 UTC**, Confluence **03:30 UTC**, BDA extraction **04:00 UTC**.
-`SyncWorkflow/NightlySync` (`infra/constructs/sync-workflow-construct.ts`) fires the state machine at
-**03:00 UTC** and, when active, becomes the single sync owner (the exporters' own schedules go off and
-`TRIGGER_INGESTION=false`).
+The target workflow uses `SyncWorkflow/NightlySync` at **03:00 UTC** when at least one GitLab project
+or Confluence space is configured. It is the single source-sync owner: exporter schedules are disabled
+and `TRIGGER_INGESTION=false`. The helper can create individual EventBridge rules for legacy/direct
+invocation modes, but those are not the configured-source target path. Attachment extraction remains
+an explicit opt-in, not a default scheduled workload.
 
 ### 15. AWS Step Functions
 `SyncWorkflow/SyncMachine` — a **Standard** state machine (Express's 5-minute cap is too short for
 ingestion-job polling), 4-hour timeout, `ERROR`-level execution logs.
-States per branch: `Export-<n>` → `StartIngestionJob-<n>` (deterministic `ClientToken` from the
-execution name; `ConflictException` → `AttachLatestJob-<n>`) → `WaitIngestion-<n>` →
-`GetIngestionJob-<n>` → `IngestionDone-<n>` → `SyncComplete` / `NotifyFailure-<n>` → `SyncFailed-<n>`.
-Created only when at least one exporter is configured. File: `infra/constructs/sync-workflow-construct.ts`.
+States per branch take a source lease before export, then run `Export-<n>` →
+`StartIngestionJob-<n>` (deterministic `ClientToken`; a conflict is retried, never attached to a
+different run) → terminal poll. Only a complete export with a successful job and zero document
+failures reaches `MarkFresh-<n>` → `PublishWatermark-<n>` → lease release. An incomplete export
+alerts and deliberately withholds its watermark. Created only when at least one exporter is
+configured. File: `infra/constructs/sync-workflow-construct.ts`.
 
 ### 16. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in both `RagStack` (`infra/app.ts`) and `RagIngestionStack`

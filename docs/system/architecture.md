@@ -7,16 +7,17 @@
 > marked **[unverified]**. Diagrams for everything here live in
 > [`diagrams.md`](diagrams.md).
 >
-> Authoritative status/decisions live in `CLAUDE.md` and `docs/adr/`. This page describes *shape*,
-> not *progress* — for progress see `docs/PROJECT-PLAN.md`.
+> This page describes the **current repository shape**, not a claim that an AWS account contains
+> those resources. Authoritative current status is [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md);
+> decisions live in `docs/adr/`, and detailed progress is in `docs/PROJECT-PLAN.md`.
 
 ---
 
 ## 1. What the system is
 
-An internal, org-wide, high-accuracy Retrieval-Augmented Generation service over a company's own
-documentation (GitLab Markdown, Confluence pages and attachments, live Jira tickets), running on
-AWS in `eu-west-1`. A colleague posts a natural-language question to a single `/query` HTTP
+An internal Retrieval-Augmented Generation service over approved GitLab Markdown, Confluence page
+text, and optional live Jira tickets, designed for AWS in `eu-west-1`. Attachment capture is an
+explicit later opt-in, not part of the default text-only setup. A colleague posts a natural-language question to a single `/query` HTTP
 endpoint and gets back a grounded answer with resolved citations, or an honest refusal when the
 corpus cannot support an answer (`README.md:3`, `src/modules/answering/answer-policy.ts:11`,
 `src/modules/answering/answer-policy.ts:59-97`). Refusing rather than guessing is the design intent,
@@ -64,10 +65,9 @@ exhaustively to HTTP status codes with an `assertNever` default arm, so adding a
 compile error rather than a silent 500 (`src/modules/serving/handler.ts:56-81`).
 
 **d. Two-stack *application* IaC with a one-way dependency.** `infra/ingestion-stack.ts` owns
-*evidence*; `infra/retrieval-stack.ts` owns *judgment*. Retrieval depends on ingestion through
-exactly three values — `knowledgeBaseId`, `exactTable`, `opsTopic`
-(`infra/retrieval-stack.ts:100-109`) — and never reaches deeper. Ingestion never depends on
-retrieval.
+*evidence*; `infra/retrieval-stack.ts` owns *judgment*. Retrieval imports only the knowledge-base ID,
+exact table, freshness/control table, configured-source list, and shared operations topic. It never
+reaches into the corpus bucket or exporter internals; ingestion never depends on retrieval.
 
 *Reconciling the stack counts.* Three different numbers circulate in this repo and all three are
 true once scoped, so read them as three different questions:
@@ -78,10 +78,8 @@ true once scoped, so read them as three different questions:
 | **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | `CLAUDE.md:5`, `infra/app.ts:55` |
 | **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only when their pre-built asset directories exist | §3.3, `infra/app.ts:211-212` |
 
-*Drift note.* The header comment at `infra/ingestion-stack.ts:6-7` describes this narrow surface
-but names `knowledgeBaseId`, `dataSourceId` and the exact-lookup table. That is **stale**: the
-current wiring passes `opsTopic`, not `dataSourceId` (`infra/retrieval-stack.ts:100-109`). See
-[Known gaps or drift](#8-known-gaps-or-drift).
+The freshness/control table is intentionally a cross-stack input: query admission must fail closed
+when a configured source is paused, lacks a verified watermark, or is over 28 hours old.
 
 Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth time
 (`infra/app.ts:61-63`, `infra/ingestion-stack.ts:47-49`, `infra/retrieval-stack.ts:36-38`,
@@ -91,7 +89,7 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 
 ## 3. Module-by-module
 
-### 3.1 `src/` — the application layer (TypeScript, ESM, Node 20)
+### 3.1 `src/` — the application layer (TypeScript, ESM, Node 24 Lambda runtime)
 
 | Layer | Path | Owns |
 |---|---|---|
@@ -116,7 +114,7 @@ retrieval orchestration (`CLAUDE.md:29`). Adapters share one hand-rolled narrow 
 `src/adapters/aws-send-client.ts` (`AwsSendClient.send`), which is what makes them mockable without
 a mocking library.
 
-### 3.2 `ingestion/` — acquisition (Python 3.12, stdlib + runtime `boto3`)
+### 3.2 `ingestion/` — acquisition (Python 3.14, stdlib + runtime `boto3`)
 
 Four packages, three of them exporters with an identical internal shape —
 `config.py` (fail-fast `Config.from_env()`), `models.py`, `ports.py` (`Protocol`s),
@@ -186,9 +184,9 @@ stacks cheaply without a full synth.
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
 
-**Important:** these `src/` files are tracked in git `HEAD` but **absent from the working tree** —
-30 deleted files, all under `frontend/` (verified with `git status --short`). Everything above was
-read from `git show HEAD:<path>`. See [Known gaps or drift](#8-known-gaps-or-drift).
+The Backstage package is self-contained when packed: its shared chat runtime is compiled into the
+package, and CI runs an isolated portability check. A real Backstage host still needs authenticated
+and logged-out integration proof.
 
 ### 3.5 `eval/` — the quality gate (Python + Node, no framework)
 
@@ -349,15 +347,15 @@ across EU regions — hence the region-wildcarded foundation-model grant and the
 `bedrock:GetInferenceProfile` permission needed to resolve it
 (`infra/constructs/query-api-construct.ts:174-199`).
 
-**Which model, exactly — two different answers.** The **currently deployed** generation model is
+**Which model, exactly — configuration versus historical evidence.** Historical dev evidence names
 `eu.anthropic.claude-sonnet-4-5-20250929-v1:0`, the only literal generation model ID anywhere in the
 repo, resolved to an ARN by the dev deploy helper (`scripts/deploy-dev.sh:35-40`). The **intended**
 model is a Haiku-class `eu.` inference profile, which appears only in code comments and is
 deliberately never committed as a literal (`infra/retrieval-stack.ts:26-29`,
 `infra/constructs/query-api-construct.ts:31-34`,
 `src/adapters/bedrock/s3-vectors-retrieval.ts:165-166`); the swap is owner-gated on Haiku 4.5 model
-access (`CLAUDE.md:73`, drift item 9 below). Read every "`eu.` Haiku" in the code as *intent*, not
-as deployed state.
+access. Read every "`eu.` Haiku" in the code as *intent*, not as current deployed state. In the
+current target `MODEL_ARN` is required configuration and must be supplied by the owner.
 
 The generation prompt uses **Bedrock's own default template**. A custom `promptTemplate` was found
 live to return citations with empty `retrievedReferences`, which — because the app requires a
@@ -406,17 +404,17 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Browser** | Standalone Vite SPA on CloudFront (`RagWebStack`) | `infra/web-stack.ts:51-58` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
 | **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, precisely so it inherits the IP allowlist | `infra/constructs/query-api-construct.ts:260-276` |
-| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /`, stage `prod`, throttle 20 rps / 40 burst, CORS `*` | `infra/constructs/query-api-construct.ts:222-258` |
+| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /`, stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | The MVP access control: Allow-then-Deny on `NotIpAddress aws:SourceIp` | `infra/constructs/query-api-construct.ts:204-220` |
-| **Lambda (Node 20)** | `QueryFn` — the composed application, 30 s timeout, reserved concurrency 20, SDK bundled (not externalized) | `infra/constructs/query-api-construct.ts:96-102` |
-| **Lambda (Node 20)** | `UiFn` — stdlib-only static console, 128 MB | `infra/constructs/query-api-construct.ts:263-273` |
-| **Lambda (Node 20)** | Budgets circuit breaker — flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts:1-8` |
-| **Lambda (Node 20)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
-| **Lambda (Python 3.12)** | Three exporters — GitLab, Confluence, attachment extract — each with a 14-day SQS DLQ and a bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
+| **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
+| **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB | `infra/constructs/query-api-construct.ts` |
+| **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
+| **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
+| **Lambda (Python 3.14)** | GitLab and Confluence exporters, plus the optional attachment extractor; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The nightly sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, 03:00 UTC | `infra/constructs/sync-workflow-construct.ts:85-108` |
-| **DynamoDB** | `ExactIndexTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts:67-71`, `infra/retrieval-stack.ts:53-66` |
+| **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts:58-64`, `infra/constructs/static-site-construct.ts` |
-| **CloudWatch Logs** | `/rag/audit-retrieval` (1-year retention) — the immutable audit trail substituting for per-user audit | `infra/retrieval-stack.ts:68-74` |
+| **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts:53-55`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Daily 50 USD ACTUAL-cost budget, **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile — Sonnet 4.5 deployed, Haiku 4.5 intended (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts:76-90` |
@@ -600,8 +598,11 @@ end to end.
 
 ## 8. Known gaps or drift
 
-Places where the repository disagrees with itself. None of these are fixed here — this section
-exists so the disagreement is visible.
+**Historical audit snapshot (2026-09-11).** The numbered notes below are retained for provenance;
+they are not the current handoff. In particular, frontend sources are now present, target Lambda
+runtimes/retention/CORS and the freshness workflow have been reconciled above. Current unresolved
+items are destination acceptance, source-age/alarm coverage, a second sync schedule and evaluation;
+see `NEXT_AGENT_HANDOFF.md`. Do not use this historical list to override the current sections.
 
 1. **`frontend/` source is missing from the working tree.** 30 files tracked in `HEAD` are shown as
    deleted by `git status` — every `src/` file under `packages/rag-chat-core`, `rag-chat-ui`,
