@@ -198,6 +198,14 @@ export class SyncWorkflowConstruct extends Construct {
       // Snapshot capture is returned by the exporter before it reads the source. Preserve it until
       // the matching ingestion job completes; do not substitute a completion timestamp.
       resultPath: `$.${n}Export`,
+      // CDK retries Lambda service exceptions by default (6 attempts). One of them,
+      // Lambda.ClientExecutionTimeoutException, means the SDK stopped waiting while the function
+      // is STILL RUNNING - so a retry would start a second exporter writing the same source
+      // concurrently with the first. That is the lost update the lease exists to prevent, and the
+      // retry carries the same execution name, so it would look like the legitimate owner. An
+      // export is not safely retriable at this level; a failed night alerts and self-heals on the
+      // next run. (The lease no longer self-matches either - see common/lease.py.)
+      retryOnServiceExceptions: false,
     });
     exportTask.addCatch(notifyFail, { resultPath: '$.error' });
 
@@ -300,6 +308,17 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: `$.${n}Job`,
     });
     startJob.addRetry({ maxAttempts: 2, interval: Duration.seconds(10), errors: ['BedrockAgent.ThrottlingException'] });
+    // A run that skipped a contended branch carries on to the NEXT source, whose job may collide
+    // with the owning run's job on the same knowledge base. That conflict is transient and benign
+    // - wait for the other job rather than failing an execution over a source this run does own.
+    // This is waiting for the KB to free up, not attaching to someone else's job: the ClientToken
+    // is still this execution's, so only a job this branch started can verify its snapshot.
+    startJob.addRetry({
+      maxAttempts: 5,
+      interval: Duration.seconds(60),
+      backoffRate: 2,
+      errors: ['BedrockAgent.ConflictException'],
+    });
     startJob.addCatch(notifyFail, { resultPath: '$.error' });
 
     // Only a run that actually owns the source may index it or touch its watermark. A contended

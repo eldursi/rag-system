@@ -31,30 +31,65 @@ class _ConditionalCheckFailed(Exception):
 
 
 class FakeTable:
-    """Minimal DynamoDB Table double that actually evaluates the lease condition."""
+    """DynamoDB Table double that EVALUATES the condition expression it is given.
+
+    It deliberately does not re-implement the lease rules. An earlier version did, and that made
+    the tests unable to fail: deleting a clause from the production condition left every test
+    green. This parses the actual string, so the assertions below are about the expression the
+    adapter really sends.
+
+    It also models DynamoDB's semantics for a MISSING attribute, which are unforgiving and were
+    previously modelled backwards: a comparison against an absent attribute is FALSE, not "free".
+    An item that somehow lacks `leaseExpiresAt` is therefore locked forever - worth having the
+    tests able to see that.
+    """
 
     def __init__(self, item: dict | None = None) -> None:
         self.item = item
         self.puts: list[dict] = []
         self.deletes: list[dict] = []
+        self.conditions: list[str] = []
+
+    def _evaluate(self, expression: str, values: dict) -> bool:
+        if expression is None:
+            return True
+        self.conditions.append(expression)
+        held = self.item
+        for clause in [c.strip() for c in expression.split(" OR ")]:
+            if clause.startswith("attribute_not_exists("):
+                attr = clause[len("attribute_not_exists(") : -1]
+                if held is None or attr not in held:
+                    return True
+                continue
+            for op in ("<=", ">=", "<", ">", "="):
+                if f" {op} " in clause:
+                    attr, placeholder = [part.strip() for part in clause.split(f" {op} ", 1)]
+                    if held is None or attr not in held:
+                        break  # DynamoDB: a comparison on an absent attribute is false
+                    actual, expected = held[attr], values[placeholder]
+                    if (
+                        (op == "=" and actual == expected)
+                        or (op == "<=" and actual <= expected)
+                        or (op == ">=" and actual >= expected)
+                        or (op == "<" and actual < expected)
+                        or (op == ">" and actual > expected)
+                    ):
+                        return True
+                    break
+            else:
+                raise AssertionError(f"FakeTable cannot evaluate clause: {clause!r}")
+        return False
 
     def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803 - boto3 casing
-        held = self.item
-        if held is not None and ConditionExpression is not None:
-            values = ExpressionAttributeValues or {}
-            # Evaluates the real expression the adapter sends: free when the lease has lapsed, or
-            # when the caller already owns it (a task retry must not deadlock against itself).
-            free = (
-                held.get("leaseExpiresAt", "") <= values[":now"]
-                or held.get("leaseOwner") == values[":me"]
-            )
-            if not free:
-                raise _ConditionalCheckFailed()
+        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
+            raise _ConditionalCheckFailed()
         self.item = dict(Item)
         self.puts.append(dict(Item))
 
-    def delete_item(self, Key, ConditionExpression=None, **kwargs):  # noqa: N803
-        self.deletes.append(Key)
+    def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
+            raise _ConditionalCheckFailed()
+        self.deletes.append(dict(Key))
         self.item = None
 
 
@@ -90,12 +125,15 @@ class TestAcquire(unittest.TestCase):
         _lease(table, seconds=3600).acquire("gitlab", owner="manual-2", now=NOW + timedelta(hours=2))
         self.assertEqual(table.item["leaseOwner"], "manual-2")
 
-    def test_the_same_execution_may_reacquire_its_own_lease(self):
-        # A Step Functions task retry must not deadlock the run against itself.
+    def test_a_run_cannot_displace_its_own_live_lease(self):
+        # A Step Functions task retry carries the SAME execution name, and
+        # Lambda.ClientExecutionTimeoutException means the first invocation may still be running.
+        # Letting the retry "re-acquire" would put two exporters on one source - the lost update
+        # the lease exists to prevent, wearing the owner's name.
         table = FakeTable()
         _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
-        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW + timedelta(minutes=1))
-        self.assertEqual(table.item["leaseOwner"], "nightly-1")
+        with self.assertRaises(SourceLocked):
+            _lease(table).acquire("gitlab", owner="nightly-1", now=NOW + timedelta(minutes=1))
 
     def test_sources_are_locked_independently(self):
         table = FakeTable()
@@ -121,6 +159,26 @@ class TestRelease(unittest.TestCase):
         lease.release("gitlab", owner="nightly-1")
         self.assertIsNone(table.item)
 
+    def test_release_is_conditional_on_still_owning_the_lease(self):
+        # Without the ownership condition an expired run would strip the lease from whoever took
+        # over, which is worse than the leak it was trying to avoid. Asserting the expression is
+        # sent - not just that the row vanished - is what makes this test able to fail.
+        table = FakeTable()
+        lease = _lease(table)
+        lease.acquire("gitlab", owner="nightly-1", now=NOW)
+        lease.release("gitlab", owner="nightly-1")
+        self.assertIn("leaseOwner = :me", table.conditions)
+
+    def test_release_cannot_take_a_lease_that_has_changed_hands(self):
+        # A run whose lease expired must not delete the new owner's lease.
+        table = FakeTable()
+        _lease(table, seconds=3600).acquire("gitlab", owner="dead-1", now=NOW)
+        _lease(table, seconds=3600).acquire("gitlab", owner="live-2", now=NOW + timedelta(hours=2))
+        _lease(table).release("gitlab", owner="dead-1")  # no raise
+        self.assertIsNotNone(table.item)
+        self.assertEqual(table.item["leaseOwner"], "live-2")
+        self.assertEqual(table.deletes, [])
+
     def test_releasing_a_lease_owned_by_someone_else_is_not_an_error(self):
         # The owner may have already expired and been displaced; losing that race is not a failure,
         # and must never take the new owner's lease away.
@@ -128,11 +186,11 @@ class TestRelease(unittest.TestCase):
         lease = _lease(table)
         lease.acquire("gitlab", owner="nightly-1", now=NOW)
 
-        def refuse(Key, ConditionExpression=None, **kwargs):  # noqa: N803
+        def boom(Key, ConditionExpression=None, **kwargs):  # noqa: N803
             raise _ConditionalCheckFailed()
 
-        table.delete_item = refuse
-        lease.release("gitlab", owner="nightly-1")  # no raise
+        table.delete_item = boom
+        lease.release("gitlab", owner="nightly-1")  # mapped to a no-op, not re-raised
 
 
 class TestLeaseSourceWiring(unittest.TestCase):

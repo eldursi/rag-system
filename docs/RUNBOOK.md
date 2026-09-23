@@ -137,8 +137,10 @@ SM=$(aws stepfunctions list-state-machines \
 aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
 ```
 
-If an execution is running, wait for it. If a crashed run has left a lease behind, it expires on
-its own after the workflow timeout; inspect it rather than deleting it blindly:
+If an execution is running, wait for it. Invoking an export Lambda **directly** (console test, DLQ
+redrive) also takes the lease, but releases it when it finishes, so it will not strand the source.
+If a crashed run has left a lease behind, it expires on its own after the workflow timeout; inspect
+it rather than deleting it blindly:
 
 ```bash
 aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
@@ -198,8 +200,11 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   at version 2 makes the next sync rewrite every eligible identifier once (bodies stay SHA-gated, so
   nothing is re-embedded) and persist the manifest at version 3.
   **Procedure for an upgrade:** deploy, run one full sync (see "Re-ingest / refresh the corpus" -
-  the *workflow*, not `start-ingestion-job`), then confirm an identifier query returns an Exact
-  Match rather than a backend error before opening access. Documents the run could not fetch keep
+  the *workflow*, not `start-ingestion-job`), **check that run reported a complete export** (no
+  `RAG ingestion export incomplete` alert), then confirm an identifier query returns an Exact Match
+  rather than a backend error before opening access. If the run was incomplete the migration is
+  deliberately left unfinished and the manifest stays at the old version - fix the unreadable
+  source file and re-run; do not open access on a partially migrated index. Documents the run could not fetch keep
   their legacy rows and migrate on the first run that reads them. A genuinely empty destination
   account has no manifest and needs none of this.
 

@@ -41,7 +41,12 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
   versioned rows simply re-writes them identically. A genuinely empty destination account has no
   manifest and is unaffected. Documents that could not be fetched during the migration run keep
   their legacy rows (their evidence was not read, so it must not be rewritten from stale state)
-  and migrate on the first run that reads them successfully.
+  and migrate on the first run that reads them successfully. **That deferral is why an incomplete
+  run does not advance the manifest version:** the version is what closes the migration window, so
+  closing it after a run that skipped some identifiers would strand those rows at the legacy schema
+  permanently - ordinary diffing never emits a write for an unchanged document. A single transient
+  fetch failure on the upgrade night would have been enough. While a source stays incomplete each
+  run re-writes the identifiers it could read; those puts are idempotent and re-embed nothing.
 - Triggers the managed KB's incremental sync (`StartIngestionJob`) **unconditionally each run**:
   the managed sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on
   the next nightly run rather than leaving the KB stale.

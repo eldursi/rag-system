@@ -191,13 +191,25 @@ def build_next(plan: SyncPlan, previous: Manifest, listing: SourceListing) -> Ma
     for s3_key in listing.seen_keys:
         if s3_key not in entries and s3_key in previous.entries:
             entries[s3_key] = previous.entries[s3_key]  # seen-but-unfetched → preserve as-is
-    # Persisted at the CURRENT version: that is what makes a migration run once and then stop.
-    return Manifest(entries=entries, version=MANIFEST_VERSION)
+    # Advance the schema version ONLY when this run read the whole source. The version is what
+    # closes the migration window (see _plan_identifiers), and a run that could not fetch a file
+    # necessarily skipped that file's identifiers - their evidence was not read, so rewriting them
+    # from stale state would be wrong. Closing the window anyway would strand those rows at the
+    # legacy schema forever, because ordinary diffing never emits a write for an unchanged doc.
+    # So an incomplete run keeps the window open and the next complete run finishes the job.
+    # Accepted consequence: while a source stays incomplete, each run re-writes the identifiers it
+    # COULD read. Those puts are idempotent, bounded by identifier count, and touch no S3 object,
+    # so nothing is re-embedded - and such a source is already withholding its watermark (F3).
+    version = MANIFEST_VERSION if listing.complete else previous.version
+    return Manifest(entries=entries, version=version)
 
 
 def serialize_manifest(manifest: Manifest) -> str:
     payload = {
-        "version": MANIFEST_VERSION,
+        # The manifest's OWN version, not the module constant: an incomplete migration run
+        # deliberately persists at the older version to keep the migration window open, and
+        # hardcoding the constant here would silently discard that (build_next).
+        "version": manifest.version,
         "entries": [
             {
                 "path": e.path,

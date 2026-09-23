@@ -12,6 +12,7 @@
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Duration } from 'aws-cdk-lib';
@@ -104,8 +105,19 @@ export class IngestionConstruct extends Construct {
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
-    // The source-ownership lease (F4): read-modify-write of the single `lock#<source>` item.
-    props.controlTable?.grantReadWriteData(this.fn);
+    // The source-ownership lease (F4). Scoped to the `lock#*` partition keys, NOT the whole
+    // control table: that table also holds the urgent-withdrawal `pause` item and the `source#*`
+    // watermarks, which only the sync workflow may write. A blanket grantReadWriteData would let
+    // an exporter bug clear an operator's withdrawal pause or forge a verified watermark.
+    if (props.controlTable) {
+      this.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+          resources: [props.controlTable.tableArn],
+          conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['lock#*'] } },
+        }),
+      );
+    }
 
   }
 }

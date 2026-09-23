@@ -104,6 +104,50 @@ class TestLegacyManifestTriggersMigration(unittest.TestCase):
         self.assertEqual([ident.key for ident, _ in plan.identifier_puts], ["jira-key#PROJ-1"])
         self.assertIn(Identifier("route", "/x"), plan.identifier_deletes)
 
+    def test_an_incomplete_migration_run_keeps_the_migration_window_open(self):
+        """The defect this guards: a migration run that could not read every file still rewrote
+        the manifest at the current version, closing the window forever. The identifiers of the
+        unread documents were skipped (correctly - their evidence was not read) and then never
+        migrated by any later run, because ordinary diffing emits no write for an unchanged doc.
+        One transient GitLab 500 on the upgrade night was enough to strand them permanently."""
+        a = doc("a.md", ids=(("jira-key", "PROJ-1"),))
+        b = doc("b.md", ids=(("route", "/x"),))
+        b_key = content.s3_key_for(b.repo, b.path)
+        legacy = prior_manifest_for([a, b], manifest.LEGACY_EXACT_MANIFEST_VERSION)
+
+        # Night one: b.md is listed but unreadable.
+        partial = SourceListing(
+            docs=(a,),
+            seen_keys=frozenset({content.s3_key_for(a.repo, a.path), b_key}),
+            incomplete_keys=frozenset({b_key}),
+        )
+        first = manifest.plan_sync(partial, legacy)
+        self.assertEqual([i.key for i, _ in first.identifier_puts], ["jira-key#PROJ-1"])
+
+        persisted = manifest.deserialize_manifest(
+            manifest.serialize_manifest(manifest.build_next(first, legacy, partial))
+        )
+        # The window must stay open: this run did not migrate everything it was responsible for.
+        self.assertEqual(persisted.version, manifest.LEGACY_EXACT_MANIFEST_VERSION)
+
+        # Night two: b.md reads fine and is byte-identical. It must STILL migrate.
+        second = manifest.plan_sync(listing([a, b]), persisted)
+        self.assertIn("route#/x", [i.key for i, _ in second.identifier_puts])
+
+        # And now the window closes.
+        done = manifest.deserialize_manifest(
+            manifest.serialize_manifest(manifest.build_next(second, persisted, listing([a, b])))
+        )
+        self.assertEqual(done.version, manifest.MANIFEST_VERSION)
+        self.assertEqual(manifest.plan_sync(listing([a, b]), done).identifier_puts, ())
+
+    def test_a_complete_migration_run_closes_the_window(self):
+        docs = [doc("a.md")]
+        legacy = prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION)
+        plan = manifest.plan_sync(listing(docs), legacy)
+        persisted = manifest.build_next(plan, legacy, listing(docs))
+        self.assertEqual(persisted.version, manifest.MANIFEST_VERSION)
+
     def test_migration_never_overwrites_a_preserved_owner(self):
         # b.md exists but could not be fetched this run (F3). Its row still points at a live doc
         # we merely failed to read, so migration must leave it alone rather than rewrite or delete

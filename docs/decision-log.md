@@ -81,7 +81,11 @@ never emitted one, and a Bedrock re-index re-reads S3 without touching DynamoDB.
 rewrites every eligible identifier once, **without rewriting bodies** - migrating a projection must
 never re-embed the corpus - and persists the manifest at **version 3** so it happens once. Unknown
 versions still refuse to sync. This is an upgrade concern only; an empty destination account has no
-manifest. Verification against a real table holding legacy rows is still required.
+manifest. **An incomplete run (see [[D-27]]) does not advance the version**, because it
+necessarily skipped the identifiers of documents it could not read; closing the window after such a
+run would strand those rows at the legacy schema forever, since ordinary diffing never rewrites an
+unchanged document. One transient fetch failure on the upgrade night would have been enough.
+Verification against a real table holding legacy rows is still required.
 
 **Rejected:** *a standalone forced-rebuild script* (the review's other option) - it works, but it
 is a procedure an operator must know to run, on an upgrade path nobody exercises twice; making the
@@ -107,6 +111,16 @@ constant**, and the exporter's Lambda timeout is an order of magnitude shorter, 
 proves the writer is dead rather than slow - that, not timing luck, is what makes transferring
 ownership safe. A fitness test pins the relationship. Supersedes the older "ClientToken
 single-flight" description, which is per-execution and never provided mutual exclusion.
+
+**Two holes found by adversarial review on the same day, both closed:** the lease condition
+originally allowed a run to re-acquire its *own* lease, which reads like harmless idempotence and
+is the opposite - a Step Functions task retry carries the same execution name, and
+`Lambda.ClientExecutionTimeoutException` means the SDK stopped waiting while the first invocation
+is still running, so the retry would have written alongside it. The self-match is gone and the
+export task's default service-exception retries are disabled; a fitness test pins both. Separately,
+a **direct** invocation (console test, DLQ redrive) had no workflow behind it to release the lease,
+so it sat locked until expiry - the handler now releases in that case, and only in that case:
+releasing on a workflow-driven run would drop ownership while indexing is still going.
 
 **Rejected:** *a Step Functions-level semaphore acquired before the export task* - it cannot close
 the gap it exists for, because the acquiring state and the writing process are different, so a

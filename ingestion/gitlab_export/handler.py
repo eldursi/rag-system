@@ -11,7 +11,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from common.lease import SourceLocked, lease_source, locked_summary
+from common.lease import SourceLocked, lease_source, locked_summary, workflow_will_release
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 
 from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
@@ -95,7 +95,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     # process that does the writing - leaves no window between "ownership proven" and "writing
     # starts". A contended source is reported as data, not raised: see common.lease.locked_summary.
     try:
-        lease_source(
+        lease, leased_source, lease_owner = lease_source(
             lambda name: session.resource("dynamodb").Table(name),
             os.environ,
             event,
@@ -104,10 +104,18 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     except SourceLocked:
         log.warning("gitlab source is owned by another sync execution; exporting nothing")
         return locked_summary(captured_at)
-    result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
-    summary = export_summary(result, captured_at)
-    if not result.export_complete:
-        # Loud, because the workflow will refuse the watermark and the source will go stale.
-        log.error("gitlab export INCOMPLETE: %s files preserved but unread", result.incomplete)
-    log.info("gitlab export sync complete: %s", json.dumps(summary))
-    return summary
+    # A direct invocation has no workflow to release the lease afterwards, so it must not leave
+    # the source locked until the lease lapses. Workflow-driven runs are released by the branch,
+    # AFTER indexing - releasing here would drop ownership while the job is still running.
+    release_when_done = lease is not None and not workflow_will_release(event)
+    try:
+        result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
+        summary = export_summary(result, captured_at)
+        if not result.export_complete:
+            # Loud, because the workflow will refuse the watermark and the source will go stale.
+            log.error("gitlab export INCOMPLETE: %s files preserved but unread", result.incomplete)
+        log.info("gitlab export sync complete: %s", json.dumps(summary))
+        return summary
+    finally:
+        if release_when_done:
+            lease.release(leased_source, lease_owner)

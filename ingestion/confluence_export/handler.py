@@ -11,7 +11,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from common.lease import SourceLocked, lease_source, locked_summary
+from common.lease import SourceLocked, lease_source, locked_summary, workflow_will_release
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 from gitlab_export.aws_adapters import BedrockKbSync
 
@@ -63,7 +63,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
 
     # F4: exclusive source ownership, taken before the first mutation (see gitlab_export.handler).
     try:
-        lease_source(
+        lease, leased_source, lease_owner = lease_source(
             lambda name: session.resource("dynamodb").Table(name),
             os.environ,
             event,
@@ -72,24 +72,32 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     except SourceLocked:
         log.warning("confluence source is owned by another sync execution; exporting nothing")
         return locked_summary(captured_at)
-    result = run_sync(
-        source=source, store=store, kb=kb, capture_attachments=cfg.capture_attachments
-    )
-    summary = {
-        "written": result.written,
-        "sidecars_written": result.sidecars_written,
-        "attachments_written": result.attachments_written,
-        "tombstoned": result.tombstoned,
-        "unchanged": result.unchanged,
-        "skipped_attachments": len(result.skipped_attachments),
-        "ingest_triggered": result.ingest_triggered,
-        # The Confluence listing is all-or-nothing: list_pages() raises rather than returning a
-        # partial corpus, so a run that reaches here read everything it listed. Reported anyway so
-        # every branch of the sync workflow gates its watermark on the same field (F3).
-        "sourceLocked": False,
-        "exportComplete": True,
-        "incomplete": 0,
-        "snapshotCapturedAt": captured_at,
-    }
-    log.info("confluence export complete: %s", json.dumps(summary))
-    return summary
+    # A direct invocation has no workflow to release the lease afterwards, so it must not leave
+    # the source locked until the lease lapses. Workflow-driven runs are released by the branch,
+    # AFTER indexing - releasing here would drop ownership while the job is still running.
+    release_when_done = lease is not None and not workflow_will_release(event)
+    try:
+        result = run_sync(
+            source=source, store=store, kb=kb, capture_attachments=cfg.capture_attachments
+        )
+        summary = {
+            "written": result.written,
+            "sidecars_written": result.sidecars_written,
+            "attachments_written": result.attachments_written,
+            "tombstoned": result.tombstoned,
+            "unchanged": result.unchanged,
+            "skipped_attachments": len(result.skipped_attachments),
+            "ingest_triggered": result.ingest_triggered,
+            # The Confluence listing is all-or-nothing: list_pages() raises rather than returning a
+            # partial corpus, so a run that reaches here read everything it listed. Reported anyway
+            # so every branch of the sync workflow gates its watermark on the same field (F3).
+            "sourceLocked": False,
+            "exportComplete": True,
+            "incomplete": 0,
+            "snapshotCapturedAt": captured_at,
+        }
+        log.info("confluence export complete: %s", json.dumps(summary))
+        return summary
+    finally:
+        if release_when_done:
+            lease.release(leased_source, lease_owner)

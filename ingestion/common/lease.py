@@ -32,11 +32,17 @@ LOCK_PK_PREFIX = "lock#"
 OWNER_ATTR = "leaseOwner"
 EXPIRES_ATTR = "leaseExpiresAt"
 
-# Free when nobody holds it, when the incumbent's lease has lapsed, or when the caller is already
-# the owner (a Step Functions task retry must not deadlock the run against itself).
-_ACQUIRE_CONDITION = (
-    f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now OR {OWNER_ATTR} = :me"
-)
+# Free only when nobody holds it or the incumbent's lease has lapsed.
+#
+# There is deliberately NO "or I already own it" clause. It reads like harmless idempotence and is
+# the opposite: a Step Functions task retry carries the same execution name, and
+# `Lambda.ClientExecutionTimeoutException` means the SDK stopped waiting while the first
+# invocation is STILL RUNNING. A self-matching condition would let the retry take the lease and
+# write S3 objects, exact rows and the manifest alongside the invocation it was meant to replace -
+# the exact lost update this lease exists to prevent, sourced from one execution instead of two.
+# The export task also disables those retries (see sync-workflow-construct.ts); this is the second
+# lock on the same door, so re-enabling them cannot silently reopen the hole.
+_ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now"
 _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
 
 
@@ -89,7 +95,7 @@ class DynamoSourceLease:
                     "acquiredAt": _iso(moment),
                 },
                 ConditionExpression=_ACQUIRE_CONDITION,
-                ExpressionAttributeValues={":now": _iso(moment), ":me": owner},
+                ExpressionAttributeValues={":now": _iso(moment)},
             )
         except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
             if _is_conditional_failure(exc):
@@ -140,6 +146,16 @@ def lease_source(table_factory, env, event, request_id: str) -> tuple[object | N
     )
     lease.acquire(source, owner=owner)
     return lease, source, owner
+
+
+def workflow_will_release(event) -> bool:
+    """True when the sync workflow invoked us and therefore owns releasing the lease.
+
+    A DIRECT invocation - a console test, a DLQ redrive, debugging - has no workflow behind it,
+    so nothing would ever release what it took and the source would sit locked until the lease
+    lapsed. The caller releases in that case; see either exporter handler.
+    """
+    return bool((event or {}).get("owner"))
 
 
 def locked_summary(captured_at: str) -> dict:

@@ -345,4 +345,67 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       expect(fn.Properties.Environment.Variables.CONTROL_TABLE_NAME).toBeDefined();
     }
   });
+
+  // An export is not safely retriable at the task level. CDK retries Lambda service exceptions by
+  // default, and Lambda.ClientExecutionTimeoutException means the SDK stopped waiting while the
+  // function is STILL RUNNING - so a retry starts a second exporter on the same source, carrying
+  // the same execution name. That is the lost update the lease exists to prevent, wearing the
+  // owner's name.
+  it('the export task is never retried, so two exporters cannot run on one source', () => {
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    const machine = Object.values(
+      configured.findResources('AWS::StepFunctions::StateMachine'),
+    )[0] as { Properties: { DefinitionString: unknown } };
+    const flatten = (node: unknown): string => {
+      if (typeof node === 'string') return node;
+      if (Array.isArray(node)) return node.map(flatten).join('');
+      if (node && typeof node === 'object') {
+        const join = (node as Record<string, unknown>)['Fn::Join'];
+        if (Array.isArray(join)) return flatten(join[1]);
+        return '';
+      }
+      return '';
+    };
+    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
+
+    for (const branch of ['gitlab', 'confluence']) {
+      const exportState = definition.slice(definition.indexOf(`"Export-${branch}":{`));
+      const state = exportState.slice(0, exportState.indexOf(`"Next":"SourceOwned-${branch}"`) + 40);
+      expect(state).not.toContain('"Retry"');
+      expect(state).not.toContain('Lambda.ClientExecutionTimeoutException');
+    }
+  });
+
+  // The control table also holds the urgent-withdrawal pause and the source watermarks. An
+  // exporter must be able to take its lease and nothing else: a blanket table grant would let an
+  // exporter bug clear an operator's pause or forge a verified watermark.
+  it('exporters can write only their own lease row on the control table', () => {
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    const policies = Object.values(configured.findResources('AWS::IAM::Policy'));
+    const leaseStatements = policies.flatMap((policy) => {
+      const statements = (policy as { Properties?: { PolicyDocument?: { Statement?: unknown[] } } })
+        .Properties?.PolicyDocument?.Statement ?? [];
+      return statements.filter((st) => JSON.stringify(st).includes('dynamodb:DeleteItem'));
+    });
+
+    const scoped = leaseStatements.filter((st) => JSON.stringify(st).includes('LeadingKeys'));
+    expect(scoped.length).toBeGreaterThanOrEqual(2); // one per exporter
+    for (const st of scoped) {
+      const text = JSON.stringify(st);
+      expect(text).toContain('lock#*');
+      // Never the pause item or a source watermark.
+      expect(text).not.toContain('source#');
+      expect(text).not.toContain('"pause"');
+    }
+  });
 });
