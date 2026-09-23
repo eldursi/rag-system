@@ -47,7 +47,14 @@ export class RetrievalStack extends Stack {
     const numberOfResultsCtx = this.node.tryGetContext('numberOfResults');
     const numberOfResults =
       numberOfResultsCtx != null && Number.isFinite(Number(numberOfResultsCtx)) ? Number(numberOfResultsCtx) : undefined;
-    const suppressDeprecated = this.node.tryGetContext('suppressDeprecated') === 'false' ? false : undefined;
+    const suppressDeprecatedCtx = this.node.tryGetContext('suppressDeprecated');
+    const suppressDeprecated = suppressDeprecatedCtx === undefined
+      ? undefined
+      : String(suppressDeprecatedCtx) === 'true'
+        ? true
+        : String(suppressDeprecatedCtx) === 'false'
+          ? false
+          : (() => { throw new Error('suppressDeprecated context must be true or false'); })();
     const generationPromptTemplate = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
 
     // Org-wide cost counter + kill-switch (DynamoCostGuard). The cap now meters
@@ -91,7 +98,13 @@ export class RetrievalStack extends Stack {
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,
-      queryDecomposition: this.node.tryGetContext('queryDecomposition') === 'on', // roadmap R2, default OFF
+      queryDecomposition: this.node.tryGetContext('queryDecomposition') === undefined
+        ? undefined
+        : this.node.tryGetContext('queryDecomposition') === 'on'
+          ? true
+          : this.node.tryGetContext('queryDecomposition') === 'off'
+            ? false
+            : (() => { throw new Error('queryDecomposition context must be on or off'); })(),
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

@@ -14,6 +14,8 @@ default:
 
 stages:
   - validate
+  - review
+  - deploy
 
 # Cache deps across pipelines for speed; keyed on the lockfile so it busts on dependency change.
 cache:
@@ -34,25 +36,47 @@ check:
       - cdk.out/
     expire_in: 1 day
 
-# --- Post-gate deploy sketch (ADR-0013): DO NOT enable until the bake-off (#2) is green. ---
-# Add `deploy` to `stages`, then (per CLAUDE.md "Deployment"): laptop deploys dev only; prod
-# is GitLab-CI-only behind a manual-approval gate that shows `cdk diff`.
-#
-# deploy_dev:
-#   stage: deploy
-#   script:
-#     - npm ci
-#     - npx cdk diff --context env=dev
-#     - npx cdk deploy --context env=dev --require-approval never
-#   environment: dev
-#   rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]
-#
-# deploy_prod:
-#   stage: deploy
-#   script:
-#     - npm ci
-#     - npx cdk diff --context env=prod # show the diff before manual approval
-#     - npx cdk deploy --context env=prod
-#   environment: prod
-#   when: manual # prod is manual-approval only; laptop never deploys prod
-#   rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]
+# Production deployment stays inert until the destination GitLab project has protected variables,
+# a short-lived AWS identity, and deployment/production.json has reviewed non-placeholder facts.
+# Placeholder project: https://gitlab.example.invalid/replace-me/rag-system. It is deliberately
+# non-routable until P0b's destination project is known; this configuration is not evidence of an
+# executing pipeline. awscli is installed only in these
+# manually-triggered jobs, after the normal validation pipeline is already green.
+deployment:review:
+  stage: review
+  image: node:24-bookworm
+  rules:
+    - if: '$DEPLOYMENT_ENABLED == "true"'
+      when: manual
+      allow_failure: false
+    - when: never
+  script:
+    - apt-get update
+    - apt-get install --yes --no-install-recommends awscli
+    - npm ci
+    - npm run deploy:review -- --config deployment/production.json --review-output deployment-review.json
+  artifacts:
+    paths:
+      - deployment-review.json
+    expire_in: 1 day
+
+# This manual protected-environment job consumes the review artifact, so it cannot deploy a
+# different checkout/configuration/account/stack pair than the reviewed diff.
+deployment:production:
+  stage: deploy
+  image: node:24-bookworm
+  needs:
+    - job: deployment:review
+      artifacts: true
+  rules:
+    - if: '$DEPLOYMENT_ENABLED == "true"'
+      when: manual
+      allow_failure: false
+    - when: never
+  environment:
+    name: production
+  script:
+    - apt-get update
+    - apt-get install --yes --no-install-recommends awscli
+    - npm ci
+    - npm run deploy:production -- --config deployment/production.json --review-input deployment-review.json

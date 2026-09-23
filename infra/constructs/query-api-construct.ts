@@ -95,7 +95,7 @@ export class QueryApiConstruct extends Construct {
     // than relying on the runtime's bundled version.
     const queryTimeout = Duration.seconds(30);
     const queryFn = new NodejsFunction(this, 'QueryFn', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'handler',
       timeout: queryTimeout,
@@ -118,9 +118,9 @@ export class QueryApiConstruct extends Construct {
               RETRIEVAL_BACKEND: 's3-vectors',
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
-              ...(props.suppressDeprecated === false ? { SUPPRESS_DEPRECATED: 'false' } : {}),
+              ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
               ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
-              ...(props.queryDecomposition ? { QUERY_DECOMPOSITION: 'on' } : {}),
+              ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
             }
           : {}),
       },
@@ -266,7 +266,7 @@ export class QueryApiConstruct extends Construct {
     // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
     // could not sit behind that allowlist - invariant #12/ADR-0009). No AWS SDK, no data access.
     const uiFn = new LambdaFunction(this, 'UiFn', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       code: Code.fromAsset(UI_DIR),
       handler: 'handler.handler',
       timeout: Duration.seconds(10),

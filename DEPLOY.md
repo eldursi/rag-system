@@ -15,6 +15,22 @@
 
 ---
 
+## Production deployment (GitLab CI only)
+
+The production runbook is `deployment/production.json` plus the `deploy:review` and
+`deploy:production` commands. It targets **only** `RagIngestionStack` and
+`RagRetrievalStack`, requires `env=prod` (RETAIN plus termination protection), asserts the live
+STS account before CDK, and makes a deploy consume a GitLab review artifact for the identical
+revision and byte-identical configuration. It does not run from a laptop.
+
+The checked-in configuration is intentionally a non-secret placeholder until the destination
+account, approved source scope, model profile, CIDRs, and real GitLab URL are known. `validate`
+checks its schema; `review` and `deploy` reject that placeholder before an AWS or CDK action. The
+repository's `deployment/README.md` records the exact replacement and GitLab CI procedure.
+No production deployment, bootstrap, source sync, or re-index is implied by these files.
+
+---
+
 ## Prerequisites that `cdk deploy` CANNOT create
 Account-level or credential steps - not CloudFormation resources - done once **before** deploy (the
 GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):

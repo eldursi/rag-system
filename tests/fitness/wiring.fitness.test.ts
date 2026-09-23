@@ -33,18 +33,18 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
   it('wires text exporters with DLQs and leaves attachment extraction out by default', () => {
     const t = template();
     t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.12',
+      Runtime: 'python3.14',
       Handler: 'gitlab_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
     });
     // Confluence multimodal capture (ADR-0017): its own exporter, schedule, and DLQ.
     t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.12',
+      Runtime: 'python3.14',
       Handler: 'confluence_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
     });
     t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.12',
+      Runtime: 'python3.14',
       Handler: 'confluence_export.handler.lambda_handler',
       Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'false' }) }),
     });

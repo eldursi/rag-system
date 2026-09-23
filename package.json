@@ -16,7 +16,10 @@
     "bootstrap": "cdk bootstrap",
     "diff": "cdk diff",
     "deploy": "cdk deploy --require-approval any-change",
-    "destroy": "cdk destroy"
+    "destroy": "cdk destroy",
+    "deploy:validate": "tsx scripts/deploy-production.ts validate",
+    "deploy:review": "tsx scripts/deploy-production.ts review",
+    "deploy:production": "tsx scripts/deploy-production.ts deploy"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",

@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
+
+type Command = 'validate' | 'review' | 'deploy';
+interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
+
+function usage(): never {
+  throw new Error('Usage: deploy-production.ts <validate|review|deploy> --config <path> [--review-output <path>|--review-input <path>]');
+}
+
+function option(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  if (index === -1) return undefined;
+  if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`${name} requires a value`);
+  return args[index + 1];
+}
+
+function revision(): string {
+  const value = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  if (!/^[0-9a-f]{40}$/.test(value)) throw new Error('could not determine the checked-out git revision');
+  return value;
+}
+
+function assertedAccountId(region: string): string {
+  let output: string;
+  try { output = execFileSync('aws', ['sts', 'get-caller-identity', '--region', region, '--output', 'json'], { encoding: 'utf8' }); } catch {
+    throw new Error('AWS identity is not resolvable; refusing before CDK can change anything');
+  }
+  let account: unknown;
+  try { account = JSON.parse(output).Account; } catch { throw new Error('AWS identity response was not valid JSON'); }
+  if (typeof account !== 'string' || !/^\d{12}$/.test(account)) throw new Error('AWS identity response did not contain a valid account ID');
+  return account;
+}
+
+function assertIdentity(config: DeploymentConfig): void {
+  const actual = assertedAccountId(config.region);
+  assertExpectedAccount(config, actual);
+}
+
+function writeReview(path: string, artifact: ReviewArtifact): void {
+  writeFileSync(path, `${JSON.stringify(artifact, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+}
+
+function readReview(path: string): ReviewArtifact {
+  let value: unknown;
+  try { value = JSON.parse(readFileSync(path, 'utf8')); } catch { throw new Error(`${path} is not a valid review artifact`); }
+  if (!value || typeof value !== 'object') throw new Error(`${path} is not a review artifact`);
+  const artifact = value as Partial<ReviewArtifact>;
+  if (artifact.version !== 1 || typeof artifact.revision !== 'string' || typeof artifact.configSha256 !== 'string' ||
+    typeof artifact.accountId !== 'string' || !Array.isArray(artifact.targetStacks)) throw new Error(`${path} has an unsupported review artifact shape`);
+  return artifact as ReviewArtifact;
+}
+
+function assertReviewed(artifact: ReviewArtifact, configSha256: string, config: DeploymentConfig): void {
+  if (artifact.revision !== revision()) throw new Error('review artifact was created for a different git revision');
+  if (artifact.configSha256 !== configSha256) throw new Error('review artifact was created for different deployment configuration');
+  if (artifact.accountId !== config.expectedAccountId || artifact.targetStacks.join(',') !== config.targetStacks.join(',')) {
+    throw new Error('review artifact target does not match deployment configuration');
+  }
+}
+
+function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
+  const args = ['cdk', command, ...config.targetStacks, ...contextArguments(config)];
+  if (command === 'deploy') args.push('--require-approval', 'never'); // GitLab's protected manual job is the approval gate.
+  execFileSync('npx', args, { stdio: 'inherit' });
+}
+
+function main(args: string[]): void {
+  const command = args[0] as Command | undefined;
+  if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();
+  const configPath = option(args, '--config');
+  if (!configPath) usage();
+  const { config, sha256 } = readDeploymentConfig(resolve(configPath));
+  if (command === 'validate') {
+    console.log(`Deployment configuration is structurally valid (sha256 ${sha256}).`);
+    console.log('Operational placeholders are intentionally rejected by review/deploy until destination facts are supplied.');
+    return;
+  }
+  assertDeployableProductionConfig(config);
+  assertIdentity(config);
+  if (command === 'review') {
+    const reviewOutput = option(args, '--review-output');
+    if (!reviewOutput) usage();
+    runCdk('diff', config);
+    writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks });
+    return;
+  }
+  if (process.env.GITLAB_CI !== 'true') throw new Error('production deploy is GitLab CI only');
+  const reviewInput = option(args, '--review-input');
+  if (!reviewInput) usage();
+  assertReviewed(readReview(resolve(reviewInput)), sha256, config);
+  runCdk('deploy', config);
+}
+
+main(process.argv.slice(2));

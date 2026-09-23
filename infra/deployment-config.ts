@@ -1,0 +1,190 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { parseCidrs, parseOrigins } from './config.js';
+
+export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
+const PLACEHOLDER_ACCOUNT_ID = '000000000000';
+const PLACEHOLDER_CIDR = '203.0.113.0/24';
+
+export interface DeploymentConfig {
+  readonly schemaVersion: 1;
+  readonly environment: 'prod';
+  readonly expectedAccountId: string;
+  readonly region: 'eu-west-1';
+  readonly targetStacks: readonly ['RagIngestionStack', 'RagRetrievalStack'];
+  readonly context: {
+    readonly modelArn: string;
+    readonly dailyCap: number;
+    readonly allowedCidrs: readonly string[];
+    readonly allowedOrigins: readonly string[];
+    readonly gitlabProjects: readonly string[];
+    readonly gitlabBaseUrl: string;
+    readonly confluenceSpaces: readonly string[];
+    readonly confluenceBaseUrl: string;
+    readonly captureAttachments: false;
+    readonly groundingThreshold: number;
+    readonly numberOfResults: number;
+    readonly suppressDeprecated: boolean;
+    readonly generationPromptTemplate: string;
+    readonly queryDecomposition: boolean;
+  };
+}
+
+function record(value: unknown, name: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${name} must be an object`);
+  return value as Record<string, unknown>;
+}
+
+function string(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} must be a non-empty string`);
+  return value.trim();
+}
+
+function strings(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+    throw new Error(`${name} must be an array of non-empty strings`);
+  }
+  return value.map((entry) => entry.trim());
+}
+
+function positiveInteger(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
+function unitInterval(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${name} must be a number in [0, 1]`);
+  return value;
+}
+
+function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], name: string): void {
+  const unknown = Object.keys(value).filter((key) => !keys.includes(key));
+  const missing = keys.filter((key) => !(key in value));
+  if (unknown.length || missing.length) {
+    throw new Error(`${name} keys must be exactly ${keys.join(', ')} (missing: ${missing.join(', ') || 'none'}; unknown: ${unknown.join(', ') || 'none'})`);
+  }
+}
+
+function assertUrl(value: string, name: string): void {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error(`${name} must be an absolute https URL`); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error(`${name} must be an absolute https URL without credentials, query, or fragment`);
+  }
+}
+
+function assertNoSecretKeys(value: unknown, path = 'config'): void {
+  if (!value || typeof value !== 'object') return;
+  for (const [key, nested] of Object.entries(value)) {
+    if (/(secret|token|password|credential|private.?key)/i.test(key)) {
+      throw new Error(`${path}.${key} is forbidden: deployment configuration must not contain secrets`);
+    }
+    assertNoSecretKeys(nested, `${path}.${key}`);
+  }
+}
+
+export function parseDeploymentConfig(value: unknown): DeploymentConfig {
+  const root = record(value, 'deployment config');
+  assertNoSecretKeys(root);
+  assertExactKeys(root, ['schemaVersion', 'environment', 'expectedAccountId', 'region', 'targetStacks', 'context'], 'deployment config');
+  if (root.schemaVersion !== 1) throw new Error('schemaVersion must be 1');
+  if (root.environment !== 'prod') throw new Error('environment must be prod');
+  if (root.region !== 'eu-west-1') throw new Error('region must be eu-west-1');
+  const expectedAccountId = string(root.expectedAccountId, 'expectedAccountId');
+  if (!/^\d{12}$/.test(expectedAccountId)) throw new Error('expectedAccountId must be a 12-digit AWS account ID');
+  const targetStacks = strings(root.targetStacks, 'targetStacks');
+  if (targetStacks.length !== PRODUCTION_STACKS.length || targetStacks.some((stack, i) => stack !== PRODUCTION_STACKS[i])) {
+    throw new Error(`targetStacks must be exactly ${PRODUCTION_STACKS.join(', ')} in that order`);
+  }
+  const context = record(root.context, 'context');
+  assertExactKeys(context, [
+    'modelArn', 'dailyCap', 'allowedCidrs', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
+    'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
+    'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
+  ], 'context');
+  const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
+  const allowedCidrs = strings(context.allowedCidrs, 'context.allowedCidrs');
+  parseCidrs(allowedCidrs, []);
+  const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
+  parseOrigins(allowedOrigins, []);
+  const gitlabProjects = strings(context.gitlabProjects, 'context.gitlabProjects');
+  const confluenceSpaces = strings(context.confluenceSpaces, 'context.confluenceSpaces');
+  const modelArn = string(context.modelArn, 'context.modelArn');
+  if (!/^arn:aws:bedrock:eu-west-1:\d{12}:inference-profile\/.+/.test(modelArn)) {
+    throw new Error('context.modelArn must be an eu-west-1 Bedrock inference-profile ARN');
+  }
+  const gitlabBaseUrl = string(context.gitlabBaseUrl, 'context.gitlabBaseUrl');
+  const confluenceBaseUrl = string(context.confluenceBaseUrl, 'context.confluenceBaseUrl');
+  assertUrl(gitlabBaseUrl, 'context.gitlabBaseUrl');
+  assertUrl(confluenceBaseUrl, 'context.confluenceBaseUrl');
+  if (context.captureAttachments !== false) throw new Error('context.captureAttachments must be false for the text-only release');
+  const groundingThreshold = unitInterval(context.groundingThreshold, 'context.groundingThreshold');
+  const numberOfResults = positiveInteger(context.numberOfResults, 'context.numberOfResults');
+  if (typeof context.suppressDeprecated !== 'boolean') throw new Error('context.suppressDeprecated must be true or false');
+  const generationPromptTemplate = string(context.generationPromptTemplate, 'context.generationPromptTemplate');
+  if (generationPromptTemplate !== 'off' && !generationPromptTemplate.includes('$search_results$')) {
+    throw new Error('context.generationPromptTemplate must be off or contain $search_results$');
+  }
+  if (typeof context.queryDecomposition !== 'boolean') throw new Error('context.queryDecomposition must be true or false');
+  return {
+    schemaVersion: 1,
+    environment: 'prod',
+    expectedAccountId,
+    region: 'eu-west-1',
+    targetStacks: [...PRODUCTION_STACKS],
+    context: {
+      modelArn, dailyCap, allowedCidrs, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
+      confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
+      suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
+    },
+  };
+}
+
+export function readDeploymentConfig(path: string): { config: DeploymentConfig; sha256: string } {
+  const bytes = readFileSync(path);
+  let parsed: unknown;
+  try { parsed = JSON.parse(bytes.toString('utf8')); } catch { throw new Error(`${path} is not valid JSON`); }
+  return { config: parseDeploymentConfig(parsed), sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
+// Structural validation deliberately permits this checked-in template. The commands that can reach
+// AWS call this separately, so placeholder data can never become a target by accident.
+export function assertDeployableProductionConfig(config: DeploymentConfig): void {
+  if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) throw new Error('expectedAccountId is still the destination-account placeholder');
+  if (config.context.modelArn.includes('replace-me')) throw new Error('context.modelArn is still a placeholder');
+  if (config.context.allowedCidrs.includes(PLACEHOLDER_CIDR)) throw new Error('context.allowedCidrs still contains the closed placeholder CIDR');
+  if (config.context.gitlabProjects.length === 0 || config.context.gitlabBaseUrl.includes('example.invalid')) {
+    throw new Error('GitLab text-source scope is not configured');
+  }
+  if (config.context.confluenceSpaces.length === 0 || config.context.confluenceBaseUrl.includes('example.atlassian.net')) {
+    throw new Error('Confluence text-source scope is not configured');
+  }
+}
+
+export function assertExpectedAccount(config: DeploymentConfig, actualAccountId: string): void {
+  if (!/^\d{12}$/.test(actualAccountId)) throw new Error('AWS identity response did not contain a valid account ID');
+  if (actualAccountId !== config.expectedAccountId) {
+    throw new Error(`AWS account mismatch: expected ${config.expectedAccountId}, got ${actualAccountId}; refusing before CDK diff/deploy`);
+  }
+}
+
+export function contextArguments(config: DeploymentConfig): string[] {
+  const c = config.context;
+  return [
+    '--context', 'env=prod',
+    '--context', `modelArn=${c.modelArn}`,
+    '--context', `dailyCap=${c.dailyCap}`,
+    '--context', `allowedCidrs=${c.allowedCidrs.join(',')}`,
+    '--context', `allowedOrigins=${c.allowedOrigins.join(',')}`,
+    '--context', `gitlabProjects=${c.gitlabProjects.join(',')}`,
+    '--context', `gitlabBaseUrl=${c.gitlabBaseUrl}`,
+    '--context', `confluenceSpaces=${c.confluenceSpaces.join(',')}`,
+    '--context', `confluenceBaseUrl=${c.confluenceBaseUrl}`,
+    '--context', 'captureAttachments=false',
+    '--context', `groundingThreshold=${c.groundingThreshold}`,
+    '--context', `numberOfResults=${c.numberOfResults}`,
+    '--context', `suppressDeprecated=${c.suppressDeprecated}`,
+    '--context', `generationPromptTemplate=${c.generationPromptTemplate}`,
+    '--context', `queryDecomposition=${c.queryDecomposition ? 'on' : 'off'}`,
+  ];
+}

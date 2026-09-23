@@ -1,6 +1,6 @@
 // PythonExportLambda: the shared bundle behind the three Python export constructs
 // (ingestion-construct.ts, confluence-ingestion-construct.ts, attachment-extract-construct.ts) -
-// a 14-day SQS DLQ, a PYTHON_3_12 Lambda built from the same `ingestion/` asset (same exclude
+// a 14-day SQS DLQ, a PYTHON_3_14 Lambda built from the same `ingestion/` asset (same exclude
 // list), a bounded-retention opsLogGroup, a nightly EventBridge Rule targeting the Lambda (with
 // the DLQ wired for failed async invocations), the verbatim `bedrock:StartIngestionJob` grant, and
 // a DLQ-not-empty ops alarm. Three copies of this bundle used to drift independently.
@@ -66,7 +66,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
 
   // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling.
   const fn = new LambdaFunction(scope, props.fnId, {
-    runtime: Runtime.PYTHON_3_12,
+    runtime: Runtime.PYTHON_3_14,
     code: Code.fromAsset(ASSET, { exclude: ASSET_EXCLUDE }),
     handler: props.handler,
     timeout: props.timeout,

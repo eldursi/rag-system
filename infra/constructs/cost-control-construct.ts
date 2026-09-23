@@ -47,7 +47,7 @@ export class CostControlConstruct extends Construct {
     const killKey = props.killSwitchKey ?? 'killswitch';
 
     const breaker = new NodejsFunction(this, 'CircuitBreaker', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'handler',
       timeout: Duration.seconds(30),

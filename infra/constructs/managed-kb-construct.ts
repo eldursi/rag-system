@@ -4,7 +4,7 @@
 // create/update/delete coverage still needs target-account proof before this construct switches.
 //
 // SDK BUNDLING (Codex full-review M7): the handler imports @aws-sdk/client-bedrock-agent. Managed
-// KB is brand new, so the Node 20 runtime's *bundled* SDK is very unlikely to carry the MANAGED
+// KB is brand new, so the Lambda runtime's *bundled* SDK is very unlikely to carry the MANAGED
 // create/get/delete shapes at deploy time. So we BUNDLE the pinned SDK into the asset (NodejsFunction
 // + esbuild, externalModules:[]) rather than rely on the runtime - the same approach as the query
 // Lambda. This guarantees the verified 3.1073.0 shapes ship.
@@ -74,7 +74,7 @@ export class ManagedKbConstruct extends Construct {
     // The custom-resource handlers - esbuild-bundled with the pinned @aws-sdk/client-bedrock-agent
     // (externalModules:[] forces the SDK INTO the bundle rather than using the runtime's older one).
     const onEvent = new NodejsFunction(this, 'KbOnEvent', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'onEvent',
       timeout: Duration.minutes(2),
@@ -82,7 +82,7 @@ export class ManagedKbConstruct extends Construct {
       logGroup: opsLogGroup(this, 'KbOnEventLogs'), // bounded retention (design Part 3)
     });
     const isComplete = new NodejsFunction(this, 'KbIsComplete', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'isComplete',
       timeout: Duration.minutes(2),
@@ -137,7 +137,7 @@ export class ManagedKbConstruct extends Construct {
 
     // --- S3 data source (a second custom resource; the KB is empty without one) ---------------
     const dsOnEvent = new NodejsFunction(this, 'KbDsOnEvent', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'onDataSourceEvent',
       timeout: Duration.minutes(2),
@@ -145,7 +145,7 @@ export class ManagedKbConstruct extends Construct {
       logGroup: opsLogGroup(this, 'KbDsOnEventLogs'),
     });
     const dsIsComplete = new NodejsFunction(this, 'KbDsIsComplete', {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'isDataSourceComplete',
       timeout: Duration.minutes(2),

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "environment": "prod",
+  "expectedAccountId": "000000000000",
+  "region": "eu-west-1",
+  "targetStacks": ["RagIngestionStack", "RagRetrievalStack"],
+  "context": {
+    "modelArn": "arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me",
+    "dailyCap": 2000,
+    "allowedCidrs": ["203.0.113.0/24"],
+    "allowedOrigins": [],
+    "gitlabProjects": [],
+    "gitlabBaseUrl": "https://gitlab.example.invalid/replace-me",
+    "confluenceSpaces": [],
+    "confluenceBaseUrl": "https://example.atlassian.net",
+    "captureAttachments": false,
+    "groundingThreshold": 0.7,
+    "numberOfResults": 12,
+    "suppressDeprecated": true,
+    "generationPromptTemplate": "off",
+    "queryDecomposition": false
+  }
+}
