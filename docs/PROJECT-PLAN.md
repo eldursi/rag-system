@@ -276,6 +276,6 @@ eval (calibrates R1, feeds Epic E). Hybrid search is the only high-value lever l
 - **No monorepo migration.** project-agent is a pnpm workspace (`packages/*`); rag-system stays a
   single-package repo. Splitting buys nothing pre-deploy and violates "one slice, don't churn."
   Recorded as a decision in `docs/decision-log.md`.
-- **Board + decision-log adopted; ADRs unchanged.** The 17 ADRs remain authoritative for
+- **Board + decision-log adopted; ADRs unchanged.** The 18 ADRs remain authoritative for
   hard-to-reverse choices; `docs/decision-log.md` is the lightweight numbered log for sub-ADR
   decisions and the CLAUDE.md amendments.

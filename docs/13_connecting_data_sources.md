@@ -60,7 +60,11 @@ the documented next step; the design and the GitLab-side setup are below so it i
 *AWS side (the receiver to add):* a Lambda behind API Gateway that (1) constant-time-compares
 `X-Gitlab-Token` to the stored secret and drops anything else, (2) ignores pushes with no `.md`
 changes, (3) `sfn:StartExecution` on the sync state machine with a `ClientToken` so overlapping pushes
-coalesce into one job. Keep it least-privilege (only `StartExecution` on that one state machine) and
+start a sync. Overlap is handled by the per-source lease, not by the trigger: a run that cannot
+take the lease exports nothing and alerts ([D-28](decision-log.md#d-28)). (`StartExecution` takes
+no `ClientToken`, and coalescing ingestion *jobs* would not have helped anyway - the race was in
+the exporter, before `StartIngestionJob`.) Keep it least-privilege (only `StartExecution` on that
+one state machine) and
 rate-limited. Until it exists, the nightly schedule remains the sync trigger.
 
 To change the **cadence** without a webhook, adjust the sync `Schedule` (currently `cron(0 3 * * ? *)`

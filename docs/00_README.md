@@ -11,9 +11,18 @@ Document status:
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
 - **ADR-0017 target DEPLOYED & LIVE-VERIFIED IN DEV 2026-07-28** (shared account 284455008985, eu-west-1): `RagIngestionStack` + `RagRetrievalStack`. `/query` returns grounded cited answers + honest refusals; freshness, deprecation suppression, and the kill-switch are proven live. Generation on **Claude Sonnet 4.5** (Haiku 4.5 access not yet enabled). Evidence: `STEP0_CONSOLE_GATE.md`; path to production: `15_production_readiness.md`; AWS best-practice review: `16_aws_architecture_review.md`.
 - Current proof: the legacy `RagStack` (Managed KB) also still runs, in parallel until the cutover spot check passes.
+
+!!! warning "This page predates the destination-account trial workstream"
+    The cutover spot check is the remaining gate for the **legacy-to-S3-Vectors architecture
+    switch** in the shared dev account. It is **not** the only remaining work. The owner-confirmed
+    experimental-trial plan ([final improvements plan](plans/final-improvements-plan.md)) carries
+    slices P0-P8b, and the 2026-09-23 final review found seven defects whose repairs are recorded
+    as [D-27 to D-30](decision-log.md). Read the [project board](PROJECT-PLAN.md) for actual
+    status before drawing any go/no-go conclusion from this page.
+
 - Target design (now deployed in dev): four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Claude).
 
-The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven; the legacy Bedrock Managed-KB proof runs alongside until the ~30-question cutover spot check passes, then is deleted. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) - see `15_production_readiness.md`.
+The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven; the legacy Bedrock Managed-KB proof runs alongside until the ~30-question cutover spot check passes, then is deleted. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [project board](PROJECT-PLAN.md) and [final improvements plan](plans/final-improvements-plan.md). `15_production_readiness.md` predates that workstream and its checklist is incomplete.
 
 ## Live endpoints (dev)
 
@@ -37,7 +46,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 | Status | Meaning |
 |---|---|
 | **Current deployed proof** | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
-| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `STEP0_CONSOLE_GATE.md`).** The remaining open work is the ~30-question cutover spot check, then deleting the legacy `RagStack`. |
+| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** is the ~30-question cutover spot check, then deleting the legacy `RagStack`. That is not the whole remaining work - see the trial slices on the [project board](PROJECT-PLAN.md). |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
 | **Still verify** | Must be proven in the target AWS account before launch: Confluence behavior, S3 Vectors behavior, Bedrock Data Automation limits, pricing, and real-query quality. |
@@ -77,7 +86,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 4. **`03_build_plan.md`** - production cut: launch bar, three tracks, **execution order**, per-slice definition-of-done, slices 0–11, cost model, adversarial review, ratify list.
 5. **`04_domain_model.md`** - ubiquitous language + invariants (sufficiency/merge now managed; routing/exact-lookup/cost stay ours).
 6. **`05_agents_md.md`** - MkDocs-visible mirror of the root `AGENTS.md`: ambient invariants including the managed-KB specifics.
-7. **`06_prompting_playbook.md`** - Composer prompting + GitLab CI enforcement (lint, fitness tests, `cdk diff`/manual-approval gates).
+7. **`06_prompting_playbook.md`** - Composer prompting + the intended GitLab CI gate (lint, fitness tests, `cdk diff`/manual-approval). Its pipeline listing is illustrative: the real `.gitlab-ci.yml` differs, and no pipeline has executed yet (the project URL is still a placeholder), so this is a design, not an enforced gate.
 8. **`07_architecture_review_2026_07_12.html`** and **`architecture-review-2026-07-12/`** - visual architecture review, split into navigable HTML pages.
 9. **`08_tickets.md`** - the 16 dependency-ordered implementation tickets (vertical tracer bullets).
 10. **`09_implementation_action_plan.md`** - later-implementation action plan for the proposed `IngestionStack` + `RetrievalStack` architecture.

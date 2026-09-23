@@ -72,7 +72,10 @@ Use a **service account** for both (not a person's PAT) so ingestion survives st
 ## 4. First-run ingestion + verify
 With `gitlabProjects`/`confluenceSpaces` set, the **Standard Step Functions sync** owns ingestion and
 runs nightly (03:00 UTC); the sample-corpus seed is OFF. Trigger the first run immediately instead of
-waiting for the timer (see `docs/RUNBOOK.md` "Re-ingest"), then smoke-test from an allowlisted host:
+waiting for the timer by **starting the state machine** - `start-ingestion-job` re-indexes what is
+already in S3 and does not run the exporters at all, so it would neither fetch source content nor
+take the per-source lease (see `docs/RUNBOOK.md` "Concurrent-sync safety" and "Re-ingest"). Then
+smoke-test from an allowlisted host:
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke

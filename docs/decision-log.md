@@ -27,6 +27,65 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 
 ---
 
+## Final-review repairs (2026-09-23)
+
+> The 2026-09-23 final implementation review found seven defects that green local checks could not
+> see. These entries record the contracts the repairs establish, so the rules survive the review
+> bundle. See `review-evidence/2026-09-23-final-check/README.md` in the repository (outside the docs site).
+
+<a id="d-30"></a>
+### D-30 🟢 The Backstage plugin ships as a self-contained tarball, not a registry package *(2026-09-23, F6/F7)*
+The plugin is `private: true` with no internal registry, so "install it by version" was never
+available. The shared runtime `@rag/chat-core` is therefore **compiled into `dist/vendor/chat-core/`
+at build time** and the emitted specifiers rewritten to relative paths; it is a build-time
+dependency only. Source imports are unchanged - this is a packaging decision, not an architectural
+one. Chosen over publishing both packages (needs a registry and credentials that do not exist) and
+over a documented vendored layout (needs host instructions nobody would verify). The regression
+packs the real tarball, unpacks it outside the repository and fails if anything it ships imports
+something it does not carry; a separate required `backstage-plugin` CI job runs it, because the
+plugin is deliberately outside the frontend npm workspaces and the `frontend` job never touched it.
+A real Backstage host install remains unproven. See [[D-26]].
+
+<a id="d-29"></a>
+### D-29 🟢 The manifest version is the exact-index migration signal *(2026-09-23, F5)*
+Exact rows carry `exactEvidenceVersion: 1` and the reader refuses rows without it. Nothing
+migrated existing rows: identifier writes are diffed against the manifest, so an unedited document
+never emitted one, and a Bedrock re-index re-reads S3 without touching DynamoDB. Manifest
+**version 2 now means "the rows under this state predate the evidence contract"**, so the next sync
+rewrites every eligible identifier once, **without rewriting bodies** - migrating a projection must
+never re-embed the corpus - and persists the manifest at **version 3** so it happens once. Unknown
+versions still refuse to sync. This is an upgrade concern only; an empty destination account has no
+manifest. Verification against a real table holding legacy rows is still required.
+
+<a id="d-28"></a>
+### D-28 🟢 A source is leased before its first write and through indexing *(2026-09-23, F4)*
+Overlap protection began at `StartIngestionJob`, after the exporter had already written S3 objects,
+exact rows and the manifest - so a manual run racing the nightly could let an older export land last
+and overwrite newer evidence, which a later `ConflictException` cannot undo. Each source is now
+leased as `lock#<source>` on the control table. **The exporter takes the lease as its first action**,
+in the same process that writes, and the branch holds it **through indexing**, releasing it only
+after the watermark decision and only if it still owns it. A run that cannot take the lease exports
+nothing, alerts, and skips that branch. **Lease duration and the workflow timeout come from one
+constant**, and the exporter's Lambda timeout is an order of magnitude shorter, so a lapsed lease
+proves the writer is dead rather than slow - that, not timing luck, is what makes transferring
+ownership safe. A fitness test pins the relationship. Supersedes the older "ClientToken
+single-flight" description, which is per-execution and never provided mutual exclusion.
+
+<a id="d-27"></a>
+### D-27 🟢 Only a complete export may advance a source watermark *(2026-09-23, F3)*
+A listed file whose download fails is preserved rather than tombstoned (H1), but the export used to
+report plain success with a fresh snapshot. Bedrock then re-indexed the retained **old** object,
+reported zero document failures, and the watermark advanced - so repeated failures kept stale
+evidence apparently fresh past the **28-hour limit** in [[D-26]]. Completeness is now explicit and
+travels from the source adapter through the orchestrator into the exporter's returned
+`exportComplete`, which the sync branch gates on. An incomplete export **indexes what it could read,
+alerts ops, and leaves the watermark alone**, so the source ages out and query admission closes on
+its own. Deliberately not a hard failure: one source's unreadable file must not starve the other
+source of its own verified snapshot, and failing before indexing would let a single permanently
+broken file block every legitimate update.
+
+---
+
 ## Architecture (the hinge)
 
 <a id="d-01"></a>

@@ -117,7 +117,8 @@ no-go: stop, failing questions to the owner (likely reopens ADR-0017 risk 3, mul
 > stands up the S3 Vectors engine end to end.
 
 1. **Step Functions sync (design Part 2). - BUILT (`aa13a32`).** Standard state machine owns
-   ingestion: job-ID handoff, ClientToken single-flight, poll-to-terminal, `ops-alerts` SNS on
+   ingestion: job-ID handoff, per-source lease for writer exclusion (D-28; the ClientToken is
+   per-execution and never provided it), poll-to-terminal, `ops-alerts` SNS on
    failure. Replaces the Lambda's fire-and-forget `StartIngestionJob`.
 2. **Alarms + retention sweep (design Part 4 list). - BUILT (`ca40b1c`).** `opsAlarm` +
    `opsLogGroup` helpers; API 5xx, Lambda errors/throttles/p95 duration, DLQ-visible, sync

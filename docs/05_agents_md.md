@@ -26,7 +26,7 @@ This page mirrors the root `AGENTS.md` for MkDocs navigation. The root `AGENTS.m
 10. **Corpus:** index only employee-readable, source-owner-approved content.
 11. **Confluence:** diagram-heavy or multimodal spaces use custom Confluence-to-S3 export. The classic (customer-managed) connector is proof-only while its documented path depends on OpenSearch Serverless. The Managed KB's native Confluence connector (documented 2026-07-13 with a built-in multimodal parser) needs target-account proof before it replaces custom export.
 12. **Jira:** changing tickets stay live lookup. Ingest only curated stable Jira postmortems or runbooks.
-13. **Cost:** org-wide query-count cap, kill switch, and Budgets circuit breaker. No per-team cost logic.
+13. **Cost:** org-wide query-count cap, kill switch, and Budgets circuit breaker. No per-team cost logic. The daily Budget MUST keep its `user:project$rag-system` cost filter (ADR-0018): `project-agent` shares this AWS account, and an unfiltered budget lets its spend trip our kill-switch. The filter is inert until `project` is activated as a cost-allocation tag in the Billing console (`DEPLOY.md` prereq 3).
 14. **Tests:** do not weaken tests to pass. Treat `*.fitness.test.ts` as architecture guardrails.
 
 ## Verification Rule

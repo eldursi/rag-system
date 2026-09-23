@@ -60,7 +60,7 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`CLAUDE.md`](CLAUDE.md) - front door + decision ledger + hard invariants.
 - [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) - execution board (single source of truth for progress).
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
-- [`docs/adr/`](docs/adr/) - the 17 architecture decision records (authoritative when they conflict with prose).
+- [`docs/adr/`](docs/adr/) - the 18 architecture decision records (authoritative when they conflict with prose).
 - [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - "what's left to launch."
 
 ## CI

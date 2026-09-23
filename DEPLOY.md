@@ -132,7 +132,10 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
 - This deploy was the open launch gate (ADR-0017) and it **passed on 2026-07-28**: the live S3 Vectors KB
   create/update/delete lifecycle, the profile ARN, and the sidecar-vs-metadata-cap evidence (the real cap is
   **2 KB filterable / 50 keys**, D-25 - the old "1 KB / 35-key" figure was wrong) are recorded in
-  `docs/STEP0_CONSOLE_GATE.md`. The remaining gate is the ~30-question cutover spot check.
+  `docs/STEP0_CONSOLE_GATE.md`. The remaining gate **for the architecture switch** is the
+  ~30-question cutover spot check. The destination-account experimental trial is a separate
+  workstream with open slices - see `docs/PROJECT-PLAN.md` and
+  `docs/plans/final-improvements-plan.md`.
 
 ## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash

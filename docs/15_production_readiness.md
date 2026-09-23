@@ -1,6 +1,14 @@
 # Production readiness plan
 
-The single source of truth for **"what stands between here and a production launch."** Consolidates the
+!!! warning "Scope: the dev-to-production path, not the destination-account trial"
+    This page predates the owner-confirmed experimental-trial workstream (D-26, 2026-09-22) and the
+    2026-09-23 final review. Its scorecard and checklist below do **not** cover slices P0-P8b or
+    the seven defects that review found (repairs recorded as [D-27 to D-30](decision-log.md)). The
+    [project board](PROJECT-PLAN.md) is authoritative for current status; the
+    [final improvements plan](plans/final-improvements-plan.md) is authoritative for trial scope.
+    Do not read a go/no-go off this page alone.
+
+Consolidates the
 board (`PROJECT-PLAN.md`), the live-deploy evidence (`STEP0_CONSOLE_GATE.md`), and the quality roadmap
 (`14_rag_quality_roadmap.md`) into one honest scorecard + a phased path. Read the scorecard, then the
 phases. Owner-gated items are marked **[OWNER]**; the rest I can do autonomously.
@@ -14,20 +22,20 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 | Core functional path (`/query` → cited answer / honest refusal) | 🟢 | Live-verified in **dev**; smoke test green |
 | Retrieval accuracy (starter golden set) | 🟢 | 7/7 retrieval categories every run |
 | **Refusal reliability** | 🟢 | **R1 answerability judge shipped + live-verified** (`eval:live` 9/9, refusal deterministic 2/2 across runs); grounding-threshold calibration still pending R5 |
-| Freshness + rich citations + deprecation suppression | 🟢 | Live-proven (title/`modified_at`/`deprecated`) |
+| Freshness + rich citations + deprecation suppression | 🟡 | Sidecar rendering (title/`modified_at`/`deprecated`) is live-proven. The **28-hour watermark contract is a separate, newer mechanism** (D-26/D-27): it is implemented and unit-proven, but no destination drill has exercised it. |
 | **Multimodal / images** | 🟡 | Confluence images → text via **BDA** (built, extract-to-text); **OFF + never run live** (needs `bdaProfileArn`). Text-only retrieval under the hood - see §5 |
 | Cost controls (cap, kill-switch, breaker) | 🟢 | Kill-switch 429 proven live; Budgets → breaker wired |
 | Access control | 🟡 | IP allowlist works; **no SSO/per-user auth** (ADR-0009 MVP); real office CIDRs [OWNER] |
 | IAM least-privilege | 🟡 | KB role tightened; deploy role still admin-broad ([OWNER] policy) |
 | Observability | 🟡 | Alarms + audit + log retention built; **OpsAlerts SNS has no subscriber yet** [OWNER] |
 | Evaluation harness | 🔴 | Scaffold + live runner only; **no calibrated bars / LLM-judge** → R5; gates org-wide rollout (ADR-0002) |
-| IaC / deploy | 🟢 | 3 stacks synth-clean; dev-deployed; prod path documented (`docs/12`) |
-| CI/CD (prod pipeline) | 🔴 | `.gitlab-ci.yml` runs the green gate; **prod deploy stage commented out** |
+| IaC / deploy | 🟡 | 3 stacks synth-clean; **dev**-deployed; prod path documented (`docs/12`) and code-complete (P5), but no production account has been deployed to |
+| CI/CD (prod pipeline) | 🟡 | `.gitlab-ci.yml` has real validation jobs (backend, ingestion, docs, frontend, and the isolated Backstage package - F7) plus manual, artifact-pinned `deployment:review`/`deployment:production` jobs gated on a protected variable. **Not stale-red any more, but not proven either:** the project URL is still a non-routable placeholder, so no pipeline has ever executed. A YAML file is not an enforced gate. |
 | Real data / corpus | 🔴 | Sample corpus only; **real GitLab/Confluence + source-owner attestations** [OWNER] |
 | Model access | 🟡 | Titan V2 + Sonnet 4.5 enabled; **Haiku 4.5 not enabled** [OWNER] (running on Sonnet) |
 | Reliability / DR | 🔴 | Single-region (eu-west-1 invariant); no DR/backup story yet |
 | Cost reconciliation | 🔴 | No real bill yet (first-bill reconciliation, ADR-0006) |
-| Security review | 🟢 | **Run on the branch (2026-07-29): no HIGH/MEDIUM findings.** Input validation, IP allowlist (fail-closed), CORS `*` (safe behind allowlist), S3 (BLOCK_ALL + OAC), secrets (ARNs only, fetched at runtime), UI (escaped + CSP) all confirmed clean. 3 LOW defense-in-depth items: `/feedback` `traceId` now length-bounded (fixed); `/feedback` cost guard (ADR-0009-accepted); `InvokeModel` model-ARN scoping (deferred to the live ARN-verify gate). |
+| Security review | 🟡 | **Stale (2026-07-29) and partly overturned.** Its "CORS `*` (safe behind allowlist)" finding no longer holds: P1 replaced wildcard browser CORS with an explicit `allowedOrigins` input precisely because network-only admission was not sufficient. Re-run before launch. Original text: **no HIGH/MEDIUM findings.** Input validation, IP allowlist (fail-closed), CORS `*` (safe behind allowlist), S3 (BLOCK_ALL + OAC), secrets (ARNs only, fetched at runtime), UI (escaped + CSP) all confirmed clean. 3 LOW defense-in-depth items: `/feedback` `traceId` now length-bounded (fixed); `/feedback` cost guard (ADR-0009-accepted); `InvokeModel` model-ARN scoping (deferred to the live ARN-verify gate). |
 | Cutover (retire legacy engine) | 🔴 | Needs the ~30-question spot check [OWNER] |
 
 **Summary:** the engine is **functionally proven in dev**; production readiness is gated on
@@ -46,6 +54,22 @@ A launch is ready when **all** of these are green:
 - [ ] **First-bill cost reconciliation** done; cap calibrated to real usage.
 - [ ] **Cutover spot check** passed; legacy `RagStack` deleted (or a fresh prod account never had it).
 - [ ] `npm run smoke` **and** `npm run eval:live` green against the prod endpoint.
+
+**Additionally, for the destination-account experimental trial** (D-26; tracked on the
+[project board](PROJECT-PLAN.md), not duplicated here):
+
+- [ ] A GitLab pipeline has actually **executed** on the destination project, with the required
+      jobs enforced on a protected branch - not merely configured.
+- [ ] The **urgent-withdrawal pause and 28-hour staleness close** have been drilled against the
+      destination tables (D-27), including a fetch-failure run that holds the watermark back.
+- [ ] **Concurrent manual/nightly sync** has been exercised and the per-source lease observed to
+      skip the contended branch (D-28).
+- [ ] On an **upgraded** table, exact-index rows have been observed to migrate and identifier
+      queries to return matches rather than backend errors (D-29).
+- [ ] The **Backstage plugin tarball installs in the real host**, with authenticated and
+      logged-out proxy behavior both exercised (D-30).
+- [ ] **Retention/expiry, alert delivery and restore** evidence collected (P6b).
+- [ ] Owner **go/no-go** recorded for the trial.
 
 ## 3. The path (phased, prioritized)
 

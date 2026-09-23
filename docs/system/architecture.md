@@ -477,7 +477,12 @@ fails the execution. A `ConflictException` (a job already running) is *caught* a
 `ListIngestionJobs` rather than failing the night
 (`infra/constructs/sync-workflow-construct.ts:111-193`).
 
-**Exactly one sync owner.** When any exporter is configured, the workflow owns
+**Exactly one sync owner - and exactly one writer per source.** Trigger ownership alone never
+provided mutual exclusion: two executions could both export before either called
+`StartIngestionJob`, racing S3, exact rows and the manifest, and a later `ConflictException`
+cannot undo writes that already landed. Each source is therefore leased (`lock#<source>`) before
+the exporter's first write and held through indexing ([D-28](../decision-log.md#d-28)). When any
+exporter is configured, the workflow owns
 `StartIngestionJob`: the exporters' own schedules are disabled and their in-Lambda trigger is turned
 off via `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
 (`infra/ingestion-stack.ts:102-138`, `ingestion/gitlab_export/handler.py:52-55`,

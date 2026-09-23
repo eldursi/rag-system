@@ -11,7 +11,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>🧩 Drop-in or Backstage</strong>
-    <span>The same chat component ships as a standalone app <em>and</em> a Backstage plugin.</span>
+    <span>The same chat component ships as a standalone app, and as a Backstage plugin packaged for install but not yet proven in a real Backstage host.</span>
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
@@ -82,7 +82,7 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 
 ## Live today vs target architecture
 
-*"Live today" = deployed and serving. "Target" = the chosen architecture (ADR-0017), now deployed to dev; the open gates are the cutover spot check and the parked eval harness.*
+*"Live today" = deployed and serving. "Target" = the chosen architecture (ADR-0017), now deployed to dev; the open gates for the architecture switch are the cutover spot check and the parked eval harness. The destination-account experimental trial is a separate workstream with its own open slices - see the [project board](PROJECT-PLAN.md).*
 
 | Area | Live today (deployed proof) | Target architecture (ADR-0017) |
 |---|---|---|

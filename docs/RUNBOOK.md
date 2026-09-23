@@ -58,7 +58,13 @@ Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is 
 
 This is separate from the cost kill-switch: it blocks Exact Match as well as generated answers when
 an urgent removal is pending, a configured source is missing a verified watermark, or that
-watermark is over 28 hours old. It does not retract delivered answers or promise cancellation of
+watermark is over 28 hours old.
+
+**"Verified" has a precise meaning (D-27):** a branch records a source watermark only when the
+ingestion job it started reached `COMPLETE` with zero document failures **and** the exporter
+reported a complete export. A run that could not read a listed file indexes what it could read,
+alerts, and leaves the watermark alone - so unreadable content ages past 28 hours and closes
+answering by itself rather than looking permanently fresh. It does not retract delivered answers or promise cancellation of
 an already-running request. The command is an operator action, not an HTTP endpoint.
 
 ```bash
@@ -114,7 +120,48 @@ step for each item; no response-time or out-of-hours commitment is implied.
 Keep pilot traffic paused if any drill cannot be evidenced. The production config deliberately
 rejects the checked-in `replace-me@example.invalid` recipient before review or deploy.
 
+## Concurrent-sync safety - read before any manual ingestion
+
+Each source is leased for the duration of a sync (`lock#<source>` on the freshness/control table,
+D-28). The exporter takes the lease before its first write and the workflow holds it through
+indexing, so a manual run that overlaps the nightly **exports nothing for that source**, publishes
+a `RAG ingestion skipped (<source>) - source already owned by a running sync` alert, and moves on.
+That is the intended outcome, not a failure to retry around.
+
+Before starting anything by hand, check whether the workflow is already running (the nightly fires
+at 03:00 UTC and may run for up to four hours):
+
+```bash
+SM=$(aws stepfunctions list-state-machines \
+  --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)
+aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+```
+
+If an execution is running, wait for it. If a crashed run has left a lease behind, it expires on
+its own after the workflow timeout; inspect it rather than deleting it blindly:
+
+```bash
+aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
+  --key '{"pk":{"S":"lock#gitlab"}}' --consistent-read
+```
+
+Note the two commands below do **different** things, and the difference caused a real overlap
+hazard: `start-ingestion-job` re-indexes what is **already in S3** and never runs the exporters, so
+it neither refreshes source content nor takes a lease. Running the state machine is what actually
+re-exports.
+
 ## Re-ingest / refresh the corpus
+
+To re-export **and** re-index (the normal "refresh from source" action), start the sync workflow so
+it takes the source leases and records watermarks properly:
+
+```bash
+aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
+```
+
+To re-index existing S3 content only (for example after regenerating sidecars), start the ingestion
+job directly. This does **not** advance a source watermark:
+
 ```bash
 KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
   --query "dataSourceSummaries[?contains(name,'gitlab')].dataSourceId" --output text)
@@ -130,6 +177,12 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   Lambda + API config). Or flip `RETRIEVAL_BACKEND`/`modelArn` context back.
 - **Cutover rollback (future):** the client endpoint switch is one-step reversible - point clients
   back at the legacy `RagStack` `/query` (ADR-0017).
+- **Corpus / ingestion state:** there is no one-step rollback for evidence. S3 objects, the exact
+  index and the manifest are reconciled forward by the next sync, so recovery is "fix the source,
+  then re-run the sync workflow", not "redeploy the previous revision". If corpus integrity is in
+  doubt, engage the urgent-withdrawal pause first (it blocks every answer lane, above), then
+  investigate - answering stays closed until you explicitly resume. `RETAIN` on a table is not a
+  backup; demonstrate the snapshot/rebuild procedure you actually intend to rely on.
 
 ## Known operational caveats (live-found)
 - **Create-once KB/index params need destroy+recreate** (D-22): changing the S3 Vectors index's
@@ -138,6 +191,17 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   then deploy fresh. Safe in dev; needs a maintenance window in prod.
 - **A custom generation prompt template breaks citations** (D-23): leave `GENERATION_PROMPT_TEMPLATE`
   unset/`off`. A custom template makes RetrieveAndGenerate drop `retrievedReferences` → every answer refuses.
+- **Upgrading an existing deployment migrates exact-index rows on the next sync** (D-29). The reader
+  refuses rows without `exactEvidenceVersion: 1`, and nothing used to rewrite the legacy title-only
+  ones: identifier writes are diffed against the manifest, so a document nobody edited kept its old
+  row, and `start-ingestion-job` never touches DynamoDB. The manifest version is the signal - state
+  at version 2 makes the next sync rewrite every eligible identifier once (bodies stay SHA-gated, so
+  nothing is re-embedded) and persist the manifest at version 3.
+  **Procedure for an upgrade:** deploy, run one full sync (see "Re-ingest / refresh the corpus" -
+  the *workflow*, not `start-ingestion-job`), then confirm an identifier query returns an Exact
+  Match rather than a backend error before opening access. Documents the run could not fetch keep
+  their legacy rows and migrate on the first run that reads them. A genuinely empty destination
+  account has no manifest and needs none of this.
 
 ## Teardown (dev)
 ```bash
