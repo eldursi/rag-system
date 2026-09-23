@@ -1,8 +1,7 @@
 // FeedbackPort contract: records a user's verdict on an answer behind an AWS-free boundary. The
-// captured feedback (keyed to the answer's traceId) is the raw material for the eval-harvesting
-// loop - harvesting down-voted answers into the golden regression set (ADR-0002 "harvested CI
-// regression gate"). No auth in MVP (ADR-0009), so feedback is anonymous, tied to the answer's
-// correlation id, not a user.
+// captured feedback (keyed to the answer's traceId) is short-lived raw material for the
+// eval-harvesting loop - the Dynamo adapter expires it after one month. No auth in MVP (ADR-0009),
+// so feedback is anonymous, tied to the answer's correlation id, not a user.
 import type { Result } from '../../core/result/result.js';
 import type { FeedbackError } from '../../core/errors/errors.js';
 

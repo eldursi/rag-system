@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { assertDeployableProductionConfig, assertExpectedAccount, contextArguments, parseDeploymentConfig, PRODUCTION_STACKS } from '../infra/deployment-config.js';
 
 const valid = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   environment: 'prod',
   expectedAccountId: '123456789012',
   region: 'eu-west-1',
@@ -22,6 +22,7 @@ const valid = {
     suppressDeprecated: true,
     generationPromptTemplate: 'off',
     queryDecomposition: false,
+    opsAlertEmail: 'hiba@example.com',
   },
 };
 
@@ -35,12 +36,17 @@ describe('production deployment configuration', () => {
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'captureAttachments=false', '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
       '--context', 'suppressDeprecated=true', '--context', 'generationPromptTemplate=off', '--context', 'queryDecomposition=off',
+      '--context', 'opsAlertEmail=hiba@example.com',
     ]);
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
   it('rejects an accidental legacy or optional stack before AWS identity is consulted', () => {
     expect(() => parseDeploymentConfig({ ...valid, targetStacks: ['RagStack', 'RagRetrievalStack'] })).toThrow('targetStacks must be exactly');
+  });
+
+  it('rejects the prior deployment-config schema before any AWS action', () => {
+    expect(() => parseDeploymentConfig({ ...valid, schemaVersion: 1 })).toThrow('schemaVersion must be 2');
   });
 
   it('rejects a valid but wrong AWS account before CDK diff or deploy', () => {
@@ -56,8 +62,13 @@ describe('production deployment configuration', () => {
     const template = parseDeploymentConfig({
       ...valid,
       expectedAccountId: '000000000000',
-      context: { ...valid.context, modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me', allowedCidrs: ['203.0.113.0/24'], gitlabProjects: [], gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me', confluenceSpaces: [], confluenceBaseUrl: 'https://example.atlassian.net' },
+      context: { ...valid.context, modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me', allowedCidrs: ['203.0.113.0/24'], gitlabProjects: [], gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me', confluenceSpaces: [], confluenceBaseUrl: 'https://example.atlassian.net', opsAlertEmail: 'replace-me@example.invalid' },
     });
     expect(() => assertDeployableProductionConfig(template)).toThrow('destination-account placeholder');
+  });
+
+  it('requires a real ops recipient before a production review can reach AWS', () => {
+    const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, opsAlertEmail: 'replace-me@example.invalid' } });
+    expect(() => assertDeployableProductionConfig(config)).toThrow('opsAlertEmail');
   });
 });

@@ -7,7 +7,7 @@ const PLACEHOLDER_ACCOUNT_ID = '000000000000';
 const PLACEHOLDER_CIDR = '203.0.113.0/24';
 
 export interface DeploymentConfig {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly environment: 'prod';
   readonly expectedAccountId: string;
   readonly region: 'eu-west-1';
@@ -27,6 +27,7 @@ export interface DeploymentConfig {
     readonly suppressDeprecated: boolean;
     readonly generationPromptTemplate: string;
     readonly queryDecomposition: boolean;
+    readonly opsAlertEmail: string;
   };
 }
 
@@ -73,6 +74,10 @@ function assertUrl(value: string, name: string): void {
   }
 }
 
+function assertEmail(value: string, name: string): void {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error(`${name} must be an email address`);
+}
+
 function assertNoSecretKeys(value: unknown, path = 'config'): void {
   if (!value || typeof value !== 'object') return;
   for (const [key, nested] of Object.entries(value)) {
@@ -87,7 +92,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const root = record(value, 'deployment config');
   assertNoSecretKeys(root);
   assertExactKeys(root, ['schemaVersion', 'environment', 'expectedAccountId', 'region', 'targetStacks', 'context'], 'deployment config');
-  if (root.schemaVersion !== 1) throw new Error('schemaVersion must be 1');
+  if (root.schemaVersion !== 2) throw new Error('schemaVersion must be 2');
   if (root.environment !== 'prod') throw new Error('environment must be prod');
   if (root.region !== 'eu-west-1') throw new Error('region must be eu-west-1');
   const expectedAccountId = string(root.expectedAccountId, 'expectedAccountId');
@@ -101,6 +106,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'modelArn', 'dailyCap', 'allowedCidrs', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
     'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
+    'opsAlertEmail',
   ], 'context');
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedCidrs = strings(context.allowedCidrs, 'context.allowedCidrs');
@@ -126,8 +132,10 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     throw new Error('context.generationPromptTemplate must be off or contain $search_results$');
   }
   if (typeof context.queryDecomposition !== 'boolean') throw new Error('context.queryDecomposition must be true or false');
+  const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
+  assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     environment: 'prod',
     expectedAccountId,
     region: 'eu-west-1',
@@ -136,6 +144,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       modelArn, dailyCap, allowedCidrs, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
       confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
+      opsAlertEmail,
     },
   };
 }
@@ -158,6 +167,9 @@ export function assertDeployableProductionConfig(config: DeploymentConfig): void
   }
   if (config.context.confluenceSpaces.length === 0 || config.context.confluenceBaseUrl.includes('example.atlassian.net')) {
     throw new Error('Confluence text-source scope is not configured');
+  }
+  if (config.context.opsAlertEmail.endsWith('.invalid') || config.context.opsAlertEmail.includes('replace-me')) {
+    throw new Error('context.opsAlertEmail is still a placeholder');
   }
 }
 
@@ -186,5 +198,6 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `suppressDeprecated=${c.suppressDeprecated}`,
     '--context', `generationPromptTemplate=${c.generationPromptTemplate}`,
     '--context', `queryDecomposition=${c.queryDecomposition ? 'on' : 'off'}`,
+    '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

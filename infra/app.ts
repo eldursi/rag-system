@@ -95,7 +95,7 @@ export class RagStack extends Stack {
     // Immutable audit sink for /query (CloudWatchAuditLog, ADR-0009 no-SSO MVP substitute).
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
       logGroupName: '/rag/audit',
-      retention: RetentionDays.ONE_YEAR,
+      retention: RetentionDays.ONE_MONTH,
       removalPolicy,
     });
 

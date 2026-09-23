@@ -73,6 +73,7 @@ export class RetrievalStack extends Stack {
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (adapter writes it)
       removalPolicy,
     });
 
@@ -80,7 +81,7 @@ export class RetrievalStack extends Stack {
     // /rag/audit so both stacks can coexist until cutover deletes RagStack.
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
       logGroupName: '/rag/audit-retrieval',
-      retention: RetentionDays.ONE_YEAR,
+      retention: RetentionDays.ONE_MONTH,
       removalPolicy,
     });
 

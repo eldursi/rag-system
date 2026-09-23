@@ -11,6 +11,7 @@ import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3'
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Topic, type ITopic } from 'aws-cdk-lib/aws-sns';
+import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -55,8 +56,16 @@ export class IngestionStack extends Stack {
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
     // One ops-alerts topic for the whole system, created here (the lower stack in the one-way
-    // dependency) and shared to RetrievalStack. No subscriptions yet - the owner wires email/Slack.
+    // dependency) and shared to RetrievalStack. A deployment-configured operator email becomes
+    // an SNS subscription; delivery still requires AWS's email confirmation.
     this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
+    const opsAlertEmail = this.node.tryGetContext('opsAlertEmail');
+    if (opsAlertEmail !== undefined) {
+      if (typeof opsAlertEmail !== 'string' || opsAlertEmail.trim() === '') {
+        throw new Error('opsAlertEmail context must be a non-empty email address');
+      }
+      this.opsTopic.addSubscription(new EmailSubscription(opsAlertEmail));
+    }
 
     // The S3 corpus spine: ingestion writes here, the KB's S3 data source reads here.
     const corpusBucket = new Bucket(this, 'CorpusBucket', {

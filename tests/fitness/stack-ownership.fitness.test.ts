@@ -121,6 +121,20 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     }
   });
 
+  // P6b: raw feedback must age out, and the target audit sink must share the same one-month
+  // retention policy as operational logs. Collection alone is not a retention implementation.
+  it('enforces one-month audit and feedback retention in the target stack', () => {
+    const feedback = Object.entries(retrievalTemplate.findResources('AWS::DynamoDB::Table'))
+      .find(([id]) => id.includes('FeedbackTable'))?.[1];
+    expect(feedback).toBeDefined();
+    expect((feedback?.Properties as { TimeToLiveSpecification?: unknown }).TimeToLiveSpecification)
+      .toEqual({ AttributeName: 'ttl', Enabled: true });
+    retrievalTemplate.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/rag/audit-retrieval',
+      RetentionInDays: 30,
+    });
+  });
+
   // Verifies the s3-vectors runtime toggles are first-class IaC (Codex Low): context values reach
   // the query Lambda's env, so they're tuned via `cdk deploy --context`, not console edits.
   it('threads numberOfResults / suppressDeprecated / generationPromptTemplate context into the query Lambda', () => {

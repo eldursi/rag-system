@@ -84,9 +84,35 @@ Org-wide daily query-count cap (default 2000, `dailyCap` context; ADR-0005/0007)
 
 ## Alarms & audit
 - Ops alarms (API 5xx, Lambda errors/throttles/p95, DLQ-visible, sync ExecutionsFailed) → the shared
-  **`OpsAlerts`** SNS topic (`RagIngestionStack`). Subscribe an email/pager to it in the console.
+  **`OpsAlerts`** SNS topic (`RagIngestionStack`). Production configuration requires
+  `opsAlertEmail`; AWS still requires the recipient to confirm the SNS email subscription.
 - Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**
   (sourceIp, queryText, tier, outcome, status, traceId). Correlate a user report by `traceId`.
+
+## P6b operational-readiness drill (destination account only)
+
+The code establishes the controls below, but **this runbook is not evidence that they have been
+performed**. Before pilot traffic, Hiba records the date, actor, command output and any failed
+step for each item; no response-time or out-of-hours commitment is implied.
+
+1. Replace `opsAlertEmail` in `deployment/production.json`, use the reviewed GitLab deployment
+   path, then confirm the SNS subscription is no longer `PendingConfirmation`. Trigger and receive
+   one harmless test alarm through the configured channel.
+2. Verify every target CloudWatch audit/operational log group has `RetentionInDays=30`, and
+   `FeedbackTable` has TTL enabled on `ttl`. DynamoDB TTL deletion is asynchronous; verify a
+   short-lived test record becomes eligible, rather than claiming exact deletion at 30 days.
+3. Confirm the daily Budget's `user:project$rag-system` filter appears in the deployed resource
+   and use Billing/Cost Explorer evidence to show target-account spend is attributed to that tag.
+4. With the query pause latched, run the documented recovery exercise against a disposable,
+   source-owner-approved canary: preserve the manifest/evidence snapshot, test restore/re-index,
+   then verify S3, exact index and semantic retrieval before explicit resume. `RETAIN` is not a
+   backup or a restore procedure.
+5. Exercise the budget breaker and freshness pause separately. Record their linearization limits:
+   neither cancels work already admitted or retracts an answer that was delivered; the query
+   breaker does not stop ingestion.
+
+Keep pilot traffic paused if any drill cannot be evidenced. The production config deliberately
+rejects the checked-in `replace-me@example.invalid` recipient before review or deploy.
 
 ## Re-ingest / refresh the corpus
 ```bash

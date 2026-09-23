@@ -39,6 +39,16 @@ describe('fitness: observability - alarms + log retention (design Part 4)', () =
     expect(Object.keys(alarms).length).toBeGreaterThanOrEqual(3); // gitlab + confluence + extract DLQs
   });
 
+  it('subscribes the configured operator email to the shared ops topic', () => {
+    const configured = Template.fromStack(buildIngestionStack(
+      new App({ context: { opsAlertEmail: 'hiba@example.com' } }), false,
+    ));
+    configured.hasResourceProperties('AWS::SNS::Subscription', {
+      Protocol: 'email',
+      Endpoint: 'hiba@example.com',
+    });
+  });
+
   // Verifies the retention sweep: no explicit log group is left never-expire in either new stack.
   it('every explicit log group carries bounded retention in the new stacks', () => {
     for (const t of [ingestionT, retrievalT]) {
