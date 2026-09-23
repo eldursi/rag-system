@@ -125,6 +125,18 @@ _Avoid_: index, catalogue, database
 **Source Eligibility**:
 The rule that a source may be indexed only if its owner approves it for org-wide employee retrieval. Restricted sources are made employee-readable upstream or excluded.
 
+**Source Watermark**:
+The record that one source's snapshot was captured and fully indexed: written only when the ingestion job that this run started reached a terminal success with no document failures AND that run achieved Export Completeness. Answering reads it before every lane; an unknown, unreadable or over-28-hour watermark pauses all answering ([[D-27]]). It is evidence of verified capture, not a timestamp of the last attempt.
+_Avoid_: last sync time, last run timestamp
+
+**Export Completeness**:
+Whether a run actually read every document its source listing proved exists. A file that was listed but could not be fetched is preserved rather than Tombstoned, and makes the run incomplete. An incomplete run may index what it did read, but must not advance the Source Watermark - otherwise retained old content would keep looking freshly verified ([[D-27]]).
+_Avoid_: partial sync, successful export
+
+**Source Lease**:
+Exclusive ownership of one source for the duration of a sync, taken by the exporter before its first write and held through indexing. A run that cannot take the lease exports nothing. Ownership expiry is safe by construction: the lease outlives the exporter's own runtime, so a lapsed lease means the writer is gone, not merely slow ([[D-28]]).
+_Avoid_: lock, mutex, single-flight
+
 ### Cost & evaluation
 
 **Experimental trial**:

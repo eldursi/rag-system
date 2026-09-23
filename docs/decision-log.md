@@ -32,6 +32,32 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > The 2026-09-23 final implementation review found seven defects that green local checks could not
 > see. These entries record the contracts the repairs establish, so the rules survive the review
 > bundle. See `review-evidence/2026-09-23-final-check/README.md` in the repository (outside the docs site).
+>
+> **Why these are `D-#` entries and not ADRs.** The bar (`CLAUDE.md` working agreement) is
+> hard-to-reverse **and** surprising **and** a real trade-off. Each of these repairs an invariant
+> the system already claimed - "exactly one sync owner", "never cite a tombstoned doc", a verified
+> 28-hour watermark - rather than choosing a new architectural direction, and each is contained
+> enough to reverse by deleting the mechanism. They are recorded here with their rejected
+> alternatives. [[D-28]] is the closest call: it introduces a runtime concurrency contract and an
+> operational coupling (lease duration is derived from the workflow timeout) that is easy to break
+> silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
+> to an ADR if the destination drills change its shape.
+
+<a id="d-31"></a>
+### D-31 🟢 The exact-lookup read is strongly consistent *(2026-09-23, audit finding beyond F1-F7)*
+Auditing F1/F2 across the repository rather than spot-fixing the two reported sites found the same
+read-consistency gap in the Exact Match lane: its `BatchGetItem` was eventually consistent. Exact
+rows are **deleted** when a document is withdrawn or turns deprecated, and this lane's passage is
+cited directly as evidence, so a stale replica could cite a tombstoned document - against hard
+invariant #10. The freshness gate only backstops withdrawals that latched an all-query pause; a
+per-document delete has no such backstop. **Trade-off accepted:** 2x the read-capacity cost, on the
+handful of keys the classifier detects per query - deliberately small, and the adapter's existing
+posture is already fail-closed (it errors on unprocessed keys, on unversioned rows and on rows
+missing text). **Rejected:** *relying on the pause* - it only covers withdrawals an operator
+latched, not routine deprecation; *accepting the window as tolerable* - a citation of withdrawn
+content is exactly the failure this system's corpus rules exist to prevent, and the fix is one
+flag. This is a policy call about whether per-document deletes must ride the pause: recorded here
+so it is visible rather than buried in a code comment.
 
 <a id="d-30"></a>
 ### D-30 🟢 The Backstage plugin ships as a self-contained tarball, not a registry package *(2026-09-23, F6/F7)*
@@ -57,6 +83,14 @@ never re-embed the corpus - and persists the manifest at **version 3** so it hap
 versions still refuse to sync. This is an upgrade concern only; an empty destination account has no
 manifest. Verification against a real table holding legacy rows is still required.
 
+**Rejected:** *a standalone forced-rebuild script* (the review's other option) - it works, but it
+is a procedure an operator must know to run, on an upgrade path nobody exercises twice; making the
+next ordinary sync do it means the migration cannot be forgotten. *Bumping the manifest version
+without a compatibility list* - a v2 manifest would then hit the corrupt-state path and refuse to
+sync, turning every upgrade into an outage. *Having the reader accept unversioned rows during a
+grace period* - that is precisely the title-only-evidence behaviour P4 removed, and it would cite
+weak evidence silently rather than fail closed.
+
 <a id="d-28"></a>
 ### D-28 🟢 A source is leased before its first write and through indexing *(2026-09-23, F4)*
 Overlap protection began at `StartIngestionJob`, after the exporter had already written S3 objects,
@@ -74,6 +108,15 @@ proves the writer is dead rather than slow - that, not timing luck, is what make
 ownership safe. A fitness test pins the relationship. Supersedes the older "ClientToken
 single-flight" description, which is per-execution and never provided mutual exclusion.
 
+**Rejected:** *a Step Functions-level semaphore acquired before the export task* - it cannot close
+the gap it exists for, because the acquiring state and the writing process are different, so a
+crash between them strands the lease while a retry writes anyway; acquiring inside the writer has
+no such gap. *A short lease refreshed by a heartbeat* - more moving parts, and a missed heartbeat
+during a long Bedrock poll would hand ownership to a second writer while the first is still live.
+*A monotonic watermark condition alone* - the review already rules this out: it guards the
+watermark but not the S3, exact-row and manifest projections, which is where the lost update
+happens.
+
 <a id="d-27"></a>
 ### D-27 🟢 Only a complete export may advance a source watermark *(2026-09-23, F3)*
 A listed file whose download fails is preserved rather than tombstoned (H1), but the export used to
@@ -86,6 +129,13 @@ alerts ops, and leaves the watermark alone**, so the source ages out and query a
 its own. Deliberately not a hard failure: one source's unreadable file must not starve the other
 source of its own verified snapshot, and failing before indexing would let a single permanently
 broken file block every legitimate update.
+
+**Rejected:** *fail the export outright* (the review's other option) - it withholds the watermark
+correctly but also stops indexing documents that updated fine, so one permanently unreadable file
+would freeze the whole corpus. *Emit no snapshot timestamp when incomplete* - the branch would then
+fail on a missing JSONPath, which is fail-closed but opaque in the execution history; an explicit
+field is diagnosable. *Advance the watermark but shorten the freshness window* - it still asserts
+verification that did not happen.
 
 ---
 
