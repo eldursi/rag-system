@@ -1,0 +1,23 @@
+
+> rag-system@0.0.0 synth
+> cdk synth --quiet
+
+Bundling asset RagStack/ManagedKb/KbOnEvent/Code/Stage...
+
+  ...704648bf637bcfef99c277bb2afc027f1e77c46812563a-building/index.js  1.3mb ⚠️
+
+⚡ Done in 30ms
+Bundling asset RagStack/QueryApi/QueryFn/Code/Stage...
+
+  ...4bb9c427a7bcc22bc6c76702b7036d125ba695eb95a069-building/index.js  1.9mb ⚠️
+
+⚡ Done in 36ms
+Bundling asset RagStack/CostControl/CircuitBreaker/Code/Stage...
+
+  ...0959c678b5b74c5f1fbbe356bf25cae5607fb8505c7e69-building/index.js  1.3mb ⚠️
+
+⚡ Done in 31ms
+[Warning at /RagRetrievalStack] No cross-stack-reference strength configured, defaulting to "strong". We recommend you set feature flag "@aws-cdk/core:defaultCrossStackReferences" to "both", then deploy everywhere, then set it to "weak". Alternatively, set it to "strong" explicitly to lock in the current producer-protecting behavior. (See: https://github.com/aws/aws-cdk/blob/main/packages/aws-cdk-lib/README.md#reference-strength) [ack: @aws-cdk/core:crossStackReferencesDefaultStrong]
+Successfully synthesized to /Users/hibaeldursi/Library/Mobile Documents/com~apple~CloudDocs/Desktop/Work/AI Projects/rag-system/cdk.out
+Supply a stack id (RagStack, RagIngestionStack, RagRetrievalStack, RagDocsStack, RagWebStack) to display its template.
+80 feature flags are not configured. Run 'cdk flags --unstable=flags' to learn more.

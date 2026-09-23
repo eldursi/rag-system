@@ -49,6 +49,9 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     }
     // composite key wiring
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ pk: 'jira-key#PROJ-1234' }]);
+    // Withdrawn/deprecated docs have their exact rows deleted; a stale replica must not let this
+    // lane cite one (invariant #10). Same class as the freshness-gate control read.
+    expect(client.inputs[0].RequestItems[TABLE].ConsistentRead).toBe(true);
   });
 
   it('consumes the answerable row emitted by the Python exact-index writer', async () => {

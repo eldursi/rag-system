@@ -1,0 +1,2 @@
+{"probe":"pause-command-shape","updateExpression":"SET engaged = :engaged, reason = :reason, engagedAt = :now, operator = :operator","aliases":null,"unaliasedReservedOperator":true}
+{"probe":"stale-replica-after-committed-pause","consistentRead":false,"result":{"ok":true,"value":{"decision":"available"}}}

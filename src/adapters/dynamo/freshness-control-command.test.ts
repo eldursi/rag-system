@@ -7,6 +7,8 @@ describe('freshness operator control', () => {
     const command = controlCommand(request, '2026-09-23T12:00:00Z');
     expect(command.input).toMatchObject({
       Key: { pk: 'pause' },
+      UpdateExpression: 'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
+      ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: expect.objectContaining({ ':engaged': true, ':reason': 'withdraw document' }),
     });
   });

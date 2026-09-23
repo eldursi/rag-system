@@ -56,7 +56,10 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
     const keys = [{ [this.pk]: 'pause' }, ...this.sources.map((source) => ({ [this.pk]: `source#${source}` }))];
     try {
       const response = (await this.client.send(new BatchGetCommand({
-        RequestItems: { [this.config.tableName]: { Keys: keys } },
+        // A committed urgent pause must be visible to the request that follows it. BatchGet is
+        // eventually consistent by default, which could otherwise admit an answer during a
+        // withdrawal pause; use the control table's strongly consistent read mode instead.
+        RequestItems: { [this.config.tableName]: { Keys: keys, ConsistentRead: true } },
       }))) as {
         Responses?: Record<string, FreshnessItem[]>;
         UnprocessedKeys?: Record<string, { Keys?: unknown[] }>;

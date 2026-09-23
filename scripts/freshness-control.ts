@@ -53,7 +53,9 @@ export function controlCommand(request: FreshnessControlRequest, now = new Date(
     return new UpdateCommand({
       TableName: request.tableName,
       Key: { pk: 'pause' },
-      UpdateExpression: 'SET engaged = :engaged, reason = :reason, engagedAt = :now, operator = :operator',
+      // OPERATOR is reserved by DynamoDB, so it must be expressed through an attribute-name alias.
+      UpdateExpression: 'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
+      ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: { ':engaged': true, ':reason': request.reason, ':now': now, ':operator': request.operator },
     });
   }

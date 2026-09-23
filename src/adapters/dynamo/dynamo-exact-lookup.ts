@@ -70,7 +70,15 @@ export class DynamoExactLookup implements ExactLookupPort {
     // single batch suffices - chunking is unnecessary here (documented, not a silent cap).
     try {
       const resp = (await this.client.send(
-        new BatchGetCommand({ RequestItems: { [this.config.tableName]: { Keys: keys } } }),
+        // Strongly consistent: exact rows are DELETED when a doc is withdrawn or turns deprecated
+        // (invariant #10 - never cite a tombstoned doc). An eventually-consistent replica can
+        // still return a row the ingestion run just removed, and this lane's passage is cited
+        // directly as evidence. The freshness gate only covers withdrawals that latched a pause;
+        // a per-document delete has no such backstop, so close the window here. Cost is 2x RCU on
+        // the handful of keys the classifier detects.
+        new BatchGetCommand({
+          RequestItems: { [this.config.tableName]: { Keys: keys, ConsistentRead: true } },
+        }),
       )) as {
         Responses?: Record<string, ExactIndexItem[]>;
         UnprocessedKeys?: Record<string, unknown>;

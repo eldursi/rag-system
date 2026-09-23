@@ -27,6 +27,7 @@ describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
     expect((client.inputs[0] as any).RequestItems.freshness.Keys).toEqual([
       { pk: 'pause' }, { pk: 'source#gitlab' }, { pk: 'source#confluence' },
     ]);
+    expect((client.inputs[0] as any).RequestItems.freshness.ConsistentRead).toBe(true);
   });
 
   it('blocks both answer paths through the Router when any configured source is missing', async () => {
