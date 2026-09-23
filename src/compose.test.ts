@@ -49,6 +49,29 @@ describe('composition root', () => {
     );
   });
 
+  // The 28-hour freshness rule is the owner's one non-negotiable safety control (D-26), and it is
+  // enforced per configured source. With NO sources configured the gate's loop runs zero times and
+  // returns `available` - so the rule is not merely weakened, it is absent, and nothing says so.
+  // Proven by executing the adapter: [] -> {"decision":"available"}. The production deploy script
+  // already rejects empty source lists, but that is a check in a different program; the serving
+  // application must not answer with its own safety control switched off.
+  it('refuses to serve the target engine with no freshness sources to enforce', () => {
+    expect(() =>
+      createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: '' }),
+    ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
+  });
+
+  it('also refuses when the list is present but contains only separators', () => {
+    expect(() =>
+      createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: ' , , ' }),
+    ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
+  });
+
+  it('still builds when sources are configured', () => {
+    const app = createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: 'gitlab' });
+    expect(app.router).toBeDefined();
+  });
+
   it('fails fast when DAILY_CAP is not a positive integer', () => {
     expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: 'abc' })).toThrow(/DAILY_CAP/);
     expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: '0' })).toThrow(/DAILY_CAP/);

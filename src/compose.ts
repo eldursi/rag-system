@@ -119,6 +119,23 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   if (backend !== 'managed-kb' && backend !== 's3-vectors') {
     throw new Error(`RETRIEVAL_BACKEND must be 'managed-kb' or 's3-vectors' (got ${JSON.stringify(backend)})`);
   }
+  // The 28-hour freshness rule (D-26) is enforced PER configured source. With none configured the
+  // gate's loop runs zero times and returns `available` - so the owner's one non-negotiable safety
+  // control is not weakened but absent, silently, on a deployment that looks healthy. Verified by
+  // executing the adapter with an empty list: it answers {"decision":"available"}.
+  //
+  // The production deploy script already rejects empty source lists, but that is a check in a
+  // different program, reachable only on the sanctioned path; a raw `cdk deploy` bypasses it. A
+  // safety property that depends on something outside the serving application is not a control -
+  // the same reasoning as D-33. Scoped to the target engine because the legacy stack deliberately
+  // wires no freshness at all and is deleted at cutover (ADR-0017).
+  if (backend === 's3-vectors' && requiredFreshnessSources.length === 0) {
+    throw new Error(
+      'FRESHNESS_REQUIRED_SOURCES must name at least one source: the freshness gate cannot enforce ' +
+        'the 28-hour rule with nothing to check, and would admit every query instead',
+    );
+  }
+
   const retrieval =
     backend === 's3-vectors'
       ? new S3VectorsRetrieval(agentRuntime, {

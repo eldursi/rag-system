@@ -54,9 +54,14 @@ frontend:
   script:
     - cd frontend
     - npm ci
+    # BUILD FIRST. The workspace packages resolve through their `main`/`types`, which point at
+    # `dist/` - and `dist/` is gitignored, so a clean runner has none. Running typecheck before
+    # build therefore failed with TS2307 "Cannot find module '@rag/chat-core'" on every clean
+    # checkout: this required job could never have passed, and looked green locally only because
+    # a developer tree carries a stale build. Verified by reproducing it in a pristine worktree.
+    - npm run build
     - npm run typecheck
     - npm run test
-    - npm run build
 
 # F7: the Backstage plugin is deliberately EXCLUDED from the frontend npm workspaces (its
 # Material-UI v4 peer ranges would force --legacy-peer-deps on the whole workspace), so the

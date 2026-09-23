@@ -43,6 +43,39 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-35"></a>
+### D-35 🟢 The freshness gate refuses to serve with nothing to enforce; the frontend gate can pass *(2026-09-23)*
+Two defects in the **verification layer itself**, found while reviewing a remediation plan rather
+than the code. Both were proven by execution, not inference.
+
+**The 28-hour rule was silently absent when no source was configured.** The gate enforces per
+configured source; with none, its loop runs zero times and it returns `available`. Executed against
+the real adapter: `[]` → `{"decision":"available"}`, while one source with no watermark correctly
+returns `blocked`. So it fails **open** on empty configuration and **closed** on missing evidence -
+the difference being only whether someone remembered to configure sources. `deploy-production.ts`
+already rejects empty source lists, but that is a check in a different program on one path; a raw
+`cdk deploy` bypasses it. A safety property that lives outside the serving application is not a
+control ([[D-33]]). `compose.ts` now refuses to build the target engine without sources.
+Scoped to `s3-vectors` because the legacy stack deliberately wires no freshness and is deleted at
+cutover.
+
+**The required `frontend` CI job could never have passed.** It ran `npm ci` → `typecheck` → `test`
+→ `build`, but the workspace packages resolve through `main`/`types` pointing at `dist/`, and
+`dist/` is gitignored. On a clean runner there is nothing to resolve. Reproduced in a pristine
+worktree: `TS2307 Cannot find module '@rag/chat-core'`. It looked green locally only because a
+developer tree carries a stale build, which also means earlier "frontend typecheck passed" evidence
+was recorded against a contaminated tree. Build now precedes typecheck; verified passing from an
+untouched checkout. The deeper fix is TypeScript project references, which would make the ordering
+unnecessary rather than merely correct.
+
+**Related observation, recorded rather than changed:** `buildApp()` adds `RagDocsStack` and
+`RagWebStack` only when their asset directories exist (`app.ts`), so the same commit synthesizes
+**5 stacks locally and 3 in CI** (measured). That is a documented, deliberate trade-off, not a
+defect - but it means those two stacks are synthesized only where nothing tests them and tested
+nowhere they are synthesized, and it is the mechanism by which the docs site can deploy itself.
+AWS's CDK guidance is that *"any given commit always yields the exact same AWS CloudFormation
+template ... This makes unit testing much more reliable"*, so this is worth an explicit decision.
+
 <a id="d-34"></a>
 ### D-34 🟢 Each exporter leases only its own source; the export task stays unretried *(2026-09-23)*
 **Cross-source lease privilege.** Both exporters carried the identical `lock#*` condition, so the
