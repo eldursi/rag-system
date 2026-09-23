@@ -29,8 +29,19 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
   Deprecated or body-empty documents are ineligible for Exact Match; a live→deprecated transition
   removes its prior exact row. `tests/fixtures/exact_index_contract.json` is the Python-writer /
   TypeScript-reader contract fixture for the Dynamo item shape. Rows carry
-  `exactEvidenceVersion: 1`; the reader rejects unversioned legacy title-only rows, so re-index
-  before enabling the reader change in a destination environment.
+  `exactEvidenceVersion: 1`; the reader rejects unversioned legacy title-only rows.
+- **Upgrading an existing deployment migrates those rows automatically, once.** A Bedrock
+  re-index does NOT do this: `StartIngestionJob` re-reads S3 and never touches the DynamoDB exact
+  table, and identifier writes are diffed against the manifest, so a document nobody edited would
+  keep its legacy row forever and answer every identifier query with a backend error. The manifest
+  version is the migration signal: state written before the evidence contract (version 2) makes
+  the next sync rewrite every eligible identifier, WITHOUT rewriting bodies - migrating the
+  projection must never re-embed the corpus. The manifest is then persisted at the current
+  version, so the run happens once and ordinary diffing resumes. A deployment that already wrote
+  versioned rows simply re-writes them identically. A genuinely empty destination account has no
+  manifest and is unaffected. Documents that could not be fetched during the migration run keep
+  their legacy rows (their evidence was not read, so it must not be rewritten from stale state)
+  and migrate on the first run that reads them successfully.
 - Triggers the managed KB's incremental sync (`StartIngestionJob`) **unconditionally each run**:
   the managed sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on
   the next nightly run rather than leaving the KB stale.

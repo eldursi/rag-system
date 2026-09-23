@@ -24,7 +24,16 @@ from .models import (
 # crawls (``gitlab/``), or the connector may try to ingest it (Codex M7). Scope the data source's
 # inclusionPrefixes to ``gitlab/`` so this state prefix is never seen.
 MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
-MANIFEST_VERSION = 2
+
+# Version 3 marks state whose exact-index rows carry the `exactEvidenceVersion: 1` contract.
+# Version 2 is the same entry shape written BEFORE that contract existed, so its rows are the
+# legacy title-only ones the reader now refuses. Loading a v2 manifest therefore means "migrate
+# the projection once" rather than "fail closed" - see _plan_identifiers (F5).
+MANIFEST_VERSION = 3
+LEGACY_EXACT_MANIFEST_VERSION = 2
+# Anything outside this set is still unreadable state and must NOT drive a destructive
+# reconciliation (E3). Widening it is a deliberate compatibility decision, not a default.
+SUPPORTED_MANIFEST_VERSIONS = (LEGACY_EXACT_MANIFEST_VERSION, MANIFEST_VERSION)
 
 
 class ManifestCorruptError(RuntimeError):
@@ -46,7 +55,12 @@ def _plan_identifiers(
     overwrite a live row pointing at a still-existing doc we merely failed to fetch.
 
     Puts are DIFFED (Codex re-review Medium): an identifier is re-written only when it is newly
-    indexed or its owning doc changed - so an all-unchanged run emits no identifier writes."""
+    indexed or its owning doc changed - so an all-unchanged run emits no identifier writes.
+
+    The one exception is a MIGRATION run (F5): when the prior state predates the exact-evidence
+    contract, every eligible identifier is rewritten once, because its stored row is a legacy
+    title-only one the reader refuses and no ordinary diff would ever touch it. Bodies stay
+    SHA-gated, so migrating the projection never re-embeds the corpus."""
     prior_keys: set[str] = set()
     preserved_owners: set[str] = set()  # identifiers owned by seen-but-unfetched docs → untouchable
     for s3_key, entry in previous.entries.items():
@@ -82,11 +96,13 @@ def _plan_identifiers(
     for s3_key, plan in by_key.items():
         by_key[s3_key] = _with_indexed(plan, tuple(indexed_per_key.get(s3_key, ())))
 
-    # PUT only the desired identifiers that are new or whose owning doc changed this run.
+    # PUT only the desired identifiers that are new or whose owning doc changed this run - unless
+    # this is a migration run, when every eligible identifier is rewritten once (F5).
+    migrating = previous.version < MANIFEST_VERSION
     puts: list[tuple[Identifier, SourceDoc]] = []
     for key, (ident, doc) in desired.items():
         owner_plan = by_key[content.s3_key_for(doc.repo, doc.path)]
-        if key not in prior_keys or owner_plan.write_body or owner_plan.write_sidecar:
+        if migrating or key not in prior_keys or owner_plan.write_body or owner_plan.write_sidecar:
             puts.append((ident, doc))
 
     # DELETE prior-indexed keys no longer desired - but never a preserved owner's key.
@@ -175,7 +191,8 @@ def build_next(plan: SyncPlan, previous: Manifest, listing: SourceListing) -> Ma
     for s3_key in listing.seen_keys:
         if s3_key not in entries and s3_key in previous.entries:
             entries[s3_key] = previous.entries[s3_key]  # seen-but-unfetched → preserve as-is
-    return Manifest(entries=entries)
+    # Persisted at the CURRENT version: that is what makes a migration run once and then stop.
+    return Manifest(entries=entries, version=MANIFEST_VERSION)
 
 
 def serialize_manifest(manifest: Manifest) -> str:
@@ -211,7 +228,8 @@ def deserialize_manifest(text: str | None) -> Manifest:
             f"gitlab manifest at {MANIFEST_KEY} is corrupt; refusing to sync"
         ) from exc
 
-    if not isinstance(payload, dict) or payload.get("version") != MANIFEST_VERSION:
+    version = payload.get("version") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or version not in SUPPORTED_MANIFEST_VERSIONS:
         raise ManifestCorruptError(
             f"gitlab manifest at {MANIFEST_KEY} has an unsupported shape or version; refusing to sync"
         )
@@ -260,4 +278,6 @@ def deserialize_manifest(text: str | None) -> Manifest:
             raise ManifestCorruptError(
                 f"gitlab manifest at {MANIFEST_KEY} contains an invalid entry; refusing to sync"
             ) from exc
-    return Manifest(entries=entries)
+    # Report the version this state was LOADED at - that is the migration signal. Reporting the
+    # current version here would silently skip the one run that rewrites legacy exact rows (F5).
+    return Manifest(entries=entries, version=version)

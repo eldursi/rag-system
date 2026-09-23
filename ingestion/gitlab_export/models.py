@@ -146,9 +146,16 @@ class SyncResult:
 
 @dataclass
 class Manifest:
-    """s3_key -> ManifestEntry. Loaded from / saved to S3 each run."""
+    """s3_key -> ManifestEntry. Loaded from / saved to S3 each run.
+
+    ``version`` is the schema version this state was LOADED at (a fresh manifest defaults to the
+    current one). It is the migration signal: state written before the exact-evidence contract
+    means the DynamoDB rows under it predate `exactEvidenceVersion` and must be rewritten once,
+    even for documents nobody edited (F5). See manifest.LEGACY_EXACT_MANIFEST_VERSION.
+    """
 
     entries: dict[str, ManifestEntry] = field(default_factory=dict)
+    version: int = 3
 
     def get(self, s3_key: str) -> ManifestEntry | None:
         return self.entries.get(s3_key)
