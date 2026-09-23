@@ -50,13 +50,26 @@ class FakeKbSync:
 class FakeGitLab:
     """Fake GitLabSource. By default ``seen_keys`` is derived from the fetched docs (every doc
     listed was fetched). Pass ``extra_seen`` to simulate a file that exists but failed to fetch
-    (in seen_keys, absent from docs) - exercises the H1 preservation path."""
+    (in seen_keys, absent from docs) - exercises the H1 preservation path. Pass ``incomplete``
+    with those same keys to also exercise the F3 watermark gate: a real adapter reports every
+    preserved-but-unread key, so a fetch failure is visible instead of silently successful."""
 
-    def __init__(self, docs: list[SourceDoc], extra_seen: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        docs: list[SourceDoc],
+        extra_seen: tuple[str, ...] = (),
+        incomplete: tuple[str, ...] = (),
+    ) -> None:
         self._docs = docs
         self._extra_seen = extra_seen
+        self._incomplete = incomplete
 
     def list_documents(self) -> SourceListing:
         seen = {content.s3_key_for(d.repo, d.path) for d in self._docs}
         seen.update(self._extra_seen)
-        return SourceListing(docs=tuple(self._docs), seen_keys=frozenset(seen))
+        seen.update(self._incomplete)
+        return SourceListing(
+            docs=tuple(self._docs),
+            seen_keys=frozenset(seen),
+            incomplete_keys=frozenset(self._incomplete),
+        )

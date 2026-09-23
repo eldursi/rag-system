@@ -103,6 +103,7 @@ class GitLabHttpSource:
     def list_documents(self) -> SourceListing:
         docs: list[SourceDoc] = []
         seen_keys: set[str] = set()
+        incomplete_keys: set[str] = set()
         for project_path in self._allowed_projects:
             pid = self._project_id(project_path)
             try:
@@ -115,11 +116,20 @@ class GitLabHttpSource:
                 raise GitLabEnumerationError(f"cannot enumerate {project_path}: {exc}") from exc
 
             for item_path in tree:
-                seen_keys.add(content.s3_key_for(project_path, item_path))
+                s3_key = content.s3_key_for(project_path, item_path)
+                seen_keys.add(s3_key)
                 doc = self._fetch_doc(pid, project_path, ref, web_url, item_path)
-                if doc is not None:
+                if doc is None:
+                    # Preserved, not tombstoned (H1) - but the export is now INCOMPLETE (F3), and
+                    # must not be allowed to refresh this file's freshness watermark.
+                    incomplete_keys.add(s3_key)
+                else:
                     docs.append(doc)
-        return SourceListing(docs=tuple(docs), seen_keys=frozenset(seen_keys))
+        return SourceListing(
+            docs=tuple(docs),
+            seen_keys=frozenset(seen_keys),
+            incomplete_keys=frozenset(incomplete_keys),
+        )
 
     def _list_markdown_tree(self, pid: str, ref: str) -> list[str]:
         paths: list[str] = []

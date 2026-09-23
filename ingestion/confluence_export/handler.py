@@ -70,6 +70,11 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         "unchanged": result.unchanged,
         "skipped_attachments": len(result.skipped_attachments),
         "ingest_triggered": result.ingest_triggered,
+        # The Confluence listing is all-or-nothing: list_pages() raises rather than returning a
+        # partial corpus, so a run that reaches here read everything it listed. Reported anyway so
+        # every branch of the sync workflow gates its watermark on the same field (F3).
+        "exportComplete": True,
+        "incomplete": 0,
         "snapshotCapturedAt": captured_at,
     }
     log.info("confluence export complete: %s", json.dumps(summary))

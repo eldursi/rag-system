@@ -11,6 +11,11 @@
 // run overlapping the nightly fails on ConflictException and alerts ops; it never attaches to a
 // different execution's job, because that job cannot verify this run's source snapshot.
 //
+// Freshness (F3): a branch records its source watermark only when BOTH the ingestion job reached
+// COMPLETE with zero document failures AND the exporter reported a COMPLETE export. An export
+// that preserved an unreadable file indexes what it could read, alerts, and leaves the watermark
+// alone, so unreadable content ages out instead of looking permanently fresh.
+//
 // [VERIFY at first live run]: the aws-sdk service integration parameter casing, the IAM
 // authorization resources for the job APIs, ClientToken constraints, and the terminal status
 // strings (docs/11 register item 9).
@@ -171,6 +176,26 @@ export class SyncWorkflowConstruct extends Construct {
     markFresh.addCatch(notifyFail, { resultPath: '$.error' });
     markFresh.next(onSuccess);
 
+    // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
+    // that S3 holds the whole source. When a listed file could not be read, the exporter preserves
+    // its old object (H1) and reports exportComplete=false; re-indexing that retained body would
+    // otherwise renew the watermark and keep stale evidence apparently fresh indefinitely.
+    // So: index what we could read, alert, and withhold the watermark. This source then ages out
+    // past the 28-hour limit and query admission closes on its own (D-26).
+    const notifyIncomplete = new SnsPublish(this, `NotifyIncomplete-${n}`, {
+      topic: this.opsTopic,
+      subject: `RAG ingestion export incomplete (${n}) - freshness withheld`,
+      message: TaskInput.fromJsonPathAt('$'),
+      resultPath: JsonPath.DISCARD,
+    });
+    // Deliberately NOT a Fail: one source's unreadable file must not stop the other branches from
+    // syncing and recording their own verified snapshots.
+    notifyIncomplete.next(onSuccess);
+
+    const exportVerdict = new Choice(this, `ExportComplete-${n}`)
+      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)
+      .otherwise(notifyIncomplete);
+
     const verdict = new Choice(this, `IngestionDone-${n}`)
       // COMPLETE alone is insufficient: a job with document failures cannot assert the snapshot
       // is fully indexed. A missing statistic fails closed via the COMPLETE branch below.
@@ -179,7 +204,7 @@ export class SyncWorkflowConstruct extends Construct {
           Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'),
           Condition.numberEquals(`$.${n}Status.DocumentsFailed`, 0),
         ),
-        markFresh,
+        exportVerdict,
       )
       .when(
         Condition.or(

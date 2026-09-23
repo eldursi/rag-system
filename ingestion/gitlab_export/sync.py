@@ -34,7 +34,7 @@ def run_sync(
     prior = manifest_mod.deserialize_manifest(store.get_text(manifest_mod.MANIFEST_KEY))
     # list_documents() MUST raise if it cannot enumerate an allowlisted repo - a partial listing
     # would tombstone real docs (Codex H1). It is allowed to omit individual files it could not
-    # fetch, as long as their keys remain in seen_keys.
+    # fetch, as long as their keys remain in seen_keys and are reported in incomplete_keys (F3).
     listing: SourceListing = gitlab.list_documents()
     plan = manifest_mod.plan_sync(listing, prior)
 
@@ -85,4 +85,9 @@ def run_sync(
         identifiers_removed=len(plan.identifier_deletes),
         conflicts=plan.conflicts,
         ingest_triggered=True,
+        # F3: carry the source adapter's completeness verdict out to the caller. The writes above
+        # are still correct and idempotent; what an incomplete run must not do is let the KB job
+        # that re-indexes the RETAINED old objects advance this source's freshness watermark.
+        export_complete=listing.complete,
+        incomplete=len(listing.incomplete_keys),
     )

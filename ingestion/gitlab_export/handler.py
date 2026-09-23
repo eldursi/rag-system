@@ -16,6 +16,7 @@ from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Co
 from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
 from .config import Config
 from .gitlab_client import GitLabHttpSource
+from .models import SyncResult
 from .sync import run_sync
 
 log = logging.getLogger()
@@ -39,6 +40,28 @@ def snapshot_captured_at(now: datetime | None = None) -> str:
     """UTC source-listing start marker retained until the matching KB job verifies it."""
     captured = now or datetime.now(timezone.utc)
     return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def export_summary(result: SyncResult, captured_at: str) -> dict:
+    """The exporter's returned contract, kept pure so the watermark gate is unit-testable.
+
+    ``exportComplete`` is the field the Step Functions branch gates MarkFresh on (F3). The
+    snapshot marker is still reported when incomplete - it is the GATE, not a missing field,
+    that withholds the watermark, so an incomplete run stays diagnosable in the execution history.
+    """
+    return {
+        "written": result.written,
+        "sidecars_written": result.sidecars_written,
+        "tombstoned": result.tombstoned,
+        "unchanged": result.unchanged,
+        "identifiers_written": result.identifiers_written,
+        "identifiers_removed": result.identifiers_removed,
+        "conflicts": result.conflicts,
+        "ingest_triggered": result.ingest_triggered,
+        "exportComplete": result.export_complete,
+        "incomplete": result.incomplete,
+        "snapshotCapturedAt": captured_at,
+    }
 
 
 def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
@@ -66,16 +89,9 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     # cannot make an old/incomplete snapshot look fresh.
     captured_at = snapshot_captured_at()
     result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
-    summary = {
-        "written": result.written,
-        "sidecars_written": result.sidecars_written,
-        "tombstoned": result.tombstoned,
-        "unchanged": result.unchanged,
-        "identifiers_written": result.identifiers_written,
-        "identifiers_removed": result.identifiers_removed,
-        "conflicts": result.conflicts,
-        "ingest_triggered": result.ingest_triggered,
-        "snapshotCapturedAt": captured_at,
-    }
+    summary = export_summary(result, captured_at)
+    if not result.export_complete:
+        # Loud, because the workflow will refuse the watermark and the source will go stale.
+        log.error("gitlab export INCOMPLETE: %s files preserved but unread", result.incomplete)
     log.info("gitlab export sync complete: %s", json.dumps(summary))
     return summary

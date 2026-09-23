@@ -197,4 +197,54 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     expect(definition).toContain('NumericEquals\\\":0');
     expect(definition).not.toContain('AttachLatestJob');
   });
+
+  // F3: a COMPLETE ingestion job with zero document failures proves Bedrock indexed what was in
+  // S3 - NOT that S3 holds the whole source. When the exporter preserved a file it could not read
+  // (H1), re-indexing that retained old body must not renew the watermark, or repeated failures
+  // keep stale evidence looking fresh past the 28-hour limit (D-26).
+  it('only a COMPLETE export can advance a source watermark', () => {
+    const configured = Template.fromStack(
+      buildIngestionStack(
+        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
+        false,
+      ),
+    );
+    const machine = Object.values(
+      configured.findResources('AWS::StepFunctions::StateMachine'),
+    )[0] as { Properties: { DefinitionString: unknown } };
+
+    // The definition is a Fn::Join of literal chunks and Refs; flattening the literals back into
+    // one string lets us assert on the real state graph rather than on escaped template JSON.
+    const flatten = (node: unknown): string => {
+      if (typeof node === 'string') return node;
+      if (Array.isArray(node)) return node.map(flatten).join('');
+      if (node && typeof node === 'object') {
+        const join = (node as Record<string, unknown>)['Fn::Join'];
+        if (Array.isArray(join)) return flatten(join[1]);
+        return ''; // a Ref/GetAtt placeholder - not part of the control flow we assert on
+      }
+      return '';
+    };
+    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
+
+    for (const branch of ['gitlab', 'confluence']) {
+      // The ingestion verdict hands off to the completeness gate, never straight to MarkFresh.
+      expect(definition).toContain(`"Next":"ExportComplete-${branch}"`);
+      expect(definition).toContain(`"ExportComplete-${branch}":{"Type":"Choice"`);
+      expect(definition).toContain(`"Variable":"$.${branch}Export.exportComplete"`);
+      expect(definition).toContain('"BooleanEquals":true');
+
+      // The gate is the ONE entry point: exactly one transition into MarkFresh exists.
+      const intoMarkFresh = definition.split(`"Next":"MarkFresh-${branch}"`).length - 1;
+      expect(intoMarkFresh).toBe(1);
+
+      // An incomplete export alerts and continues to the next branch. It must not be a Fail -
+      // one source's unreadable file cannot starve the other source of its own verified snapshot.
+      const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
+      const state = incomplete.slice(0, incomplete.indexOf('}}') + 2);
+      expect(state).toContain('sns:publish'); // alerts ops
+      expect(state).toContain('"Next":'); // ...and hands on rather than ending the execution
+      expect(state).not.toContain('"Type":"Fail"');
+    }
+  });
 });

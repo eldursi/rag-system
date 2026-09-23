@@ -24,7 +24,9 @@ class GitLabSource(Protocol):
 
         MUST raise (not return a partial listing) if it cannot enumerate an allowlisted repo -
         otherwise the missing docs would be tombstoned as deletions (Codex H1). It MAY omit a
-        single file whose content fetch failed, provided that file's key stays in ``seen_keys``."""
+        single file whose content fetch failed, provided that file's key stays in ``seen_keys``
+        AND is reported in ``incomplete_keys`` - preserving the old object without declaring the
+        export incomplete would let stale evidence keep a fresh watermark (F3)."""
         ...
 
 

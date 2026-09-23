@@ -50,10 +50,22 @@ class SourceListing:
     ``seen_keys`` are the s3_keys of EVERY doc the tree listing proved exists (including any whose
     content fetch failed). Tombstoning keys off ``seen_keys`` - never off ``docs`` - so a transient
     per-file fetch error can't masquerade as a deletion (Codex H1). The adapter must raise rather
-    than return a partial listing if it cannot enumerate an allowlisted repo at all."""
+    than return a partial listing if it cannot enumerate an allowlisted repo at all.
+
+    ``incomplete_keys`` names the preserved-but-unread files: listed in the tree, left at their
+    prior S3 state, and NOT represented in ``docs``. Preservation alone is not enough (F3) - the
+    run must also declare itself incomplete, because an export that silently succeeds lets the
+    retained OLD object be re-indexed with zero document failures and advance the source
+    watermark, making stale evidence look fresh past the 28-hour limit."""
 
     docs: tuple[SourceDoc, ...]
     seen_keys: frozenset[str]
+    incomplete_keys: frozenset[str] = frozenset()
+
+    @property
+    def complete(self) -> bool:
+        """True when every listed file was read. The watermark gate keys off this."""
+        return not self.incomplete_keys
 
 
 @dataclass(frozen=True)
@@ -126,6 +138,10 @@ class SyncResult:
     identifiers_removed: int
     conflicts: int  # identifiers dropped because >1 doc claimed them
     ingest_triggered: bool
+    # F3: did we actually read every file the source listed? Defaulted True so older call sites
+    # stay valid, but the exporter always sets it explicitly from the listing.
+    export_complete: bool = True
+    incomplete: int = 0  # count of preserved-but-unread files
 
 
 @dataclass
