@@ -318,9 +318,12 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       expect(definition).toContain('":me":{"S.$":"$$.Execution.Name"}');
 
       // Both watermark outcomes - recorded or deliberately withheld - lead to the same release,
-      // so the lease genuinely spans export through indexing.
+      // so the lease genuinely spans export through indexing. The recorded path publishes its
+      // heartbeat only AFTER the durable watermark, so a failed PutItem cannot mask stale state.
       const marked = definition.slice(definition.indexOf(`"MarkFresh-${branch}":{`));
-      expect(marked.slice(0, marked.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
+      expect(marked.slice(0, marked.indexOf('}}'))).toContain(`PublishWatermark-${branch}`);
+      const published = definition.slice(definition.indexOf(`"PublishWatermark-${branch}":{`));
+      expect(published.slice(0, published.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
       const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
       expect(incomplete.slice(0, incomplete.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
     }
