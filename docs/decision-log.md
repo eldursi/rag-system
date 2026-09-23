@@ -392,6 +392,34 @@ non-filterable (D-22), so it doesn't consume the 2 KB filterable budget, making 
 than the roadmap assumed. Historical "2026-07-13 fact-check" notes across the docs keep the old figure
 for provenance; this entry is the authoritative correction. **Reverses if:** AWS changes the S3 Vectors limits.
 
+> **Amendment (2026-09-24): D-25 cited the wrong scope, and its R4 conclusion is inverted.**
+> Both figures are real, at different scopes, and this entry conflated them:
+>
+> - **Raw S3 Vectors service** - 2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable. This
+>   is what D-25 cites, and it is correct *for the service*.
+> - **Bedrock Knowledge Base *on* S3 Vectors** - AWS states verbatim: *"When using Amazon S3 Vectors
+>   with Amazon Bedrock Knowledge Bases, you can attach up to **1 KB of custom metadata (including
+>   both filterable and non-filterable metadata) and 35 metadata keys per vector**"*, and *"If the
+>   metadata exceeds these limits, the ingestion job will throw an exception"*
+>   ([knowledge-base-setup](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html)).
+>
+> **This system is the second case**, so the binding cap is **1 KB / 35 keys** - tighter than
+> recorded, and D-25 declared exactly that figure "wrong". The error runs in the dangerous
+> direction: it claims headroom the architecture does not have. The live D-22 observation (2048
+> bytes filterable) is consistent with the *service* cap and does not validate dismissing the KB cap.
+>
+> **R4 (hierarchical chunking) should be struck, not promoted.** D-25 argues it is "more feasible"
+> because chunk text is non-filterable - but the KB cap counts filterable **and** non-filterable
+> together, and AWS warns specifically that *"when using very high token counts with hierarchical
+> chunking ... you can exceed the maximum metadata size limits as parent-child chunk relationships
+> and hierarchical context are stored as non-filterable metadata"*. The chunking guide separately
+> says hierarchical chunking *"is not recommended when using S3 vector bucket as your vector store"*.
+>
+> Found by four independent reviews agreeing against the repo's own record, then settled against the
+> primary source rather than by majority. **`[VERIFY]` at first destination ingest:** measure actual
+> per-vector metadata against the 1 KB ceiling with real titles and URLs, which are the fields that
+> grow.
+
 <a id="d-24"></a>
 ### D-24 🟢 Deterministic refusal via an answerability judge, not a retrieval-score gate *(2026-07-28, roadmap R1, ADR-0008 amendment)*
 The measured non-deterministic-refusal gap ([[d-19]] Epic E finding) is fixed. A **top-1 retrieval-score
