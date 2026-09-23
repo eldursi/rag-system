@@ -4,6 +4,8 @@ import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { RagStack } from '../../infra/app.js';
+import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
 function synth(context: Record<string, unknown> = {}): Template {
   const app = new App({ context });
@@ -126,5 +128,25 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
           allowedCidrs: ['0.0.0.0/0'],
         }),
     ).toThrow(/global/);
+  });
+  // The engine choice must be stated, never inferred. It used to default to 'managed-kb' in the
+  // application, which fails OPEN: that adapter sends no retrievalConfiguration, so the
+  // `deprecated != true` filter silently stops applying (ADR-0010 corpus governance) and the
+  // answerability judge is skipped. A dropped variable would have downgraded retrieval and
+  // weakened refusal with no error and no alarm.
+  it('every query Lambda states its retrieval engine explicitly', () => {
+    const app = new App();
+    const ingestion = buildIngestionStack(app, false);
+    const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
+
+    const query = Object.values(template.findResources('AWS::Lambda::Function')).find(
+      (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
+    ) as any;
+    expect(query, 'RagRetrievalStack query function').toBeDefined();
+    expect(query.Properties.Environment.Variables.RETRIEVAL_BACKEND).toBe('s3-vectors');
+    // And it must give up before API Gateway's integration timeout, so the application returns
+    // its own typed error with a traceId and an audit record rather than an uncorrelatable 504.
+    expect(query.Properties.Timeout).toBeLessThan(29);
+    expect(query.Properties.MemorySize).toBeGreaterThan(128);
   });
 });

@@ -15,6 +15,7 @@ const FULL_ENV = {
   GUARDRAIL_VERSION: 'DRAFT',
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
+  RETRIEVAL_BACKEND: 'managed-kb',
 } as NodeJS.ProcessEnv;
 
 describe('composition root', () => {
@@ -31,6 +32,21 @@ describe('composition root', () => {
     const app = createProductionApp(FULL_ENV);
     expect(app.router).toBeDefined();
     expect(app.auditLog).toBeDefined();
+  });
+
+  // The engine is never inferred. It used to default to 'managed-kb', which fails OPEN: that
+  // adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently stops
+  // applying (ADR-0010 corpus governance), and the answerability judge is skipped. A dropped
+  // variable would have downgraded retrieval and weakened refusal with no error and no alarm.
+  it('refuses to choose a retrieval engine on the caller\'s behalf', () => {
+    const { RETRIEVAL_BACKEND: _omit, ...partial } = FULL_ENV;
+    expect(() => createProductionApp(partial)).toThrow(/RETRIEVAL_BACKEND/);
+  });
+
+  it('still rejects an unknown engine name', () => {
+    expect(() => createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 'pinecone' })).toThrow(
+      /RETRIEVAL_BACKEND/,
+    );
   });
 
   it('fails fast when DAILY_CAP is not a positive integer', () => {

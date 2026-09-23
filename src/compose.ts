@@ -109,7 +109,13 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // Engine selection (ADR-0017): 'managed-kb' is the legacy live engine; 's3-vectors' is the
   // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN becomes REQUIRED,
   // holding the eu. Haiku inference-profile ARN proven at the first dev deploy).
-  const backend = env.RETRIEVAL_BACKEND ?? 'managed-kb';
+  // REQUIRED, deliberately un-defaulted. This used to default to 'managed-kb', which fails OPEN:
+  // that adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently
+  // stops applying (an ADR-0010 corpus-governance control), and the answerability judge below is
+  // gated on 's3-vectors' so it disappears too. A dropped environment variable would have
+  // downgraded retrieval and weakened refusal with no error and no alarm. Every deployment now
+  // names its engine; a stack that forgets fails at cold start instead.
+  const backend = required('RETRIEVAL_BACKEND');
   if (backend !== 'managed-kb' && backend !== 's3-vectors') {
     throw new Error(`RETRIEVAL_BACKEND must be 'managed-kb' or 's3-vectors' (got ${JSON.stringify(backend)})`);
   }

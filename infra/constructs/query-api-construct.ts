@@ -28,6 +28,8 @@ export interface QueryApiConstructProps {
   // Engine selection (ADR-0017): 'managed-kb' (legacy, default - Retrieve + AgenticRetrieveStream)
   // or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
   readonly backend?: 'managed-kb' | 's3-vectors';
+  // Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
+  readonly memorySize?: number;
   // s3-vectors only: the generation model - the eu. Haiku inference-profile ARN, proven at the
   // first dev deploy (working agreement: never invent a model ID). If unset, the env var is
   // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
@@ -99,12 +101,27 @@ export class QueryApiConstruct extends Construct {
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
     // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
     // than relying on the runtime's bundled version.
-    const queryTimeout = Duration.seconds(30);
+    // Must stay BELOW API Gateway's integration timeout. It was 30s with no explicit integration
+    // timeout set, so the account default applies and the Lambda was not provably the first to
+    // give up. When the integration times out first, the caller gets an API Gateway 504 it cannot
+    // correlate, while this Lambda runs on to completion and writes an audit record saying the
+    // query was ANSWERED - after the cost counter was already incremented. That breaks ADR-0009's
+    // "every /query is audited" on the failure path users hit most, and bills for it twice over.
+    // At 25s the application times out first and returns its own typed error with a traceId and
+    // an audit record. [VERIFY] the account's actual REST integration timeout at first deploy:
+    // https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+    const queryTimeout = Duration.seconds(25);
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'handler',
       timeout: queryTimeout,
+      // Explicit rather than the 128 MB default. This function bundles the entire AWS SDK
+      // (externalModules: []), and at 128 MB it gets a fraction of a vCPU to parse and initialise
+      // it - which is cold-start latency, and latency here turns into integration timeouts.
+      // Steady state is I/O-bound on Bedrock, so this is sized for startup, not throughput.
+      // [VERIFY] with real measurements at the destination before tuning further.
+      memorySize: props.memorySize ?? 512,
       reservedConcurrentExecutions: props.reservedConcurrency ?? 20, // bound runaway/cost (Codex)
       bundling: { externalModules: [] },
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention (design Part 4)
@@ -122,9 +139,11 @@ export class QueryApiConstruct extends Construct {
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
+        // Stated for BOTH engines: the application no longer defaults, so silence here is a
+        // cold-start failure rather than a silent downgrade to the weaker adapter.
+        RETRIEVAL_BACKEND: backend,
         ...(backend === 's3-vectors'
           ? {
-              RETRIEVAL_BACKEND: 's3-vectors',
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
               ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),

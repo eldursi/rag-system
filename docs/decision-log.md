@@ -43,6 +43,34 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-33"></a>
+### D-33 🟢 The retrieval engine is named explicitly; the query Lambda times out before API Gateway *(2026-09-23)*
+Two fail-open defaults on the serving path, both found by adversarial review of the remediation plan.
+
+**Engine selection defaulted to the weaker adapter.** `compose.ts` read
+`env.RETRIEVAL_BACKEND ?? 'managed-kb'`. That adapter sends no `retrievalConfiguration`, so the
+`deprecated != true` filter silently stops applying - an **ADR-0010 corpus-governance control** -
+and the answerability judge ([[D-24]]) is gated on `s3-vectors` so it disappears too. A dropped
+variable would have downgraded retrieval and weakened refusal **with no error and no alarm**.
+Severity was narrower than first reported: `retrieval-stack.ts` passes `backend: 's3-vectors'` as a
+hardcoded literal, so the trial could not have silently run the weak path. But a safety property
+resting on one literal with no assertion is not a control. The variable is now required, both
+stacks state their engine, and a fitness test pins it.
+
+**The query Lambda could outlive API Gateway.** Lambda was 30 s with no explicit integration
+timeout set, so the account default applies and the Lambda was not provably first to give up. When
+the integration times out first the caller gets an API Gateway 504 it cannot correlate, while the
+Lambda runs to completion and writes an audit record saying the query was **answered** - after the
+cost counter was incremented. That breaks ADR-0009's "every `/query` is audited" on the failure
+path users hit most, and bills for it twice over. Lambda is now 25 s, so the application times out
+first and returns its own typed error with a `traceId` and an audit record. The exact API Gateway
+integration timeout stays `[VERIFY]` until the first deploy - the fix holds regardless of its value.
+
+Also sets Lambda memory explicitly (512 MB, was the 128 MB default) because this function bundles
+the whole AWS SDK and cold-start CPU scales with memory; latency here becomes integration timeouts.
+Sized for startup, not throughput - steady state is I/O-bound on Bedrock. `[VERIFY]` with real
+measurements at the destination.
+
 <a id="d-32"></a>
 ### D-32 🟢 Contextual-grounding inputs are clamped in the adapter, not rejected at the edge *(2026-09-23)*
 Bedrock documents hard maxima for the contextual-grounding policy - **100,000 characters grounding
