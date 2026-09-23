@@ -20,9 +20,22 @@
 // that preserved an unreadable file indexes what it could read, alerts, and leaves the watermark
 // alone, so unreadable content ages out instead of looking permanently fresh.
 //
+// Alarms (F5): the 28-hour fail-closed freshness rule has NO operator escape hatch, so alarms are
+// the only backstop - and three of them could not fire. `metricFailed()` is ExecutionsFailed alone,
+// which misses the 4h machine timeout (a top-level Step Functions timeout is not catchable by
+// in-machine catchers, so it raises no SnsPublish either) and misses aborts; both now have their
+// own alarm. Worse, an INCOMPLETE export SUCCEEDS by design (notifyIncomplete -> release ->
+// Succeed), so no execution metric moves during exactly the outcome that withholds the watermark.
+// The branch therefore publishes a watermark HEARTBEAT metric on the verified-fresh path, and the
+// alarm watches its silence (SUM < 1 over 26h, treatMissingData BREACHING) - one alarm covering
+// failure, timeout, abort, incomplete export and "the nightly rule never fired". The rule's target
+// also gets a DLQ + retry policy + an alarm on the DLQ, because a target EventBridge cannot invoke
+// produces no execution at all and therefore no state-machine metric of any kind.
+//
 // [VERIFY at first live run]: the aws-sdk service integration parameter casing, the IAM
 // authorization resources for the job APIs, ClientToken constraints, and the terminal status
-// strings (docs/11 register item 9).
+// strings (docs/11 register item 9). Add to that list the `cloudwatch:putMetricData` aws-sdk
+// integration's parameter shape (PascalCase MetricData) - synth-verified only.
 import { Duration, Stack } from 'aws-cdk-lib';
 import {
   StateMachine,
@@ -43,6 +56,8 @@ import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
+import { Queue } from 'aws-cdk-lib/aws-sqs';
+import { Metric, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
@@ -56,6 +71,25 @@ import { opsAlarm } from './ops-alarm.js';
 // reintroduce the window where an expired owner is still writing.
 export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
 export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
+
+// The watermark heartbeat (F5). The DynamoDB watermark item is what query admission reads, but a
+// CloudWatch alarm cannot read a DynamoDB item - so the branch publishes this metric on the
+// markFresh success path, and the alarm watches the metric's SILENCE instead. Published ONLY there,
+// it is absent for every cause that withholds a watermark: a failed run, a 4-hour machine timeout,
+// an abort, an incomplete export (which SUCCEEDS - see notifyIncomplete), and "EventBridge never
+// fired the rule at all", which no state-machine metric can ever see.
+export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
+export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
+
+// 26 hours of silence: longer than the 24-hour nightly cadence plus a full 4-hour machine timeout,
+// and still inside the 28-hour fail-closed cut-off (D-26) - so ops is paged BEFORE query admission
+// closes, which is the whole point given the rule has no operator escape hatch.
+//
+// Expressed as 2h x 13 rather than one 26h period because CloudWatch caps an alarm's total current
+// evaluation range at 7 days AND at ONE day when the period is under an hour; a 2-hour period is
+// over that hour line, so only the 7-day cap applies. (PutMetricAlarm reference, `Period`.)
+const FRESHNESS_ALARM_PERIOD = Duration.hours(2);
+const FRESHNESS_ALARM_EVALUATION_PERIODS = 13;
 
 export interface SyncBranch {
   readonly name: string; // e.g. 'gitlab' - used in state names and result paths
@@ -115,17 +149,89 @@ export class SyncWorkflowConstruct extends Construct {
 
     // Belt-and-suspenders on the in-machine SnsPublish: a failed EXECUTION (a state erroring past
     // the graceful notify path, an IAM/permissions fault) still raises ops via this alarm.
-    opsAlarm(this, 'SyncFailedExecutionsAlarm', {
-      topic: this.opsTopic,
-      metric: this.stateMachine.metricFailed({ period: Duration.hours(6) }),
-      threshold: 1,
-      alarmDescription: 'Ingestion sync state machine had a failed execution',
-    });
+    //
+    // metricFailed() is ExecutionsFailed and NOTHING ELSE. ExecutionsTimedOut and ExecutionsAborted
+    // are separate Step Functions metrics, and the first of those is the one that matters most
+    // here: a top-level state-machine timeout is NOT surfaced to in-machine catchers, so the
+    // SYNC_MACHINE_TIMEOUT hang - the exact failure the 4-hour bound exists to stop - would raise
+    // no SnsPublish, leave ExecutionsFailed at zero, and alert nobody at all.
+    const executionAlarms: readonly { readonly id: string; readonly metric: Metric; readonly what: string }[] = [
+      { id: 'SyncFailedExecutionsAlarm', metric: this.stateMachine.metricFailed({ period: Duration.hours(6) }), what: 'a failed execution' },
+      { id: 'SyncTimedOutExecutionsAlarm', metric: this.stateMachine.metricTimedOut({ period: Duration.hours(6) }), what: `an execution that hit the ${SYNC_MACHINE_TIMEOUT.toHours()}h timeout (not catchable in-machine)` },
+      { id: 'SyncAbortedExecutionsAlarm', metric: this.stateMachine.metricAborted({ period: Duration.hours(6) }), what: 'an aborted execution (a manual stop leaves the source lease and watermark behind)' },
+    ];
+    for (const a of executionAlarms) {
+      opsAlarm(this, a.id, {
+        topic: this.opsTopic,
+        metric: a.metric,
+        threshold: 1,
+        alarmDescription: `Ingestion sync state machine had ${a.what}`,
+      });
+    }
+
+    // F5: the alarm that catches the silent failure the execution metrics structurally cannot.
+    // An incomplete export SUCCEEDS (notifyIncomplete -> release -> onSuccess -> Succeed), so
+    // ExecutionsFailed stays at zero through exactly the outcome that withholds the watermark and
+    // closes answering 28 hours later. Watching the heartbeat's ABSENCE covers that, plus timeout,
+    // abort, and a nightly rule that never fired.
+    //
+    // treatMissingData is the load-bearing argument: opsAlarm defaults it to NOT_BREACHING, which
+    // for a metric that is only ever published on success would mean the alarm sits in OK through
+    // total silence - a silent alarm for a silent failure. BREACHING inverts that, at the price of
+    // a deliberate ALARM on a fresh stack until the first sync completes. That is the correct
+    // reading: before the first successful sync there IS no fresh evidence.
+    for (const branch of props.branches) {
+      opsAlarm(this, `SourceFreshnessAlarm-${branch.name}`, {
+        topic: this.opsTopic,
+        metric: new Metric({
+          namespace: SYNC_METRIC_NAMESPACE,
+          metricName: WATERMARK_METRIC_NAME,
+          dimensionsMap: { Source: branch.name },
+          statistic: 'Sum',
+          period: FRESHNESS_ALARM_PERIOD,
+        }),
+        threshold: 1,
+        comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
+        evaluationPeriods: FRESHNESS_ALARM_EVALUATION_PERIODS,
+        treatMissingData: TreatMissingData.BREACHING,
+        alarmDescription:
+          `No verified ${branch.name} watermark for ~26h - /query answering closes at 28h (D-26). ` +
+          'Covers a failed, timed-out, aborted or incomplete sync AND a nightly rule that never fired.',
+      });
+    }
+
+    // If EventBridge cannot start the machine, NOTHING above fires: there is no execution to fail,
+    // time out or abort. AWS documents that for errors from missing permissions, a target that no
+    // longer exists, or a target that cannot be found, there are NO retry attempts - the event goes
+    // straight to the target DLQ. That is the likeliest first-deploy failure mode, so the DLQ is
+    // the only signal, and a DLQ nobody alarms on is worth nothing.
+    // https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html
+    const targetDlq = new Queue(this, 'SyncTargetDlq', { retentionPeriod: Duration.days(14) });
 
     // Nightly owner of ingestion (03:00 UTC - replaces the exporters' own schedules).
     new Rule(this, 'NightlySync', {
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
-      targets: [new SfnStateMachine(this.stateMachine)],
+      targets: [
+        new SfnStateMachine(this.stateMachine, {
+          // CDK attaches the `events.amazonaws.com` / `sqs:SendMessage` resource policy to this
+          // queue for us (same account+region); AWS only does that automatically for the CONSOLE,
+          // not for the PutTargets API path CloudFormation uses.
+          deadLetterQueue: targetDlq,
+          // Retries only help the transient class (throttling, internal error); the no-retry class
+          // above bypasses them entirely. Two attempts inside an hour, then the DLQ - a missed
+          // night is also caught by the freshness alarm, so there is no value in retrying for the
+          // AWS default 24 hours and confusing the next night's run.
+          retryAttempts: 2,
+          maxEventAge: Duration.hours(1),
+        }),
+      ],
+    });
+
+    opsAlarm(this, 'SyncTargetDlqAlarm', {
+      topic: this.opsTopic,
+      metric: targetDlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      threshold: 1,
+      alarmDescription: 'EventBridge could not start the nightly ingestion sync - events in the sync target DLQ',
     });
   }
 
@@ -250,6 +356,47 @@ export class SyncWorkflowConstruct extends Construct {
     });
     markFresh.addCatch(notifyFail, { resultPath: '$.error' });
 
+    // F5: the watermark heartbeat. A CloudWatch alarm cannot read the DynamoDB watermark item, so
+    // this metric is what makes the watermark observable to an alarm at all. It sits on the
+    // VERIFIED-FRESH path only - the same Choice branch that leads to markFresh - so it is absent
+    // for every outcome that withholds a watermark: a failed run, the 4h machine timeout, an abort,
+    // an incomplete export (which SUCCEEDS), and a nightly rule that never fired.
+    //
+    // Deliberately BEFORE the PutItem rather than after it. Two reasons, in order:
+    //  - fail-closed: if the heartbeat cannot be published, the branch fails here and NO watermark
+    //    is written, rather than writing evidence of freshness that no alarm can observe;
+    //  - the lease invariant is author-owned and pinned by a fitness test: markFresh's immediate
+    //    successor is the ONE shared release that both watermark outcomes reach.
+    // The ordering costs nothing for the silent failures this alarm exists for - none of them ever
+    // reach this state. It trades only the reverse case (heartbeat published, PutItem then fails),
+    // which is a LOUD failure: markFresh catches to notifyFail and the execution fails, so
+    // SyncFailedExecutionsAlarm pages immediately instead of 26 hours later.
+    const publishWatermark = new CallAwsService(this, `PublishWatermark-${n}`, {
+      service: 'cloudwatch',
+      action: 'putMetricData',
+      // PutMetricData has no resource-level permissions, so '*' is the only grantable scope; the
+      // default iamAction would be the lowercased API name, which is not a valid IAM action.
+      iamAction: 'cloudwatch:PutMetricData',
+      iamResources: ['*'],
+      parameters: {
+        Namespace: SYNC_METRIC_NAMESPACE,
+        MetricData: [
+          {
+            MetricName: WATERMARK_METRIC_NAME,
+            Dimensions: [{ Name: 'Source', Value: n }],
+            Value: 1,
+            Unit: 'Count',
+          },
+        ],
+      },
+      resultPath: JsonPath.DISCARD,
+    });
+    // A duplicate datapoint is harmless (the alarm only asks whether the SUM is at least 1), so a
+    // retry here is safe and keeps a transient CloudWatch throttle from costing a whole night's
+    // watermark. Exhausting it alerts, releases the lease, and fails loudly - same as markFresh.
+    publishWatermark.addRetry({ maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2 });
+    publishWatermark.addCatch(notifyFail, { resultPath: '$.error' });
+
     // One release for both watermark outcomes, reached only AFTER the branch has recorded or
     // deliberately withheld its source watermark - so the lease genuinely spans export through
     // indexing, and a run that lost ownership can never mark its source fresh.
@@ -258,6 +405,7 @@ export class SyncWorkflowConstruct extends Construct {
     // problem, and failing here would starve the next branch of its own sync.
     release.addCatch(onSuccess, { resultPath: JsonPath.DISCARD });
     release.next(onSuccess);
+    publishWatermark.next(markFresh);
     markFresh.next(release);
 
     // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
@@ -277,7 +425,8 @@ export class SyncWorkflowConstruct extends Construct {
     notifyIncomplete.next(release);
 
     const exportVerdict = new Choice(this, `ExportComplete-${n}`)
-      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)
+      // The verified-fresh path: heartbeat, then the watermark, then the shared release.
+      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), publishWatermark)
       .otherwise(notifyIncomplete);
 
     const failedDocs = `$.${n}Status.Job.Statistics.NumberOfDocumentsFailed`;
