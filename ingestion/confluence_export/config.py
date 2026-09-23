@@ -25,6 +25,18 @@ def _csv(name: str, env: dict[str, str]) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+def _bool(name: str, env: dict[str, str], *, default: bool) -> bool:
+    raw = env.get(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise RuntimeError(f"{name} must be true or false")
+
+
 @dataclass(frozen=True)
 class Config:
     s3_bucket: str
@@ -36,6 +48,8 @@ class Config:
     # Optional: which spaces to export. Empty here is NOT a config-level error - see module
     # docstring; the client itself refuses to run against zero spaces.
     spaces: tuple[str, ...]
+    # Text-only is the trial default. Capturing binary attachments requires explicit opt-in.
+    capture_attachments: bool
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> "Config":
@@ -48,4 +62,5 @@ class Config:
             confluence_secret_arn=_required("CONFLUENCE_SECRET_ARN", env),
             region=env.get("AWS_REGION", "eu-west-1"),  # invariant #1
             spaces=_csv("CONFLUENCE_SPACES", env),
+            capture_attachments=_bool("CAPTURE_ATTACHMENTS", env, default=False),
         )

@@ -43,6 +43,15 @@ export function parseCsv(value: unknown): string[] {
   return parts.map((v) => String(v).trim()).filter((v) => v.length > 0);
 }
 
+// Boolean context is opt-in: omitted means the supplied fallback. Accept only explicit boolean
+// spellings so a typo cannot silently enable a data-capture path.
+export function parseBoolean(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (value === true || String(value).trim().toLowerCase() === 'true') return true;
+  if (value === false || String(value).trim().toLowerCase() === 'false') return false;
+  throw new Error(`boolean config must be true or false (got ${JSON.stringify(value)})`);
+}
+
 export function parsePositiveInteger(value: unknown, fallback: number): number {
   if (value === undefined) return fallback;
   const n = typeof value === 'number' ? value : Number(String(value).trim());

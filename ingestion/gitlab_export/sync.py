@@ -29,11 +29,13 @@ def run_sync(
     exact: ExactIndex,
     kb: KbSync,
 ) -> SyncResult:
+    # State controls tombstones and exact-index ownership, so validate it before even asking the
+    # source for a listing. A present-but-corrupt manifest must leave every external system alone.
+    prior = manifest_mod.deserialize_manifest(store.get_text(manifest_mod.MANIFEST_KEY))
     # list_documents() MUST raise if it cannot enumerate an allowlisted repo - a partial listing
     # would tombstone real docs (Codex H1). It is allowed to omit individual files it could not
     # fetch, as long as their keys remain in seen_keys.
     listing: SourceListing = gitlab.list_documents()
-    prior = manifest_mod.deserialize_manifest(store.get_text(manifest_mod.MANIFEST_KEY))
     plan = manifest_mod.plan_sync(listing, prior)
 
     written = sidecars_written = unchanged = 0

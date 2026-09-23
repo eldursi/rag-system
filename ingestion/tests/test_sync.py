@@ -79,6 +79,24 @@ class TestRunSync(unittest.TestCase):
         self.assertNotIn(gone_key, store.objects)
         self.assertNotIn(content.sidecar_key(gone_key), store.objects)
 
+    def test_renamed_doc_writes_new_evidence_and_tombstones_old_evidence(self):
+        # P3-text: a rename is a new key plus a deletion. The old evidence must not linger.
+        store, exact = FakeStore(), FakeExactIndex()
+        ident = Identifier("route", "/checkout")
+        sync([doc("old-name.md", ids=(ident,))], store=store, exact=exact)
+        old_key = content.s3_key_for("r", "old-name.md")
+        new_key = content.s3_key_for("r", "new-name.md")
+
+        result, _store, exact, _kb = sync(
+            [doc("new-name.md", ids=(ident,))], store=store, exact=exact
+        )
+
+        self.assertEqual(result.tombstoned, 1)
+        self.assertNotIn(old_key, store.objects)
+        self.assertNotIn(content.sidecar_key(old_key), store.objects)
+        self.assertIn(new_key, store.objects)
+        self.assertEqual(exact.rows[ident.key].path, "new-name.md")
+
     def test_exact_index_written_and_keys_match_lookup_scheme(self):
         ident = Identifier("service-repo", "payments")
         _r, _s, exact, _kb = sync([doc("a.md", ids=(ident,))])
@@ -91,6 +109,32 @@ class TestRunSync(unittest.TestCase):
         self.assertIn(ident.key, exact.rows)
         sync([], store=store, exact=exact)  # doc deleted
         self.assertNotIn(ident.key, exact.rows)
+
+    def test_corrupt_manifest_aborts_before_deleting_prior_evidence_or_exact_rows(self):
+        # P3-text / E3: never infer deletion ownership from corrupt state. A source listing that
+        # no longer contains the document must not remove its S3 evidence or exact row until an
+        # operator restores/reconciles a trustworthy manifest.
+        store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
+        ident = Identifier("route", "/checkout")
+        sync([doc("gone.md", ids=(ident,))], store=store, exact=exact, kb=kb)
+        gone_key = content.s3_key_for("r", "gone.md")
+        store.objects[manifest.MANIFEST_KEY] = "{not json"
+        store.put_calls.clear()
+        store.delete_calls.clear()
+        exact.put_calls.clear()
+        exact.delete_calls.clear()
+        prior_ingest_count = kb.ingest_count
+
+        with self.assertRaisesRegex(RuntimeError, "gitlab manifest.*corrupt"):
+            run_sync(FakeGitLab([]), store, exact, kb)
+
+        self.assertIn(gone_key, store.objects)
+        self.assertIn(ident.key, exact.rows)
+        self.assertEqual(store.put_calls, [])
+        self.assertEqual(store.delete_calls, [])
+        self.assertEqual(exact.put_calls, [])
+        self.assertEqual(exact.delete_calls, [])
+        self.assertEqual(kb.ingest_count, prior_ingest_count)
 
     def test_identifier_change_updates_index(self):
         store, exact = FakeStore(), FakeExactIndex()

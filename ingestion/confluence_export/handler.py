@@ -51,7 +51,9 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
 
-    result = run_sync(source=source, store=store, kb=kb)
+    result = run_sync(
+        source=source, store=store, kb=kb, capture_attachments=cfg.capture_attachments
+    )
     summary = {
         "written": result.written,
         "sidecars_written": result.sidecars_written,

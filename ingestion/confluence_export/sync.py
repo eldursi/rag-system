@@ -33,12 +33,19 @@ def _load_manifest(store: ObjectStore) -> dict:
     return {"pages": dict(parsed.get("pages", {})), "attachments": dict(parsed.get("attachments", {}))}
 
 
-def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> SyncResult:
+def run_sync(
+    *, source: ConfluenceSource, store: ObjectStore, kb: KbSync, capture_attachments: bool = False
+) -> SyncResult:
     result = SyncResult()
     # Fail-closed: list_pages raises on error, aborting BEFORE tombstone computation.
     pages = source.list_pages()
     prior = _load_manifest(store)
-    next_manifest: dict = {"pages": {}, "attachments": {}}
+    # In text-only mode, retain attachment state verbatim. That preserves its eventual deletion
+    # ownership without listing, downloading, writing, or accidentally tombstoning binaries.
+    next_manifest: dict = {
+        "pages": {},
+        "attachments": {} if capture_attachments else dict(prior["attachments"]),
+    }
     changed = False
 
     for page in pages:
@@ -66,26 +73,31 @@ def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> Syn
             result.sidecars_written += 1
             changed = True
 
-        for att in source.list_attachments(page):
-            if att.media_type not in CAPTURED_MEDIA_TYPES:
-                result.skipped_attachments.append(att.filename)
-                continue
-            att_key = content.attachment_key(att)
-            att_ref = f"{page_ref}:{att.attachment_id}"
-            # The binary is re-downloaded only on a version change; its provenance sidecar (which
-            # carries the page's deprecated flag) is refreshed whenever ITS bytes change, so a
-            # page's deprecation propagates to captured attachments too (Codex High).
-            att_sidecar = content.build_attachment_sidecar(att, page.url, page.deprecated)
-            att_sidecar_sha = content.content_sha(att_sidecar)
-            next_manifest["attachments"][att_ref] = {"version": att.version, "sidecar_sha": att_sidecar_sha, "key": att_key}
-            prior_att = prior["attachments"].get(att_ref) or {}
-            if prior_att.get("version") != att.version:
-                store.put(att_key, source.download_attachment(att))
-                result.attachments_written += 1
-                changed = True
-            if prior_att.get("version") != att.version or prior_att.get("sidecar_sha") != att_sidecar_sha:
-                store.put(content.sidecar_key(att_key), att_sidecar.encode("utf-8"))
-                changed = True
+        if capture_attachments:
+            for att in source.list_attachments(page):
+                if att.media_type not in CAPTURED_MEDIA_TYPES:
+                    result.skipped_attachments.append(att.filename)
+                    continue
+                att_key = content.attachment_key(att)
+                att_ref = f"{page_ref}:{att.attachment_id}"
+                # The binary is re-downloaded only on a version change; its provenance sidecar
+                # carries the page's deprecated flag too.
+                att_sidecar = content.build_attachment_sidecar(att, page.url, page.deprecated)
+                att_sidecar_sha = content.content_sha(att_sidecar)
+                next_manifest["attachments"][att_ref] = {
+                    "version": att.version, "sidecar_sha": att_sidecar_sha, "key": att_key
+                }
+                prior_att = prior["attachments"].get(att_ref) or {}
+                if prior_att.get("version") != att.version:
+                    store.put(att_key, source.download_attachment(att))
+                    result.attachments_written += 1
+                    changed = True
+                if (
+                    prior_att.get("version") != att.version
+                    or prior_att.get("sidecar_sha") != att_sidecar_sha
+                ):
+                    store.put(content.sidecar_key(att_key), att_sidecar.encode("utf-8"))
+                    changed = True
 
     # Tombstones (F1): anything in the prior manifest that is no longer listed.
     for page_ref, entry in prior["pages"].items():
@@ -94,12 +106,13 @@ def run_sync(*, source: ConfluenceSource, store: ObjectStore, kb: KbSync) -> Syn
             store.delete(content.sidecar_key(entry["key"]))
             result.tombstoned += 1
             changed = True
-    for att_ref, entry in prior["attachments"].items():
-        if att_ref not in next_manifest["attachments"]:
-            store.delete(entry["key"])
-            store.delete(content.sidecar_key(entry["key"]))
-            result.tombstoned += 1
-            changed = True
+    if capture_attachments:
+        for att_ref, entry in prior["attachments"].items():
+            if att_ref not in next_manifest["attachments"]:
+                store.delete(entry["key"])
+                store.delete(content.sidecar_key(entry["key"]))
+                result.tombstoned += 1
+                changed = True
 
     # Manifest rewrite only on change (I1 hygiene for the manifest object itself).
     if changed:

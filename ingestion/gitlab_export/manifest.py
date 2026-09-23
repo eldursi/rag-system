@@ -7,12 +7,12 @@ no randomness - so it is exhaustively unit-testable (tests/test_manifest.py) and
 from __future__ import annotations
 
 import json
-import logging
 
 from . import content
 from .models import (
     DocPlan,
     Identifier,
+    IDENTIFIER_KINDS,
     Manifest,
     ManifestEntry,
     SourceDoc,
@@ -20,13 +20,15 @@ from .models import (
     SyncPlan,
 )
 
-log = logging.getLogger(__name__)
-
 # The manifest is our internal control file. It MUST live OUTSIDE the prefix the KB's S3 connector
 # crawls (``gitlab/``), or the connector may try to ingest it (Codex M7). Scope the data source's
 # inclusionPrefixes to ``gitlab/`` so this state prefix is never seen.
 MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
 MANIFEST_VERSION = 2
+
+
+class ManifestCorruptError(RuntimeError):
+    """Raised when persisted sync state cannot safely drive a destructive reconciliation."""
 
 
 def _plan_identifiers(
@@ -191,22 +193,57 @@ def serialize_manifest(manifest: Manifest) -> str:
 
 
 def deserialize_manifest(text: str | None) -> Manifest:
-    """Tolerant load. A missing manifest (first run) yields an empty one. A CORRUPT manifest also
-    yields empty - but that is logged as a WARNING (Codex M8), because recovery then rewrites every
-    object and re-embeds the whole corpus once; it is self-healing but not free."""
-    if not text:
+    """Load trusted state, failing closed if a present manifest is malformed.
+
+    A missing object is the only first-run case.  Treating an empty, corrupt, or incompatible
+    object as empty would make the next reconciliation lose deletion and exact-index ownership.
+    """
+    if text is None:
         return Manifest()
     try:
         payload = json.loads(text)
-    except (ValueError, TypeError):
-        log.warning("gitlab manifest is corrupt/unparseable; treating as empty (will rewrite all)")
-        return Manifest()
+    except (ValueError, TypeError) as exc:
+        raise ManifestCorruptError(
+            f"gitlab manifest at {MANIFEST_KEY} is corrupt; refusing to sync"
+        ) from exc
+
+    if not isinstance(payload, dict) or payload.get("version") != MANIFEST_VERSION:
+        raise ManifestCorruptError(
+            f"gitlab manifest at {MANIFEST_KEY} has an unsupported shape or version; refusing to sync"
+        )
+    raw_entries = payload.get("entries")
+    if not isinstance(raw_entries, list):
+        raise ManifestCorruptError(
+            f"gitlab manifest at {MANIFEST_KEY} has an invalid entries collection; refusing to sync"
+        )
+
     entries: dict[str, ManifestEntry] = {}
-    for raw in payload.get("entries", []):
+    for raw in raw_entries:
         try:
+            if not isinstance(raw, dict):
+                raise TypeError("entry is not an object")
+            required = ("path", "s3_key", "body_sha", "sidecar_sha")
+            if any(not isinstance(raw.get(field), str) or not raw[field] for field in required):
+                raise TypeError("entry is missing a required non-empty string")
+            if not raw["s3_key"].startswith(f"{content.S3_PREFIX}/"):
+                raise ValueError("entry is outside the GitLab S3 prefix")
+            raw_identifiers = raw.get("identifiers", [])
+            if not isinstance(raw_identifiers, list):
+                raise TypeError("identifiers is not a list")
             ids = tuple(
-                Identifier(kind=i["kind"], value=i["value"]) for i in raw.get("identifiers", [])
+                Identifier(kind=i["kind"], value=i["value"])
+                for i in raw_identifiers
             )
+            if any(
+                not isinstance(i, dict)
+                or i["kind"] not in IDENTIFIER_KINDS
+                or not isinstance(i["value"], str)
+                or not i["value"]
+                for i in raw_identifiers
+            ):
+                raise ValueError("identifier is invalid")
+            if raw["s3_key"] in entries:
+                raise ValueError("duplicate S3 key")
             entries[raw["s3_key"]] = ManifestEntry(
                 path=raw["path"],
                 s3_key=raw["s3_key"],
@@ -215,6 +252,8 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 commit_sha=raw.get("commit_sha", ""),
                 identifiers=ids,
             )
-        except (KeyError, TypeError):
-            continue  # skip a malformed row rather than abort the whole sync
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ManifestCorruptError(
+                f"gitlab manifest at {MANIFEST_KEY} contains an invalid entry; refusing to sync"
+            ) from exc
     return Manifest(entries=entries)

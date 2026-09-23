@@ -34,6 +34,7 @@ import {
   CORPUS_PREFIX,
   INDEXED_PREFIXES,
   parseCsv,
+  parseBoolean,
   parseCidrs,
   parseOrigins,
   parsePositiveInteger,
@@ -51,6 +52,7 @@ export interface RagStackProps extends StackProps {
   // GitLab ingestion scope (ADR-0010). Empty = ingestion deploys but does nothing until configured.
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
+  readonly captureAttachments?: boolean;
   // Seed sample-corpus/ into the bucket so a dev KB has content without GitLab. Defaults to true
   // only when removalPolicy is DESTROY (i.e. dev) - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
@@ -70,6 +72,9 @@ export class RagStack extends Stack {
     const allowedCidrs = parseCidrs(props?.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const allowedOrigins = parseOrigins(props?.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
+    const captureAttachments = parseBoolean(
+      props?.captureAttachments ?? this.node.tryGetContext('captureAttachments'), false,
+    );
 
     // Org-wide cost counter + kill-switch (DynamoCostGuard). Single 'pk' string key; TTL on
     // 'ttl' expires daily-counter items after two days.
@@ -163,8 +168,8 @@ export class RagStack extends Stack {
       scheduleEnabled: allowedProjects.length > 0,
     });
 
-    // Confluence multimodal capture for engine A - same exporter, this stack's bucket/KB, so the
-    // ADR-0017 side-by-side test sees identical Confluence content in both engines.
+    // Confluence page text is always the trial scope. Binary attachment capture needs an explicit
+    // opt-in so merely deploying BDA-related resources cannot cause attachment downloads.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (RagStack)',
@@ -176,18 +181,19 @@ export class RagStack extends Stack {
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
+      captureAttachments,
       scheduleEnabled: allowedSpaces.length > 0,
     });
 
-    // Image understanding (slice 2c) for engine A - same extractor against this stack's
-    // bucket/KB, so the side-by-side test sees identical extracted text in both engines.
-    new AttachmentExtractConstruct(this, 'AttachmentExtract', {
-      corpusBucket,
-      knowledgeBaseId: managedKb.knowledgeBaseId,
-      dataSourceId: managedKb.dataSourceId,
-      bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
-      bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
-    });
+    if (captureAttachments) {
+      new AttachmentExtractConstruct(this, 'AttachmentExtract', {
+        corpusBucket,
+        knowledgeBaseId: managedKb.knowledgeBaseId,
+        dataSourceId: managedKb.dataSourceId,
+        bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
+        bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
+      });
+    }
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
     new CostControlConstruct(this, 'CostControl', { costTable });

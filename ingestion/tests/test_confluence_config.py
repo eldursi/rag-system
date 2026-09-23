@@ -60,6 +60,15 @@ class TestConfluenceConfigOptional(unittest.TestCase):
     def test_confluence_spaces_defaults_empty(self):
         cfg = Config.from_env(_FULL_ENV)
         self.assertEqual(cfg.spaces, ())
+        self.assertFalse(cfg.capture_attachments)
+
+    def test_capture_attachments_requires_explicit_true(self):
+        cfg = Config.from_env(dict(_FULL_ENV, CAPTURE_ATTACHMENTS="true"))
+        self.assertTrue(cfg.capture_attachments)
+
+    def test_invalid_capture_attachments_value_fails_fast(self):
+        with self.assertRaisesRegex(RuntimeError, "CAPTURE_ATTACHMENTS must be true or false"):
+            Config.from_env(dict(_FULL_ENV, CAPTURE_ATTACHMENTS="yes"))
 
     def test_confluence_spaces_parses_csv(self):
         env = dict(_FULL_ENV, CONFLUENCE_SPACES="ENG, DOCS ,OPS")

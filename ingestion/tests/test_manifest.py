@@ -175,9 +175,14 @@ class TestManifestSerialization(unittest.TestCase):
         a_key = content.s3_key_for("r", "a.md")
         self.assertEqual(restored.get(a_key).identifiers, (Identifier("jira-key", "X-1"),))
 
-    def test_corrupt_manifest_is_treated_as_empty(self):
-        self.assertEqual(manifest.deserialize_manifest("{not json").entries, {})
+    def test_corrupt_manifest_aborts_instead_of_forgetting_prior_state(self):
+        with self.assertRaises(manifest.ManifestCorruptError):
+            manifest.deserialize_manifest("{not json")
         self.assertEqual(manifest.deserialize_manifest(None).entries, {})
+
+    def test_malformed_manifest_entry_aborts(self):
+        with self.assertRaises(manifest.ManifestCorruptError):
+            manifest.deserialize_manifest('{"version":2,"entries":[{"s3_key":"gitlab/x/a.md"}]}')
 
     def test_serialization_is_stable(self):
         m = manifest_after([doc("b.md"), doc("a.md")])

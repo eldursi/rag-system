@@ -23,6 +23,8 @@ export interface ConfluenceIngestionConstructProps {
   readonly confluenceBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved spaces. Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
+  // Text-only is the default. Attachment listing/download/capture is an explicit later opt-in.
+  readonly captureAttachments?: boolean;
   readonly schedule?: Schedule;
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
@@ -53,6 +55,7 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
+        CAPTURE_ATTACHMENTS: props.captureAttachments ? 'true' : 'false',
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
       },
       // Nightly at 03:30 UTC - offset from the GitLab export (03:00) so the two
@@ -67,10 +70,12 @@ export class ConfluenceIngestionConstruct extends Construct {
     this.fn = fn;
 
     // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns - indexed
-    // pages, raw attachments, and its manifest (never the whole bucket, never gitlab/) - plus its
-    // Secrets Manager read.
+    // pages and its manifest (never the whole bucket, never gitlab/) - plus its Secrets Manager
+    // read. Attachment permissions exist only while the capture feature is explicitly enabled.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
-    props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');
+    if (props.captureAttachments) {
+      props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');
+    }
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
   }

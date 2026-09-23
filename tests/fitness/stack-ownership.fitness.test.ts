@@ -82,14 +82,10 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    template.resourceCountIs('AWS::SQS::Queue', 3); // gitlab + confluence + attachment-extract DLQs
-    // Confluence multimodal capture + BDA extraction are present (per-prefix data sources
-    // asserted separately).
+    template.resourceCountIs('AWS::SQS::Queue', 2); // GitLab + Confluence text-export DLQs
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'confluence_export.handler.lambda_handler',
-    });
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'attachment_extract.handler.lambda_handler',
+      Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'false' }) }),
     });
   });
 

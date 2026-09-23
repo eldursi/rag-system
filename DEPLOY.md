@@ -5,7 +5,7 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence export, BDA attachment extraction, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture/BDA extraction is a later explicit opt-in. | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
@@ -167,8 +167,10 @@ RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" npm ru
 ```
 The `RAG_BASE_URL` is the `RagRetrievalStack.QueryApiEndpoint` stack output. Requires the grounded question to be
 answerable from the current corpus (the default targets the sample corpus' incident-response runbook).
-- Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com),
-  `--context bdaProfileArn=<arn>` to switch on BDA attachment extraction.
+- Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com).
+- The text-only trial sets `captureAttachments=false` by default. Do not enable attachment capture
+  or BDA extraction until the separate attachment gate is approved. That later opt-in requires
+  both `--context captureAttachments=true` and `--context bdaProfileArn=<arn>`.
 
 ## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
 `RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
@@ -186,7 +188,8 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
 | `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
 | `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
-| `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; empty = attachment extraction OFF |
+| `captureAttachments` | Ingestion / Rag | `false` | Explicit opt-in for Confluence binary attachment listing/download/capture; text-only stays OFF |
+| `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; considered only when `captureAttachments=true` |
 | `dailyCap` | Retrieval / Rag | `2000` | org-wide daily query-count cap (ADR-0007) |
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override (0–1) |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches) |
