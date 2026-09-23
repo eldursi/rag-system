@@ -98,6 +98,7 @@ backend:
     dangerouslyDisableDefaultAuthPolicy: false
 
 proxy:
+  reviveConsumedRequestBodies: true
   endpoints:
     '/rag':
       target: 'https://<rag-api>/prod' # the deployed RAG /query + /feedback API Gateway stage
@@ -114,9 +115,10 @@ the body, the proxied request arrives at API Gateway with an empty body — whic
 backend fault, not a configuration one. See
 [Backstage's proxying docs](https://backstage.io/docs/plugins/proxying/#passing-post-request-body).
 
-`rag.apiBaseUrl` is optional — the plugin defaults to `/api/proxy/rag` (Backstage's standard
-`proxy-backend` path prefix) if the key is absent, so step 4's `rag:` block is only needed if you
-want to override the default or point at a differently-named proxy endpoint.
+`rag.apiBaseUrl` is optional. When omitted, the plugin resolves Backstage's proxy base URL through
+`discoveryApi.getBaseUrl('proxy')` and appends `/rag`; this stays correct when the frontend and
+backend use different origins. Set it only for a differently named proxy endpoint or an explicit
+absolute URL.
 
 `app-config.rag.example.yaml` ships with the package and gives the same fail-closed configuration
 with a non-routable target. It is a merge template, not an executable host configuration. The
@@ -196,9 +198,8 @@ return new RagClient({ apiBaseUrl, fetchImpl: (input, init) => fetchApi.fetch(in
   origin; where they do not, a root-relative path resolves against the app origin and 404s.
   `discoveryApi` is the documented way for a plugin to locate a backend. Because it is async,
   `RagClient` accepts a resolver as well as a string, so the hook stays synchronous.
-- **Config-driven base URL (override):** `configApiRef` → `getOptionalString('rag.apiBaseUrl')`, defaulting to
-  the proxy path so the plugin works out of the box for any app that follows the config snippet
-  above.
+- **Config-driven base URL (override):** `configApiRef` → `getOptionalString('rag.apiBaseUrl')`.
+  When unset, the discovery-driven proxy URL above is used.
 - **Backstage's `fetchApi` as `fetchImpl`:** `FetchApi.fetch` (from `@backstage/frontend-plugin-api`,
   re-exported by `@backstage/core-plugin-api`) is typed as exactly `typeof fetch` — the same shape
   `RagClient`'s `fetchImpl` option accepts — so it's passed straight through with no adapter. Using

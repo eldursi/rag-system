@@ -45,7 +45,8 @@ corpus is small).
 
 **D4 - The cost guard survives with the same port.** `CostGuardPort.authorizeAgenticCall`
 keeps its name (renaming touches protected tests) but now gates every `RetrieveAndGenerate`
-call (D3). Daily cap default (2,000) unchanged. Recorded here so nobody "fixes" the name
+call (D3). The historical 2,000/day cap assumption is superseded for day-one deployment by the
+conservative 10-per-UTC-day default. Recorded here so nobody "fixes" the name
 mid-build.
 
 **D5 - Both guardrail layers, with a defined interaction (codex-corrected).** Attach the

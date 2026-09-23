@@ -15,7 +15,7 @@ account it was proven in. This is the production path; `DEPLOY.md` is the day-to
 | Generation model | the `eu.` inference-profile ARN (Haiku for cost, or Sonnet) - read live, never typed |
 | GitLab repos to index | employee-readable, source-owner-approved (ADR-0010) |
 | Confluence spaces to index | employee-readable, approved space keys (ADR-0010) |
-| Daily query cap | default 2000; raise/lower with `--context dailyCap=N` |
+| Daily query cap | default 10 agentic queries per UTC day; change with `--context dailyCap=N` only after measured cost and fairness review |
 
 ## 1. Account prerequisites (one-time, not CloudFormation)
 ```bash

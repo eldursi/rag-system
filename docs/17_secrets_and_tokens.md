@@ -57,7 +57,7 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | `confluenceBaseUrl` | `https://<you>.atlassian.net` | with `confluenceSpaces` | |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
 | `bdaProfileArn` | a Bedrock Data Automation profile ARN | only for image extraction | Empty = BDA off. |
-| `dailyCap` | org-wide daily query cap (default 2000) | no | Cost guard (ADR-0007). |
+| `dailyCap` | org-wide agentic query cap (default 10 per UTC day) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens
 The CDK creates these **empty**; populate them **after** deploy. **Never echo a token to a terminal.**

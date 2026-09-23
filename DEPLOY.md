@@ -214,7 +214,7 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 | `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
 | `captureAttachments` | Ingestion / Rag | `false` | Explicit opt-in for Confluence binary attachment listing/download/capture; text-only stays OFF |
 | `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; considered only when `captureAttachments=true` |
-| `dailyCap` | Retrieval / Rag | `2000` | org-wide daily query-count cap (ADR-0007) |
+| `dailyCap` | Retrieval / Rag | `10` | day-one org-wide agentic query cap per UTC day; raise only after measured token cost and fairness review (ADR-0007) |
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override (0–1) |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches) |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |

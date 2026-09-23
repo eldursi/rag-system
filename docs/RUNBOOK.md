@@ -85,7 +85,9 @@ The current implementation is locally tested but has not been exercised in the d
 account. Keep the pause latched until the P6a live drills prove the source-specific removal.
 
 ## Cost cap
-Org-wide daily query-count cap (default 2000, `dailyCap` context; ADR-0005/0007). Over-cap → HTTP 429
+Org-wide daily **agentic** query-count cap (default 10 per UTC day, `dailyCap` context; ADR-0005/0007).
+It is a hard shared ceiling, not a fair-use throttle: one caller can consume it. Raise it only after
+reviewing measured token cost and fairness. Exact-match requests do not consume it. Over-cap → HTTP 429
 `cost/over-cap`. Counter item `pk=count#<YYYY-MM-DD>` in the cost table; it self-resets daily by date key.
 
 ## Alarms & audit

@@ -344,7 +344,8 @@ Express's 5-minute cap cannot cover ingestion-job polling.
 
 <a id="d-14"></a>
 ### D-14 🟢 Cost control is org-wide query-count cap only (ADR-0005/0007)
-~2,000/day + kill-switch + Budgets alarm. **Never** reintroduce per-team logic (invariant 8).
+Historical planning target: ~2,000/day + kill-switch + Budgets alarm. The day-one deployment
+default is now 10 agentic queries per UTC day while token costs are measured. **Never** reintroduce per-team logic (invariant 8).
 Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([[D-18]]).
 *(Amended 2026-09-11, ADR-0018: "org-wide" = **this project**, not the shared account. The daily
 Budget is filtered to `user:project$rag-system` so project-agent ([[D-21]]) cannot trip our

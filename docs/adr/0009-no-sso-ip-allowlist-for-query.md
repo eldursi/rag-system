@@ -12,7 +12,7 @@ The original docs put **company SSO** in front of `/query`. Its stated job was *
 
 **Why not SSO in MVP:** with per-team cost removed and restricted-document ACLs out of scope for MVP, SSO is deferred to keep the first slice small. This is a conscious risk acceptance, not a claim that identity has no security value.
 
-**Secondary benefit:** keeps internet bots/scrapers off the org-wide query-count cap (~2,000/day, sized for ~100 internal users - ADR-0007), so abuse can't deny service to colleagues.
+**Secondary benefit:** keeps internet bots/scrapers off the org-wide agentic query-count cap (day-one default 10 per UTC day; the historical ~2,000/day sizing is superseded in ADR-0007), so abuse can't deny service to colleagues.
 
 **Required MVP control - request logging (confirmed 2026-06-21):** every `/query` request is logged with **source IP + timestamp + the query text** (and the routed Tier + outcome). This is cheap audit without identity: it gives "what happened" visibility for incident response and lets abuse be attributed to a source IP/CIDR (coarse, but the only allowlisted clients are office/VPN ranges). It does **not** replace per-user audit - it is the accepted MVP substitute.
 

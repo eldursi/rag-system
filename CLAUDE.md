@@ -19,7 +19,7 @@ Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence
 4. Foundation model chosen by **measured accuracy-and-cost comparison**.
 5. **Org-wide cost cap only - no per-team breakdown** (constraint: per-team is infeasible).
 6. **Pricing is mode-dependent:** `MANAGED` uses flat API pricing; the working `$0.006/query` estimate assumes about two underlying retrieves. `CUSTOM` is token-metered. Reconcile estimates with measured usage and billing. (Ref: https://aws.amazon.com/bedrock/pricing/)
-7. Cost mechanism: org-wide **query-count cap** (~2,000/day) + kill-switch + Budgets alarm - no per-call reserve/reconcile.
+7. Cost mechanism: org-wide **agentic query-count cap** (day-one default 10 per UTC day) + kill-switch + Budgets alarm - no per-call reserve/reconcile. Raise only from measured cost and fairness evidence.
 8. Grounding: **graceful refusal**, moderate-high threshold, calibrated later. Contextual grounding is block/allow; do not generalize that to every Guardrails policy.
 9. Access: **no SSO/per-user auth for MVP**; `/query` is API Gateway **REST API + resource-policy IP allowlist**. Accepted risk: no per-user audit/revocation/throttling/ACL enforcement.
 10. Corpus access: **index only employee-readable content**. Restricted spaces/repos/prefixes are made employee-readable upstream or excluded; no document-level ACL in MVP.

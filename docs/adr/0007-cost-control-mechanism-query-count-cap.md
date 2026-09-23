@@ -3,7 +3,7 @@
 Builds on ADR-0005 (org-wide only) and ADR-0006 (`MANAGED` agentic uses flat API pricing; the working `$0.006/query` estimate assumes about two underlying retrieves). Because per-query cost on the expected `MANAGED` path is likely small, the cost guard's job is **runaway/abuse protection**, not defending a fragile budget. So we choose the simplest mechanism that gives a real-time hard stop.
 
 **Decision - three layers, no per-call cost reserve/reconcile:**
-1. **Real-time org-wide daily query-count cap** - a single DynamoDB counter, atomically incremented per agentic call, rejecting when over a daily limit. Set **generously above normal use**: expected ~500 agentic queries/day ⇒ cap **~2,000/day**, so real users never hit it but a runaway loop trips in seconds.
+1. **Real-time org-wide daily query-count cap** - a single DynamoDB counter, atomically incremented per agentic call, rejecting when over a daily limit. **Historical decision:** expected ~500 agentic queries/day ⇒ cap ~2,000/day. **Superseded for day-one deployment:** the configured default is 10 agentic queries per UTC day while token cost is measured; raise only after cost and fairness review.
 2. **Kill-switch** - a flag the Cost Guard checks before every agentic call; flips agentic calls off immediately (manual, or auto via layer 3). *(Implemented as a DynamoDB item - see the update note below - not an SSM parameter; `/rag/kill-switch` is kept only as the conceptual admin handle.)*
 3. **Daily AWS Budgets alarm** - ~£40/day (≈2× expected) → SNS → circuit-breaker Lambda → flips the kill-switch. A money backstop for the lagging-but-authoritative actual spend.
 

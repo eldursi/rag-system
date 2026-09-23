@@ -485,7 +485,7 @@
       <div class="pipe-step" data-caption="The classifier runs deterministic identifier rules: a Jira key, feature flag, error code, or repo name routes to the exact tier; everything else goes agentic. A jira-key query also triggers the wired live overlay - current ticket status is fetched live and merged fail-soft into the exact-tier evidence (ticket #13).">
         <div class="pipe-node"><b>Classifier</b><small>identifier rules → exact | agentic · live overlay</small></div>
       </div>
-      <div class="pipe-step" data-caption="Before an agentic call, the cost guard performs an atomic DynamoDB check-and-increment against the org-wide daily cap (~2,000/day), with the kill-switch in the same transaction. Every fresh execution counts; request keys only correlate audit records.">
+      <div class="pipe-step" data-caption="Before an agentic call, the cost guard performs an atomic DynamoDB check-and-increment against the org-wide daily cap (day-one default 10 per UTC day), with the kill-switch in the same transaction. Every fresh execution counts; request keys only correlate audit records.">
         <div class="pipe-node"><b>Cost guard</b><small>org-wide daily cap + kill-switch</small></div>
       </div>
       <div class="pipe-step" data-caption="Exact tier: DynamoDB exact lookup + Retrieve, with citation references offset. Agentic tier: AgenticRetrieveStream with maxAgentIteration 2–3 - the managed LLM plans sub-queries, retrieves, checks sufficiency, iterates, synthesizes.">
@@ -606,7 +606,7 @@
   <p>Index storage is $5.00/GB-month; parsing, embedding, and reranking are included. The chosen S3 Vectors engine (S3 Vectors + <code>RetrieveAndGenerate</code> + <code>eu.</code> Haiku-class) is token-metered but Haiku-cheap - part of why it was chosen (ADR-0017). First-bill reconciliation against these estimates is a post-deploy step (ADR-0006).</p>
   <h3>The protection stack (all live-verified)</h3>
   <ul>
-    <li><strong>Org-wide daily query cap</strong> (~2,000/day) - one atomic DynamoDB check-and-increment; deliberately <em>no per-team breakdown</em> (ADR-0005: infeasible here).</li>
+    <li><strong>Org-wide daily agentic-query cap</strong> (day-one default 10 per UTC day) - one atomic DynamoDB check-and-increment; deliberately <em>no per-team breakdown</em> (ADR-0005: infeasible here).</li>
     <li><strong>Kill-switch</strong> - a DynamoDB item checked in the <em>same transaction</em> as the counter, so “switch off AND under cap THEN increment” is race-free.</li>
     <li><strong>Budgets → SNS → circuit-breaker Lambda</strong> - flips the kill-switch automatically on a budget alarm.</li>
     <li><strong><code>maxAgentIteration</code> always set (2–3)</strong> - the loop is never unbounded.</li>

@@ -515,8 +515,8 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
 5. **Graceful refusal over confident guessing (ADR-0008).** A moderate-high threshold, BLOCK-only
    contextual grounding, and a `200`-with-`refused:true` response shape. The threshold is explicitly
    *uncalibrated* and named as such (`CLAUDE.md:78`).
-6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic query-count
-   cap (~2000/day), a kill-switch item, and a daily Budgets alarm → circuit-breaker Lambda that flips
+6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic agentic
+   query-count cap (day-one default 10 per UTC day), a kill-switch item, and a daily Budgets alarm → circuit-breaker Lambda that flips
    that item. *Rationale:* per-team attribution is infeasible on flat managed pricing
    (`CLAUDE.md:20-22`). **"Org-wide" means this project, not the whole account (ADR-0018).** The
    daily `CfnBudget` is filtered to `user:project$rag-system`

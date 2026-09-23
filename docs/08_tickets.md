@@ -193,7 +193,7 @@ The thinnest end-to-end path: ingest one S3 sample doc into the KB, call simple 
 
 ### Pre-gate implementation record
 `QueryApiConstruct` is wired into the CDK stack: Bedrock Guardrail, query Lambda, REST API, and
-resource-policy IP allowlist. The app defaults to `dailyCap=2000` and a closed-by-default
+resource-policy IP allowlist. The app defaults to `dailyCap=10` agentic queries per UTC day and a closed-by-default
 placeholder allowlist (`203.0.113.0/24`) until real office/VPN CIDRs are supplied via CDK context or stack props.
 The stack validates CDK context and direct stack props, rejecting invalid CIDRs and global `/0`
 ranges before synth. `npm run synth` bundles the query Lambda successfully. This does **not**
@@ -361,7 +361,7 @@ Jira credentials/behaviour unproven against a real instance.
 ## 14 🎯 Org-wide cost cap + kill-switch + Budgets alarm
 
 ### What to build
-`CostGuardPort` enforces a real-time **org-wide query-count cap** (atomic DynamoDB counter, ~2,000/day, reject when over - ADR-0005/0007). The kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) is checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 - *not* an SSM parameter; `/rag/kill-switch` is the conceptual admin handle). Every fresh guarded execution counts, including a repeated client request key; the key remains audit correlation. Daily AWS Budgets alarm → SNS → circuit-breaker Lambda flips the kill-switch item. No per-team breakdown or per-call reserve/reconcile.
+`CostGuardPort` enforces a real-time **org-wide agentic query-count cap** (atomic DynamoDB counter, day-one default 10 per UTC day, reject when over - ADR-0005/0007). The kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) is checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 - *not* an SSM parameter; `/rag/kill-switch` is the conceptual admin handle). Every fresh guarded execution counts, including a repeated client request key; the key remains audit correlation. Daily AWS Budgets alarm → SNS → circuit-breaker Lambda flips the kill-switch item. No per-team breakdown or per-call reserve/reconcile.
 
 ### Acceptance criteria
 - [ ] Org-wide daily query-count cap enforced in real time
