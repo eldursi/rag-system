@@ -123,3 +123,84 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
 });
+
+/**
+ * Bedrock's contextual grounding policy documents hard input maxima:
+ * "a maximum of 100,000 characters for grounding source, 1,000 characters for query, and 5,000
+ * characters for response."
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
+ *
+ * The serving handler accepts questions up to 4,000 characters - four times the query maximum -
+ * and nothing between there and here shortened them. AWS does NOT document what happens on
+ * exceed, and both possibilities are bad: an exception becomes `grounding/backend-unavailable`
+ * -> 502 AFTER the caller has already paid for RetrieveAndGenerate; a silent truncation or skip
+ * quietly degrades the RELEVANCE score that ADR-0008's refusal gate depends on, invisibly.
+ *
+ * So the adapter clamps to the documented maxima rather than letting a caller's length choice
+ * reach a service limit. Clamping here rather than rejecting at the edge keeps long questions
+ * usable - retrieval still sees the whole question, and an engineer pasting a stack trace is a
+ * legitimate query, not a malformed one.
+ */
+describe('contextual-grounding input limits', () => {
+  const okResponse = () => ({
+    action: 'NONE',
+    assessments: [
+      { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.95, action: 'NONE', detected: false }] } },
+    ],
+  });
+  const sent = (client: any) => ({
+    evidence: client.inputs[0].content[0].text.text as string,
+    query: client.inputs[0].content[1].text.text as string,
+    answer: client.inputs[0].content[2].text.text as string,
+  });
+
+  it('clamps an over-long query to the documented 1,000-character maximum', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(sent(client).query).toHaveLength(1000);
+  });
+
+  it('clamps an over-long answer to the documented 5,000-character maximum', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q', 'a'.repeat(9000), 'evidence');
+    expect(sent(client).answer).toHaveLength(5000);
+  });
+
+  it('clamps over-long evidence to the documented 100,000-character maximum', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q', 'answer', 'e'.repeat(120000));
+    expect(sent(client).evidence).toHaveLength(100000);
+  });
+
+  it('leaves inputs within the limits untouched', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('question', 'answer', 'evidence');
+    expect(sent(client)).toEqual({ evidence: 'evidence', query: 'question', answer: 'answer' });
+  });
+
+  it('records the truncation in the trace so a weakened check is never silent', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const trace = res.value.trace ?? [];
+    const truncation = trace.find((t) => t.type === 'grounding:input-truncated');
+    expect(truncation).toBeDefined();
+    expect(truncation?.detail).toContain('query');
+  });
+
+  it('reports truncation even when the guardrail intervenes', async () => {
+    // The refusal path is exactly where an operator asks "why?" - the trace must say the query
+    // the check actually saw was shortened.
+    const client = mockClient(() => ({
+      action: 'GUARDRAIL_INTERVENED',
+      assessments: [
+        { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.2, action: 'BLOCKED', detected: true }] } },
+      ],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
+  });
+});

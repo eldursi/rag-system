@@ -43,6 +43,27 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-32"></a>
+### D-32 🟢 Contextual-grounding inputs are clamped in the adapter, not rejected at the edge *(2026-09-23)*
+Bedrock documents hard maxima for the contextual-grounding policy - **100,000 characters grounding
+source, 1,000 query, 5,000 response** - and the serving edge accepts questions up to **4,000**, four
+times the query maximum, with nothing shortening them in between. AWS does not document the
+behaviour on exceed; both possibilities are bad and one fix removes both. If it raises, the error
+maps to `grounding/backend-unavailable` → **502 after the caller has already paid** for
+`RetrieveAndGenerate`. If it silently truncates or skips, the RELEVANCE score that [ADR-0008]'s
+refusal gate depends on is quietly degraded - worse, because it is invisible.
+
+**Clamped in the adapter rather than rejected at the edge.** Retrieval still sees the whole
+question, so an engineer pasting a stack trace still gets an answer; only the guardrail's view is
+shortened. **Accepted consequence:** relevance is judged on the first 1,000 characters, so a
+question whose real intent sits in the tail scores low and is refused - the fail-closed direction,
+and recorded as a `grounding:input-truncated` trace event rather than left invisible.
+**Rejected:** *clamping `MAX_QUERY_CHARS` to 1,000 and returning 400* - it makes a legitimate long
+question a caller error and loses answers retrieval could have given; *leaving it* - relies on
+undocumented service behaviour on the one path whose whole purpose is honest refusal.
+The 5,000 response cap is clamped for the same reason. The 100,000 grounding-source cap has
+headroom today (12 chunks ≈ 25k chars) but binds if retrieval breadth is ever raised.
+
 <a id="d-31"></a>
 ### D-31 🟢 The exact-lookup read is strongly consistent *(2026-09-23, audit finding beyond F1-F7)*
 Auditing F1/F2 across the repository rather than spot-fixing the two reported sites found the same

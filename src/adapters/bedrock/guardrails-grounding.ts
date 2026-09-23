@@ -37,6 +37,36 @@ export interface GuardrailsGroundingConfig {
   readonly guardrailVersion: string;
 }
 
+// Documented maxima for the contextual-grounding policy's three inputs:
+// "a maximum of 100,000 characters for grounding source, 1,000 characters for query, and 5,000
+// characters for response."
+// https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
+//
+// The serving edge accepts questions up to 4,000 characters - four times the query maximum - and
+// nothing shortened them on the way here. AWS does not document the behaviour on exceed, and both
+// possibilities are bad: an exception maps to grounding/backend-unavailable -> 502 AFTER the
+// caller has already paid for RetrieveAndGenerate, while a silent truncation or skip would
+// quietly weaken the RELEVANCE score that ADR-0008's refusal gate rests on. Clamping here removes
+// both without depending on which one it is.
+//
+// Clamped here rather than rejected at the edge deliberately: retrieval still sees the whole
+// question, so an engineer pasting a stack trace still gets an answer. The cost is that relevance
+// is judged on the first 1,000 characters - if the real intent sits in the tail, relevance scores
+// low and the answer is refused. That is the fail-closed direction, and it is recorded in the
+// trace rather than being invisible.
+const GROUNDING_SOURCE_MAX_CHARS = 100_000;
+const QUERY_MAX_CHARS = 1_000;
+const GUARD_CONTENT_MAX_CHARS = 5_000;
+
+interface Clamped {
+  readonly text: string;
+  readonly truncated: boolean;
+}
+
+function clamp(text: string, max: number): Clamped {
+  return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
+}
+
 // Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ticket #10
 // "log every block with its traceEvent") without leaking SDK types past the boundary.
 function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number): TraceEvent {
@@ -62,6 +92,15 @@ export class GuardrailsGrounding implements GroundingPort {
     answerText: string,
     evidenceText: string,
   ): Promise<Result<GroundingDecision, GroundingError>> {
+    const evidence = clamp(evidenceText, GROUNDING_SOURCE_MAX_CHARS);
+    const question = clamp(query, QUERY_MAX_CHARS);
+    const answer = clamp(answerText, GUARD_CONTENT_MAX_CHARS);
+    const truncated = [
+      evidence.truncated ? 'grounding_source' : '',
+      question.truncated ? 'query' : '',
+      answer.truncated ? 'guard_content' : '',
+    ].filter(Boolean);
+
     try {
       const resp = (await this.client.send(
         new ApplyGuardrailCommand({
@@ -70,10 +109,11 @@ export class GuardrailsGrounding implements GroundingPort {
           source: 'OUTPUT', // we are assessing the generated answer, not user input
           content: [
             // All three are REQUIRED by the contextual-grounding policy: evidence (grounding
-            // source), the original query, and the answer (guarded content).
-            { text: { text: evidenceText, qualifiers: ['grounding_source'] } },
-            { text: { text: query, qualifiers: ['query'] } },
-            { text: { text: answerText, qualifiers: ['guard_content'] } },
+            // source), the original query, and the answer (guarded content). Each is clamped to
+            // its documented maximum above.
+            { text: { text: evidence.text, qualifiers: ['grounding_source'] } },
+            { text: { text: question.text, qualifiers: ['query'] } },
+            { text: { text: answer.text, qualifiers: ['guard_content'] } },
           ],
         }),
       )) as ApplyGuardrailResponse;
@@ -82,6 +122,15 @@ export class GuardrailsGrounding implements GroundingPort {
       const filters =
         resp.assessments?.flatMap((a) => a.contextualGroundingPolicy?.filters ?? []) ?? [];
       const trace = filters.map((f, i) => filterToTrace(f, i));
+      // A check run on shortened input must never look like a check run on the whole thing - the
+      // refusal path is exactly where an operator asks what the guardrail actually saw.
+      if (truncated.length > 0) {
+        trace.push({
+          step: trace.length,
+          type: 'grounding:input-truncated',
+          detail: `clamped to documented maxima: ${truncated.join(', ')}`,
+        });
+      }
 
       if (resp.action === 'GUARDRAIL_INTERVENED') {
         // Any intervention → not grounded → AnswerPolicy graceful refusal (ADR-0008 BLOCK-only).
