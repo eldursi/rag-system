@@ -82,6 +82,9 @@ export class QueryApiConstruct extends Construct {
 
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
+    // Bound ONCE and reused by both the draft and the version description below: the number the
+    // guardrail enforces and the number the version names must not be able to drift apart.
+    const groundingThreshold = props.groundingThreshold ?? 0.7;
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
       name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
@@ -91,11 +94,42 @@ export class QueryApiConstruct extends Construct {
         // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
         // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
         // filter, so grounding is enforced even if this config ever drifts - defense in depth.)
-        filtersConfig: [{ type: 'GROUNDING', threshold: props.groundingThreshold ?? 0.7, action: 'BLOCK', enabled: true }],
+        filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }],
       },
     });
+    // The immutable snapshot the query Lambda actually calls (GUARDRAIL_VERSION below).
+    //
+    // WHY THE DESCRIPTION CARRIES THE THRESHOLD. `AWS::Bedrock::GuardrailVersion` has exactly two
+    // properties - `GuardrailIdentifier` and `Description` - and EVERY property on
+    // `AWS::Bedrock::Guardrail` is *Update requires: No interruption*. So with the identifier alone,
+    // changing `groundingThreshold` updated the guardrail's working DRAFT in place while this
+    // resource stayed byte-identical: CloudFormation performed no action on it, cut no new version,
+    // and the Lambda kept calling the OLD snapshot. ADR-0008's "calibrate later with eval data" knob
+    // was a silent no-op. AWS says it outright: "If you are using a guardrail version, you must
+    // create a new version after making changes to the guardrail's working draft. Changes to the
+    // working draft are not automatically reflected in existing versions."
+    // (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html)
+    //
+    // `Description` is *Update requires: Replacement*, so deriving it from the threshold forces a
+    // fresh CreateGuardrailVersion against the already-updated draft (the draft update and this
+    // replacement land in the same changeset, and the draft has no interruption). CloudFormation
+    // creates the replacement BEFORE deleting the old version, so GUARDRAIL_VERSION resolves to a
+    // valid version throughout the update - /query never calls a deleted version.
+    //
+    // The LITERAL value, not a hash: the Bedrock console lists versions by description, and an
+    // operator reading it must be able to see which threshold a version snapshots. `Description` is
+    // limited to 1-200 characters; this string is ~90 even with a long decimal.
+    //
+    // REJECTED ALTERNATIVE - `GUARDRAIL_VERSION: 'DRAFT'`. Bedrock accepts DRAFT as a version
+    // identifier, and it would make threshold changes take effect immediately with none of this
+    // CloudFormation choreography. Not taken: DRAFT is MUTABLE - anyone with console access can
+    // change what /query enforces with no CloudFormation event, no diff, and no way to say after the
+    // fact which threshold answered a given query. An auditable grounding gate (ADR-0008/ADR-0009,
+    // where the audit log is the whole access story) needs an immutable, numbered snapshot. The
+    // extra resource replacement is the price of that, and it is worth paying.
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
       guardrailIdentifier: guardrail.attrGuardrailId,
+      description: `Contextual grounding threshold ${groundingThreshold} (ADR-0008). New version cut per threshold change.`,
     });
 
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
