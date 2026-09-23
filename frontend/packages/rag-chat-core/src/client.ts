@@ -1,8 +1,23 @@
-import type { RagAnswer, RagError, RagFeedbackInput, RagFeedbackResult, RagResult } from './types.js';
+import type {
+  RagAnswer,
+  RagCitation,
+  RagError,
+  RagFeedbackInput,
+  RagFeedbackResult,
+  RagResult,
+} from './types.js';
+
+/**
+ * Where the API lives. A plain string is the common case. A resolver is for hosts that only know
+ * the base URL asynchronously - notably Backstage, whose `discoveryApi.getBaseUrl('proxy')` is a
+ * promise because the frontend and backend need not share an origin. Resolving lazily, per
+ * request, lets a host build the client synchronously without hardcoding a same-origin path.
+ */
+export type RagApiBaseUrl = string | (() => string | Promise<string>);
 
 export interface RagClientOptions {
   /** Base URL of the RAG `/query` + `/feedback` API, e.g. `https://api.example.com/prod`. */
-  apiBaseUrl: string;
+  apiBaseUrl: RagApiBaseUrl;
   /** Override for `fetch` (tests, non-global-fetch hosts, Backstage's fetch wrapper, ...). */
   fetchImpl?: typeof fetch;
 }
@@ -19,21 +34,39 @@ export interface RagQueryOptions {
  * escape as a rejected promise, and both public methods guard against that themselves.
  */
 export class RagClient {
-  private readonly apiBaseUrl: string;
+  private readonly apiBaseUrl: RagApiBaseUrl;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: RagClientOptions) {
-    this.apiBaseUrl = normalizeBaseUrl(options.apiBaseUrl);
+    // A string is normalised once, up front, so a bad literal still fails fast at construction.
+    // A resolver is normalised per call - its value is not knowable yet.
+    this.apiBaseUrl =
+      typeof options.apiBaseUrl === 'string' ? normalizeBaseUrl(options.apiBaseUrl) : options.apiBaseUrl;
     this.fetchImpl = options.fetchImpl ?? resolveGlobalFetch();
+  }
+
+  private async resolveBaseUrl(): Promise<string> {
+    return typeof this.apiBaseUrl === 'string'
+      ? this.apiBaseUrl
+      : normalizeBaseUrl(await this.apiBaseUrl());
   }
 
   /** POST `/query` with `{ text }`. Resolves to `{ok:true, answer}` or `{ok:false, status, error}` — never rejects. */
   async query(text: string, opts?: RagQueryOptions): Promise<RagResult> {
     const idempotencyKey = opts?.idempotencyKey ?? generateIdempotencyKey();
 
+    let baseUrl: string;
+    try {
+      baseUrl = await this.resolveBaseUrl();
+    } catch (err) {
+      // A host that cannot tell us where the API is cannot be asked a question. Reported as a
+      // normal error result, because this method's contract is that it never rejects.
+      return { ok: false, status: 0, error: toNetworkError(err, 'Could not resolve the RAG API URL') };
+    }
+
     let response: Response;
     try {
-      response = await this.fetchImpl(`${this.apiBaseUrl}/query`, {
+      response = await this.fetchImpl(`${baseUrl}/query`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -56,8 +89,9 @@ export class RagClient {
       };
     }
 
-    if (response.ok && isRagAnswerLike(body)) {
-      return { ok: true, answer: body };
+    const answer = response.ok ? toRagAnswer(body) : null;
+    if (answer) {
+      return { ok: true, answer };
     }
 
     return { ok: false, status: response.status, error: toRagError(body, response.status) };
@@ -66,7 +100,7 @@ export class RagClient {
   /** POST `/feedback`. Resolves to `{ok:true}` on a 2xx response, `{ok:false}` otherwise — never rejects. */
   async submitFeedback(input: RagFeedbackInput): Promise<RagFeedbackResult> {
     try {
-      const response = await this.fetchImpl(`${this.apiBaseUrl}/feedback`, {
+      const response = await this.fetchImpl(`${await this.resolveBaseUrl()}/feedback`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(input),
@@ -111,8 +145,53 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isRagAnswerLike(body: unknown): body is RagAnswer {
-  return isRecord(body) && typeof body.answer === 'string';
+/**
+ * Turn a `/query` body into a COMPLETE `RagAnswer`, or null if it is not an answer at all.
+ *
+ * The old check accepted any body with a string `answer` and then type-narrowed it to the whole
+ * interface, so a truncated proxy response or an older backend produced an object whose
+ * `citations` was `undefined`. Every render surface does `answer.citations.length`, and neither
+ * app mounts an error boundary, so that was a white screen rather than a degraded answer.
+ *
+ * This package is the single source of truth for the API shape, so the guarantee belongs here
+ * rather than as defensive `?? []` at each render site: a caller that receives `{ok: true}` holds
+ * a value it can render field-by-field without guarding. Unknown fields are dropped rather than
+ * passed through, so a backend change cannot leak an unvalidated value into the UI.
+ */
+function toRagAnswer(body: unknown): RagAnswer | null {
+  if (!isRecord(body) || typeof body.answer !== 'string') return null;
+  return {
+    answer: body.answer,
+    citations: toRagCitations(body.citations),
+    refused: typeof body.refused === 'boolean' ? body.refused : false,
+    degraded: typeof body.degraded === 'boolean' ? body.degraded : false,
+    contextUsagePercent:
+      typeof body.contextUsagePercent === 'number' && Number.isFinite(body.contextUsagePercent)
+        ? body.contextUsagePercent
+        : 0,
+    lane: typeof body.lane === 'string' ? body.lane : 'unknown',
+    latencyMs:
+      typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) ? body.latencyMs : 0,
+    traceId: typeof body.traceId === 'string' ? body.traceId : '',
+  };
+}
+
+/** Citations are evidence: a malformed entry is dropped rather than rendered as a broken card. */
+function toRagCitations(value: unknown): RagCitation[] {
+  if (!Array.isArray(value)) return [];
+  const citations: RagCitation[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const citation: RagCitation = {};
+    if (typeof entry.title === 'string') citation.title = entry.title;
+    if (typeof entry.sourceUri === 'string') citation.sourceUri = entry.sourceUri;
+    if (typeof entry.snippet === 'string') citation.snippet = entry.snippet;
+    if (typeof entry.modifiedAt === 'number' && Number.isFinite(entry.modifiedAt)) {
+      citation.modifiedAt = entry.modifiedAt;
+    }
+    citations.push(citation);
+  }
+  return citations;
 }
 
 function toRagError(body: unknown, status: number): RagError {

@@ -105,8 +105,14 @@ proxy:
       allowedMethods: [POST]
 
 rag:
-  apiBaseUrl: '/api/proxy/rag' # this is also the plugin's built-in default — see below
+# rag.apiBaseUrl is optional — omit it and the plugin asks discoveryApi (see below)
 ```
+
+**Set `proxy.reviveConsumedRequestBodies: true`.** Both of this plugin's requests are POSTs with
+JSON bodies, and that option defaults to `false`. On a host whose middleware has already consumed
+the body, the proxied request arrives at API Gateway with an empty body — which presents as a
+backend fault, not a configuration one. See
+[Backstage's proxying docs](https://backstage.io/docs/plugins/proxying/#passing-post-request-body).
 
 `rag.apiBaseUrl` is optional — the plugin defaults to `/api/proxy/rag` (Backstage's standard
 `proxy-backend` path prefix) if the key is absent, so step 4's `rag:` block is only needed if you
@@ -179,11 +185,18 @@ directly from the browser changes two things called out in
 ```ts
 const configApi = useApi(configApiRef);
 const fetchApi = useApi(fetchApiRef);
-const apiBaseUrl = configApi.getOptionalString('rag.apiBaseUrl') ?? '/api/proxy/rag';
-return new RagClient({ apiBaseUrl, fetchImpl: fetchApi.fetch });
+const apiBaseUrl =
+  configApi.getOptionalString('rag.apiBaseUrl') ??
+  (async () => `${await discoveryApi.getBaseUrl('proxy')}/rag`);
+return new RagClient({ apiBaseUrl, fetchImpl: (input, init) => fetchApi.fetch(input, init) });
 ```
 
-- **Config-driven base URL:** `configApiRef` → `getOptionalString('rag.apiBaseUrl')`, defaulting to
+- **Discovery-driven base URL:** `discoveryApiRef` → `getBaseUrl('proxy')`, overridable by
+  `rag.apiBaseUrl`. A hardcoded `/api/proxy/rag` is only correct when the app and backend share an
+  origin; where they do not, a root-relative path resolves against the app origin and 404s.
+  `discoveryApi` is the documented way for a plugin to locate a backend. Because it is async,
+  `RagClient` accepts a resolver as well as a string, so the hook stays synchronous.
+- **Config-driven base URL (override):** `configApiRef` → `getOptionalString('rag.apiBaseUrl')`, defaulting to
   the proxy path so the plugin works out of the box for any app that follows the config snippet
   above.
 - **Backstage's `fetchApi` as `fetchImpl`:** `FetchApi.fetch` (from `@backstage/frontend-plugin-api`,
@@ -210,7 +223,8 @@ only the rendering differs (MUI here vs. the shadcn/AI-Elements styling in `@rag
 
 ## Dependency isolation (why this package has its own `node_modules`)
 
-`@material-ui/core@4` (Backstage's own MUI version — see `@backstage/theme`'s peer dependency) only
+`@material-ui/core@4` (Backstage's own MUI version — `@backstage/core-components` declares MUI v4
+and no `@mui/*` at all) only
 declares a `react@"^16.8.0 || ^17.0.0"` peer, while the rest of this `frontend/` workspace runs
 `react@^18.3.1`. A strict `npm install` at the workspace root rejects that combination
 (`ERESOLVE`). Rather than loosen peer-dependency strictness for the whole workspace (which would

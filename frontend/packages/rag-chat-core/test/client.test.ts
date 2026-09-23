@@ -208,3 +208,81 @@ describe('RagClient without an explicit fetchImpl', () => {
     vi.unstubAllGlobals();
   });
 });
+
+/**
+ * The backend's response v2 promises every field, but a client that TRUSTS that promise crashes
+ * on the day it is not kept. The validator accepted any body with a string `answer` and then
+ * type-narrowed it to the full RagAnswer, so `{"answer":"hi"}` — a truncated proxy response, an
+ * older backend, a partial failure — produced an object whose `citations` was `undefined`. Both
+ * render surfaces do `answer.citations.length`, and neither app has an error boundary, so that is
+ * a white screen rather than a degraded answer.
+ *
+ * This package is documented as the single source of truth for the API shape, so the guarantee
+ * belongs here: what `query()` returns is a COMPLETE RagAnswer or an error, never a half one.
+ */
+describe('RagClient.query response normalisation', () => {
+  const queryWith = async (body: unknown) => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse(200, body));
+    return new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('q');
+  };
+
+  it('fills in a missing citations array rather than handing back undefined', async () => {
+    const result = await queryWith({ answer: 'hi' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer.citations).toEqual([]);
+    // The field every consumer dereferences without guarding.
+    expect(() => result.answer.citations.length).not.toThrow();
+  });
+
+  it('defaults every other response-v2 field to a usable value', async () => {
+    const result = await queryWith({ answer: 'hi' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer).toMatchObject({
+      answer: 'hi',
+      refused: false,
+      degraded: false,
+      contextUsagePercent: 0,
+      lane: 'unknown',
+      latencyMs: 0,
+      traceId: '',
+    });
+  });
+
+  it('keeps the real values when the backend does send them', async () => {
+    const result = await queryWith(sampleAnswer);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer).toEqual(sampleAnswer);
+  });
+
+  it('drops citation entries that are not objects instead of rendering them', async () => {
+    const result = await queryWith({ answer: 'hi', citations: [{ title: 'ok' }, null, 'nope', 7] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer.citations).toEqual([{ title: 'ok' }]);
+  });
+
+  it('treats a non-array citations value as no citations', async () => {
+    const result = await queryWith({ answer: 'hi', citations: 'lots' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer.citations).toEqual([]);
+  });
+
+  it('ignores citation fields of the wrong type rather than passing them through', async () => {
+    const result = await queryWith({
+      answer: 'hi',
+      citations: [{ title: 1, sourceUri: 'https://x', snippet: null, modifiedAt: 'soon' }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer.citations).toEqual([{ sourceUri: 'https://x' }]);
+  });
+
+  it('still rejects a body with no answer string', async () => {
+    const result = await queryWith({ citations: [] });
+    expect(result.ok).toBe(false);
+  });
+});
