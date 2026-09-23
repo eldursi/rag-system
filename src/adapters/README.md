@@ -26,9 +26,9 @@ types live only here** (invariant #2) - never in `core` or `modules`.
   mock-tested, zero live calls). ExactLookup: composite key `kind#value`; a miss is omitted (Router
   supplements with Retrieve), a backend failure returns `lookup/backend-unavailable` (Router
   hard-fails - no semantic fallback on failure). CostGuard: ONE atomic transaction (kill-switch
-  ConditionCheck + idempotency Put + capped daily counter) = org-wide query-count cap (ADR-0005/0007),
-  no per-team, no reserve/reconcile; short idem TTL bounds key-reuse. **Pending (gate):** the
-  tables (CDK construct) + the bake-off's real cap number.
+  ConditionCheck + capped daily counter) = org-wide query-count cap (ADR-0005/0007). Every fresh
+  guarded execution consumes an allowance; a request key is audit correlation only. No per-team or
+  reserve/reconcile. **Pending (gate):** live DynamoDB transaction evidence and the real cap number.
 - `cloudwatch/` - `CloudWatchAuditLog` (`AuditLogPort`). Verified `@aws-sdk/client-cloudwatch-logs`
   3.1073.0 (`PutLogEvents`, no sequence token; lazy stream create), mock-tested, zero live calls.
   Fails CLOSED - a rejected/failed write surfaces `audit/backend-unavailable` so the handler 502s

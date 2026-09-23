@@ -116,8 +116,9 @@ A comprehensive Codex review of the TS app + infra found 5 High / 4 Medium / 1 L
 regression-tested except one deliberate deferral:
 - **H1** cost Lambda now granted `dynamodb:TransactWriteItems` (grantReadWriteData omits it → the
   first agentic authorize would have AccessDenied'd).
-- **H2** the cost-guard idempotency key is now bound to the query content (`key#sha256(text)`), so a
-  client reusing one key across different queries can no longer bypass the org-wide cap.
+- **H2 (historical, superseded by P2 on 2026-09-23)** the cost-guard previously bound a request
+  key to query content. P2 removed replay/deduplication: every fresh execution now counts and the
+  key remains audit correlation only (ADR-0007 amendment).
 - **H3** Guardrail contextual-grounding filter set to `action: BLOCK` + `enabled` in CDK, and the
   grounding adapter now fails closed on a GROUNDING filter that reports `detected`/`BLOCKED`/score<threshold
   (defense in depth - grounding enforced even if the guardrail action config drifts).

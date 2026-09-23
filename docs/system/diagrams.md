@@ -190,7 +190,7 @@ graph TD
         QFN["Lambda QueryFn - the composed app, Node 20, 30s, reserved concurrency 20"]
         UIFN["Lambda UiFn - static query console on GET /"]
         GR["Bedrock Guardrail - contextual grounding, BLOCK only, threshold 0.7"]
-        COST["DynamoDB CostTable - counter, idempotency, kill switch"]
+        COST["DynamoDB CostTable - counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
         AUD["CloudWatch Logs - /rag/audit-retrieval, 1 year"]
         BRK["Lambda circuit breaker"]

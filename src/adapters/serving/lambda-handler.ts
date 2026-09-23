@@ -129,9 +129,9 @@ export function makeApiGatewayHandler(
       return reject(400, `text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long', text.slice(0, MAX_QUERY_CHARS));
     }
 
-    // Idempotency key guards the org-wide cost counter against retries (B1). It MUST be a stable,
-    // client-supplied value (header or body) - a per-request id can't dedupe retries, so there is
-    // deliberately no server-generated fallback: absent key -> 400.
+    // Request key is caller-supplied correlation carried to the required audit record. It does not
+    // deduplicate or authorize paid work: each fresh request consumes a new allowance (ADR-0007).
+    // Keep an explicit key so a caller can correlate a retry with its separate audit entries.
     const idempotencyKey = (
       header(event, 'x-idempotency-key') ??
       (typeof fields.idempotencyKey === 'string' ? fields.idempotencyKey : '')

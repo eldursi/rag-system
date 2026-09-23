@@ -50,7 +50,7 @@ export class RetrievalStack extends Stack {
     const suppressDeprecated = this.node.tryGetContext('suppressDeprecated') === 'false' ? false : undefined;
     const generationPromptTemplate = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
 
-    // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). The cap now meters
+    // Org-wide cost counter + kill-switch (DynamoCostGuard). The cap now meters
     // RetrieveAndGenerate calls - same port, widened trigger (docs/11 D4).
     const costTable = new Table(this, 'CostTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },

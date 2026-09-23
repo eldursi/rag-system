@@ -126,9 +126,9 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-OPS-01 | Enforce an **org-wide daily query-count cap** as one atomic DynamoDB transaction (kill-switch check + idempotency put + counter increment), with no per-team logic. | Implemented | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
+| FR-OPS-01 | Enforce an **org-wide daily query-count cap** as one atomic DynamoDB transaction (kill-switch check + counter increment), with no per-team logic. | Implemented in code; live transaction proof pending | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
 | FR-OPS-02 | Provide a **kill-switch** that blocks all cost-incurring query paths immediately when engaged, returning `429`. | Implemented | `src/adapters/dynamo/dynamo-cost-guard.ts`, `docs/RUNBOOK.md` §"Emergency stop"; live-proven (`docs/15_production_readiness.md` "Kill-switch 429 proven live") |
-| FR-OPS-03 | Dedupe genuine retries via a client idempotency key **bound to the query content**, so one key reused across different questions cannot bypass the cap. | Implemented | `src/modules/router/router.ts` (`${idempotencyKey}#${sha256(text)}`), `src/modules/router/router.test.ts` |
+| FR-OPS-03 | Count every fresh guarded retrieval/generation execution, including a repeated client request key; retain that key only as audit correlation. | Implemented in code; live transaction proof pending | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment |
 | FR-OPS-04 | Trip the kill-switch automatically when a **daily AWS Budgets** threshold is breached (Budgets → SNS → circuit-breaker Lambda). | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/circuit-breaker.test.ts`, `tests/fitness/wiring.fitness.test.ts` ("wires the cost backstop: daily budget → SNS → circuit-breaker") |
 | FR-OPS-05 | **Audit every `/query` request** — including ones rejected at the edge — with timestamp, source IP, query text, tier, outcome, status, error kind, `traceId`, and degradation flags, to an immutable log group. | Implemented | `src/modules/serving/handler.ts`, `src/adapters/serving/lambda-handler.ts`, `src/adapters/cloudwatch/cloudwatch-audit-log.ts` + tests; ADR-0009 |
 | FR-OPS-06 | Gate `/query` and `/feedback` on an **API Gateway REST resource-policy IP allowlist**, closed by default and rejecting a global `/0` range. | Implemented | `infra/constructs/query-api-construct.ts`, `infra/config.ts` (`DEFAULT_ALLOWED_CIDRS`, `assertValidCidr`), `tests/fitness/query-api.fitness.test.ts` |
@@ -225,11 +225,11 @@ The 16 requirements whose failure would most directly break the product charter
 - Overall pass-rate below `EVAL_BAR` (default `0.8`) exits non-zero.
 - *Verified by:* `eval/run_live_eval.mjs`.
 
-### FR-OPS-01 / FR-OPS-03 — Org-wide cap and idempotency
-- Authorization is a single `TransactWriteItems` with three items in order: kill-switch `ConditionCheck`, idempotency `Put` (`attribute_not_exists`), counter `Update` (`count < cap`).
-- A cancellation on item 1 returns `blocked/kill-switch`; on item 2 returns `allowed` (already counted); on item 3 returns `blocked/cap`.
-- A non-positive cap blocks before any write.
-- The idempotency item expires after 15 minutes so a stale key cannot indefinitely skip counting.
+### FR-OPS-01 / FR-OPS-03 — Org-wide cap and paid attempts
+- Authorization is a single `TransactWriteItems` with two items in order: kill-switch `ConditionCheck`, then counter `Update` (`count < cap`).
+- A cancellation on item 1 returns `blocked/kill-switch`; on item 2 returns `blocked/cap`.
+- A non-positive cap blocks before any write. A non-transaction/ambiguous admission failure returns typed unavailable and never starts retrieval.
+- Every fresh application execution consumes a count, even where its client request key repeats; that key is written to audit records only.
 - *Verified by:* `src/adapters/dynamo/dynamo-cost-guard.test.ts`.
 
 ### FR-OPS-05 — Audit completeness

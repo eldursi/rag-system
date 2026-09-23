@@ -1,7 +1,6 @@
 // Router module: implements the architecture's port-only orchestration layer for query
 // handling. It chooses exact vs agentic paths, applies the cost guard before agentic calls,
 // and routes every answer through AnswerPolicy so grounding/refusal is centralized.
-import { createHash } from 'node:crypto';
 import { err, type Result } from '../../core/result/result.js';
 import type { Answer, Citation, Evidence, ExactMatch, Identifier, Passage, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
 import type { AppError, RetrievalError } from '../../core/errors/errors.js';
@@ -100,14 +99,14 @@ export class Router {
   // logging needs the tier while normal callers only need the answer/error. Pure dispatch: classify,
   // then hand off to the tier-specific strategy - routeExact and routeAgentic each own their full
   // path end to end (docs §7 Tier 1/2 vs the agentic tier).
-  async routeWithMetadata(query: Query, idempotencyKey: string): Promise<RouteOutcome> {
+  async routeWithMetadata(query: Query): Promise<RouteOutcome> {
     const classification = classify(query);
     // EXACT tier: deterministic identifier lookup, no agentic spend.
     if (classification.tier === 'exact') {
       return this.routeExact(query, classification);
     }
     // AGENTIC tier: cost-guarded retrieval + generation.
-    return this.routeAgentic(query, idempotencyKey, classification);
+    return this.routeAgentic(query, classification);
   }
 
   // Builds the RouteOutcome from a tier + Result, because ADR-0009 audit logging needs the tier on
@@ -187,17 +186,12 @@ export class Router {
   // Extracted from routeWithMetadata (pure structural split - Tier 3 #9).
   private async routeAgentic(
     query: Query,
-    idempotencyKey: string,
     classification: QueryClassification,
   ): Promise<RouteOutcome> {
     const tier = classification.tier;
-    // Bind the idempotency key to the query CONTENT (Codex full-review H2): the cost-guard treats a
-    // repeated idempotency key as an already-counted retry and allows it WITHOUT incrementing the
-    // org-wide cap. A client reusing one key across DIFFERENT queries could then bypass the cap
-    // entirely. Folding a hash of the query text in means only a true retry (same key + same query)
-    // dedupes; a different query under the same key gets a distinct idem item and is counted.
-    const fingerprint = createHash('sha256').update(query.text).digest('hex').slice(0, 32);
-    const auth = await this.deps.costGuard.authorizeAgenticCall(`${idempotencyKey}#${fingerprint}`);
+    // Every fresh retrieval/generation execution consumes a new allowance, even when the caller
+    // repeats its request key. The key remains transport/audit correlation, not a free-replay key.
+    const auth = await this.deps.costGuard.authorizeAgenticCall();
     if (!auth.ok) return this.finish(tier, auth);
     if (auth.value.decision === 'blocked') {
       // Distinguish the two block causes so the audit log records the right kind (Codex L5).
@@ -227,7 +221,7 @@ export class Router {
 
   // Provides the narrow answer/error API for tests and future callers that do not need audit
   // metadata, while keeping routeWithMetadata as the serving-layer path.
-  async route(query: Query, idempotencyKey: string): Promise<Result<Answer, AppError>> {
-    return (await this.routeWithMetadata(query, idempotencyKey)).result;
+  async route(query: Query): Promise<Result<Answer, AppError>> {
+    return (await this.routeWithMetadata(query)).result;
   }
 }

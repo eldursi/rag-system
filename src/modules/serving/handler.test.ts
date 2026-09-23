@@ -79,6 +79,21 @@ describe('handleQuery (on fakes)', () => {
     expect(typeof res.body.latencyMs).toBe('number');
   });
 
+  // ADR-0007's 2026-09-22 amendment: the client key correlates audit events but cannot replay
+  // a completed allowance. The second identical request must be a new attempt and hit this cap.
+  it('counts an identical client-key retry as a fresh paid attempt', async () => {
+    const router = createFakeRouter({ dailyCap: 1 });
+    const audit = new FakeAuditLog();
+    const request = { text: 'why does billing fail end to end?', idempotencyKey: 'same-client-key' };
+    const first = await handleQuery(router, audit, request);
+    const retry = await handleQuery(router, audit, request);
+    expect(first.status).toBe(200);
+    expect(retry.status).toBe(429);
+    expect('kind' in retry.body && retry.body.kind).toBe('cost/over-cap');
+    expect(audit.events).toHaveLength(2);
+    expect(audit.events.map((event) => event.idempotencyKey)).toEqual(['same-client-key', 'same-client-key']);
+  });
+
   // Verifies graceful refusals remain successful responses, because refusal is an answer
   // policy outcome rather than an infrastructure failure.
   it('returns 200 with refused=true when ungrounded (graceful refusal is not an error)', async () => {

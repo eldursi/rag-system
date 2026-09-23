@@ -5,20 +5,18 @@ import { FakeCostGuard } from './fake-cost-guard.js';
 
 // Groups fake cost-guard behavior around the same decisions the real adapter must preserve.
 describe('FakeCostGuard (org-wide cap semantics, ADR-0007)', () => {
-  // Verifies idempotent counting and over-cap blocking, because retries must not consume extra
-  // budget and new calls must stop when the daily cap is used.
-  it('allows under the cap, is idempotent on retry, and blocks once the cap is reached', async () => {
+  // Verifies per-attempt counting and over-cap blocking. A retry can represent a second paid
+  // execution, so it must consume a second allowance under ADR-0007's amendment.
+  it('allows under the cap and blocks a retry once the cap is reached', async () => {
     const guard = new FakeCostGuard(1); // cap of one query
 
-    const first = await guard.authorizeAgenticCall('k1');
+    const first = await guard.authorizeAgenticCall();
     expect(first.ok && first.value.decision).toBe('allowed');
 
-    // Same idempotency key (a retry) must NOT consume more budget.
-    const retry = await guard.authorizeAgenticCall('k1');
-    expect(retry.ok && retry.value.decision).toBe('allowed');
+    const retry = await guard.authorizeAgenticCall();
+    expect(retry.ok && retry.value.decision).toBe('blocked');
 
-    // A new key after the cap is used up is blocked.
-    const over = await guard.authorizeAgenticCall('k2');
+    const over = await guard.authorizeAgenticCall();
     expect(over.ok && over.value.decision).toBe('blocked');
   });
 
@@ -26,7 +24,7 @@ describe('FakeCostGuard (org-wide cap semantics, ADR-0007)', () => {
   // independent of the daily counter.
   it('kill-switch blocks every call (ADR-0007 /rag/kill-switch)', async () => {
     const guard = new FakeCostGuard(2000, true);
-    const res = await guard.authorizeAgenticCall('k');
+    const res = await guard.authorizeAgenticCall();
     expect(res.ok && res.value.decision).toBe('blocked');
   });
 });

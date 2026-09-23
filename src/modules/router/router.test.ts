@@ -34,7 +34,7 @@ describe('Router (on fakes)', () => {
   // intentionally routes plain questions to agentic mode.
   it('answers an agentic query end-to-end', async () => {
     const router = new Router(deps());
-    const res = await router.route({ text: 'How do services depend on each other?' }, 'k1');
+    const res = await router.route({ text: 'How do services depend on each other?' });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
   });
@@ -44,7 +44,7 @@ describe('Router (on fakes)', () => {
   it('routes an identifier query through the exact tier without spending the cost cap', async () => {
     // dailyCap=0 would block any agentic call; the exact tier must not touch the cost guard.
     const router = new Router(deps({ costGuard: new FakeCostGuard(0) }));
-    const res = await router.route({ text: 'status of PROJ-1234' }, 'k2');
+    const res = await router.route({ text: 'status of PROJ-1234' });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
   });
@@ -53,7 +53,7 @@ describe('Router (on fakes)', () => {
   // the boundary before the real DynamoDB exact-index adapter exists.
   it('returns resolvable non-empty citations for exact matches (C1)', async () => {
     const router = new Router(deps());
-    const res = await router.route({ text: 'status of PROJ-1234' }, 'k2-citations');
+    const res = await router.route({ text: 'status of PROJ-1234' });
     expect(res.ok).toBe(true);
     if (res.ok) {
       const [citation] = res.value.citations;
@@ -75,7 +75,7 @@ describe('Router (on fakes)', () => {
         liveData: new NoopLiveData(),
       }),
     );
-    const res = await router.route({ text: 'status of PROJ-1234' }, 'k2-combined');
+    const res = await router.route({ text: 'status of PROJ-1234' });
     expect(res.ok).toBe(true);
     if (res.ok) {
       // exact passage (1) + retrieval passage (1) → two distinct resolved sources.
@@ -95,7 +95,7 @@ describe('Router (on fakes)', () => {
       },
     };
     const router = new Router(deps({ retrieval: failingRetrieval }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-failsoft');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(true);
     if (outcome.result.ok) {
       expect(outcome.result.value.refused).toBe(false);
@@ -110,7 +110,7 @@ describe('Router (on fakes)', () => {
   // is meaningful (no false positives on the audit log).
   it('does not flag degradation when the supplementary retrieve succeeds', async () => {
     const router = new Router(deps());
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-nodeg');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(true);
     expect(outcome.degraded).toBeUndefined();
     expect(outcome.degradationKind).toBeUndefined();
@@ -126,7 +126,7 @@ describe('Router (on fakes)', () => {
         },
       };
       const router = new Router(deps({ retrieval: failingRetrieval }));
-      const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, `k-${kind}`);
+      const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
       expect(outcome.result.ok).toBe(false);
       if (!outcome.result.ok) expect(outcome.result.error.kind).toBe(kind);
       expect(outcome.degraded).toBeUndefined(); // surfaced, not degraded
@@ -142,7 +142,7 @@ describe('Router (on fakes)', () => {
       async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'down' }); },
     };
     const router = new Router(deps({ exactLookup: emptyExact, retrieval: failingRetrieval }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-empty');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(false);
     if (!outcome.result.ok) expect(outcome.result.error.kind).toBe('retrieval/backend-unavailable');
     expect(outcome.degraded).toBeUndefined(); // surfaced, not degraded
@@ -153,7 +153,7 @@ describe('Router (on fakes)', () => {
   // fast to index, so this is fetched live and citable through the same AnswerPolicy path.
   it('merges live Jira status into the exact-tier evidence for a jira-key query', async () => {
     const router = new Router(deps());
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(true);
     if (outcome.result.ok) {
       const snippets = outcome.result.value.citations.map((c) => c.snippet);
@@ -174,7 +174,7 @@ describe('Router (on fakes)', () => {
       async retrieve() { return err({ kind: 'retrieval/permanent', message: 'AccessDenied' }); },
     };
     const router = new Router(deps({ liveData: downJira, retrieval: failingRetrieval }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live-surface');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(false); // surfaced, not degraded-to-answer
     if (!outcome.result.ok) expect(outcome.result.error.kind).toBe('retrieval/permanent');
     expect(outcome.liveDegraded).toBe(true); // Jira soft-failure still observable
@@ -187,7 +187,7 @@ describe('Router (on fakes)', () => {
   it('answers doc-only and records liveDegraded when the live Jira fetch fails', async () => {
     const downJira = new FakeLiveData({ kind: 'live/unavailable', message: 'jira down' });
     const router = new Router(deps({ liveData: downJira }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' }, 'k-live-down');
+    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
     expect(outcome.result.ok).toBe(true);
     if (outcome.result.ok) {
       expect(outcome.result.value.refused).toBe(false);
@@ -202,7 +202,7 @@ describe('Router (on fakes)', () => {
   // fetches only when a jira-key identifier is present.
   it('does not flag liveDegraded for an agentic (non-identifier) query', async () => {
     const router = new Router(deps({ liveData: new FakeLiveData({ kind: 'live/unavailable', message: 'x' }) }));
-    const outcome = await router.routeWithMetadata({ text: 'how does billing work end to end?' }, 'k-nolive');
+    const outcome = await router.routeWithMetadata({ text: 'how does billing work end to end?' });
     expect(outcome.result.ok).toBe(true);
     expect(outcome.liveDegraded).toBeUndefined();
   });
@@ -211,7 +211,7 @@ describe('Router (on fakes)', () => {
   // expensive retrieval work.
   it('blocks an agentic query with cost/over-cap when the daily cap is exhausted (B1)', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(0) }));
-    const res = await router.route({ text: 'how does billing work end to end?' }, 'k3');
+    const res = await router.route({ text: 'how does billing work end to end?' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('cost/over-cap');
   });
@@ -220,36 +220,50 @@ describe('Router (on fakes)', () => {
   // log records the right cause (Codex L5).
   it('maps a kill-switch block to cost/kill-switch', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(2000, true) }));
-    const res = await router.route({ text: 'how does billing work end to end?' }, 'k-kill');
+    const res = await router.route({ text: 'how does billing work end to end?' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('cost/kill-switch');
+  });
+
+  // An admission result can be ambiguous at the network boundary. Do not try retrieval after a
+  // typed CostGuard failure: the transaction might have committed and blind work would be unpaid.
+  it('does not start retrieval after an ambiguous cost-guard failure', async () => {
+    let retrievalCalls = 0;
+    const unavailable: CostGuardPort = {
+      async authorizeAgenticCall() {
+        return err({ kind: 'cost/backend-unavailable', message: 'admission outcome unknown' });
+      },
+    };
+    const retrieval: RetrievalPort = {
+      async retrieve() {
+        retrievalCalls += 1;
+        return new FakeRetrieval().retrieve({ text: 'unused' }, 'answer');
+      },
+    };
+    const router = new Router(deps({ costGuard: unavailable, retrieval }));
+    const res = await router.route({ text: 'how does billing work end to end?' });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('cost/backend-unavailable');
+    expect(retrievalCalls).toBe(0);
   });
 
   // Verifies AnswerPolicy refusal is applied after retrieval, because no answer path should
   // ship ungrounded text.
   it('refuses gracefully on an agentic query when the answer is ungrounded', async () => {
     const router = new Router(deps({ answerPolicy: new AnswerPolicy(new FakeGrounding(false)) }));
-    const res = await router.route({ text: 'how does billing work end to end?' }, 'k4');
+    const res = await router.route({ text: 'how does billing work end to end?' });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
   });
 
-  // H2 (cap-bypass guard): the cost-guard key must be bound to the query CONTENT, so reusing one
-  // client idempotency key across DIFFERENT queries does NOT dedupe (each is counted), while a
-  // true retry (same key + same query) still dedupes.
-  it('binds the cost-guard idempotency key to the query content', async () => {
-    const keys: string[] = [];
-    const recording: CostGuardPort = {
-      async authorizeAgenticCall(k) {
-        keys.push(k);
-        return ok({ decision: 'allowed' });
-      },
-    };
-    const router = new Router(deps({ costGuard: recording }));
-    await router.route({ text: 'how does billing work end to end?' }, 'same-key');
-    await router.route({ text: 'a completely different agentic question' }, 'same-key');
-    expect(keys[0]).not.toBe(keys[1]); // different query under same key -> distinct idem keys
-    await router.route({ text: 'how does billing work end to end?' }, 'same-key');
-    expect(keys[2]).toBe(keys[0]); // true retry (same key + same query) -> same idem key
+  // Each routing execution takes a fresh CostGuard allowance. Transport request-key correlation
+  // belongs at the serving boundary and cannot turn this domain call into a replay.
+  it('counts successive agentic executions as fresh paid attempts', async () => {
+    const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
+    const first = await router.route({ text: 'how does billing work end to end?' });
+    const retry = await router.route({ text: 'how does billing work end to end?' });
+    expect(first.ok).toBe(true);
+    expect(retry.ok).toBe(false);
+    if (!retry.ok) expect(retry.error.kind).toBe('cost/over-cap');
   });
 });

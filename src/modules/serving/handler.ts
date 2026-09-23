@@ -15,7 +15,7 @@ import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js
 export interface QueryRequest {
   readonly text: string;
   readonly sourceIp?: string; // carried for the ADR-0009 audit log (written by the adapter)
-  readonly idempotencyKey: string; // guards the org-wide cost counter against retries
+  readonly idempotencyKey: string; // caller correlation carried into the required audit record
   // Correlation id echoed back in the response and (later) into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
@@ -108,7 +108,7 @@ export async function handleQuery(
   const query: Query = { text: req.text, sourceIp: req.sourceIp };
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
-  const routed = await router.routeWithMetadata(query, req.idempotencyKey);
+  const routed = await router.routeWithMetadata(query);
   const latencyMs = Date.now() - start;
   const diagnostics: ResponseDiagnostics = { lane: routed.tier, latencyMs, traceId };
   const response = match(routed.result, {

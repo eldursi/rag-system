@@ -327,8 +327,8 @@
     var text = q.value.trim();
     if (!text) return;
     setLoading(true);
-    // Fresh idempotency key per submission (guards the org-wide cost counter against accidental
-    // double-submits, required by the API - B1).
+    // Fresh request key per submission. It correlates this attempt's audit record; a resubmission
+    // is intentionally a fresh cost-guarded attempt (ADR-0007).
     var idem = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
     fetch(queryUrl(), {
       method: "POST",

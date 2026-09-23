@@ -485,7 +485,7 @@
       <div class="pipe-step" data-caption="The classifier runs deterministic identifier rules: a Jira key, feature flag, error code, or repo name routes to the exact tier; everything else goes agentic. A jira-key query also triggers the wired live overlay - current ticket status is fetched live and merged fail-soft into the exact-tier evidence (ticket #13).">
         <div class="pipe-node"><b>Classifier</b><small>identifier rules → exact | agentic · live overlay</small></div>
       </div>
-      <div class="pipe-step" data-caption="Before an agentic call, the cost guard performs an atomic DynamoDB check-and-increment against the org-wide daily cap (~2,000/day) - kill-switch checked in the same transaction, idempotency key bound to the query hash.">
+      <div class="pipe-step" data-caption="Before an agentic call, the cost guard performs an atomic DynamoDB check-and-increment against the org-wide daily cap (~2,000/day), with the kill-switch in the same transaction. Every fresh execution counts; request keys only correlate audit records.">
         <div class="pipe-node"><b>Cost guard</b><small>org-wide daily cap + kill-switch</small></div>
       </div>
       <div class="pipe-step" data-caption="Exact tier: DynamoDB exact lookup + Retrieve, with citation references offset. Agentic tier: AgenticRetrieveStream with maxAgentIteration 2–3 - the managed LLM plans sub-queries, retrieves, checks sufficiency, iterates, synthesizes.">
@@ -543,7 +543,7 @@
     <tbody>
       <tr><td><code>RetrievalPort</code> <span class="tag live">real seam</span></td><td><code>retrieve(query, mode)</code> - mode ∈ {simple, agentic}</td><td><code>bedrock/bedrock-retrieval.ts</code> (legacy) <b>+</b> <code>bedrock/s3-vectors-retrieval.ts</code> (target), via <code>RETRIEVAL_BACKEND</code></td></tr>
       <tr><td><code>ExactLookupPort</code></td><td><code>lookup(identifiers)</code></td><td><code>dynamo/dynamo-exact-lookup.ts</code></td></tr>
-      <tr><td><code>CostGuardPort</code></td><td><code>authorizeAgenticCall(idempotencyKey)</code> - atomic check-and-increment</td><td><code>dynamo/dynamo-cost-guard.ts</code></td></tr>
+      <tr><td><code>CostGuardPort</code></td><td><code>authorizeAgenticCall()</code> - atomic check-and-increment per fresh execution</td><td><code>dynamo/dynamo-cost-guard.ts</code></td></tr>
       <tr><td><code>GroundingPort</code></td><td>grounding check used by <code>AnswerPolicy</code></td><td><code>bedrock/guardrails-grounding.ts</code> (<code>ApplyGuardrail</code>)</td></tr>
       <tr><td><code>AuditLogPort</code></td><td><code>recordQuery(event)</code></td><td><code>cloudwatch/cloudwatch-audit-log.ts</code></td></tr>
       <tr><td><code>LiveDataPort</code></td><td><code>fetch(issueKeys)</code> - time-boxed, fail-soft</td><td><code>jira/jira-live-data.ts</code> (wired into the exact tier; <code>NoopLiveData</code> until Jira env is set)</td></tr>

@@ -71,8 +71,8 @@ export class RagStack extends Stack {
     const allowedOrigins = parseOrigins(props?.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
-    // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). Single 'pk' string key;
-    // TTL on 'ttl' auto-expires idem (15 min) and daily-counter (2 day) items.
+    // Org-wide cost counter + kill-switch (DynamoCostGuard). Single 'pk' string key; TTL on
+    // 'ttl' expires daily-counter items after two days.
     const costTable = new Table(this, 'CostTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,

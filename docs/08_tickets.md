@@ -361,7 +361,7 @@ Jira credentials/behaviour unproven against a real instance.
 ## 14 🎯 Org-wide cost cap + kill-switch + Budgets alarm
 
 ### What to build
-`CostGuardPort` enforcing a real-time **org-wide query-count cap** (atomic DynamoDB counter, ~2,000/day, reject when over - ADR-0005/0007). Kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 - *not* an SSM param; `/rag/kill-switch` is the conceptual admin handle). Daily AWS Budgets alarm → circuit-breaker Lambda → flips the kill-switch item. No per-team breakdown; no per-call cost reserve/reconcile. **The `DynamoCostGuard` adapter is already implemented + mock-tested (the cap/kill-switch/idempotency transaction); the remaining work is the CDK construct - table, kill-switch admin path, Budgets alarm + SNS + circuit-breaker Lambda.**
+`CostGuardPort` enforces a real-time **org-wide query-count cap** (atomic DynamoDB counter, ~2,000/day, reject when over - ADR-0005/0007). The kill-switch **DynamoDB item** (`pk='killswitch'`, attr `engaged`) is checked atomically with the counter in the same `TransactWrite` (ADR-0007 update 2026-06-22 - *not* an SSM parameter; `/rag/kill-switch` is the conceptual admin handle). Every fresh guarded execution counts, including a repeated client request key; the key remains audit correlation. Daily AWS Budgets alarm → SNS → circuit-breaker Lambda flips the kill-switch item. No per-team breakdown or per-call reserve/reconcile.
 
 ### Acceptance criteria
 - [ ] Org-wide daily query-count cap enforced in real time

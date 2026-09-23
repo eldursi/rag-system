@@ -98,7 +98,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagStack`, `RagRetrievalStack` | Org-wide query counter + idempotency records + the kill-switch item (`pk='killswitch'`); `ttl` attribute expires idem (15 min) and daily-counter (2 day) items. Written with a single `TransactWriteItems` by `src/adapters/dynamo/dynamo-cost-guard.ts` |
+| `CostTable` | `RagStack`, `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts` |
 | `ExactIndexTable` | `RagStack`, `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set |
 

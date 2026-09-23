@@ -18,7 +18,7 @@ function template(props: { removalPolicy?: RemovalPolicy } = {}): Template {
 
 describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => {
   // H1: grantReadWriteData does NOT include the transaction action, but the cost guard does the
-  // cap+kill-switch+idempotency as one TransactWrite - without this the first agentic call 403s.
+  // cap+kill-switch as one TransactWrite - without this the first agentic call 403s.
   it('grants dynamodb:TransactWriteItems to the query Lambda', () => {
     expect(JSON.stringify(template().toJSON())).toContain('dynamodb:TransactWriteItems');
   });
