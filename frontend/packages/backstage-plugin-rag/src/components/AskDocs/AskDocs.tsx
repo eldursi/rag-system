@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, Button, CircularProgress, TextField, Typography, makeStyles } from '@material-ui/core';
 import { Alert } from '@material-ui/lab';
+import { isRagAbortError, ragErrorMessage } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { useRagClient } from '../../hooks/useRagClient.js';
 import { AnswerView } from './AnswerView.js';
@@ -32,7 +33,7 @@ const useStyles = makeStyles((theme) => ({
 export function AskDocs(): React.JSX.Element {
   const classes = useStyles();
   const client = useRagClient();
-  const { ask, loading, result } = useRagQuery(client);
+  const { ask, cancel, loading, result } = useRagQuery(client);
   const [text, setText] = useState('');
 
   const submit = useCallback(() => {
@@ -81,13 +82,26 @@ export function AskDocs(): React.JSX.Element {
             {loading ? 'Asking…' : 'Ask'}
           </Button>
           {loading && <CircularProgress size={20} aria-label="Loading answer" />}
+          {/*
+            The escape hatch, shown only while a request is in flight. Without it the only way
+            out of a wedged request was the 35s deadline - correct, but a long wait for a user
+            who has already decided they are done.
+          */}
+          {loading && (
+            <Button type="button" variant="outlined" onClick={cancel}>
+              Stop
+            </Button>
+          )}
         </div>
       </form>
 
       <div className={classes.result} aria-live="polite">
         {!loading && result && !result.ok && (
-          <Alert severity="error" role="alert">
-            <Typography variant="body2">{result.error.error}</Typography>
+          // An abort is not a failure, and its raw message is a runtime artefact. `ragErrorMessage`
+          // turns the two abort kinds into copy that says which one happened; every real backend
+          // message passes through untouched.
+          <Alert severity={isRagAbortError(result.error) ? 'info' : 'error'} role="alert">
+            <Typography variant="body2">{ragErrorMessage(result.error)}</Typography>
           </Alert>
         )}
         {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}

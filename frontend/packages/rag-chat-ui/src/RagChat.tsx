@@ -1,5 +1,5 @@
 import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { RagClient } from '@rag/chat-core';
+import { RagClient, isRagAbortError, ragErrorMessage } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { AnswerView } from './AnswerView.js';
 import './styles.css';
@@ -27,7 +27,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clientIdentity]
   );
-  const { ask, loading, result } = useRagQuery(client);
+  const { ask, cancel, loading, result } = useRagQuery(client);
   const [text, setText] = useState('');
   const inputId = useId();
 
@@ -75,17 +75,35 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
           rows={3}
           disabled={loading}
         />
-        <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>
-          {loading ? 'Asking…' : 'Ask'}
-        </button>
+        <div className="rag-chat__actions">
+          <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>
+            {loading ? 'Asking…' : 'Ask'}
+          </button>
+          {/*
+            The escape hatch. Rendered only while a request is in flight, so the control appears
+            exactly when it can do something. Without it the only way out of a wedged request was
+            the deadline - correct, but up to 35 seconds of waiting for a user who has already
+            decided they are done.
+          */}
+          {loading && (
+            <button className="rag-chat__cancel" type="button" onClick={cancel}>
+              Stop
+            </button>
+          )}
+        </div>
       </form>
 
       <div className="rag-chat__result" aria-live="polite">
         {loading && <p className="rag-chat__status">Thinking…</p>}
         {!loading && result && !result.ok && (
           <div className="rag-chat__error" role="alert">
-            <p className="rag-chat__error-title">Request failed</p>
-            <p>{result.error.error}</p>
+            <p className="rag-chat__error-title">
+              {isRagAbortError(result.error) ? 'Request stopped' : 'Request failed'}
+            </p>
+            {/* An abort's raw message is a runtime artefact; `ragErrorMessage` turns the two
+                abort kinds into copy that says which one happened, and passes every real backend
+                message through untouched. */}
+            <p>{ragErrorMessage(result.error)}</p>
           </div>
         )}
         {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}

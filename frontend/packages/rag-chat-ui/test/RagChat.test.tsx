@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { RagClient } from '@rag/chat-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RagClient, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
 import type { RagAnswer } from '@rag/chat-core';
 import { RagChat } from '../src/index.js';
 
@@ -145,5 +145,95 @@ describe('<RagChat>', () => {
       traceId: 'trace-grounded-1',
       verdict: 'up',
     });
+  });
+});
+
+/**
+ * A hung `/query` used to leave the form disabled on "Asking…" with no way out, and an abort was
+ * reported to the user as an indistinguishable "network error". These pin the user-visible half
+ * of the fix: an escape hatch while loading, and copy that says which of the two happened.
+ */
+describe('<RagChat> when a request does not come back', () => {
+  /** A fetch that hangs until its signal fires, like a real request to a wedged backend. */
+  function hangingClient(): { client: RagClient; signals: AbortSignal[] } {
+    const signals: AbortSignal[] = [];
+    const fetchImpl = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (signal) signals.push(signal);
+      return new Promise<Response>((_resolve, reject) => {
+        if (!signal) return;
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }) as typeof fetch;
+    return { client: new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }), signals };
+  }
+
+  function typeAndSubmit(question: string): void {
+    const textarea = screen.getByRole('textbox', { name: /ask a question/i });
+    fireEvent.change(textarea, { target: { value: question } });
+    fireEvent.submit(textarea.closest('form') as HTMLFormElement);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gives up at the deadline and explains that it timed out', async () => {
+    vi.useFakeTimers();
+    const { client } = hangingClient();
+    render(<RagChat client={client} />);
+
+    act(() => typeAndSubmit('why is the sky blue?'));
+    expect(screen.getByRole('button', { name: 'Asking…' })).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RAG_QUERY_TIMEOUT_MS);
+      // Let the aborted request walk the rest of its promise chain into React state.
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/no response after/i);
+    expect(alert).toHaveTextContent(/35 seconds/);
+    // The form is usable again, rather than stuck disabled.
+    expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+  });
+
+  it('offers a stop control while loading and reports a cancellation as a cancellation', async () => {
+    const { client, signals } = hangingClient();
+    render(<RagChat client={client} />);
+
+    act(() => typeAndSubmit('why is the sky blue?'));
+    await waitFor(() => expect(signals).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: /stop/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/cancel/i);
+    expect(alert).not.toHaveTextContent(/no response after/i);
+    expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+  });
+
+  it('shows no stop control when nothing is in flight', () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    expect(screen.queryByRole('button', { name: /stop/i })).not.toBeInTheDocument();
+  });
+
+  it('aborts the in-flight request when the page navigates away mid-query', async () => {
+    const { client, signals } = hangingClient();
+    const { unmount } = render(<RagChat client={client} />);
+
+    act(() => typeAndSubmit('why is the sky blue?'));
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    unmount();
+
+    expect(signals[0]?.aborted).toBe(true);
   });
 });

@@ -128,8 +128,14 @@
   opacity: 0.6;
 }
 
+.rag-chat__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .rag-chat__submit {
-  align-self: flex-end;
   padding: 0.5rem 1.1rem;
   font: inherit;
   font-weight: 600;
@@ -143,6 +149,17 @@
 .rag-chat__submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Secondary by design: stopping is an escape hatch, not the action the user came for. */
+.rag-chat__cancel {
+  padding: 0.5rem 1.1rem;
+  font: inherit;
+  color: var(--rag-chat-fg);
+  background: transparent;
+  border: 1px solid var(--rag-chat-border);
+  border-radius: var(--rag-chat-radius);
+  cursor: pointer;
 }
 
 .rag-chat__result {
