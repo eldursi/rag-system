@@ -4,7 +4,26 @@
 import { isIP } from 'node:net';
 
 export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
-export const DEFAULT_DAILY_CAP = 2000;
+
+// Day-one query ceiling per day, org-wide. DELIBERATELY CONSERVATIVE, and deliberately low.
+//
+// The previous value (2000) was calibrated against flat per-request MANAGED pricing. That
+// calibration no longer holds: the same cap is now attached to a TOKEN-METERED path on a more
+// expensive model, so 2000 calls is an unknown - and potentially very large - bill rather than a
+// known one. 10 is a day-one number chosen to be obviously safe while the first week's real
+// token-cost measurements are collected; raise it from measurements, not from guesswork.
+//
+// BEFORE RAISING / BEFORE ANY ALL-EMPLOYEE ANNOUNCEMENT: this cap is a CLIFF, not a throttle, and
+// there is no per-caller fairness anywhere in the path (ADR-0005: no per-team logic). One user, or
+// one loop, consumes the whole day's allowance and every other caller gets refused until midnight
+// UTC. Announcing the service to everyone while the cap is both low and unfair turns a cost control
+// into a self-inflicted outage. Raise it (and revisit fairness) first.
+export const DEFAULT_DAILY_CAP = 10;
+
+// Term the circuit-breaker Lambda logs when it ENGAGES the kill-switch, and the term the
+// CloudWatch metric filter in CostControlConstruct greps its log group for. Shared here so both
+// sides are compile-time coupled - a rename cannot silently unhook the alert from the event.
+export const KILL_SWITCH_ENGAGED_LOG_EVENT = 'RAG_KILL_SWITCH_ENGAGED';
 
 // Cost-allocation tag stamped on every resource in this app (see buildApp) and used to SCOPE the
 // daily Budget to this project's own spend. project-agent shares this AWS account (decision-log
