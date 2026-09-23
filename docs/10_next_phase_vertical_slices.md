@@ -29,7 +29,7 @@ the slice's commit**); exact-lookup table; GitLab token secret; the existing exp
 until the hardening phase). Exports: KB ID, data source ID, exact-table name/ARN.
 
 The first dev deploy *is* the verification: KB lifecycle, index parameters, chunking
-options, metadata caps (2 KB filterable / 40 KB total / 50 keys (D-25 corrected the old "1 KB / 35-key"), long URL/title fields as non-filterable,
+options, metadata caps (**1 KB total / 35 keys per vector** via Bedrock KB - D-25 amendment 2026-09-24), long URL/title fields as non-filterable,
 max 10), IAM actions - each recorded in `STEP0_CONSOLE_GATE.md` as it is proven. Anything
 that fails gets fixed in the production construct, not in a scratch script.
 

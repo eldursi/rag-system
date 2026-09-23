@@ -145,7 +145,7 @@ These facts are either proven locally/live in the current proof, or confirmed by
 - S3 data source ingestion works.
 - AWS Bedrock Knowledge Bases documents S3 and Confluence connectors. The same connector list does not include GitLab, so GitLab content must go through custom export into S3 unless AWS adds a connector later.
 - AWS documentation says multimodal content is supported only with S3 and custom data sources for *classic* (customer-managed) knowledge bases; the classic Confluence connector is preview, Cloud-only, and documented as requiring OpenSearch Serverless. The *Managed Knowledge Base* now documents 7 native connectors including Confluence with a built-in multimodal parser (2026-07-13) - its multimodal behavior still needs target-account proof.
-- S3 Vectors is GA in eu-west-1 (2026-07-13 fact-check), with native CloudFormation/CDK shapes (`S3_VECTORS` storage type + `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0). Bedrock KB on S3 Vectors is semantic-only, caps custom metadata at 2 KB filterable / 40 KB total / 50 keys per vector (D-25 corrected the old "1 KB / 35-key"), and Bedrock reranking models are not available in eu-west-1 - see `01_architecture.md` Fact-Check Status and the ADR-0015 amendment.
+- S3 Vectors is GA in eu-west-1 (2026-07-13 fact-check), with native CloudFormation/CDK shapes (`S3_VECTORS` storage type + `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0). Bedrock KB on S3 Vectors is semantic-only, caps custom metadata at **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24), and Bedrock reranking models are not available in eu-west-1 - see `01_architecture.md` Fact-Check Status and the ADR-0015 amendment.
 - Runtime APIs used by the current proof are `Retrieve`, `StartIngestionJob`, and `AgenticRetrieveStream`.
 - `MANAGED` agentic retrieval does not require customer model access.
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because the indexed corpus must be employee-readable and `/query` has no per-user identity.
@@ -168,7 +168,7 @@ Do not treat these as finished:
 
 - Confluence spaces, permissions, attachments, and delete behavior - including whether the Managed KB's native Confluence connector really handles multimodal content (its built-in parser is documented but unproven here).
 - S3 Vectors live create/update/delete lifecycle, pricing, and Knowledge Base integration behavior in the target account (region availability and CFN/CDK shapes are doc-confirmed as of 2026-07-13).
-- The metadata sidecar fitting the S3 Vectors engine's 2 KB-filterable / 50-key custom-metadata cap (D-25).
+- The metadata sidecar fitting the S3 Vectors engine's **1 KB total / 35-key** custom-metadata cap (D-25 amendment 2026-09-24).
 - The Haiku residency stance: `eu.` inference profile routes across EU regions - verify in-region invocation if strict eu-west-1 residency is required.
 - The ~30-question cutover spot check between the legacy Managed Knowledge Base and the S3 Vectors engine (ADR-0017 - qualitative go/no-go, not a measured bake-off).
 - Final model IDs and inference profiles for any `CUSTOM` path.

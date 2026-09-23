@@ -37,10 +37,30 @@ export interface GuardrailsGroundingConfig {
   readonly guardrailVersion: string;
 }
 
-// Documented maxima for the contextual-grounding policy's three inputs:
-// "a maximum of 100,000 characters for grounding source, 1,000 characters for query, and 5,000
-// characters for response."
-// https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
+// Maxima for the contextual-grounding policy's three inputs.
+//
+// The user-guide prose page advertises "a maximum of 100,000 characters for grounding source,
+// 1,000 characters for query, and 5,000 characters for response"
+// (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)
+// - but that page states ONE number and the real quota is REGION-SPLIT, which it never mentions.
+// The binding figures are in the service quota table
+// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html), verified 2026-09-24:
+//
+//   Contextual grounding source length in text units
+//     -> "us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"   NOT adjustable
+//   Contextual grounding query length in text units     -> Each supported Region: 1  NOT adjustable
+//   Contextual grounding response length in text units  -> Each supported Region: 5  NOT adjustable
+//
+// 1 text unit = up to 1,000 characters, and the three reconcile exactly against the policy's
+// 106-text-unit maximum input size (100 + 1 + 5).
+//
+// THIS SYSTEM IS eu-west-1 ONLY, which falls in "each of the other supported Regions". The
+// grounding-source ceiling here is therefore 50 text units = 50,000 characters - HALF what the
+// prose page advertises. Clamping at 100,000 let this adapter build a request that exceeds the
+// region's documented, non-adjustable quota; AWS does not state what happens then, which is the
+// same undocumented-behaviour trap the clamp below exists to avoid, so we stay under it.
+// Because `numberOfResults` x chunk size drives the evidence length, this is reachable with
+// ordinary configuration, not only by a pathological document.
 //
 // The serving edge accepts questions up to 4,000 characters - four times the query maximum - and
 // nothing shortened them on the way here. AWS does not document the behaviour on exceed, and both
@@ -54,7 +74,8 @@ export interface GuardrailsGroundingConfig {
 // is judged on the first 1,000 characters - if the real intent sits in the tail, relevance scores
 // low and the answer is refused. That is the fail-closed direction, and it is recorded in the
 // trace rather than being invisible.
-const GROUNDING_SOURCE_MAX_CHARS = 100_000;
+// 50 text units x 1,000 chars - the eu-west-1 ceiling, NOT the 100,000 the prose page quotes.
+const GROUNDING_SOURCE_MAX_CHARS = 50_000;
 const QUERY_MAX_CHARS = 1_000;
 const GUARD_CONTENT_MAX_CHARS = 5_000;
 

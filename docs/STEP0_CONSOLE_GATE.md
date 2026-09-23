@@ -37,7 +37,7 @@ engine and it works end to end. Evidence captured live (never typed from memory)
 
 ### Live findings that required code fixes (the whole point of deploying)
 
-1. **Filterable-metadata cap is 2048 bytes/vector (not "1 KB / 35 keys" as docs assumed).** The KB
+1. **Filterable-metadata cap is 2048 bytes/vector.** (This is the raw-service *filterable* limit and is a **separate** constraint from the Bedrock-KB **1 KB total / 35-key** custom-metadata cap - hitting this one neither validates nor disproves that one; see the D-25 amendment 2026-09-24.) The KB
    writes `AMAZON_BEDROCK_TEXT` (chunk body, ~1.3-3 KB) + `AMAZON_BEDROCK_METADATA` (~0.5 KB) into
    each vector's metadata. Left filterable, big chunks are rejected ("Filterable metadata must have
    at most 2048 bytes") - **8/10 seed docs failed** on the first ingestion. **Fix:** declare both

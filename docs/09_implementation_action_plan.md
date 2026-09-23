@@ -82,7 +82,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 5. Define the comparison scorecard: answer quality, citation quality, refusal behavior, freshness, latency, and measured cost.
 6. Verify the Managed Knowledge Base Confluence connector's multimodal behavior. AWS now documents 7 managed connectors including Confluence with a built-in multimodal parser (checked 2026-07-13); if it genuinely handles diagrams/attachments, the custom Confluence exporter may only be needed for the S3 Vectors engine (which indexes from the shared S3 evidence spine), not for the managed path.
 7. Decide the Haiku residency stance: the `eu.` cross-region inference profile routes across EU regions (data leaves eu-west-1 but stays in the EU geography). Verify in-region Haiku 4.5 invocation in eu-west-1 if strict in-region residency is required (ADR-0015 amendment).
-8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only 2 KB filterable / 40 KB total / 50 keys per vector (D-25 corrected the old "1 KB / 35-key") - test the Phase 2 sidecar contract against that cap before committing to it.
+8. Prove the S3 Vectors metadata budget: Bedrock KB on S3 Vectors allows only **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24) - test the Phase 2 sidecar contract against that cap before committing to it.
 9. Prove the `AWS::S3Vectors` + `S3_VECTORS` knowledge-base create/update/delete lifecycle live. The CDK types exist (aws-cdk-lib 2.260.0, installed); runtime behavior in the target account is unproven.
 
 **Risks:**

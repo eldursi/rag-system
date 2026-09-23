@@ -130,6 +130,12 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
  * characters for response."
  * https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
  *
+ * That prose page is REGION-BLIND. The binding limits are in the service quota table
+ * (https://docs.aws.amazon.com/general/latest/gr/bedrock.html), which splits the grounding-source
+ * ceiling by region - "us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"
+ * text units, not adjustable. eu-west-1 is in the 50 bucket, so our real ceiling is 50,000
+ * characters. The query (1 unit) and response (5 units) limits are uniform across regions.
+ *
  * The serving handler accepts questions up to 4,000 characters - four times the query maximum -
  * and nothing between there and here shortened them. AWS does NOT document what happens on
  * exceed, and both possibilities are bad: an exception becomes `grounding/backend-unavailable`
@@ -166,10 +172,34 @@ describe('contextual-grounding input limits', () => {
     expect(sent(client).answer).toHaveLength(5000);
   });
 
-  it('clamps over-long evidence to the documented 100,000-character maximum', async () => {
+  // REGION-SPECIFIC, and the number the user-guide prose page quotes is the WRONG one for us.
+  // The service quota table (https://docs.aws.amazon.com/general/latest/gr/bedrock.html, verified
+  // 2026-09-24) splits this limit by region and is NOT adjustable:
+  //   "Contextual grounding source length in text units
+  //      -> us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"
+  // 1 text unit = up to 1,000 characters. This system is eu-west-1 only, so the ceiling is
+  // 50,000 characters - half the 100,000 the prose page advertises without mentioning the split.
+  //
+  // This assertion previously demanded 100,000, which would have let the adapter ship a request
+  // the region cannot accept. `numberOfResults` x chunk size reaches this with ordinary config.
+  it('clamps over-long evidence to the eu-west-1 50,000-character maximum, not the 100,000 the prose page quotes', async () => {
     const client = mockClient(okResponse);
     await new GuardrailsGrounding(client, CFG).check('q', 'answer', 'e'.repeat(120000));
-    expect(sent(client).evidence).toHaveLength(100000);
+    expect(sent(client).evidence).toHaveLength(50000);
+  });
+
+  // Guards the direction of the mistake specifically: evidence between the eu-west-1 ceiling and
+  // the prose figure must be TRUNCATED, not passed through. A regression back to 100_000 leaves
+  // the test above green only if it also re-breaks this one.
+  it('truncates evidence sized between the eu-west-1 ceiling and the advertised 100,000', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q', 'answer', 'e'.repeat(80000));
+    expect(sent(client).evidence).toHaveLength(50000);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+      expect(truncation?.detail).toContain('grounding_source');
+    }
   });
 
   it('leaves inputs within the limits untouched', async () => {

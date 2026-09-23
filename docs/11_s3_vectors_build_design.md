@@ -237,7 +237,7 @@ then these are estimates, not commitments.
    **first successful ingestion** → query → update → destroy (incl. empty-the-bucket-first
    behavior).
 2. Exact `eu.` Haiku inference-profile ID + one successful `RetrieveAndGenerate` with it.
-3. Sidecar fields vs the 2 KB filterable / 40 KB total / 50-key cap (D-25 corrected the old "1 KB / 35-key"); non-filterable key behavior (max 10)
+3. Sidecar fields vs the **1 KB total / 35-key** Bedrock-KB cap (D-25 amendment 2026-09-24; raw-service 2 KB filterable / 40 KB total / 50 keys is looser and does not bind); non-filterable key behavior (max 10)
    for URL/title.
 4. In-call guardrail: exact `generationConfiguration.guardrailConfiguration` shape +
    `guardrailAction` response behavior (D5).

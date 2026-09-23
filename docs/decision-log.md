@@ -130,8 +130,8 @@ measurements at the destination.
 
 <a id="d-32"></a>
 ### D-32 🟢 Contextual-grounding inputs are clamped in the adapter, not rejected at the edge *(2026-09-23)*
-Bedrock documents hard maxima for the contextual-grounding policy - **100,000 characters grounding
-source, 1,000 query, 5,000 response** - and the serving edge accepts questions up to **4,000**, four
+Bedrock documents hard maxima for the contextual-grounding policy - **50,000 characters grounding
+source *in eu-west-1*, 1,000 query, 5,000 response** - and the serving edge accepts questions up to **4,000**, four
 times the query maximum, with nothing shortening them in between. AWS does not document the
 behaviour on exceed; both possibilities are bad and one fix removes both. If it raises, the error
 maps to `grounding/backend-unavailable` → **502 after the caller has already paid** for
@@ -146,8 +146,44 @@ and recorded as a `grounding:input-truncated` trace event rather than left invis
 **Rejected:** *clamping `MAX_QUERY_CHARS` to 1,000 and returning 400* - it makes a legitimate long
 question a caller error and loses answers retrieval could have given; *leaving it* - relies on
 undocumented service behaviour on the one path whose whole purpose is honest refusal.
-The 5,000 response cap is clamped for the same reason. The 100,000 grounding-source cap has
-headroom today (12 chunks ≈ 25k chars) but binds if retrieval breadth is ever raised.
+The 5,000 response cap is clamped for the same reason.
+
+> **Amendment (2026-09-24): the grounding-source cap in eu-west-1 is 50,000 characters, not 100,000.**
+> This entry, and the adapter, took the figure from the user-guide prose page
+> ([guardrails-contextual-grounding-check](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)),
+> which states one number and never mentions that the real quota is **region-split**. The binding
+> figures are in the service quota table
+> ([general/gr/bedrock](https://docs.aws.amazon.com/general/latest/gr/bedrock.html), verified
+> 2026-09-24):
+>
+> | Quota | Default | Adjustable |
+> |---|---|---|
+> | Contextual grounding **source** length in text units | `us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50` | **No** |
+> | Contextual grounding query length in text units | Each supported Region: 1 | No |
+> | Contextual grounding response length in text units | Each supported Region: 5 | No |
+> | Contextual grounding policy maximum input size in text units | Each supported Region: 106 | Yes |
+>
+> 1 text unit = up to 1,000 characters, and the three inputs reconcile exactly against the
+> 106-unit policy maximum (100 + 1 + 5). **This system is eu-west-1 only**, which falls in "each of
+> the other supported Regions", so the ceiling is **50 text units = 50,000 characters - half what
+> the prose page advertises**.
+>
+> `GROUNDING_SOURCE_MAX_CHARS` was 100,000, and a unit test asserted that figure, so the adapter
+> would have clamped to a length the region cannot accept and then hit the very 502 this entry
+> exists to prevent. Corrected to 50,000 with a second test pinning the truncation direction; both
+> go red if the constant regresses (mutation-checked).
+>
+> **The "headroom today" claim is also wrong in kind, not just in number.** Headroom is not a
+> property of the corpus - `numberOfResults` x chunk size drives evidence length, and both are
+> configuration. At 512-token chunks the 50,000-character ceiling is reachable well inside the
+> documented `numberOfResults` range (max 100). Treat it as a live constraint on retrieval
+> breadth, not a distant one.
+>
+> **`[VERIFY]` at first destination run:** AWS does not document whether the *Knowledge Base* path
+> truncates or errors when the assembled grounding source exceeds the cap - the KB path takes only
+> `guardrailId`/`guardrailVersion` and gives no control over grounding-source assembly. Our clamp
+> protects the `ApplyGuardrail` call we make ourselves; it does not protect the in-call guardrail
+> attached to `RetrieveAndGenerate`. Measure that separately.
 
 <a id="d-31"></a>
 ### D-31 🟢 The exact-lookup read is strongly consistent *(2026-09-23, audit finding beyond F1-F7)*
@@ -381,7 +417,7 @@ Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 
 <a id="d-25"></a>
-### D-25 🟢 Corrected S3 Vectors metadata caps (the "1 KB / 35-key" figure was wrong) *(fact-check, 2026-07-28)*
+### D-25 🟡 S3 Vectors metadata caps - binding cap is **1 KB / 35 keys** via Bedrock Knowledge Bases *(fact-check 2026-07-28; **corrected by the amendment below, 2026-09-24**)*
 Earlier docs repeated a **1 KB / 35-key** custom-metadata cap. That is wrong. Per AWS
 ([S3 Vectors limitations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html))
 and confirmed by our own live finding ([[d-22]], STEP0: 2048 bytes filterable): the real per-vector

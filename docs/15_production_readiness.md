@@ -107,7 +107,7 @@ A launch is ready when **all** of these are green:
     flip, soak, delete `RagStack`/`ManagedKbConstruct`. (A fresh prod account skips this - it never had the legacy engine.)
 
 ### Phase 6 - Post-launch / optional (as value demands)
-- **R4: hierarchical chunking** (before heavy scaling - needs data-source re-sync).
+- ~~**R4: hierarchical chunking**~~ - **struck 2026-09-24**: AWS advises against it on an S3 vector bucket, and it consumes the 1 KB/35-key Bedrock-KB metadata budget (D-25 amendment).
 - **shadcn query console** (`docs/plans/shadcn-query-console-plan.md`, S3).
 - **GitLab webhook receiver** (push-triggered sync - `docs/13`); **hybrid search** only if eval proves a keyword-recall gap (leaves S3 Vectors, reopens ADR-0017).
 

@@ -8,7 +8,7 @@ import type { Answer, Query, Tier } from '../../core/entities/entities.js';
 import type { AppError } from '../../core/errors/errors.js';
 import type { Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js';
-import { withRequestDeadline } from '../../adapters/request-deadline.js';
+import { withRequestDeadline } from './request-deadline.js';
 import { classify } from '../router/classifier.js';
 import { err } from '../../core/result/result.js';
 

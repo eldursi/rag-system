@@ -292,7 +292,7 @@ comes first (ADR-0017). Each item that gets picked up gets a `docs/plans/<name>-
 first. The top 3 are small-effort + S3-Vectors-compatible and close real gaps: **R1** deterministic
 pre-generation score gate + canonical refusal sentinel (fixes the measured non-deterministic refusal;
 needs an ADR-0008 amendment), **R2** native query reformulation/decomposition, **R3** wide-retrieve +
-prompt-side reordering. Then **R4** hierarchical chunking (before cutover - re-sync) and **R5** RAGAS
+prompt-side reordering. Then ~~**R4** hierarchical chunking~~ (**struck 2026-09-24** - not recommended on an S3 vector bucket; D-25 amendment) and **R5** RAGAS
 eval (calibrates R1, feeds Epic E). Hybrid search is the only high-value lever locked behind S3 Vectors.
 
 ---

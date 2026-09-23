@@ -46,16 +46,28 @@ substitute for the missing managed reranker (`docs/16` gap #1).
 
 ## Medium effort
 
-### R4. Hierarchical (parent-child) chunking  ·  effort M · re-sync required
-Index small child chunks for precise matching, return larger parents for generation context - "the most
-widely adopted production pattern in 2025-2026" (firecrawl benchmark). Our fixed-512/20% is a *reasonable*
-baseline (recursive/fixed often beats semantic), so this is an upgrade, not a fix. **Caveats:** chunking is
-**frozen once a data source is created** → delete+recreate the data source + full re-sync (do it **before
-cutover**); parent-child multiplies vectors → mind the S3 Vectors metadata caps (**corrected, D-25:
-2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable per vector** - more generous than the old
-"1 KB / 35-key" figure, and chunk text is non-filterable so it doesn't consume the filterable budget,
-making this MORE feasible than earlier assumed); prove it
-on the eval set first (win is corpus-dependent).
+### ~~R4. Hierarchical (parent-child) chunking~~  ·  **STRUCK 2026-09-24** · AWS advises against it on this vector store
+~~Index small child chunks for precise matching, return larger parents for generation context.~~
+
+**Struck, not deferred.** Two AWS pages, both quoted verbatim and re-verified 2026-09-24:
+
+- [How content chunking works](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-chunking.html):
+  *"Hierarchical chunking is not recommended when using S3 vector bucket as your vector store. When
+  using high number of tokens for chunking (over 8000 tokens combined), you may run into metadata
+  size limitations."*
+- [Vector store prerequisites](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html):
+  *"When using very high token counts with hierarchical chunking in Amazon Bedrock Knowledge Bases,
+  you can exceed the maximum metadata size limits as parent-child chunk relationships and
+  hierarchical context are stored as non-filterable metadata in Amazon S3 Vectors."* The Bedrock-KB cap counts filterable
+**and** non-filterable metadata together at **1 KB total / 35 keys per vector**, so "chunk text is
+non-filterable, therefore free" does not hold.
+
+This entry previously argued the opposite, on the strength of D-25's metadata figures. Those figures
+cited the raw S3 Vectors *service* limits rather than the tighter limits that apply *via* Bedrock
+Knowledge Bases; see the **D-25 amendment (2026-09-24)**. Fixed 512/20% stays.
+
+**Reverses if:** AWS withdraws the "not recommended" guidance for S3 vector buckets, or raises the
+Bedrock-KB per-vector metadata cap.
 
 ### R5. Evaluation (Bedrock RAG Evaluation + golden set as CI gate)  ·  effort M · prerequisite for calibrating R1
 **Prefer the managed [Bedrock RAG Evaluation](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
@@ -85,7 +97,7 @@ recommends. Overlaps with R5's generation metrics.
 ## Genuinely blocked by S3 Vectors (would reverse ADR-0017) - flagged, deferred
 - **Hybrid search (BM25 + semantic, RRF)** - the single biggest lever we forgo. **Blocked by the S3
   Vectors store, not the KB**; unlocking it means moving the vector store to **OpenSearch Serverless or
-  Aurora pgvector**, reversing ADR-0017's cost decision. Try R1-R4 first; revisit only if the eval set
+  Aurora pgvector**, reversing ADR-0017's cost decision. Try R1-R3 first (R4 is struck); revisit only if the eval set
   shows a keyword/identifier recall gap reformulation can't close. (Setting `overrideSearchType: HYBRID`
   on an unsupported store **silently falls back to semantic** - no error, no gain.)
 - **Managed reranker** - not in eu-west-1; a cross-region call would violate the eu-west-1-only invariant
