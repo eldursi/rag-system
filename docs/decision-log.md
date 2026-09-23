@@ -43,6 +43,46 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-36"></a>
+### D-36 🟢 `/query` error strings are caller-safe copy; the detail goes to the audit record *(2026-09-24)*
+`messageForError` returned `error.reason` / `error.message` verbatim, so two internal strings were
+public in the response body:
+
+- **`freshness/paused`** carries `answering is paused: <reason>`, where `<reason>` is **free text an
+  operator types at the CLI** when withdrawing a document ([[D-27]] pause control). An operator
+  pausing answering to pull a confidential runbook broadcast that sentence to every employee who
+  asked a question.
+- **`retrieval/permanent`** and every `*/backend-unavailable` carry the **raw AWS SDK message**. A
+  real `AccessDeniedException` reads `User: arn:aws:sts::<account>:assumed-role/... is not
+  authorized to perform: bedrock:RetrieveAndGenerate on resource: ...knowledge-base/<id>` - account
+  id, role ARN and knowledge-base id, rendered in the UI.
+
+**Decision: `messageForError` is an exhaustive switch over `AppError['kind']` returning caller-safe
+copy**, mirroring `statusForError` directly above it - no default data arm, so a newly added error
+kind is a **compile error** rather than a silent fall-through to a leaky default. Kinds that are
+genuinely caller-actionable keep real copy: `cost/over-cap` still says the daily allowance is used
+up (it is a budget, not a fault), and `lookup/not-found` still echoes the identifier, which is the
+user's own input.
+
+**Fixed at the serving boundary, not in the frontend.** The review that found this located it in
+`ragErrorMessage`, which passes the backend string through. That is where it was *rendered*, not
+where it was *disclosed*: sanitising there would have left the raw string in the HTTP response body,
+visible in devtools and to every other client of `/query` - the standalone SPA, the `/`-served
+console, and anything built later. The frontend passthrough is now correct, and its comment - which
+justified itself by claiming the backend's messages "are written for humans already" - has been
+corrected to name the invariant it actually depends on.
+
+**Accepted consequence: the caller loses diagnostic detail.** That is the point, and it is why the
+detail is not discarded - `operatorDetailForError` carries it into the audit record as
+`errorDetail`, where an operator can act on it, and every response still carries `traceId` as the
+key into that record. **Rejected:** *sanitising without preserving the detail* - it trades a privacy
+leak for a blind operator, and both leak tests assert the audit side precisely so nobody "fixes" a
+future leak that way. **Reverses if:** per-user identity arrives and a support surface can show
+detail to the right person.
+
+Mutation-checked: restoring the passthrough, dropping `errorDetail`, and flattening the cap message
+each turn exactly the matching test red.
+
 <a id="d-35"></a>
 ### D-35 🟢 The freshness gate refuses to serve with nothing to enforce; the frontend gate can pass *(2026-09-23)*
 Two defects in the **verification layer itself**, found while reviewing a remediation plan rather

@@ -1,7 +1,7 @@
 // Serving handler tests: prove transport-agnostic /query behavior, including ADR-0009 audit
 // logging, before the API Gateway/Lambda adapter exists.
 import { describe, it, expect } from 'vitest';
-import { handleQuery } from './handler.js';
+import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
@@ -202,5 +202,89 @@ describe('handleQuery (on fakes)', () => {
     });
     expect(res.status).toBe(502);
     expect('kind' in res.body && res.body.kind).toBe('audit/backend-unavailable');
+  });
+});
+
+// The response body is PUBLIC. Two internal strings used to travel in it: the operator's
+// free-text pause reason, and the raw AWS SDK failure message. Both reached the browser because
+// `messageForError` returned `error.reason` / `error.message` untouched.
+//
+// These tests pin the sanitised boundary from both sides - the caller must not see the detail,
+// and the audit record must still have it. Asserting only the first would let someone "fix" a
+// future leak by dropping the detail entirely, trading a privacy bug for a blind operator.
+describe('handleQuery does not leak internal detail to the caller', () => {
+  const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1', idempotencyKey: 'k1' };
+
+  // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast
+  // means a response that unexpectedly succeeded fails here, with a readable message, instead
+  // of silently reading `undefined` and passing every `not.toContain` below.
+  function errorBody(res: QueryResponse): ErrorBody {
+    expect('error' in res.body, 'expected an error response, got an answer').toBe(true);
+    return res.body as ErrorBody;
+  }
+
+  // A router whose freshness gate blocks with an operator-authored reason, as the real
+  // DynamoFreshnessGate does when someone engages the urgent pause from the CLI.
+  function routerBlockedWith(error: { kind: string; reason?: string; message?: string }) {
+    return new Router({
+      freshnessGate: { authorizeAnswering: async () => ({ ok: false as const, error: error as never }) },
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+      liveData: new FakeLiveData(),
+    });
+  }
+
+  it('withholds the operator pause reason but keeps it in the audit record', async () => {
+    const SECRET = 'remove confidential runbook before legal review';
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(
+      routerBlockedWith({ kind: 'freshness/paused', reason: `answering is paused: ${SECRET}` }),
+      audit,
+      REQ,
+    );
+
+    expect(res.status).toBe(503);
+    const body = errorBody(res);
+    expect(body.error).not.toContain(SECRET);
+    expect(body.error).not.toContain('confidential');
+    expect(body.error).toBe(
+      'Answering is paused while the document index is being updated. Please try again later.',
+    );
+    // The traceId is what a user reports, and what support uses to find the record below.
+    expect(body.traceId).toBeTruthy();
+    expect(audit.events[0]).toMatchObject({
+      errorKind: 'freshness/paused',
+      errorDetail: `answering is paused: ${SECRET}`,
+      traceId: body.traceId,
+    });
+  });
+
+  it('withholds a raw AWS failure message but keeps it in the audit record', async () => {
+    // The shape a real AccessDeniedException arrives in.
+    const AWS = 'User: arn:aws:sts::284455008985:assumed-role/RagQueryFn/abc is not authorized to '
+      + 'perform: bedrock:RetrieveAndGenerate on resource: arn:aws:bedrock:eu-west-1:284455008985:'
+      + 'knowledge-base/KB123456';
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(
+      routerBlockedWith({ kind: 'freshness/backend-unavailable', message: AWS }),
+      audit,
+      REQ,
+    );
+
+    expect(res.status).toBe(503);
+    for (const secret of ['arn:aws', '284455008985', 'assumed-role', 'KB123456', 'bedrock:']) {
+      expect(errorBody(res).error, `must not leak ${secret}`).not.toContain(secret);
+    }
+    expect(audit.events[0]).toMatchObject({ errorDetail: AWS });
+  });
+
+  // The cap is a budget, not a fault, and saying so is the whole point - so this one IS
+  // caller-facing copy. Pinned so a blanket "return a generic string" change does not flatten it.
+  it('still tells the caller when the daily allowance is the reason', async () => {
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), REQ);
+    expect(res.status).toBe(429);
+    expect(errorBody(res).error).toContain('daily query allowance');
   });
 });

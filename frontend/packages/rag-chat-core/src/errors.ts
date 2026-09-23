@@ -63,10 +63,22 @@ export function isRagAbortError(error: RagError): boolean {
  * The sentence to show a user for a given error.
  *
  * Client-produced aborts get purpose-written copy, because their raw `error` string is a runtime
- * artefact ("signal is aborted without reason") that explains nothing. Everything else - backend
- * validation errors, refusals, genuine network failures - is passed through untouched: those
- * messages are written for humans already, and rewriting them here would hide detail the user
- * needs.
+ * artefact ("signal is aborted without reason") that explains nothing.
+ *
+ * Everything else is passed through untouched, and that is safe for a specific reason rather than
+ * by assumption: `/query` sanitises its own error strings. `messageForError` in
+ * `src/modules/serving/handler.ts` is an exhaustive switch over the backend's error union that
+ * returns caller-facing copy and withholds the internal detail - the operator's free-text pause
+ * reason, and the raw AWS SDK message - keeping both in the audit record instead.
+ *
+ * That was NOT always true. This comment previously justified the passthrough by claiming the
+ * backend's messages "are written for humans already". They were not: `freshness/paused` carried
+ * whatever an operator typed at the CLI, and `retrieval/permanent` carried an AWS
+ * `AccessDeniedException` complete with account id and role ARN. Both rendered here verbatim.
+ *
+ * So the invariant this relies on lives at the serving boundary, not in this file. If that switch
+ * ever grows a passthrough arm, this becomes a leak again - which is why it is pinned by tests in
+ * `handler.test.ts` ("does not leak internal detail to the caller") rather than by this comment.
  */
 export function ragErrorMessage(error: RagError): string {
   switch (error.kind) {

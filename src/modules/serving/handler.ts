@@ -90,14 +90,82 @@ function statusForError(error: AppError): number {
   }
 }
 
-// Converts typed domain errors into user-facing strings so transport adapters do not need
-// to know every union member's payload shape.
+// The CALLER-FACING sentence for a typed domain error.
+//
+// This used to return `error.reason` / `error.message` verbatim, which quietly made two internal
+// strings public:
+//
+//   - `freshness/paused` carries `answering is paused: <reason>`, where <reason> is FREE TEXT an
+//     operator types at the CLI when withdrawing a document. An operator pausing answering to pull
+//     a confidential runbook was broadcasting that sentence to every employee who asked a question.
+//   - `retrieval/permanent` and every `*/backend-unavailable` carry the raw AWS SDK message. A real
+//     `AccessDeniedException` reads `User: arn:aws:sts::<account>:assumed-role/... is not
+//     authorized to perform: bedrock:RetrieveAndGenerate on resource: ...knowledge-base/<id>` -
+//     account id, role ARN, knowledge-base id, all rendered in the UI.
+//
+// Fixed HERE rather than in the frontend deliberately. The frontend was faithfully rendering what
+// the API sent; sanitising there would have left the raw string in the HTTP response body, visible
+// in devtools and to every other client of `/query` (the standalone SPA, the `/`-served console,
+// and anything built later). The boundary that owes the caller a safe string is this one.
+//
+// Exhaustive, with no default data arm, mirroring `statusForError` above: a newly added error kind
+// is a COMPILE error here rather than a silent fall-through to a leaky default. The operator detail
+// is NOT discarded - `operatorDetailForError` below carries it into the audit record, which is
+// where an operator can actually act on it. `traceId` is already in every response body, so a user
+// reporting a problem still hands support an exact key into that record.
 function messageForError(error: AppError): string {
+  switch (error.kind) {
+    // Caller-actionable: the identifier is the user's own input, so echoing it tells them which
+    // part of their question we could not resolve.
+    case 'lookup/not-found':
+      return `No indexed document matches ${error.identifier}.`;
+
+    // Caller-actionable: they need to know it is a budget, not a fault, and when it clears.
+    case 'cost/over-cap':
+      return 'The daily query allowance for this service has been used up. It resets tomorrow.';
+    case 'cost/kill-switch':
+      return 'This service has been paused by an operator and is not answering questions right now.';
+
+    // Deliberately NOT the operator's reason. "Please try again later" is all a colleague can act
+    // on, and the reason itself is often the sensitive part (see the header comment).
+    case 'freshness/paused':
+      return 'Answering is paused while the document index is being updated. Please try again later.';
+    case 'freshness/stale-or-unknown':
+      return 'Answers are paused because the document index could not be confirmed up to date. '
+        + 'Please try again later.';
+
+    // Our problem, not theirs: say so, and say it is being seen.
+    case 'retrieval/timeout':
+    case 'live/timeout':
+      return 'The search took too long and was stopped. Please try again.';
+    case 'retrieval/invalid-query':
+      return 'That question could not be processed. Try rephrasing it.';
+    case 'retrieval/permanent':
+    case 'retrieval/backend-unavailable':
+    case 'lookup/backend-unavailable':
+    case 'cost/backend-unavailable':
+    case 'freshness/backend-unavailable':
+    case 'grounding/backend-unavailable':
+    case 'live/unavailable':
+    case 'audit/backend-unavailable':
+    case 'ingestion/source-unavailable':
+    case 'ingestion/write-failed':
+      return 'Something went wrong on our side and the question was not answered. '
+        + 'Please try again shortly.';
+
+    default:
+      return assertNever(error);
+  }
+}
+
+// The internal detail the caller must NOT see, preserved for the audit record. Sanitising the
+// response without this would have traded a privacy leak for a diagnosability hole: the operator
+// pause reason and the AWS failure message are exactly what an operator needs, they just belong in
+// the audit trail rather than in a colleague's browser.
+function operatorDetailForError(error: AppError): string {
   if ('reason' in error) return error.reason;
   if ('message' in error) return error.message;
   if ('identifier' in error) return `identifier not found: ${error.identifier}`;
-  // Every AppError member carries reason | message | identifier, so this is unreachable;
-  // assertNever turns a future member without one of those into a compile error.
   return assertNever(error);
 }
 
@@ -184,6 +252,9 @@ export async function handleQuery(
     outcome: auditOutcome(routed.result),
     status: response.status,
     errorKind: routed.result.ok ? undefined : routed.result.error.kind,
+    // The internal string the response no longer carries. Kept here so an operator keeps the
+    // AWS failure message / pause reason that `messageForError` deliberately withholds.
+    errorDetail: routed.result.ok ? undefined : operatorDetailForError(routed.result.error),
     idempotencyKey: req.idempotencyKey,
     traceId, // correlate the user-facing response with the audit record
     trace: routed.result.ok && routed.result.value.refused ? routed.result.value.trace : undefined,

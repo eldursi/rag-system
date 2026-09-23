@@ -19,6 +19,11 @@ export interface QueryAuditEvent {
   readonly errorKind?: AppError['kind'];
   // Free-text reason for a 'rejected' request (the edge validation kind isn't an AppError kind).
   readonly note?: string;
+  // The internal failure detail withheld from the caller: the raw AWS SDK message, or the
+  // operator's free-text pause reason. The response body carries only caller-safe copy, so this
+  // is the ONLY place the actual cause survives - without it, sanitising the response would have
+  // made real failures undiagnosable.
+  readonly errorDetail?: string;
   readonly idempotencyKey: string;
   // Correlation id echoed to the caller in the response (response v2) so a reported answer can be
   // found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
