@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ask the docs - internal RAG system</title>
+<style>
+:root{
+  --ink:#0d1117; --panel:#161b22; --line:#2b3440; --fg:#e6edf3; --dim:#9aa7b4;
+  --accent:#58a6ff; --good:#3fb950; --warn:#d29922; --bad:#f85149; --violet:#bc8cff;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--fg);font-family:var(--sans);overflow:hidden}
+#stage{position:relative;height:100vh;width:100vw}
+
+.slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+  padding:5vh 7vw 12vh;opacity:0;transition:opacity .35s ease}
+.slide.on{display:flex;opacity:1}
+
+h1{font-family:var(--serif);font-size:clamp(2.4rem,5.4vw,4.6rem);line-height:1.04;margin:0 0 .4em;font-weight:600;letter-spacing:-.02em}
+h2{font-family:var(--serif);font-size:clamp(1.8rem,3.6vw,3rem);line-height:1.1;margin:0 0 .55em;font-weight:600;letter-spacing:-.015em}
+.kicker{font:600 .72rem/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin-bottom:1.6em}
+.sub{font-size:clamp(1rem,1.7vw,1.4rem);color:var(--dim);max-width:34ch;line-height:1.5}
+.big{font-family:var(--serif);font-size:clamp(1.5rem,3vw,2.5rem);line-height:1.25;max-width:22ch}
+ul.points{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.85em;max-width:30ch}
+ul.points li{font-size:clamp(1rem,1.8vw,1.5rem);padding-left:1.1em;position:relative;line-height:1.35}
+ul.points li::before{content:"";position:absolute;left:0;top:.55em;width:.42em;height:.42em;background:var(--accent);border-radius:50%}
+.mono{font-family:var(--mono)}
+.dim{color:var(--dim)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:5vw;align-items:center}
+@media (max-width:900px){.two{grid-template-columns:1fr;gap:3vh}}
+
+/* ---------- progress + chrome ---------- */
+#bar{position:fixed;left:0;bottom:0;height:3px;background:var(--accent);transition:width .35s ease;z-index:40}
+#hud{position:fixed;right:1.4vw;bottom:1.4vh;font:500 .74rem/1 var(--mono);color:var(--dim);z-index:40;
+  display:flex;gap:1.1em;align-items:center}
+#hud b{color:var(--fg);font-weight:600}
+#sect{position:fixed;left:1.6vw;bottom:1.4vh;font:600 .68rem/1 var(--mono);letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dim);z-index:40}
+#clock.run{color:var(--good)}
+#clock.over{color:var(--bad)}
+
+/* ---------- speaker notes ---------- */
+#notes{position:fixed;inset:auto 0 0 0;max-height:46vh;overflow:auto;background:#05070a;
+  border-top:1px solid var(--line);padding:1.6em 7vw 2.4em;display:none;z-index:50}
+#notes.on{display:block}
+#notes h4{margin:0 0 .7em;font:600 .7rem/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+#notes .body{font-size:.98rem;line-height:1.62;color:#c9d4e0;max-width:92ch}
+#notes .body p{margin:0 0 .8em}
+#notes .body strong{color:#fff}
+#notes .budget{float:right;font:600 .8rem/1 var(--mono);color:var(--warn);border:1px solid var(--line);
+  padding:.45em .7em;border-radius:5px}
+
+/* ---------- the RAG flow animation ---------- */
+.flow{display:flex;align-items:center;gap:.5vw;width:100%;flex-wrap:nowrap}
+.node{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);border-radius:10px;
+  padding:1.1em .8em;text-align:center;opacity:.18;transform:translateY(8px);
+  transition:opacity .45s ease,transform .45s ease,border-color .45s ease,box-shadow .45s ease}
+.node.lit{opacity:1;transform:none;border-color:var(--accent);box-shadow:0 0 0 1px rgba(88,166,255,.25),0 8px 30px -12px rgba(88,166,255,.5)}
+.node .t{font:600 .78rem/1.25 var(--mono);letter-spacing:.02em}
+.node .d{font-size:.68rem;color:var(--dim);margin-top:.5em;line-height:1.35}
+.node .ico{font-size:1.5rem;margin-bottom:.3em;display:block}
+.arrow{flex:0 0 auto;width:2vw;min-width:16px;height:2px;background:var(--line);position:relative;opacity:.2;
+  transition:opacity .4s ease,background .4s ease}
+.arrow.lit{opacity:1;background:var(--accent)}
+.arrow::after{content:"";position:absolute;right:-1px;top:-3px;border-left:6px solid currentColor;
+  border-top:4px solid transparent;border-bottom:4px solid transparent;color:var(--line)}
+.arrow.lit::after{color:var(--accent)}
+.caption{margin-top:2.4vh;min-height:3.2em;font-size:clamp(.95rem,1.5vw,1.2rem);color:var(--fg);
+  max-width:70ch;line-height:1.45}
+.caption .step{font:600 .7rem/1 var(--mono);color:var(--accent);letter-spacing:.14em;
+  text-transform:uppercase;display:block;margin-bottom:.55em}
+.ctl{margin-top:2vh;display:flex;gap:.6em}
+.ctl button{font:600 .74rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  background:transparent;color:var(--dim);border:1px solid var(--line);border-radius:6px;
+  padding:.65em 1em;cursor:pointer;transition:.2s}
+.ctl button:hover{color:var(--fg);border-color:var(--accent)}
+
+/* ---------- pipeline (ingestion) ---------- */
+.pipe{display:flex;flex-direction:column;gap:.5em;width:100%}
+.stage{display:grid;grid-template-columns:2.2em 1fr auto;gap:1em;align-items:center;
+  border:1px solid var(--line);border-left:3px solid var(--line);background:var(--panel);
+  border-radius:8px;padding:.85em 1.1em;opacity:.22;transition:.5s ease}
+.stage.lit{opacity:1;border-left-color:var(--accent)}
+.stage.gate.lit{border-left-color:var(--warn)}
+.stage.term.lit{border-left-color:var(--good)}
+.stage .n{font:600 .78rem/1 var(--mono);color:var(--dim)}
+.stage .l{font:600 .92rem/1.3 var(--sans)}
+.stage .l small{display:block;font-weight:400;font-size:.76rem;color:var(--dim);margin-top:.3em}
+.stage .tag{font:600 .64rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;
+  border:1px solid var(--line);border-radius:4px;padding:.4em .6em;color:var(--dim);white-space:nowrap}
+
+/* ---------- misc blocks ---------- */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1.1em;width:100%}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:1.2em}
+.card h5{margin:0 0 .5em;font:600 .82rem/1.2 var(--mono);color:var(--accent)}
+.card p{margin:0;font-size:.85rem;line-height:1.5;color:var(--dim)}
+.card.g h5{color:var(--good)} .card.w h5{color:var(--warn)} .card.v h5{color:var(--violet)} .card.r h5{color:var(--bad)}
+.stat{display:flex;gap:3vw;flex-wrap:wrap;margin-top:1vh}
+.stat div{min-width:9ch}
+.stat .v{font-family:var(--serif);font-size:clamp(1.7rem,3.4vw,2.9rem);line-height:1;font-weight:600}
+.stat .k{font:500 .68rem/1.3 var(--mono);color:var(--dim);margin-top:.6em;letter-spacing:.06em;text-transform:uppercase}
+table.v{width:100%;border-collapse:collapse;font-size:.88rem}
+table.v th{text-align:left;font:600 .66rem/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;
+  color:var(--dim);padding:0 0 .9em;border-bottom:1px solid var(--line)}
+table.v td{padding:.75em 1em .75em 0;border-bottom:1px solid #1d232c;vertical-align:top;line-height:1.45}
+table.v td:first-child{font-family:var(--mono);font-size:.8rem;color:var(--fg);white-space:nowrap;padding-right:2em}
+table.v td.n{color:var(--dim)}
+.cite{font-family:var(--mono);font-size:.68rem;color:#6b7785}
+.demo{border:2px dashed var(--accent);border-radius:14px;padding:2em 2.4em;background:rgba(88,166,255,.05)}
+.demo ol{margin:.4em 0 0;padding-left:1.3em;font-size:clamp(.95rem,1.6vw,1.25rem);line-height:1.9}
+.demo ol li::marker{color:var(--accent);font-family:var(--mono);font-weight:600}
+.title-wrap{max-width:26ch}
+.badge{display:inline-block;font:600 .66rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+  border:1px solid var(--line);border-radius:100px;padding:.55em .95em;color:var(--dim);margin-right:.5em}
+#help{position:fixed;inset:0;background:rgba(5,7,10,.94);z-index:60;display:none;
+  align-items:center;justify-content:center}
+#help.on{display:flex}
+#help div{max-width:44ch;font-size:1rem;line-height:2}
+/* Presenter mode. The notes pane is fixed to the bottom, so without this it simply covers
+   whatever the slide was showing - on the taller slides it clipped the table mid-row. Shrinking
+   the stage and stepping the type down keeps the whole slide visible above the notes. */
+body.notes-on #stage{height:54vh}
+body.notes-on .slide{padding:3vh 7vw}
+body.notes-on h1{font-size:clamp(1.6rem,3.2vw,2.5rem)}
+body.notes-on h2{font-size:clamp(1.2rem,2.3vw,1.85rem)}
+body.notes-on .kicker{margin-bottom:.9em;font-size:.62rem}
+body.notes-on .sub{font-size:.92rem}
+body.notes-on ul.points{gap:.5em}
+body.notes-on ul.points li{font-size:.95rem}
+body.notes-on .big{font-size:1.3rem}
+body.notes-on table.v{font-size:.74rem}
+body.notes-on table.v td{padding:.42em 1em .42em 0}
+body.notes-on table.v th{padding-bottom:.5em}
+body.notes-on .card{padding:.8em}
+body.notes-on .card p{font-size:.72rem}
+body.notes-on .card h5{font-size:.7rem}
+body.notes-on .cards{gap:.7em}
+body.notes-on .node{padding:.6em .5em}
+body.notes-on .node .ico{font-size:1.05rem;margin-bottom:.15em}
+body.notes-on .node .t{font-size:.66rem}
+body.notes-on .node .d{font-size:.6rem;margin-top:.3em}
+body.notes-on .caption{font-size:.88rem;margin-top:1.4vh;min-height:2.6em}
+body.notes-on .ctl{margin-top:1vh}
+body.notes-on .stage{padding:.45em .9em}
+body.notes-on .stage .l{font-size:.8rem}
+body.notes-on .stage .l small{font-size:.66rem;margin-top:.15em}
+body.notes-on .pipe{gap:.32em}
+body.notes-on .demo{padding:1.1em 1.4em}
+body.notes-on .demo ol{font-size:.95rem;line-height:1.7}
+body.notes-on .stat{margin-top:.6vh}
+body.notes-on .stat .v{font-size:1.5rem}
+body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
+/* The title slide's kicker is a single label; the 26ch title box was wrapping it mid-phrase. */
+.title-wrap .kicker{white-space:nowrap}
+#help kbd{font-family:var(--mono);font-size:.82rem;border:1px solid var(--line);border-bottom-width:2px;
+  border-radius:4px;padding:.18em .5em;margin-right:.7em;color:var(--fg);background:var(--panel)}
+
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 -->
+<section class="slide" data-sect="Open" data-budget="0:30">
+  <div class="title-wrap">
+    <div class="kicker">Internal engineering · eu-west-1</div>
+    <h1>Ask&nbsp;the docs.</h1>
+    <p class="sub">A retrieval system over our own GitLab, Confluence and Jira &mdash; built to refuse rather than guess.</p>
+    <div style="margin-top:3vh"><span class="badge">20 min</span><span class="badge">3 min demo</span><span class="badge">Press N for notes</span></div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Say:</strong> "Everything here runs in one AWS region, on our own documents, and the single most important design decision is that it would rather say nothing than say something wrong."</p>
+  <p>Set expectations up front: twenty minutes, a three-minute live demo in the middle, and a short section at the end on how this fits the wider RAG landscape.</p>
+  <p><strong>Don't</strong> start with architecture. Start with the failure it prevents.</p>
+  </script>
+</section>
+
+<!-- 2 -->
+<section class="slide" data-sect="The problem" data-budget="1:00">
+  <div class="two">
+    <div>
+      <div class="kicker">The problem</div>
+      <h2>The answer exists. Nobody can find&nbsp;it.</h2>
+    </div>
+    <div>
+      <ul class="points">
+        <li>The runbook is in Confluence. The flag is in GitLab. The context is in a Jira comment.</li>
+        <li>Search matches <em>words</em>. People ask in <em>meanings</em>.</li>
+        <li>Ask a raw LLM and it will answer confidently &mdash; about a system it has never seen.</li>
+      </ul>
+    </div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Say:</strong> "Three places, three search boxes, none of which know about the other two. And the person asking usually doesn't know which one to open."</p>
+  <p>The third bullet is the one that matters. A model with no access to our documents doesn't decline &mdash; it produces something plausible. <strong>A confident wrong answer about an incident runbook is worse than no answer at all.</strong> That's the whole reason the refusal path exists later in this deck.</p>
+  <p>If someone asks "why not just use Confluence search?" &mdash; because it matches strings. "How do I roll back a bad deploy" won't match a page titled "Release reversion procedure".</p>
+  </script>
+</section>
+
+<!-- 3 -->
+<section class="slide" data-sect="What RAG is" data-budget="1:00">
+  <div class="kicker">The idea</div>
+  <h2 style="max-width:20ch">Don't teach the model.<br>Hand it the page.</h2>
+  <p class="sub" style="max-width:48ch">Retrieval-Augmented Generation: find the few passages that actually answer the question, put them in front of the model, and require the answer to come from them.</p>
+  <script type="application/x-notes">
+  <p><strong>Say:</strong> "RAG is a genuinely simple idea wearing a complicated name. Instead of trying to get the knowledge <em>into</em> the model, you go and fetch the relevant page at the moment somebody asks, and you staple it to the question."</p>
+  <p>Analogy that lands well: <strong>it's the difference between a closed-book exam and an open-book exam.</strong> Same student. Very different reliability.</p>
+  <p>The second half of the sentence is the part people skip: "<em>and require the answer to come from them</em>". Retrieval alone doesn't stop a model inventing things. That requirement is enforced later, and it's what separates this from a demo.</p>
+  </script>
+</section>
+
+<!-- 4 — the centrepiece animation -->
+<section class="slide" data-sect="What RAG is" data-budget="2:30" data-anim="rag">
+  <div class="kicker">One question, end to end</div>
+  <div class="flow" id="ragflow">
+    <div class="node" data-i="0"><span class="ico">&#128172;</span><div class="t">QUESTION</div><div class="d">plain english</div></div>
+    <div class="arrow" data-i="0"></div>
+    <div class="node" data-i="1"><span class="ico">&#127919;</span><div class="t">EMBED</div><div class="d">meaning &rarr; vector</div></div>
+    <div class="arrow" data-i="1"></div>
+    <div class="node" data-i="2"><span class="ico">&#128269;</span><div class="t">SEARCH</div><div class="d">nearest passages</div></div>
+    <div class="arrow" data-i="2"></div>
+    <div class="node" data-i="3"><span class="ico">&#128220;</span><div class="t">EVIDENCE</div><div class="d">the actual text</div></div>
+    <div class="arrow" data-i="3"></div>
+    <div class="node" data-i="4"><span class="ico">&#129504;</span><div class="t">GENERATE</div><div class="d">grounded answer</div></div>
+    <div class="arrow" data-i="4"></div>
+    <div class="node" data-i="5"><span class="ico">&#9989;</span><div class="t">CHECK</div><div class="d">supported? cite</div></div>
+  </div>
+  <div class="caption" id="ragcap"><span class="step">Press &rarr; to step through</span>Six stages. The first five are ordinary RAG. The sixth is the one most systems skip.</div>
+  <div class="ctl"><button onclick="replay('rag')">&#8635; Replay</button></div>
+  <script type="application/x-notes">
+  <p><strong>This is the slide to slow down on.</strong> Step it with the arrow key, one stage per beat. Roughly 20 seconds each.</p>
+  <p><strong>Embed:</strong> "We turn the question into a list of numbers that represents its meaning. Every passage in our corpus was turned into the same kind of list ahead of time. Similar meaning, similar numbers &mdash; so 'roll back a bad deploy' lands near 'release reversion procedure' even with no shared words."</p>
+  <p><strong>Search:</strong> "We're not matching text, we're finding the nearest points in that space."</p>
+  <p><strong>Evidence:</strong> "This is the bit people underestimate. What comes back is <em>our actual document text</em> &mdash; not the model's memory of it."</p>
+  <p><strong>Generate:</strong> "Now the model writes, with those passages in front of it."</p>
+  <p><strong>Check:</strong> "And then we mark its work. If the answer isn't supported by the passages, we refuse and say so. That last step is where most internal RAG projects stop early, and it's why they get a reputation for making things up."</p>
+  </script>
+</section>
+
+<!-- 5 -->
+<section class="slide" data-sect="What RAG is" data-budget="1:00">
+  <div class="two">
+    <div>
+      <div class="kicker">The obvious alternatives</div>
+      <h2>Why not just&hellip;</h2>
+    </div>
+    <div class="cards">
+      <div class="card r"><h5>Fine-tune a model</h5><p>Expensive, and stale the moment a page changes. Teaches <em>style</em> far better than it teaches <em>facts</em> &mdash; and gives you no citation.</p></div>
+      <div class="card w"><h5>Paste everything in</h5><p>Long context is real, but our corpus is far larger than any window, and you pay for every token on every question.</p></div>
+      <div class="card g"><h5>Retrieve, then answer</h5><p>Fresh the moment a document syncs. Cites its sources. Costs a few passages per question, not a corpus.</p></div>
+    </div>
+  </div>
+  <script type="application/x-notes">
+  <p>Expect the fine-tuning question &mdash; it's the most common one from engineers who haven't worked with this. <strong>The killer argument is citation:</strong> a fine-tuned model can't tell you which page it got something from, so nobody can check it. Ours links straight back to the Confluence page.</p>
+  <p>On long context: don't dismiss it, it's a legitimate and improving approach. The honest framing is cost and scale &mdash; we'd be paying to re-read the entire corpus on every single question, and it still wouldn't fit.</p>
+  <p>Freshness is the quiet winner. When somebody edits a runbook tonight, tomorrow's answers use the new one. No retraining.</p>
+  </script>
+</section>
+
+<!-- 6 -->
+<section class="slide" data-sect="The system" data-budget="1:00">
+  <div class="kicker">Our system</div>
+  <h2>Four moving parts.</h2>
+  <div class="cards" style="margin-top:2vh">
+    <div class="card"><h5>1 &middot; SOURCE SYNC</h5><p>GitLab and Confluence exported to S3 nightly. Jira is <em>not</em> indexed &mdash; tickets change too fast, so we fetch them live.</p></div>
+    <div class="card"><h5>2 &middot; INDEXING</h5><p>Bedrock Knowledge Base chunks, embeds and stores. 512-token chunks, 20% overlap, Titan V2 at 1024 dimensions.</p></div>
+    <div class="card"><h5>3 &middot; RETRIEVAL</h5><p>Four lanes. The question decides which one it takes.</p></div>
+    <div class="card"><h5>4 &middot; SERVING</h5><p>One <span class="mono">/query</span> endpoint behind a Backstage plugin, plus every guard-rail.</p></div>
+  </div>
+  <script type="application/x-notes">
+  <p>Keep this to about a minute &mdash; it's a map, not a destination. The next three slides each take one of these apart.</p>
+  <p><strong>The Jira decision is worth pausing on for ten seconds.</strong> Everything else gets indexed overnight. Jira doesn't, because a ticket's status can change four times in a morning, and an index that's twelve hours stale would confidently tell you a resolved incident is still open. So we pay a live API call at question time instead. That's a deliberate trade: slower, but correct.</p>
+  <p>If asked about the chunk numbers: 512 tokens with 20% overlap. The overlap stops an answer being cut in half at a chunk boundary.</p>
+  </script>
+</section>
+
+<!-- 7 — ingestion animation -->
+<section class="slide" data-sect="The system" data-budget="2:00" data-anim="pipe">
+  <div class="kicker">Nightly sync &middot; Step Functions &middot; 03:00 UTC</div>
+  <div class="pipe" id="pipeflow">
+    <div class="stage" data-i="0"><div class="n">01</div><div class="l">Take the source lease<small>One writer per source. AWS allows exactly one ingestion job per knowledge base.</small></div><div class="tag">exclusive</div></div>
+    <div class="stage" data-i="1"><div class="n">02</div><div class="l">Export changed documents<small>Fingerprint each file; skip anything unchanged. Removed docs get a tombstone.</small></div><div class="tag">incremental</div></div>
+    <div class="stage gate" data-i="2"><div class="n">03</div><div class="l">Did we read everything we listed?<small>A file we listed but failed to fetch makes the run incomplete.</small></div><div class="tag">gate</div></div>
+    <div class="stage" data-i="3"><div class="n">04</div><div class="l">Index into the knowledge base<small>Chunk, embed, store. Poll to a terminal state.</small></div><div class="tag">bedrock</div></div>
+    <div class="stage term" data-i="4"><div class="n">05</div><div class="l">Publish the freshness watermark<small>Only on a complete export with zero document failures.</small></div><div class="tag">proof</div></div>
+    <div class="stage" data-i="5"><div class="n">06</div><div class="l">Release the lease<small>Always &mdash; success or failure.</small></div><div class="tag">finally</div></div>
+  </div>
+  <div class="caption" id="pipecap"><span class="step">The gate is the point</span>An incomplete run may still index what it read &mdash; but it must not claim the corpus is fresh.</div>
+  <div class="ctl"><button onclick="replay('pipe')">&#8635; Replay</button></div>
+  <script type="application/x-notes">
+  <p>Step through. The two stages to dwell on are <strong>01</strong> and <strong>03</strong>.</p>
+  <p><strong>01 &mdash; the lease:</strong> "AWS permits exactly one ingestion job per knowledge base at a time. That's not our rule, it's a hard service quota. So a source is leased before its first write and held right through indexing. If a second run can't take the lease, it exports nothing and exits quietly rather than corrupting the first."</p>
+  <p><strong>03 &mdash; the completeness gate.</strong> This is the subtle one and it's worth the airtime. "Suppose we list two hundred pages and one of them fails to download. The naive thing is to carry on and declare success. We keep the old copy of that page &mdash; we don't delete it &mdash; but the run is marked incomplete, and an incomplete run is <em>not allowed to advance the freshness watermark</em>."</p>
+  <p><strong>Why that matters:</strong> "Otherwise retained old content would keep looking freshly verified. The watermark is evidence that we genuinely re-read everything, not a timestamp of the last attempt."</p>
+  <p>That watermark is what the next-but-one slide's 28-hour rule reads.</p>
+  </script>
+</section>
+
+<!-- 8 -->
+<section class="slide" data-sect="The system" data-budget="2:00">
+  <div class="kicker">Retrieval</div>
+  <h2>The question picks the lane.</h2>
+  <table class="v" style="margin-top:1vh">
+    <tr><th>Lane</th><th>When</th><th>Why it exists</th></tr>
+    <tr><td style="color:var(--accent)">EXACT</td><td>"What is PROJ-1423?"</td><td class="n">Semantic search is weak on exact strings. A ticket key or error code is looked up deterministically &mdash; no model, no cost.</td></tr>
+    <tr><td style="color:var(--good)">SIMPLE</td><td>"How do I rotate the signing key?"</td><td class="n">One hybrid retrieve, one pass. Most questions land here.</td></tr>
+    <tr><td style="color:var(--violet)">AGENTIC</td><td>"Why did checkout latency regress in Q2?"</td><td class="n">Breaks the question into sub-questions, retrieves for each, iterates to a bound.</td></tr>
+    <tr><td style="color:var(--warn)">LIVE</td><td>Anything naming a Jira issue</td><td class="n">Fetched at query time, time-boxed. Never indexed.</td></tr>
+  </table>
+  <script type="application/x-notes">
+  <p><strong>The EXACT lane is the most interesting thing on this slide</strong> and the least obvious. "Embeddings are good at meaning and surprisingly bad at identifiers. 'PROJ-1423' and 'PROJ-1424' are near-identical as meanings and completely different as facts. So when we detect an identifier &mdash; a ticket key, an error code, a feature-flag name &mdash; we bypass semantic search entirely and do a direct lookup. It's deterministic, it's instant, and it costs nothing."</p>
+  <p>AGENTIC: be honest that it's the expensive lane and used sparingly. It's for genuinely multi-part questions.</p>
+  <p>LIVE ties back to the Jira decision from two slides ago &mdash; this is where that trade-off actually shows up. It's time-boxed so a slow Jira can't hang the whole answer; if it doesn't respond in time we answer from the indexed material and say the live data was unavailable.</p>
+  </script>
+</section>
+
+<!-- 9 -->
+<section class="slide" data-sect="Honesty" data-budget="1:30">
+  <div class="two">
+    <div>
+      <div class="kicker">The part I care most about</div>
+      <h2>It is allowed to say no.</h2>
+      <p class="sub">Every answer is checked against its own evidence before it leaves. Unsupported means refused &mdash; not softened.</p>
+    </div>
+    <div>
+      <ul class="points">
+        <li>No passages, or no citation that resolves &rarr; <strong>refuse</strong></li>
+        <li>Answer not supported by the evidence &rarr; <strong>refuse</strong></li>
+        <li>A faithful non-answer &mdash; "the docs don't cover this" &rarr; <strong>refuse, deliberately</strong></li>
+        <li>Otherwise &rarr; answer, <strong>with every citation resolved to a real passage</strong></li>
+      </ul>
+    </div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Say:</strong> "A refusal is a feature, not an outage. 'I couldn't find a grounded answer in the docs' is a useful thing to hear &mdash; it tells you to go and ask a human, and it tells us to go and write the missing page."</p>
+  <p>The third bullet is subtle and worth explaining: a model can produce a <em>perfectly faithful</em> answer that is still a non-answer &mdash; "the documentation does not specify this". That's technically grounded, so the grounding check passes it. We catch it separately and turn it into an honest refusal rather than shipping it with a weak citation.</p>
+  <p>The last bullet is the one to say slowly: <strong>every citation is resolved back to a real retrieved passage before the response leaves the system.</strong> A citation that points at nothing is a bug we can detect at the boundary, not a thing we hope doesn't happen.</p>
+  <p>If asked how the check works: Bedrock Guardrails contextual grounding, configured to block rather than warn.</p>
+  </script>
+</section>
+
+<!-- 10 -->
+<section class="slide" data-sect="Honesty" data-budget="1:30">
+  <div class="kicker">Two switches that fail closed</div>
+  <h2>When in doubt, stop.</h2>
+  <div class="cards" style="margin-top:1vh">
+    <div class="card w"><h5>THE 28-HOUR RULE</h5><p>If a source's freshness watermark is older than 28 hours &mdash; or unreadable, or missing &mdash; <strong>all answering pauses</strong>. Nightly sync gives roughly four hours of slack before anyone notices.</p></div>
+    <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of guarded attempts per day, checked atomically before any paid work starts. Plus a kill switch that stops everything at once.</p></div>
+  </div>
+  <div class="stat" style="margin-top:3vh">
+    <div><div class="v">28h</div><div class="k">stale &rarr; paused</div></div>
+    <div><div class="v">0</div><div class="k">operator override</div></div>
+    <div><div class="v">1</div><div class="k">writer per source</div></div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>"Zero operator override" is a deliberate decision, not an oversight.</strong> If the freshness rule could be waived under pressure, it would be &mdash; at 2am, during an incident, by someone who just wants an answer. That's exactly the moment a stale answer does the most damage. So there's no escape hatch. The fix is to make the sync work, not to silence the gate.</p>
+  <p>Note the direction of failure throughout: an unknown watermark pauses answering. A missing statistic fails the gate. An ambiguous cost-guard result blocks rather than allows. <strong>Every ambiguous case resolves towards doing less, not more.</strong></p>
+  <p>The cap is org-wide rather than per-team &mdash; deliberately simple. A retry counts as a fresh attempt.</p>
+  </script>
+</section>
+
+<!-- 11 — DEMO -->
+<section class="slide" data-sect="Demo" data-budget="3:00">
+  <div class="kicker">Live &middot; three minutes</div>
+  <div class="demo">
+    <h2 style="margin-bottom:.3em">Demo</h2>
+    <ol>
+      <li>An ordinary question &rarr; grounded answer <span class="dim">+ click a citation through to the source page</span></li>
+      <li>A ticket key &rarr; the exact lane, instantly</li>
+      <li>Something we have no documentation for &rarr; <strong>an honest refusal</strong></li>
+    </ol>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Budget 60 seconds each. Do not improvise a fourth.</strong></p>
+  <p><strong>1.</strong> Ask something you know is covered. When the answer lands, <em>click the citation</em> &mdash; that's the moment the room believes it. "This isn't the model remembering. That's our page."</p>
+  <p><strong>2.</strong> Paste a real ticket key. Point out the latency difference and say "no model was involved in that one."</p>
+  <p><strong>3.</strong> This is the one to end on, and it's the one people don't expect you to show. Ask something genuinely uncovered and let the refusal sit on screen for a beat. "That's the system working. It found nothing it could stand behind, so it said so."</p>
+  <p><strong>If the demo fails:</strong> say so plainly, move on, and offer to show it afterwards. Do not debug live &mdash; you have a hard budget and eight minutes of deck left.</p>
+  </script>
+</section>
+
+<!-- 12 -->
+<section class="slide" data-sect="Honesty" data-budget="1:00">
+  <div class="two">
+    <div>
+      <div class="kicker">Being straight about it</div>
+      <h2>What we gave&nbsp;up.</h2>
+      <p class="sub">Choosing one region and the cheap vector store has a bill, and it isn't money.</p>
+    </div>
+    <div>
+      <ul class="points">
+        <li><strong>No reranker</strong> in eu-west-1. Accepted handicap.</li>
+        <li><strong>Semantic search only</strong> &mdash; no keyword/vector hybrid on this store.</li>
+        <li><strong>1&nbsp;KB of metadata per vector.</strong> Tight, and it fails at ingestion, not at query.</li>
+        <li><strong>No formal accuracy gate yet.</strong> Trial, not endorsement.</li>
+      </ul>
+    </div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Put this slide in deliberately.</strong> An architecture talk with no trade-offs reads as marketing, and this audience will find the gaps anyway. Naming them first is what buys you credibility for everything else.</p>
+  <p>On the reranker: a reranker re-scores retrieved passages with a second, smarter model, and it's one of the highest-value accuracy upgrades available &mdash; and Bedrock's isn't offered in Ireland. We took the regional constraint over the accuracy gain. That was a considered choice, and it's revisitable.</p>
+  <p>On the metadata cap: the interesting part is <em>when</em> it fails. Exceed it and the ingestion job throws &mdash; so it breaks the nightly sync, not a user's query. Loud, in the right place, at the right time.</p>
+  <p>On the last bullet, be unambiguous: <strong>this is an experimental trial open to employees, not an endorsed service.</strong> A calibrated evaluation gate comes before anyone should treat it as authoritative.</p>
+  </script>
+</section>
+
+<!-- 13 -->
+<section class="slide" data-sect="Landscape" data-budget="1:30">
+  <div class="kicker">Ours is one point in a large space</div>
+  <h2>There is no &ldquo;the&rdquo; RAG.</h2>
+  <table class="v" style="margin-top:1vh">
+    <tr><th>Variation</th><th>The idea in one line</th></tr>
+    <tr><td>Naive &rarr; Advanced &rarr; Modular</td><td class="n">The standard taxonomy: plain retrieve-read, then pre/post-retrieval optimisation, then swappable components. <span class="cite">Gao et al., arXiv:2312.10997</span></td></tr>
+    <tr><td>Agentic RAG</td><td class="n">The model plans, decomposes and re-retrieves in a loop. <span class="cite">arXiv:2501.09136</span> &mdash; <span style="color:var(--violet)">we use this as one lane</span></td></tr>
+    <tr><td>Self-RAG</td><td class="n">The model critiques its own retrieval and output as it goes. <span class="cite">Asai et al., ICLR 2024, arXiv:2310.11511</span></td></tr>
+    <tr><td>Corrective RAG (CRAG)</td><td class="n">Grade the retrieved documents; if they're poor, go and search elsewhere. <span class="cite">arXiv:2401.15884</span></td></tr>
+    <tr><td>GraphRAG</td><td class="n">Retrieve over a knowledge graph, not a flat list &mdash; good for "how do these relate?" <span class="cite">arXiv:2501.00309</span></td></tr>
+    <tr><td>HyDE</td><td class="n">Have the model draft a hypothetical answer, then search using <em>that</em>.</td></tr>
+    <tr><td>Hierarchical chunking</td><td class="n">Match small chunks, return their bigger parents. <span style="color:var(--bad)">Explicitly not recommended on our vector store.</span></td></tr>
+  </table>
+  <script type="application/x-notes">
+  <p>Two minutes, and <strong>do not read the table</strong>. The point is the shape of the space, not the list.</p>
+  <p><strong>Say:</strong> "RAG is a category, not a product. The version we built is deliberately near the simple end &mdash; and the research frontier is a long way past it."</p>
+  <p>Pick two to actually talk about. <strong>Corrective RAG</strong> is the most intuitive: grade what you retrieved, and if it's bad, go looking somewhere else instead of answering from it anyway. <strong>GraphRAG</strong> is the one worth flagging for our corpus, because a lot of our real questions are relational &mdash; "what depends on this service?" &mdash; and flat passage retrieval is genuinely weak at those.</p>
+  <p>The last row is a useful sting: hierarchical chunking is one of the most widely recommended upgrades in the field, and AWS explicitly advises against it on the vector store we chose. We looked at it and struck it. <strong>Good general advice can be wrong for your specific stack</strong> &mdash; that's the transferable lesson.</p>
+  <p>If someone asks what's next: an evaluation harness first. You can't safely adopt any of these without being able to measure whether they helped.</p>
+  </script>
+</section>
+
+<!-- 14 -->
+<section class="slide" data-sect="Close" data-budget="0:30">
+  <div class="title-wrap">
+    <div class="kicker">In one sentence</div>
+    <h1 style="font-size:clamp(2rem,4.4vw,3.6rem)">Retrieval is the easy&nbsp;half.</h1>
+    <p class="sub" style="max-width:40ch">Knowing when <em>not</em> to answer &mdash; stale corpus, thin evidence, unsupported claim &mdash; is what makes it usable at work.</p>
+    <div class="dim mono" style="margin-top:4vh;font-size:.8rem">Questions &mdash; and the refusal path is the interesting one.</div>
+  </div>
+  <script type="application/x-notes">
+  <p><strong>Land this and stop.</strong> Don't add a summary slide; you've had twenty minutes and the room is done.</p>
+  <p>The closing line is the thesis of the whole talk. Anyone can wire up an embedding search in an afternoon &mdash; there are tutorials. What takes the time, and what determines whether people trust it after week two, is every gate in the middle of this deck.</p>
+  <p><strong>Expect these questions:</strong> What does it cost? (capped daily, deliberately small while it's a trial.) Can it see private repos? (only content already readable by all employees &mdash; that's an explicit rule, not a side effect.) When is it "done"? (when there's a measured accuracy gate; until then it's a trial and we say so.)</p>
+  </script>
+</section>
+
+</div>
+
+<div id="bar"></div>
+<div id="sect"></div>
+<div id="hud">
+  <span id="clock">0:00</span>
+  <span id="pos"><b>1</b>/14</span>
+  <span class="dim">? help</span>
+</div>
+
+<div id="notes"><h4>Speaker notes <span class="budget" id="budget"></span></h4><div class="body" id="notebody"></div></div>
+
+<div id="help"><div>
+  <div><kbd>&rarr;</kbd> next step / next slide</div>
+  <div><kbd>&larr;</kbd> back</div>
+  <div><kbd>N</kbd> speaker notes</div>
+  <div><kbd>T</kbd> start / pause the timer</div>
+  <div><kbd>R</kbd> replay the animation</div>
+  <div><kbd>F</kbd> fullscreen</div>
+  <div><kbd>?</kbd> close this</div>
+</div></div>
+
+<script>
+(function () {
+  var slides = [].slice.call(document.querySelectorAll('.slide'));
+  var cur = 0, step = 0;
+
+  // Per-step captions for the two animated slides. Index 0 is the resting state shown on entry.
+  var CAPS = {
+    rag: [
+      ['Press &rarr; to step through', 'Six stages. The first five are ordinary RAG. The sixth is the one most systems skip.'],
+      ['1 &middot; Question', 'Someone types a normal sentence. No syntax, no filters, no idea which system holds the answer.'],
+      ['2 &middot; Embed', 'The question becomes a vector &mdash; a point in meaning-space. Every passage we hold was placed in that same space in advance.'],
+      ['3 &middot; Search', 'We find the nearest passages. Not the ones sharing words &mdash; the ones sharing meaning.'],
+      ['4 &middot; Evidence', 'What comes back is our real document text. This is what stops the model inventing: it is reading, not recalling.'],
+      ['5 &middot; Generate', 'The model writes an answer with those passages in front of it, and marks which one supports which claim.'],
+      ['6 &middot; Check', 'We verify the answer against its own evidence. Unsupported means refused &mdash; and every citation must resolve to a real passage.']
+    ],
+    pipe: [
+      ['The gate is the point', 'An incomplete run may still index what it read &mdash; but it must not claim the corpus is fresh.'],
+      ['01 &middot; Lease', 'One writer per source. AWS permits exactly one ingestion job per knowledge base, so this is a real constraint, not a precaution.'],
+      ['02 &middot; Export', 'Fingerprint every file and skip the unchanged. Deleted documents get a tombstone so they are never cited again.'],
+      ['03 &middot; Completeness gate', 'Did we actually read every document we listed? A file we listed but could not fetch is kept, not deleted &mdash; and marks the run incomplete.'],
+      ['04 &middot; Index', 'Bedrock chunks, embeds and stores. We poll to a terminal state rather than assuming success.'],
+      ['05 &middot; Watermark', 'Published only on a complete export with zero document failures. It is evidence of verified capture, not a timestamp of the last attempt.'],
+      ['06 &middot; Release', 'The lease is released whatever happened, so a failed run never locks the source out of tomorrow night.']
+    ]
+  };
+
+  function anim(s) { return s.getAttribute('data-anim'); }
+  function steps(s) { return anim(s) ? 6 : 0; }
+
+  function paint() {
+    slides.forEach(function (s, i) { s.classList.toggle('on', i === cur); });
+    var s = slides[cur], a = anim(s);
+
+    if (a) {
+      var sel = a === 'rag' ? '#ragflow .node' : '#pipeflow .stage';
+      var nodes = [].slice.call(s.querySelectorAll(sel));
+      var arrows = [].slice.call(s.querySelectorAll('.arrow'));
+      nodes.forEach(function (n, i) { n.classList.toggle('lit', i < step); });
+      arrows.forEach(function (n, i) { n.classList.toggle('lit', i < step - 1); });
+      var c = CAPS[a][Math.min(step, 6)];
+      var cap = s.querySelector('.caption');
+      if (cap) cap.innerHTML = '<span class="step">' + c[0] + '</span>' + c[1];
+    }
+
+    document.getElementById('bar').style.width = ((cur + 1) / slides.length * 100) + '%';
+    document.getElementById('pos').innerHTML = '<b>' + (cur + 1) + '</b>/' + slides.length;
+    document.getElementById('sect').textContent = s.getAttribute('data-sect') || '';
+
+    var raw = s.querySelector('script[type="application/x-notes"]');
+    document.getElementById('notebody').innerHTML = raw ? raw.textContent : '<p class="dim">No notes.</p>';
+    document.getElementById('budget').textContent = s.getAttribute('data-budget') || '';
+  }
+
+  function go(d) {
+    var s = slides[cur], n = steps(s);
+    if (d > 0 && step < n) { step++; paint(); return; }
+    if (d < 0 && step > 0) { step--; paint(); return; }
+    var next = cur + d;
+    if (next < 0 || next >= slides.length) return;
+    cur = next;
+    // Entering backwards lands on a fully-revealed animation, so going back never replays it.
+    step = d < 0 ? steps(slides[cur]) : 0;
+    paint();
+  }
+
+  window.replay = function () {
+    step = 0; paint();
+    var i = 0, t = setInterval(function () {
+      if (++i > 6) { clearInterval(t); return; }
+      step = i; paint();
+    }, 900);
+  };
+
+  // ----- presentation timer -----
+  var started = null, elapsed = 0, tick = null;
+  var TARGET = 20 * 60;
+  function fmt(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+  function render() {
+    var total = elapsed + (started ? (Date.now() - started) / 1000 : 0);
+    var el = document.getElementById('clock');
+    el.textContent = fmt(total);
+    el.className = !started ? '' : (total > TARGET ? 'over' : 'run');
+  }
+  function toggleTimer() {
+    if (started) { elapsed += (Date.now() - started) / 1000; started = null; clearInterval(tick); tick = null; }
+    else { started = Date.now(); tick = setInterval(render, 500); }
+    render();
+  }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'ArrowRight' || k === ' ' || k === 'PageDown') { e.preventDefault(); go(1); }
+    else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); go(-1); }
+    else if (k === 'n' || k === 'N') {
+      var open = document.getElementById('notes').classList.toggle('on');
+      document.body.classList.toggle('notes-on', open);
+    }
+    else if (k === 't' || k === 'T') { toggleTimer(); }
+    else if (k === 'r' || k === 'R') { if (anim(slides[cur])) window.replay(); }
+    else if (k === '?') { document.getElementById('help').classList.toggle('on'); }
+    else if (k === 'Escape') { document.getElementById('help').classList.remove('on'); }
+    else if (k === 'f' || k === 'F') {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    }
+    else if (k === 'Home') { cur = 0; step = 0; paint(); }
+    else if (k === 'End') { cur = slides.length - 1; step = steps(slides[cur]); paint(); }
+  });
+
+  document.getElementById('help').addEventListener('click', function () { this.classList.remove('on'); });
+  // Click-to-advance, but not on the notes pane or a button.
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('#notes') || e.target.closest('button') || e.target.closest('#help')) return;
+    go(1);
+  });
+
+  paint();
+  render();
+})();
+
+</script>
+</body>
+</html>

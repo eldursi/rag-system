@@ -1,0 +1,41 @@
+# Ask the docs — architecture talk
+
+`rag-system-overview.html` — a self-contained 20-minute deck. Open it in any browser; there is
+no build step, no server and no network dependency (no CDN, no webfonts, nothing external), so it
+works offline and on a conference-room machine you don't control.
+
+**Budget:** 20:00 exactly, including a 3-minute live demo on slide 11. Each slide carries its own
+budget, shown in the notes pane.
+
+| Key | |
+|---|---|
+| `→` / `space` / click | next step, then next slide |
+| `←` | back |
+| `N` | speaker notes (shrinks the slide so nothing is covered) |
+| `T` | start/pause the timer — turns red past 20:00 |
+| `R` | replay the animation on slides 4 and 7 |
+| `F` | fullscreen |
+| `?` | key help |
+
+Two slides animate step-by-step rather than all at once: **slide 4** (a question travelling through
+a RAG pipeline) and **slide 7** (the nightly ingestion workflow). Step them with `→`; each step
+swaps the caption underneath. Going *backwards* into an animated slide lands on it fully revealed,
+so you never replay it by accident when you step back to re-answer a question.
+
+## Presenting it
+
+The notes are written as things to *say*, not as a summary of the slide — the slides deliberately
+carry very little text. Slides 4, 7, 9 and 13 have the most in the notes and are the ones worth
+reading before you present.
+
+If you have less than 20 minutes: cut slide 5 (why not fine-tune) and slide 13 (RAG variations).
+Do not cut slide 9 (refusal) or 10 (the two gates) — they are the argument.
+
+## Sources
+
+System facts are drawn from `docs/decision-log.md` and the ADRs. The RAG-variation citations on
+slide 13 are to primary papers: Gao et al. arXiv:2312.10997 (the Naive/Advanced/Modular taxonomy),
+Asai et al. arXiv:2310.11511 (Self-RAG, ICLR 2024), arXiv:2401.15884 (Corrective RAG),
+arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not recommended on an S3
+vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
+see the D-25 amendment in the decision log.
