@@ -406,9 +406,17 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
     const scoped = leaseStatements.filter((st) => JSON.stringify(st).includes('LeadingKeys'));
     expect(scoped.length).toBeGreaterThanOrEqual(2); // one per exporter
-    for (const st of scoped) {
-      const text = JSON.stringify(st);
-      expect(text).toContain('lock#*');
+
+    // Each exporter gets its OWN key, never a wildcard. A shared `lock#*` would let either
+    // exporter take, forge or delete the other source's lease - defeating across sources the
+    // mutual exclusion the lease provides within one.
+    const keys = scoped.map((st) => JSON.stringify(st));
+    expect(keys.some((t) => t.includes('lock#gitlab'))).toBe(true);
+    expect(keys.some((t) => t.includes('lock#confluence'))).toBe(true);
+    for (const text of keys) {
+      expect(text).not.toContain('lock#*');
+      // ForAllValues is true when the request carries no values at all; Null closes that on Allow.
+      expect(text).toContain('Null');
       // Never the pause item or a source watermark.
       expect(text).not.toContain('source#');
       expect(text).not.toContain('"pause"');

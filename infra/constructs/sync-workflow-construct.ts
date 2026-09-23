@@ -198,13 +198,21 @@ export class SyncWorkflowConstruct extends Construct {
       // Snapshot capture is returned by the exporter before it reads the source. Preserve it until
       // the matching ingestion job completes; do not substitute a completion timestamp.
       resultPath: `$.${n}Export`,
-      // CDK retries Lambda service exceptions by default (6 attempts). One of them,
-      // Lambda.ClientExecutionTimeoutException, means the SDK stopped waiting while the function
-      // is STILL RUNNING - so a retry would start a second exporter writing the same source
-      // concurrently with the first. That is the lost update the lease exists to prevent, and the
-      // retry carries the same execution name, so it would look like the legitimate owner. An
-      // export is not safely retriable at this level; a failed night alerts and self-heals on the
-      // next run. (The lease no longer self-matches either - see common/lease.py.)
+      // A deliberate departure from AWS's documented default, which retries all four Lambda
+      // service exceptions. That advice assumes an idempotent function; this exporter is not one -
+      // it writes S3 objects, exact-index rows and a manifest.
+      //
+      // The reason is NOT that three of those errors are safe and one is not. AWS states plainly
+      // that when an invocation error occurs "your function may be invoked multiple times" and
+      // its code "might have run completely, partially, or not at all"; SdkClientException
+      // specifically covers failing to parse a response the service already sent, which means the
+      // function ran. None of the four proves the invocation did not start.
+      //
+      // And a retry would not help even when it is safe: the lease no longer self-matches, so the
+      // second invocation is refused, reports sourceLocked, and the branch is skipped - producing
+      // no watermark for that source that night. With no slack in the freshness window, a silent
+      // skip is worse than a loud failure. A failed night alerts and self-heals on the next run.
+      // https://docs.aws.amazon.com/lambda/latest/dg/invocation-retries.html
       retryOnServiceExceptions: false,
     });
     exportTask.addCatch(notifyFail, { resultPath: '$.error' });

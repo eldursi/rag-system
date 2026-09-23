@@ -43,6 +43,30 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-34"></a>
+### D-34 🟢 Each exporter leases only its own source; the export task stays unretried *(2026-09-23)*
+**Cross-source lease privilege.** Both exporters carried the identical `lock#*` condition, so the
+GitLab exporter could take, forge or delete the **Confluence** lease - defeating across sources the
+mutual exclusion [[D-28]] provides within one. Each is now scoped to its own exact key
+(`lock#gitlab` / `lock#confluence`), which the source name being known at synth time makes free.
+A `Null` condition closes the documented `ForAllValues` hazard (it evaluates **true** when the
+request carries no values for the key) so a later key-less operation cannot widen it silently.
+Note for anyone revisiting: `StringLike` **is** valid with `dynamodb:LeadingKeys` - AWS's own
+multi-tenancy guidance uses it. The change is about least privilege, not operator support; do not
+record it as "StringLike does not work" or a future prefix rule will be written as `StringEquals`
+and deny everything.
+
+**Why the export task is not retried.** A deliberate departure from AWS's documented default,
+which retries all four Lambda service exceptions. That advice assumes an idempotent function; this
+exporter writes S3 objects, exact rows and a manifest. The reason is **not** that three of those
+errors are safe and one is not - AWS states that on an invocation error the function "may be
+invoked multiple times" and its code "might have run completely, partially, or not at all", and
+`SdkClientException` specifically covers failing to parse a response the service already sent,
+meaning the function ran. And a retry would not help even when safe: the lease no longer
+self-matches, so the retry is refused, reports `sourceLocked`, and the branch is skipped -
+producing **no watermark** that night. With no slack in the freshness window a silent skip is worse
+than a loud failure.
+
 <a id="d-33"></a>
 ### D-33 🟢 The retrieval engine is named explicitly; the query Lambda times out before API Gateway *(2026-09-23)*
 Two fail-open defaults on the serving path, both found by adversarial review of the remediation plan.

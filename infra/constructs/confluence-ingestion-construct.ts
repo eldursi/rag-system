@@ -105,7 +105,18 @@ export class ConfluenceIngestionConstruct extends Construct {
         new PolicyStatement({
           actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
           resources: [props.controlTable.tableArn],
-          conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['lock#*'] } },
+          conditions: {
+            // This exporter's OWN lease key, not `lock#*`. Both exporters previously carried the
+            // identical wildcard, so either could take, forge or delete the OTHER source's lease -
+            // defeating across sources the very mutual exclusion the lease provides within one.
+            // The source is known at synth time, so an exact match costs nothing and grants less.
+            'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#confluence`] },
+            // ForAllValues evaluates TRUE when the request carries no values for the key at all,
+            // which AWS explicitly warns about on an Allow. The three actions granted here always
+            // populate LeadingKeys, so this is closed today - this makes it closed by construction
+            // if a key-less operation (Scan, PartiQL) is ever added to the action list.
+            Null: { 'dynamodb:LeadingKeys': 'false' },
+          },
         }),
       );
     }
