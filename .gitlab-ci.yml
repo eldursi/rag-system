@@ -58,6 +58,23 @@ frontend:
     - npm run test
     - npm run build
 
+# F7: the Backstage plugin is deliberately EXCLUDED from the frontend npm workspaces (its
+# Material-UI v4 peer ranges would force --legacy-peer-deps on the whole workspace), so the
+# `frontend` job above never builds or typechecks it. Required launch UI code could therefore fail
+# while the pipeline stayed green. This job installs it from its own lockfile and runs the same
+# isolated gate developers run, including the F6 portability regression - which packs the real
+# tarball, unpacks it outside the repository, and fails if anything it ships imports something it
+# does not carry. Separate job, not extra steps in `frontend`, so its isolated install cannot
+# disturb the workspace lockfile and a failure names the plugin directly.
+backstage-plugin:
+  stage: validate
+  image: node:24
+  script:
+    - cd frontend
+    - npm ci
+    - npm run backstage:install
+    - npm run backstage:check
+
 # Production deployment stays inert until the destination GitLab project has protected variables,
 # a short-lived AWS identity, and deployment/production.json has reviewed non-placeholder facts.
 # The intended project URL remains the non-routable placeholder above; this is configuration, not

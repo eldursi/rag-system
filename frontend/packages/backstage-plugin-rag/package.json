@@ -21,7 +21,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/vendor-chat-core.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepack": "npm run build",
     "pack:check": "npm pack --dry-run"
@@ -32,8 +32,7 @@
     "@backstage/theme": "^0.7.3",
     "@material-ui/core": "^4.12.4",
     "@material-ui/icons": "^4.11.3",
-    "@material-ui/lab": "4.0.0-alpha.61",
-    "@rag/chat-core": "file:../rag-chat-core"
+    "@material-ui/lab": "4.0.0-alpha.61"
   },
   "peerDependencies": {
     "react": "^17.0.0 || ^18.0.0",
@@ -41,6 +40,7 @@
     "react-router-dom": "^6.30.2"
   },
   "devDependencies": {
+    "@rag/chat-core": "file:../rag-chat-core",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "react": "^18.3.1",

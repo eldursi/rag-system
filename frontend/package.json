@@ -16,7 +16,8 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "backstage:install": "cd packages/backstage-plugin-rag && npm ci --legacy-peer-deps --no-workspaces",
-    "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm run pack:check)"
+    "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm run pack:check) && npm run backstage:portability",
+    "backstage:portability": "node scripts/verify-plugin-portability.mjs"
   },
   "devDependencies": {
     "typescript": "^5.5.4",

@@ -38,9 +38,27 @@ does the server-side proxying, no custom backend plugin needed).
 }
 ```
 
-(If this plugin is published to an internal npm registry, install normally. If it's vendored
-in-repo/via a monorepo path reference instead, point the dependency at that path per your Backstage
-app's convention.)
+The package is **not published to any registry** (`"private": true`), so a host installs the
+packed tarball produced by this repository:
+
+```bash
+# in this repo
+cd frontend && npm run backstage:install && npm run backstage:check
+cd packages/backstage-plugin-rag && npm pack      # -> internal-plugin-rag-0.1.0.tgz
+
+# in the Backstage app
+npm install --legacy-peer-deps /path/to/internal-plugin-rag-0.1.0.tgz -w packages/app
+```
+
+The tarball is **self-contained**: the shared runtime `@rag/chat-core` is compiled into
+`dist/vendor/chat-core/` at build time, so the host does not need this repository or any
+registry entry for it. `npm run backstage:portability` proves that by packing the real tarball,
+unpacking it outside the repository, and failing if anything it ships imports something it does
+not carry. Its only external requirements are the peer dependencies a Backstage app already has
+(`react`, `react-dom`, `react-router-dom`) and the `@backstage/*` and `@material-ui/*` packages
+listed in `dependencies`.
+
+If you later publish to an internal registry, install normally by version instead.
 
 ### 2. Add the route
 
@@ -205,6 +223,15 @@ mask real conflicts for `@rag/chat-core`/`@rag/chat-ui`/`standalone`), this pack
   `@rag/chat-core` is pulled in as `"file:../rag-chat-core"` (a local relative dependency, resolved
   as a symlink into the sibling package's already-built `dist/`), so it stays the single source of
   truth for the API contract without needing workspace hoisting.
+
+**It is a `devDependency`, not a runtime one.** That distinction is the fix for a real defect: while
+it sat in `dependencies`, the packed tarball advertised `file:../rag-chat-core` — a path that
+exists only in this repository. Local typecheck and `npm pack --dry-run` both passed because the
+sibling was always there, so nothing caught that a host installing the tarball alone would get
+emitted JavaScript importing a package npm could not resolve. The build now compiles chat-core into
+`dist/vendor/chat-core/` and rewrites the emitted specifiers to relative paths
+(`scripts/vendor-chat-core.mjs`); source imports are untouched, so this changes packaging only.
+`npm run backstage:portability` in the frontend workspace is the regression, and it runs in CI.
 
 `@material-ui/core`/`@material-ui/icons`/`@material-ui/lab` v4 are widely run against React 18 in
 practice despite the stale peer range (no React-18-specific API is used here), so
