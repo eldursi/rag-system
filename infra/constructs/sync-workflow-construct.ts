@@ -362,15 +362,12 @@ export class SyncWorkflowConstruct extends Construct {
     // for every outcome that withholds a watermark: a failed run, the 4h machine timeout, an abort,
     // an incomplete export (which SUCCEEDS), and a nightly rule that never fired.
     //
-    // Deliberately BEFORE the PutItem rather than after it. Two reasons, in order:
-    //  - fail-closed: if the heartbeat cannot be published, the branch fails here and NO watermark
-    //    is written, rather than writing evidence of freshness that no alarm can observe;
-    //  - the lease invariant is author-owned and pinned by a fitness test: markFresh's immediate
-    //    successor is the ONE shared release that both watermark outcomes reach.
-    // The ordering costs nothing for the silent failures this alarm exists for - none of them ever
-    // reach this state. It trades only the reverse case (heartbeat published, PutItem then fails),
-    // which is a LOUD failure: markFresh catches to notifyFail and the execution fails, so
-    // SyncFailedExecutionsAlarm pages immediately instead of 26 hours later.
+    // Deliberately AFTER the PutItem. A heartbeat means the durable source watermark exists; if it
+    // preceded PutItem, a DynamoDB failure could leave query admission stale while the successful
+    // metric held the freshness alarm in OK for 26 hours. The reverse failure is safe: a watermark
+    // without a heartbeat remains answerable, but the failed metric publication is alerted now and
+    // its absence pages again at the freshness threshold. The lease invariant remains explicit:
+    // both successful watermark outcomes still converge on the one shared release.
     const publishWatermark = new CallAwsService(this, `PublishWatermark-${n}`, {
       service: 'cloudwatch',
       action: 'putMetricData',
@@ -405,8 +402,8 @@ export class SyncWorkflowConstruct extends Construct {
     // problem, and failing here would starve the next branch of its own sync.
     release.addCatch(onSuccess, { resultPath: JsonPath.DISCARD });
     release.next(onSuccess);
-    publishWatermark.next(markFresh);
-    markFresh.next(release);
+    markFresh.next(publishWatermark);
+    publishWatermark.next(release);
 
     // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
     // that S3 holds the whole source. When a listed file could not be read, the exporter preserves
@@ -425,8 +422,8 @@ export class SyncWorkflowConstruct extends Construct {
     notifyIncomplete.next(release);
 
     const exportVerdict = new Choice(this, `ExportComplete-${n}`)
-      // The verified-fresh path: heartbeat, then the watermark, then the shared release.
-      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), publishWatermark)
+      // The verified-fresh path: durable watermark, then its observable heartbeat, then release.
+      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)
       .otherwise(notifyIncomplete);
 
     const failedDocs = `$.${n}Status.Job.Statistics.NumberOfDocumentsFailed`;

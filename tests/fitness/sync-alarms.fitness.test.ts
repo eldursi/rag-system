@@ -115,18 +115,19 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       const publish = `PublishWatermark-${source}`;
       expect(Object.keys(States), `${publish} must exist`).toContain(publish);
       // A CloudWatch alarm cannot read a DynamoDB item - the metric is what makes the watermark
-      // observable. It is reached ONLY from the exportComplete===true arm of the Choice, and it
-      // gates the PutItem: if the heartbeat cannot be published, no watermark is written either.
+      // observable. It is reached ONLY after the exportComplete===true arm has durably written
+      // the watermark. Publishing first would let a failed PutItem suppress the stale-evidence
+      // alarm for 26 hours even though query admission correctly closes at 28 hours.
       const choice = States[`ExportComplete-${source}`] as { Choices: { Next: string }[]; Default: string };
-      expect(choice.Choices.map((c) => c.Next)).toEqual([publish]);
+      expect(choice.Choices.map((c) => c.Next)).toEqual([`MarkFresh-${source}`]);
       expect(choice.Default).toBe(`NotifyIncomplete-${source}`);
       // TOKEN is the partition ({ Ref: 'AWS::Partition' }), replaced by the flattener above.
       expect(States[publish].Resource).toBe('arn:TOKEN:states:::aws-sdk:cloudwatch:putMetricData');
-      expect(States[publish].Next).toBe(`MarkFresh-${source}`);
+      expect(States[`MarkFresh-${source}`].Next).toBe(publish);
+      expect(States[publish].Next).toBe(`ReleaseLock-${source}`);
       // The incomplete-export branch deliberately withholds the watermark, so nothing on the way
       // from it to the shared release may publish the heartbeat.
       expect(States[`NotifyIncomplete-${source}`].Next).toBe(`ReleaseLock-${source}`);
-      expect(States[`MarkFresh-${source}`].Next).toBe(`ReleaseLock-${source}`);
     }
     // Exactly one publisher per branch - no second, laxer path to a heartbeat.
     expect(Object.keys(States).filter((s) => s.startsWith('PublishWatermark-')).length).toBe(2);
