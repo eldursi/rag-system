@@ -43,8 +43,11 @@ _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
 class SourceLocked(Exception):
     """Another live execution owns this source. The caller must not export or index it.
 
-    The exception class name is the Step Functions catch selector - see the `SourceLocked` catch
-    on the export task in sync-workflow-construct.ts. Renaming this class changes that contract.
+    Deliberately NOT used as a Step Functions catch selector. AWS documents that unhandled Lambda
+    errors "were historically reported only as `Lambda.Unknown`", so matching a Python exception
+    class name in `ErrorEquals` is runtime-dependent. The handler therefore catches this and
+    RETURNS `sourceLocked: true` instead, which the workflow branches on with a Choice - the same
+    deterministic, integration-independent shape used for `exportComplete`.
     """
 
 
@@ -137,3 +140,20 @@ def lease_source(table_factory, env, event, request_id: str) -> tuple[object | N
     )
     lease.acquire(source, owner=owner)
     return lease, source, owner
+
+
+def locked_summary(captured_at: str) -> dict:
+    """What an exporter returns when another execution already owns the source.
+
+    A contended run is not a failure: the owner is doing the work. Reporting it as data lets the
+    workflow skip the branch deterministically, without depending on how the Lambda integration
+    happens to name a Python exception. `exportComplete` is false so that no path can read this as
+    a verified snapshot even if the branch were ever rewired.
+    """
+    return {
+        "sourceLocked": True,
+        "exportComplete": False,
+        "incomplete": 0,
+        "ingest_triggered": False,
+        "snapshotCapturedAt": captured_at,
+    }

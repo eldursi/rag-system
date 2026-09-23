@@ -65,7 +65,10 @@ and overwrite newer evidence, which a later `ConflictException` cannot undo. Eac
 leased as `lock#<source>` on the control table. **The exporter takes the lease as its first action**,
 in the same process that writes, and the branch holds it **through indexing**, releasing it only
 after the watermark decision and only if it still owns it. A run that cannot take the lease exports
-nothing, alerts, and skips that branch. **Lease duration and the workflow timeout come from one
+nothing, alerts, and skips that branch. Contention is reported as **returned data**
+(`sourceLocked`) and branched on with a Choice, not raised as an exception matched by name: AWS
+documents that unhandled Lambda errors "were historically reported only as `Lambda.Unknown`", so
+an `ErrorEquals` match on a Python exception class name would be runtime-dependent. **Lease duration and the workflow timeout come from one
 constant**, and the exporter's Lambda timeout is an order of magnitude shorter, so a lapsed lease
 proves the writer is dead rather than slow - that, not timing luck, is what makes transferring
 ownership safe. A fitness test pins the relationship. Supersedes the older "ClientToken

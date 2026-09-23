@@ -19,7 +19,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from common.lease import SourceLocked, DynamoSourceLease, lease_source
+from common.lease import SourceLocked, DynamoSourceLease, lease_source, locked_summary
 
 
 class _ConditionalCheckFailed(Exception):
@@ -184,6 +184,56 @@ class TestLeaseSourceWiring(unittest.TestCase):
         lease_source(self.factory, self._env(), {"owner": "nightly-7"}, "req-1")
         with self.assertRaises(SourceLocked):
             lease_source(self.factory, self._env(), {"owner": "manual-8"}, "req-2")
+
+
+class TestLockedOutcomeIsData(unittest.TestCase):
+    """Contention is reported as a RETURNED FIELD, not as a Lambda error name.
+
+    AWS documents that unhandled Lambda errors "were historically reported only as
+    `Lambda.Unknown`", so a Step Functions `ErrorEquals` match on a Python exception class name is
+    runtime-dependent. The workflow branches on `sourceLocked` with a Choice instead, which is
+    deterministic - the same shape already used for `exportComplete`.
+    """
+
+    def test_a_locked_run_reports_itself_and_claims_no_snapshot(self):
+        summary = locked_summary("2026-09-23T03:00:00Z")
+        self.assertIs(summary["sourceLocked"], True)
+        # Belt and braces: even if the branch were rewired, this cannot read as a verified snapshot.
+        self.assertIs(summary["exportComplete"], False)
+        self.assertIs(summary["ingest_triggered"], False)
+
+    def test_a_normal_run_declares_it_is_not_locked(self):
+        # The Choice compares against true, so the field must be present and false on the happy
+        # path rather than absent - an absent field would fail the state at runtime.
+        from gitlab_export.handler import export_summary
+        from gitlab_export.sync import run_sync
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+        from gitlab_export.models import SourceDoc
+
+        result = run_sync(
+            FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
+            FakeStore(), FakeExactIndex(), FakeKbSync(),
+        )
+        summary = export_summary(result, "2026-09-23T03:00:00Z")
+        self.assertIs(summary["sourceLocked"], False)
+
+    def test_both_summaries_share_the_fields_the_workflow_branches_on(self):
+        from gitlab_export.handler import export_summary
+        from gitlab_export.sync import run_sync
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+        from gitlab_export.models import SourceDoc
+
+        normal = export_summary(
+            run_sync(
+                FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
+                FakeStore(), FakeExactIndex(), FakeKbSync(),
+            ),
+            "2026-09-23T03:00:00Z",
+        )
+        locked = locked_summary("2026-09-23T03:00:00Z")
+        for field in ("sourceLocked", "exportComplete", "snapshotCapturedAt"):
+            self.assertIn(field, normal)
+            self.assertIn(field, locked)
 
 
 if __name__ == "__main__":

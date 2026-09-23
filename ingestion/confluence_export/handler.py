@@ -11,7 +11,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from common.lease import lease_source
+from common.lease import SourceLocked, lease_source, locked_summary
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 from gitlab_export.aws_adapters import BedrockKbSync
 
@@ -59,15 +59,19 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
 
-    # F4: exclusive source ownership, taken before the first mutation (see gitlab_export.handler).
-    lease_source(
-        lambda name: session.resource("dynamodb").Table(name),
-        os.environ,
-        event,
-        getattr(context, "aws_request_id", "direct-invoke"),
-    )
-
     captured_at = snapshot_captured_at()
+
+    # F4: exclusive source ownership, taken before the first mutation (see gitlab_export.handler).
+    try:
+        lease_source(
+            lambda name: session.resource("dynamodb").Table(name),
+            os.environ,
+            event,
+            getattr(context, "aws_request_id", "direct-invoke"),
+        )
+    except SourceLocked:
+        log.warning("confluence source is owned by another sync execution; exporting nothing")
+        return locked_summary(captured_at)
     result = run_sync(
         source=source, store=store, kb=kb, capture_attachments=cfg.capture_attachments
     )
@@ -82,6 +86,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         # The Confluence listing is all-or-nothing: list_pages() raises rather than returning a
         # partial corpus, so a run that reaches here read everything it listed. Reported anyway so
         # every branch of the sync workflow gates its watermark on the same field (F3).
+        "sourceLocked": False,
         "exportComplete": True,
         "incomplete": 0,
         "snapshotCapturedAt": captured_at,

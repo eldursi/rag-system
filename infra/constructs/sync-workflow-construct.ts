@@ -172,6 +172,11 @@ export class SyncWorkflowConstruct extends Construct {
     // A source already owned by a live execution is not a fault in THIS run - the other run owns
     // the writes. Skip the branch entirely (no export, no index, no watermark) and let the owner
     // finish. Deliberately no release here: we never held this lease.
+    //
+    // The exporter reports contention as DATA (`sourceLocked`) rather than raising, and this is a
+    // Choice rather than an error Catch, because AWS documents that unhandled Lambda errors "were
+    // historically reported only as Lambda.Unknown" - so matching a Python exception class name in
+    // ErrorEquals is runtime-dependent. A field comparison is not.
     const notifyConflict = new SnsPublish(this, `NotifyConflict-${n}`, {
       topic: this.opsTopic,
       subject: `RAG ingestion skipped (${n}) - source already owned by a running sync`,
@@ -194,9 +199,6 @@ export class SyncWorkflowConstruct extends Construct {
       // the matching ingestion job completes; do not substitute a completion timestamp.
       resultPath: `$.${n}Export`,
     });
-    // Specific before general: a lock conflict must not be swallowed by the generic failure path,
-    // which would release a lease this execution does not own.
-    exportTask.addCatch(notifyConflict, { errors: ['SourceLocked'], resultPath: '$.error' });
     exportTask.addCatch(notifyFail, { resultPath: '$.error' });
 
     // Poll loop: Wait 60s → GetIngestionJob → Choice. The 4h machine timeout bounds the loop.
@@ -300,7 +302,14 @@ export class SyncWorkflowConstruct extends Construct {
     startJob.addRetry({ maxAttempts: 2, interval: Duration.seconds(10), errors: ['BedrockAgent.ThrottlingException'] });
     startJob.addCatch(notifyFail, { resultPath: '$.error' });
 
-    exportTask.next(startJob);
+    // Only a run that actually owns the source may index it or touch its watermark. A contended
+    // run reported `sourceLocked` and exported nothing, so it alerts and hands on to the next
+    // branch without starting a job.
+    const ownership = new Choice(this, `SourceOwned-${n}`)
+      .when(Condition.booleanEquals(`$.${n}Export.sourceLocked`, true), notifyConflict)
+      .otherwise(startJob);
+
+    exportTask.next(ownership);
     startJob.next(wait);
     return exportTask;
   }

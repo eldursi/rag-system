@@ -11,7 +11,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from common.lease import lease_source
+from common.lease import SourceLocked, lease_source, locked_summary
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 
 from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
@@ -59,6 +59,7 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
         "identifiers_removed": result.identifiers_removed,
         "conflicts": result.conflicts,
         "ingest_triggered": result.ingest_triggered,
+        "sourceLocked": False,
         "exportComplete": result.export_complete,
         "incomplete": result.incomplete,
         "snapshotCapturedAt": captured_at,
@@ -88,17 +89,21 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     # This is deliberately taken before the source inventory begins. Step Functions records it
     # only after its own data-source job completes without document failures, so completion time
     # cannot make an old/incomplete snapshot look fresh.
-    # F4: prove exclusive ownership BEFORE the first mutation. Taking the lease here - in the
-    # same process that does the writing - leaves no window between "ownership proven" and
-    # "writing starts". SourceLocked propagates to Step Functions, which skips this branch.
-    lease_source(
-        lambda name: session.resource("dynamodb").Table(name),
-        os.environ,
-        event,
-        getattr(context, "aws_request_id", "direct-invoke"),
-    )
-
     captured_at = snapshot_captured_at()
+
+    # F4: prove exclusive ownership BEFORE the first mutation. Taking the lease here - in the same
+    # process that does the writing - leaves no window between "ownership proven" and "writing
+    # starts". A contended source is reported as data, not raised: see common.lease.locked_summary.
+    try:
+        lease_source(
+            lambda name: session.resource("dynamodb").Table(name),
+            os.environ,
+            event,
+            getattr(context, "aws_request_id", "direct-invoke"),
+        )
+    except SourceLocked:
+        log.warning("gitlab source is owned by another sync execution; exporting nothing")
+        return locked_summary(captured_at)
     result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
     summary = export_summary(result, captured_at)
     if not result.export_complete:

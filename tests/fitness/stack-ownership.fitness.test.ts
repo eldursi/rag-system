@@ -279,12 +279,21 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       // The exporter is told which execution it acts for, so the lease records a real owner.
       expect(definition).toContain('"owner.$":"$$.Execution.Name"');
 
-      // A lock conflict is caught SPECIFICALLY, ahead of the generic failure path - otherwise the
-      // generic path would release a lease this execution never owned.
-      expect(definition).toContain('"ErrorEquals":["SourceLocked"]');
+      // Contention is decided on a RETURNED FIELD, not on a Lambda error name. AWS documents that
+      // unhandled Lambda errors "were historically reported only as Lambda.Unknown", so an
+      // ErrorEquals match on a Python exception class name would be runtime-dependent; a Choice is
+      // not. Guard against anyone reintroducing the error-name form.
+      expect(definition).not.toContain('"ErrorEquals":["SourceLocked"]');
+      expect(definition).toContain(`"SourceOwned-${branch}":{"Type":"Choice"`);
+      expect(definition).toContain(`"Variable":"$.${branch}Export.sourceLocked"`);
       expect(definition).toContain(`"Next":"NotifyConflict-${branch}"`);
+
+      // A contended run must not start an ingestion job at all.
+      const owned = definition.slice(definition.indexOf(`"SourceOwned-${branch}":{`));
+      const ownedState = owned.slice(0, owned.indexOf('}}') + 2);
+      expect(ownedState).toContain(`"Default":"StartIngestionJob-${branch}"`);
       const exportState = definition.slice(definition.indexOf(`"Export-${branch}":{`));
-      expect(exportState.indexOf('SourceLocked')).toBeLessThan(exportState.indexOf('States.ALL'));
+      expect(exportState).toContain(`"Next":"SourceOwned-${branch}"`);
 
       // Skipping a contended branch must neither index nor mark fresh, and must NOT release the
       // lease the other execution is holding.
