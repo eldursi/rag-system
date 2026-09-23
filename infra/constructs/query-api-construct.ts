@@ -42,6 +42,7 @@ export interface QueryApiConstructProps {
   readonly dailyCap: number;
   // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
   readonly allowedCidrs: string[];
+  readonly allowedOrigins?: readonly string[];
   // Contextual-grounding GROUNDING threshold (0–1). Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
@@ -107,6 +108,7 @@ export class QueryApiConstruct extends Construct {
         COST_TABLE_NAME: props.costTable.tableName,
         ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
         DAILY_CAP: String(props.dailyCap),
+        ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
@@ -234,17 +236,17 @@ export class QueryApiConstruct extends Construct {
         throttlingBurstLimit: props.throttleBurstLimit ?? 40,
       },
     });
-    // CORS so the decoupled frontend (standalone SPA on CloudFront / a Backstage host - a DIFFERENT
-    // origin) can call these endpoints from the browser. Origin '*' is safe here because access is
-    // gated by the resource-policy IP ALLOWLIST (ADR-0009), not by origin: only allowlisted office/VPN
-    // IPs reach the API at all, CORS just lets their browser read the response. `x-idempotency-key` is
-    // allowlisted for the /query preflight.
-    const cors = {
-      allowOrigins: Cors.ALL_ORIGINS,
+    // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
+    // a browser request. No configured origin means no preflight route and no direct browser use.
+    const cors = props.allowedOrigins?.length ? {
+      allowOrigins: [...props.allowedOrigins],
       allowMethods: ['POST', 'OPTIONS'],
       allowHeaders: [...Cors.DEFAULT_HEADERS, 'x-idempotency-key'],
-    };
-    api.root.addResource('query', { defaultCorsPreflightOptions: cors }).addMethod('POST', new LambdaIntegration(queryFn), {
+    } : undefined;
+    const queryResource = cors
+      ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })
+      : api.root.addResource('query');
+    queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
     });
     // POST /feedback: same Lambda (entry.ts dispatches by resource path), same IP allowlist. Records
@@ -252,7 +254,10 @@ export class QueryApiConstruct extends Construct {
     // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
     // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
     if (props.feedbackTable) {
-      api.root.addResource('feedback', { defaultCorsPreflightOptions: cors }).addMethod('POST', new LambdaIntegration(queryFn), {
+      const feedbackResource = cors
+        ? api.root.addResource('feedback', { defaultCorsPreflightOptions: cors })
+        : api.root.addResource('feedback');
+      feedbackResource.addMethod('POST', new LambdaIntegration(queryFn), {
         authorizationType: AuthorizationType.NONE,
       });
     }

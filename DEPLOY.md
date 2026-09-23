@@ -181,6 +181,7 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
 | `allowedCidrs` | Retrieval / Rag | `203.0.113.0/24` (closed) | office/VPN CIDRs that may call `/query` (ADR-0009) |
+| `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console and authenticated Backstage server-side proxy remain available. |
 | `modelArn` | Retrieval | _(none)_ | **required** `eu.` Haiku inference-profile ARN for `RetrieveAndGenerate` |
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
 | `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |

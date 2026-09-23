@@ -22,6 +22,7 @@ export const COST_TAG_VALUE = 'rag-system';
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
 // RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
 export const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'] as const;
+export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
 // Everything the KB data sources index. confluence-attachments/ (raw images/PDFs awaiting BDA
 // text extraction) and ingestion-state/ (manifests) deliberately stay OUTSIDE this list.
@@ -62,6 +63,23 @@ export function parseCidrs(value: unknown, fallback: readonly string[]): string[
     assertValidCidr(cidr);
   }
   return cleaned;
+}
+
+// Direct browser access is opt-in. A value must be a bare http(s) origin; paths, credentials and
+// wildcards would make a precise CORS/admission policy impossible to reason about.
+export function parseOrigins(value: unknown, fallback: readonly string[] = DEFAULT_ALLOWED_ORIGINS): string[] {
+  if (value === undefined) return [...fallback];
+  return [...new Set(parseCsv(value).map((raw) => {
+    let url: URL;
+    try { url = new URL(raw); } catch {
+      throw new Error(`allowedOrigins entries must be absolute http(s) origins (got ${JSON.stringify(raw)})`);
+    }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password ||
+      url.pathname !== '/' || url.search || url.hash || raw.includes('*')) {
+      throw new Error(`allowedOrigins entries must be bare http(s) origins without wildcards (got ${JSON.stringify(raw)})`);
+    }
+    return url.origin;
+  }))];
 }
 
 function assertValidCidr(cidr: string): void {

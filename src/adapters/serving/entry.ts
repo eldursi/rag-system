@@ -7,8 +7,9 @@ import { createProductionApp } from '../../compose.js';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
 
 const app = createProductionApp();
-const queryHandler = makeApiGatewayHandler(app.router, app.auditLog);
-const feedbackHandler = makeFeedbackHandler(app.feedback);
+const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
+const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy);
+const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy);
 
 export const handler = (event: ApiGatewayProxyEvent) =>
   event.resource === '/feedback' ? feedbackHandler(event) : queryHandler(event);

@@ -34,11 +34,16 @@ export interface ApiGatewayProxyResult {
   readonly body: string;
 }
 
-// CORS on EVERY response: the API Gateway `defaultCorsPreflightOptions` only handles the OPTIONS
-// preflight - in a Lambda-proxy integration the Lambda itself must echo Access-Control-Allow-Origin
-// on the actual POST response, or the browser blocks reading a successful answer ("Failed to fetch").
-// Origin '*' is safe: access is gated by the resource-policy IP allowlist (ADR-0009), not by origin.
-const JSON_HEADERS = { 'content-type': 'application/json', 'access-control-allow-origin': '*' };
+export interface BrowserRequestPolicy {
+  // Origins permitted to make browser requests directly to this API. An empty list deliberately
+  // disables direct browser access while allowing originless server-to-server calls, including the
+  // Backstage backend proxy. This is not an identity/ACL mechanism; the API Gateway IP policy
+  // remains the network admission control (ADR-0009).
+  readonly trustedOrigins: readonly string[];
+}
+
+const NO_BROWSER_ORIGINS: BrowserRequestPolicy = { trustedOrigins: [] };
+const JSON_HEADERS = { 'content-type': 'application/json' };
 
 // Upper bound on a query (chars). Defence-in-depth on the no-auth, IP-allowlisted endpoint
 // (ADR-0009 accepts no per-user throttling): an unbounded body would flow straight into a paid
@@ -50,9 +55,11 @@ const MAX_QUERY_CHARS = 4000;
 export function makeApiGatewayHandler(
   router: Router,
   auditLog: AuditLogPort,
+  browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
+    const origin = header(event, 'origin');
     // ADR-0009 logs EVERY /query request, including ones rejected at the edge (Codex full-review
     // M9). BEST-EFFORT on purpose: a rejected request never reached retrieval/cost, so we do NOT
     // fail closed if the audit write fails - turning a 400 into a 500 on audit-backend pressure
@@ -64,6 +71,7 @@ export function makeApiGatewayHandler(
       note: string,
       queryText = '',
       idempotencyKey = '',
+      kind = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
       try {
         await auditLog.recordQuery({
@@ -78,8 +86,19 @@ export function makeApiGatewayHandler(
       } catch {
         /* best-effort: never let an audit failure turn a 400 into a 500 */
       }
-      return json(status, { error, kind: 'request/malformed' });
+      return json(status, { error, kind }, origin, browserPolicy);
     };
+
+    // CORS only prevents an untrusted page from READING a response; it does not reliably prevent
+    // that page from initiating paid work. Reject a browser Origin before parsing or routing. A
+    // request without Origin is intentionally retained for the authenticated Backstage server-side
+    // proxy and other approved non-browser integrations.
+    if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
+      return reject(403, 'browser origin is not allowed', 'disallowed origin', '', '', 'request/disallowed-origin');
+    }
+    if (!isJsonContentType(header(event, 'content-type'))) {
+      return reject(415, 'content-type must be application/json', 'unsupported content type', '', '', 'request/unsupported-media-type');
+    }
 
     // API Gateway may base64-encode the body; decode before parsing.
     let raw: string;
@@ -131,7 +150,7 @@ export function makeApiGatewayHandler(
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
     };
     const response = await handleQuery(router, auditLog, req);
-    return json(response.status, response.body);
+    return json(response.status, response.body, origin, browserPolicy);
   };
 }
 
@@ -140,23 +159,31 @@ export function makeApiGatewayHandler(
 // retrieval, cost, or the answer path.
 export function makeFeedbackHandler(
   feedback: FeedbackPort,
+  browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
+    const origin = header(event, 'origin');
+    if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
+      return json(403, { error: 'browser origin is not allowed', kind: 'request/disallowed-origin' }, origin, browserPolicy);
+    }
+    if (!isJsonContentType(header(event, 'content-type'))) {
+      return json(415, { error: 'content-type must be application/json', kind: 'request/unsupported-media-type' }, origin, browserPolicy);
+    }
     let raw: string;
     try {
       raw = event.body == null ? '' : event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body;
     } catch {
-      return json(400, { error: 'invalid body encoding' });
+      return json(400, { error: 'invalid body encoding' }, origin, browserPolicy);
     }
     let parsed: unknown;
     try {
       parsed = raw === '' ? {} : JSON.parse(raw);
     } catch {
-      return json(400, { error: 'invalid JSON body' });
+      return json(400, { error: 'invalid JSON body' }, origin, browserPolicy);
     }
     if (typeof parsed !== 'object' || parsed === null) {
-      return json(400, { error: 'body must be a JSON object' });
+      return json(400, { error: 'body must be a JSON object' }, origin, browserPolicy);
     }
     const f = parsed as { traceId?: unknown; verdict?: unknown; comment?: unknown };
     const response = await handleFeedback(
@@ -168,7 +195,7 @@ export function makeFeedbackHandler(
       },
       feedback,
     );
-    return json(response.status, response.body);
+    return json(response.status, response.body, origin, browserPolicy);
   };
 }
 
@@ -181,6 +208,35 @@ function header(event: ApiGatewayProxyEvent, name: string): string | undefined {
   return undefined;
 }
 
-function json(statusCode: number, body: unknown): ApiGatewayProxyResult {
-  return { statusCode, headers: JSON_HEADERS, body: JSON.stringify(body) };
+function isJsonContentType(value: string | undefined): boolean {
+  return value?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json';
+}
+
+function isTrustedBrowserOrigin(
+  event: ApiGatewayProxyEvent,
+  origin: string,
+  browserPolicy: BrowserRequestPolicy,
+): boolean {
+  if (browserPolicy.trustedOrigins.includes(origin)) return true;
+  // The built-in diagnostic console is served from this exact REST API. Same-origin browser
+  // requests are not cross-origin CORS traffic and retain the existing allowlisted console path;
+  // do not require operators to know the generated API hostname at deploy time.
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'https:' && parsed.host === header(event, 'host');
+  } catch {
+    return false;
+  }
+}
+
+function json(
+  statusCode: number,
+  body: unknown,
+  origin?: string,
+  browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
+): ApiGatewayProxyResult {
+  const corsHeaders: Record<string, string> = origin && browserPolicy.trustedOrigins.includes(origin)
+    ? { 'access-control-allow-origin': origin, vary: 'Origin' }
+    : {};
+  return { statusCode, headers: { ...JSON_HEADERS, ...corsHeaders }, body: JSON.stringify(body) };
 }

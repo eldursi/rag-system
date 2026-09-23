@@ -77,9 +77,6 @@ proxy:
   endpoints:
     '/rag':
       target: 'https://<rag-api>/prod' # the deployed RAG /query + /feedback API Gateway stage
-      # add any headers the RAG allowlist / backend expects, e.g. a shared secret header:
-      # headers:
-      #   x-api-key: '${RAG_API_KEY}'
 
 rag:
   apiBaseUrl: '/api/proxy/rag' # this is also the plugin's built-in default — see below
@@ -98,8 +95,9 @@ directly from the browser changes two things called out in
 
 1. **Only Backstage's egress IP needs the RAG allowlist**, not every engineer's laptop/VPN IP. The
    allowlist (ADR-0009) stays small and centrally managed instead of growing with headcount.
-2. **Backstage's own SSO/identity gates access to the page.** A user who can't sign into Backstage
-   never reaches the RAG endpoint at all — this is a *narrowing* of ADR-0009's accepted "no per-user
+2. **Backstage's own SSO/identity gates access only when its proxy endpoint is configured to require
+   it.** A user who cannot sign in must not reach the proxy or RAG endpoint; prove this with logged-out
+   and logged-in requests in the destination host before trial access. This is a *narrowing* of ADR-0009's accepted "no per-user
    auth" risk for this specific deployment leg, worth noting as its own ADR addendum if this plugin
    ships (per the architecture plan's "New ADR needed?" section). It does not add per-user
    audit/revocation *inside* the RAG backend itself (ADR-0009's underlying `/query` still has no such

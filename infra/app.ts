@@ -35,6 +35,7 @@ import {
   INDEXED_PREFIXES,
   parseCsv,
   parseCidrs,
+  parseOrigins,
   parsePositiveInteger,
   parseOptionalUnitInterval,
 } from './config.js';
@@ -46,6 +47,7 @@ export interface RagStackProps extends StackProps {
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
   readonly allowedCidrs?: readonly string[];
+  readonly allowedOrigins?: readonly string[];
   // GitLab ingestion scope (ADR-0010). Empty = ingestion deploys but does nothing until configured.
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
@@ -66,6 +68,7 @@ export class RagStack extends Stack {
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props?.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
+    const allowedOrigins = parseOrigins(props?.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
     // Org-wide cost counter + idempotency + kill-switch (DynamoCostGuard). Single 'pk' string key;
@@ -138,6 +141,7 @@ export class RagStack extends Stack {
       auditLogGroup,
       dailyCap,
       allowedCidrs: [...allowedCidrs],
+      allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
     });
 

@@ -10,7 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parsePositiveInteger, parseOptionalUnitInterval } from './config.js';
+import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalUnitInterval } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -23,6 +23,7 @@ export interface RetrievalStackProps extends StackProps {
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
   readonly allowedCidrs?: readonly string[];
+  readonly allowedOrigins?: readonly string[];
   // The eu. Haiku inference-profile ARN for RetrieveAndGenerate (context `modelArn`). Optional at
   // synth so the local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at
   // cold start ("missing required env var: MODEL_ARN") - provide the PROVEN ARN before invoking
@@ -39,6 +40,7 @@ export class RetrievalStack extends Stack {
     const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
     const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
+    const allowedOrigins = parseOrigins(props.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
     // s3-vectors runtime toggles from CDK context (Codex Low - first-class IaC escape hatches):
     //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
@@ -83,6 +85,7 @@ export class RetrievalStack extends Stack {
       auditLogGroup,
       dailyCap,
       allowedCidrs: [...allowedCidrs],
+      allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
       opsTopic: props.opsTopic,
       numberOfResults,

@@ -1,16 +1,21 @@
 // lambda-handler tests: prove the API Gateway event ↔ QueryRequest/QueryResponse mapping on the
 // FAKE router graph (zero AWS). The IP allowlist is the API Gateway resource policy's job, not here.
 import { describe, it, expect } from 'vitest';
-import { makeApiGatewayHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
+import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../fake/fake-audit-log.js';
+import { FakeFeedback } from '../fake/fake-feedback.js';
 
-function handlerWith(grounded = true) {
-  return makeApiGatewayHandler(createFakeRouter({ grounded }), new FakeAuditLog());
+function handlerWith(grounded = true, trustedOrigins: readonly string[] = []) {
+  return makeApiGatewayHandler(createFakeRouter({ grounded }), new FakeAuditLog(), { trustedOrigins });
 }
 
 function event(body: string | null, headers: Record<string, string> = {}): ApiGatewayProxyEvent {
-  return { body, headers, requestContext: { identity: { sourceIp: '10.0.0.1' } } };
+  return {
+    body,
+    headers: { 'content-type': 'application/json', ...headers },
+    requestContext: { identity: { sourceIp: '10.0.0.1' } },
+  };
 }
 
 describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
@@ -25,7 +30,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   it('echoes the API Gateway request id as the response traceId', async () => {
     const res = await handlerWith()({
       body: JSON.stringify({ text: 'how do services depend on each other?' }),
-      headers: { 'x-idempotency-key': 'k1' },
+      headers: { 'content-type': 'application/json', 'x-idempotency-key': 'k1' },
       requestContext: { identity: { sourceIp: '10.0.0.1' }, requestId: 'apigw-req-42' },
     });
     expect(res.statusCode).toBe(200);
@@ -52,6 +57,63 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it('allows a configured browser origin and mirrors it on the response', async () => {
+    const res = await handlerWith(true, ['https://backstage.example.test'])(
+      event(JSON.stringify({ text: 'how do services depend on each other?' }), {
+        'x-idempotency-key': 'k1',
+        origin: 'https://backstage.example.test',
+      }),
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe('https://backstage.example.test');
+    expect(res.headers.vary).toBe('Origin');
+  });
+
+  it('rejects an untrusted browser origin before query work and records the rejection', async () => {
+    const audit = new FakeAuditLog();
+    const handler = makeApiGatewayHandler(createFakeRouter({}), audit, {
+      trustedOrigins: ['https://backstage.example.test'],
+    });
+    const res = await handler(
+      event(JSON.stringify({ text: 'how do services depend on each other?' }), {
+        'x-idempotency-key': 'k1',
+        origin: 'https://untrusted.example.test',
+      }),
+    );
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).kind).toBe('request/disallowed-origin');
+    expect(audit.events).toHaveLength(1);
+    expect(audit.events[0]).toMatchObject({ outcome: 'rejected', note: 'disallowed origin' });
+  });
+
+  it('permits an originless Backstage server-side proxy request', async () => {
+    const res = await handlerWith(true, ['https://backstage.example.test'])(
+      event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'x-idempotency-key': 'k1' }),
+    );
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('permits the same-origin diagnostic console without configuring a cross-origin allowlist', async () => {
+    const res = await handlerWith()(
+      event(JSON.stringify({ text: 'how do services depend on each other?' }), {
+        'x-idempotency-key': 'k1',
+        origin: 'https://api.example.test',
+        host: 'api.example.test',
+      }),
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('rejects a non-JSON content type before query work', async () => {
+    const res = await handlerWith()(event(JSON.stringify({ text: 'a real question' }), {
+      'x-idempotency-key': 'k1',
+      'content-type': 'text/plain',
+    }));
+    expect(res.statusCode).toBe(415);
+    expect(JSON.parse(res.body).kind).toBe('request/unsupported-media-type');
+  });
+
   // A JSON body of literal "null" is valid JSON but not an object - must 400, not 500.
   it('returns 400 (not 500) for a JSON null body', async () => {
     const res = await handlerWith()(event('null', { 'x-idempotency-key': 'k1' }));
@@ -61,7 +123,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   // A base64-encoded body (API Gateway binary handling) is decoded before parsing.
   it('decodes a base64-encoded body', async () => {
     const body = Buffer.from(JSON.stringify({ text: 'how do services depend on each other?' })).toString('base64');
-    const res = await handlerWith()({ body, isBase64Encoded: true, headers: { 'x-idempotency-key': 'k1' }, requestContext: { identity: { sourceIp: '10.0.0.1' } } });
+    const res = await handlerWith()({ body, isBase64Encoded: true, headers: { 'content-type': 'application/json', 'x-idempotency-key': 'k1' }, requestContext: { identity: { sourceIp: '10.0.0.1' } } });
     expect(res.statusCode).toBe(200);
   });
 
@@ -89,5 +151,15 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
     const res = await handler(event(JSON.stringify({ text: '   ' }), { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);
+  });
+
+  it('rejects an untrusted browser origin before writing feedback', async () => {
+    const feedback = new FakeFeedback();
+    const handler = makeFeedbackHandler(feedback, { trustedOrigins: ['https://backstage.example.test'] });
+    const res = await handler(event(JSON.stringify({ traceId: 'trace-1', verdict: 'up' }), {
+      origin: 'https://untrusted.example.test',
+    }));
+    expect(res.statusCode).toBe(403);
+    expect(feedback.recorded).toHaveLength(0);
   });
 });

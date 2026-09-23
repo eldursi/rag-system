@@ -58,8 +58,12 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
   });
 
   // Verifies deploy-time knobs flow into the synthesized API/Lambda shape.
-  it('honors allowedCidrs and dailyCap CDK context overrides', () => {
-    const template = synth({ allowedCidrs: '198.51.100.10/32,198.51.100.11/32', dailyCap: '5' });
+  it('honors allowedCidrs, allowedOrigins and dailyCap CDK context overrides', () => {
+    const template = synth({
+      allowedCidrs: '198.51.100.10/32,198.51.100.11/32',
+      allowedOrigins: 'https://backstage.example.test',
+      dailyCap: '5',
+    });
     template.hasResourceProperties('AWS::ApiGateway::RestApi', {
       Policy: {
         Statement: Match.arrayWith([
@@ -71,8 +75,15 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
       },
     });
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Environment: { Variables: Match.objectLike({ DAILY_CAP: '5' }) },
+      Environment: { Variables: Match.objectLike({ DAILY_CAP: '5', TRUSTED_ORIGINS: 'https://backstage.example.test' }) },
     });
+  });
+
+  it('rejects wildcard or path-bearing browser origins before synthesis', () => {
+    const wildcard = new App({ context: { allowedOrigins: 'https://*.example.test' } });
+    expect(() => new RagStack(wildcard, 'WildcardOriginStack', { env: { region: 'eu-west-1' } })).toThrow(/allowedOrigins/);
+    const path = new App({ context: { allowedOrigins: 'https://backstage.example.test/rag' } });
+    expect(() => new RagStack(path, 'PathOriginStack', { env: { region: 'eu-west-1' } })).toThrow(/allowedOrigins/);
   });
 
   // Bad context should fail at synth time, not produce a Lambda with a nonsensical cap.
