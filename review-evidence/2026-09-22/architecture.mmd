@@ -1,0 +1,50 @@
+flowchart TB
+  subgraph ingestion["RagIngestionStack · eu-west-1"]
+    TIMER["EventBridge · 03:00"] --> WORK["Standard Step Functions · configured sources only"]
+    WORK --> EXP["Python exporters · GitLab then Confluence"]
+    EXP <-->|"HTTPS"| SOURCES["Approved GitLab and Confluence"]
+    SEC["Secrets Manager"] -->|"credentials"| EXP
+    EXP -->|"documents, metadata, Manifests"| S3[("S3 evidence spine")]
+    EXP -->|"GitLab identifiers"| EXACT[("DynamoDB Exact Match")]
+    WORK -->|"StartIngestionJob and poll"| KB["Bedrock Knowledge Base · VECTOR"]
+    S3 -->|"gitlab/ and confluence/ only"| KB
+    KB <-->|"embeddings"| TITAN["Bedrock Titan V2"]
+    KB <-->|"index / semantic search"| VEC[("S3 Vectors bucket and index")]
+    BT["EventBridge · 04:00 · optional"] --> EXT["Attachment extraction Lambda"]
+    S3 -->|"raw attachments"| EXT
+    EXT <-->|"async jobs and polling"| BDA["Bedrock Data Automation"]
+    BDA -->|"extraction output"| S3
+    EXT -->|"Markdown, metadata, checkpoints"| S3
+    EXT -->|"start indexing · separate sync owner"| KB
+    DLQ["SQS async failure queues"]
+    OPS["SNS OpsAlerts · subscriber required"]
+  end
+  subgraph retrieval["RagRetrievalStack · eu-west-1"]
+    API["API Gateway REST · IP policy"] -->|"POST /query or /feedback"| Q["Query Lambda · Router + AnswerPolicy"]
+    API -->|"GET /"| UI["Console Lambda"]
+    Q <-->|"exact evidence"| EXACT
+    Q <-->|"reserve and kill-switch check"| COST[("DynamoDB cost table")]
+    Q <-->|"Retrieve / RetrieveAndGenerate"| KB
+    KB <-->|"generation"| MODEL["Bedrock EU inference profile"]
+    Q <-->|"Converse answerability judge"| MODEL
+    Q <-->|"ApplyGuardrail"| GR["Bedrock Guardrail"]
+    Q -->|"feedback verdict"| FB[("DynamoDB feedback")]
+    Q -->|"audit before response"| LOG["CloudWatch audit logs"]
+    Q -->|"JSON answer/refusal + citations"| API
+    BUD["AWS Budgets · project scope"] -->|"delayed"| SNS["Budget SNS"]
+    SNS --> BREAK["Breaker Lambda"]
+    BREAK -->|"kill switch"| COST
+  end
+  BROWSER["Browser"] -->|"query/feedback · direct"| API
+  BROWSER -->|"optional"| BS["Authenticated Backstage proxy"]
+  BS -->|"proxy server egress allowlisted"| API
+  API -->|"response"| BROWSER
+  BROWSER -->|"load optional SPA"| CDN["CloudFront"]
+  CDN -->|"OAC origin read"| WEB[("Private S3 static assets")]
+  Q -.->|"optional · CDK config missing"| JIRA["Jira Live Context"]
+  EXP -.->|"async failures"| DLQ
+  EXT -.->|"async failures"| DLQ
+  LOG --> ALARMS["CloudWatch alarms"]
+  DLQ --> ALARMS
+  ALARMS --> OPS
+  WORK -.->|"failures"| OPS

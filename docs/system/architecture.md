@@ -3,7 +3,7 @@
 > **Scope and method.** This page is a code-first architecture description: every claim below was
 > read out of a file in this repository and is cited as `path:LINE`. Where the prose docs and the
 > code disagree, the code is reported as the fact and the disagreement is listed in
-> [Known gaps or drift](#known-gaps-or-drift). Where nothing in the repo proves a claim, it is
+> [Known gaps or drift](#8-known-gaps-or-drift). Where nothing in the repo proves a claim, it is
 > marked **[unverified]**. Diagrams for everything here live in
 > [`diagrams.md`](diagrams.md).
 >
@@ -81,7 +81,7 @@ true once scoped, so read them as three different questions:
 *Drift note.* The header comment at `infra/ingestion-stack.ts:6-7` describes this narrow surface
 but names `knowledgeBaseId`, `dataSourceId` and the exact-lookup table. That is **stale**: the
 current wiring passes `opsTopic`, not `dataSourceId` (`infra/retrieval-stack.ts:100-109`). See
-[Known gaps or drift](#known-gaps-or-drift).
+[Known gaps or drift](#8-known-gaps-or-drift).
 
 Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth time
 (`infra/app.ts:61-63`, `infra/ingestion-stack.ts:47-49`, `infra/retrieval-stack.ts:36-38`,
@@ -188,7 +188,7 @@ stacks cheaply without a full synth.
 
 **Important:** these `src/` files are tracked in git `HEAD` but **absent from the working tree** —
 30 deleted files, all under `frontend/` (verified with `git status --short`). Everything above was
-read from `git show HEAD:<path>`. See [Known gaps or drift](#known-gaps-or-drift).
+read from `git show HEAD:<path>`. See [Known gaps or drift](#8-known-gaps-or-drift).
 
 ### 3.5 `eval/` — the quality gate (Python + Node, no framework)
 
@@ -201,7 +201,7 @@ read from `git show HEAD:<path>`. See [Known gaps or drift](#known-gaps-or-drift
   (`eval/run_eval.py:26-29`), so it measures unfiltered, default-breadth retrieval, while the
   production adapter sends top-k 12 plus a `deprecated != true` filter
   (`src/adapters/bedrock/s3-vectors-retrieval.ts:98-104`). See
-  [Known gaps or drift](#known-gaps-or-drift) item 8; `run_live_eval.mjs` is unaffected.
+  [Known gaps or drift](#8-known-gaps-or-drift) item 8; `run_live_eval.mjs` is unaffected.
 - `run_live_eval.mjs` — the *end-to-end* runner: Node stdlib `fetch` against a deployed `/query`
   base URL, scoring retrieval, refusal and a keyword hook. Must run from an allowlisted IP.
 
@@ -447,11 +447,11 @@ gate showing `cdk diff` (`CLAUDE.md:64-66`).
    (`src/modules/router/classifier.ts:10-36`).
 7. **Exact tier:** DynamoDB lookup (a miss is an omission, a *failure* is fatal) → fail-soft live
    Jira overlay → supplementary `Retrieve` → merge (`src/modules/router/router.ts:132-184`).
-   **Agentic tier:** the cost guard runs **first** (`src/modules/router/router.ts:199-206`). The
-   idempotency key is bound to a SHA-256 of the query text, so one client key reused across
-   different questions cannot bypass the cap. `DynamoCostGuard` does kill-switch check + idempotency
-   put + counter increment as one `TransactWriteItems`, mapping `CancellationReasons` back to the
-   precise block cause (`src/adapters/dynamo/dynamo-cost-guard.ts:1-14`). Blocked → `429`.
+   **Agentic tier:** the cost guard runs **first** (`src/modules/router/router.ts`). Every fresh
+   retrieval/generation execution performs a kill-switch check + counter increment in one
+   `TransactWriteItems`, mapping `CancellationReasons` back to the precise block cause
+   (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
+   authorizes free work. Blocked → `429`.
    Allowed → `RetrieveAndGenerate`. The same kill-switch item is what the Budgets circuit breaker
    writes — which is why that budget is tag-scoped to this project (§6, decision 6).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.

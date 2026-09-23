@@ -70,11 +70,17 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 ## Cost And Evaluation Terms
 
+**Experimental trial**:
+Optional employee use of this RAG service to gather operational and answer-quality evidence before it is endorsed for general use. The trial is open to all employees; access does not imply that calibrated evaluation has passed.
+_Avoid_: limited pilot, evaluated release, completed rollout
+
 **Measured comparison** _(historical - superseded by ADR-0017)_: the side-by-side accuracy/cost test between the Managed Knowledge Base path and the S3 Vectors challenger. **ADR-0017 replaced this gate with an owner choice + a ~30-question _cutover spot check_** (qualitative go/no-go), not a measured bake-off.
 
 **Cutover spot check** _(ADR-0017)_: the ~30-question side-by-side pass of both `/query` endpoints on identical frozen corpus; the owner judges answers/citations/refusals and gives a written go/no-go. This decides cutover - then the legacy `RagStack` is deleted.
 
 **Eval harness:** the formal quality gate for answer quality, citation quality, refusal behavior, freshness, latency, and cost.
+
+**Reservation:** one unit of the daily query budget consumed by a fresh guarded answer-producing attempt, including a retry that performs new work.
 
 **Org-wide cost cap:** a DynamoDB-backed query-count guard for the whole organization. MVP has no per-team cost breakdown.
 

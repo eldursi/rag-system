@@ -1,0 +1,44 @@
+flowchart TB
+  EMP["Employees: voluntary experimental use"] <-->|"questions, answers, citations, feedback"| BS["Backstage page and authenticated backend proxy"]
+  subgraph AWS["Destination AWS account: resources in eu-west-1"]
+    API["API Gateway REST: allowlist Backstage server egress"]
+    Q["Query Lambda: admission, Router, AnswerPolicy, audit"]
+    CONTROL[("DynamoDB: count and kill switch; proposed pause/freshness state")]
+    EXACT[("DynamoDB: exact evidence")]
+    FEEDBACK[("DynamoDB: feedback")]
+    AUDIT["CloudWatch Logs: audit one month"]
+    GUARD["Bedrock Guardrail"]
+    KB["Bedrock VECTOR Knowledge Base"]
+    VECTORS[("S3 Vectors index")]
+    EMBED["Bedrock Titan V2 embeddings"]
+    GEN["Bedrock generation and answerability via EU inference profile"]
+    TIMER["EventBridge: nightly"] --> SF["Standard Step Functions: GitLab then Confluence"]
+    SF --> EXPORT["Exporter Lambdas: approved text only"]
+    SEC["Secrets Manager"] -->|"source credentials"| EXPORT
+    EXPORT -->|"text, metadata, manifests"| S3[("S3 corpus and ingestion state")]
+    EXPORT -->|"GitLab exact records"| EXACT
+    SF -->|"start indexing and inspect completion"| KB
+    S3 -->|"text and metadata"| KB
+    KB <--> EMBED
+    KB <--> VECTORS
+    KB <--> GEN
+    SF -.->|"verified snapshot watermark: proposed"| CONTROL
+    API -->|"query or feedback"| Q
+    Q <-->|"all-query pause/freshness; counted generation attempts"| CONTROL
+    Q <--> EXACT
+    Q <-->|"Retrieve / RetrieveAndGenerate"| KB
+    Q <-->|"answerability judge"| GEN
+    Q <-->|"grounding"| GUARD
+    Q --> FEEDBACK
+    Q -->|"required audit before answer"| AUDIT
+    Q -->|"answer/refusal/error"| API
+    BUD["AWS Budgets: project scope"] -->|"delayed alert"| BNS["SNS budget topic"]
+    BNS --> BREAK["Circuit-breaker Lambda"] -->|"generation kill switch"| CONTROL
+    CW["CloudWatch metrics and alarms"] --> OPS["SNS operational alerts"]
+    SF -.-> CW
+    Q -.-> CW
+  end
+  BS <-->|"server-side HTTPS"| API
+  SOURCES["Approved GitLab repositories and Confluence spaces"] -->|"HTTPS reads"| EXPORT
+  OPS --> HIBA["Hiba Eldursi: manual operations"]
+  HIBA -.->|"urgent all-query pause: proposed control"| CONTROL

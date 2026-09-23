@@ -15,6 +15,18 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+## Pilot decisions (2026-09-22)
+
+<a id="d-26"></a>
+### D-26 🟢 Destination-account pilot scope and delivery constraints *(accepted; implementation pending)*
+The owner selected an optional all-employee experimental trial with **GitLab and Confluence text**, **Backstage integration from launch**, and **GitLab CI** production deployment. Attachments/BDA and live Jira are deferred. The owner is the sole engineer, with no fixed deadline; execute one accepted slice at a time. ADR-0002 is explicitly amended to allow this trial before calibrated evaluation; promotion to endorsed general use still requires that gate.
+
+Fresh guarded attempts consume a new allowance, including retries; saved-answer replay is deferred and required audit stays fail-closed ([ADR-0007 amendment](adr/0007-cost-control-mechanism-query-count-cap.md)). The pilot has a **28-hour routine freshness target** and uses an **all-query pause for urgent withdrawal** until removal is verified. The cost kill switch alone is insufficient for this pause. Exceeding 28 hours also pauses all query paths. Pause propagation and in-flight behavior require implementation evidence, not a promise to recall delivered answers.
+
+The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the operator and alert recipient; recovery is tested manual restore/rebuild when available, without promised recovery time or out-of-hours response. Audit logs, operational logs and feedback are retained for **one month**. Hiba explicitly confirmed the complete plan and closed the owner decision interview; implementation and release evidence remain pending. See the [improvement plan](plans/final-improvements-plan.md).
+
+---
+
 ## Architecture (the hinge)
 
 <a id="d-01"></a>

@@ -127,8 +127,12 @@ The rule that a source may be indexed only if its owner approves it for org-wide
 
 ### Cost & evaluation
 
+**Experimental trial**:
+Optional employee use of this RAG service to gather operational and answer-quality evidence before it is endorsed for general use. The trial is open to all employees; access does not imply that calibrated evaluation has passed.
+_Avoid_: limited pilot, evaluated release, completed rollout
+
 **Reservation**:
-A single unit of the org-wide daily query budget, claimed before an Agentic call. Org-wide only - there is no per-team breakdown.
+A single unit of the org-wide daily query budget consumed by a fresh guarded answer-producing attempt. A retry that performs a new attempt consumes another unit even if the previous attempt delivered no answer.
 _Avoid_: quota, per-team reserve, credit
 
 **Measured comparison** _(historical - superseded by ADR-0017, 2026-07-16)_:

@@ -26,6 +26,7 @@ Then: problem statement · design (ports/adapters/constructs touched, staying in
   status flips from "proposal" to "in build".
 
 ## Current plans
+- `final-improvements-plan.md` — correctness, Clean Architecture and destination-account deployment. *Final owner-confirmed proposal; implementation pending. Start with the repository-root `IMPLEMENTATION_HANDOFF.md`.*
 - `multi-turn-chat-plan.md` (S1) - conversational follow-ups. *Proposal.*
 - `shadcn-query-console-plan.md` (S3) - shadcn/AI-Elements query console (Vite SPA + CloudFront). *Proposal.*
 

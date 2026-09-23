@@ -1,0 +1,60 @@
+# RAG implementation handoff
+
+**Owner:** Hiba Eldursi. **Planning status:** final and explicitly confirmed on 22 September 2026. **Implementation status:** none of this improvement plan has been implemented by the review task. Baseline reviewed: `73a4189`. This file and the repository evidence bundle make the handoff independent of the chat, `/tmp` and the original workstation.
+
+## Read in this order
+
+1. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md): repository invariants, one-slice-per-session workflow and validation requirements.
+2. [Final improvements plan](docs/plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
+3. [ADR-0002](docs/adr/0002-defer-eval-harness-keep-week-one-smoke-test.md) and [ADR-0007](docs/adr/0007-cost-control-mechanism-query-count-cap.md): read the **2026-09-22 amendments**. Older prose about a small-only pilot or retry idempotency does not override them. Read other ADRs referenced by the slice before changing that boundary.
+4. [Decision log D-26](docs/decision-log.md#d-26), [project board](docs/PROJECT-PLAN.md) and [glossary](CONTEXT.md).
+5. [Evidence bundle](review-evidence/2026-09-22/README.md), especially the [offline reproductions](review-evidence/2026-09-22/reproductions/README.md). Earlier independent recommendations are historical inputs; the final plan resolves their disagreements.
+
+## Confirmed decisions — do not repeat the owner interview
+
+- Optional **all-employee experimental trial**, through **Backstage from launch**; employee-readable, source-owner-approved corpus only.
+- **GitLab Markdown and Confluence page text first.** Attachment capture/BDA and live Jira are deferred. Disabling BDA alone currently leaves attachment downloads active; implement the explicit text-only control.
+- **GitLab CI** remains the production deployment venue, with reviewed diff and manual approval. Fresh account uses the two target stacks; do not deploy legacy/optional stacks accidentally.
+- Hiba is the sole engineer/operator, with **no deadline, SLA, promised recovery time or out-of-hours response**. Alerts go to Hiba; recovery is tested manual restore/rebuild when available.
+- Every fresh guarded generation attempt counts, including retries. Preserve required audit fail-closed behavior. **No durable replay/coalescing subsystem** in this plan.
+- **28-hour freshness target. Pause every answering path** when stale/unknown or during urgent withdrawal. The existing generation kill switch is insufficient. Operator withdrawal pause remains latched until verified removal and explicit resume.
+- **One month each for audit logs, operational logs and feedback.** Feedback expiry/cleanup must be implemented and verified.
+- Calibrated evaluation gates later endorsement for general use, **not experimental trial access**. ADR-0017 legacy cutover remains separate.
+- Preserve ports/adapters, typed Results and the AWS-free application core. Fix behavior before structural refactoring. No generic ingestion framework, presenter port, new retrieval engine, SSO/document-ACL subsystem or per-team budget logic.
+
+## First task: P0 evidence baseline
+
+Inspect current `git status` and revision before editing. This handoff was prepared in a dirty worktree containing the planning documents and a pre-existing untracked `.claude/` directory. Preserve them. Planning changes were saved but not committed or pushed by this task; check the current state rather than assuming a clean checkout.
+
+Read the relevant production code, rerun the packaged offline reproductions and map each finding to its production-level regression scenario. E1 (duplicate uncounted work), E3 (corrupt GitLab manifest) and E4 (exact evidence/deprecation) matter to the text trial. E2 (attachment no-text cleanup) remains deferred until attachments are enabled. Add cross-language fixtures for E4 when that slice is implemented; the package contains its review evidence, not a complete automated E4 acceptance test.
+
+Run these from the repository root after installing its declared dependencies:
+
+```sh
+python3 review-evidence/2026-09-22/reproductions/ingestion_repros.py .
+node --import tsx review-evidence/2026-09-22/reproductions/cost_cap_repro.mjs .
+```
+
+The saved outputs demonstrate bugs, not passing acceptance tests. A repaired implementation should change those outcomes. Integrate production-level regressions with the associated fixes; do not leave the shared checkout intentionally failing or weaken architecture fitness tests.
+
+Establish P0b's executing GitLab validation next, then follow the plan's solo-engineer sequence. Finish one slice with relevant evidence and a board update before the next. Do not claim CI is enforced merely because a YAML file exists.
+
+## Validation and environment limits
+
+For application changes: narrow relevant tests first, then `npm run check` at the repository root and `python3 -m unittest discover -s tests -t .` from `ingestion/`. For affected frontend work, follow the package-specific build/typecheck/test scripts; Backstage has a separate install and a local dependency on the built shared chat package. A real destination Backstage host is still required for integration proof.
+
+For documentation changes, use the declared `requirements-docs.txt` and run `mkdocs build --clean --strict`. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
+
+```sh
+python3 -m venv /tmp/rag-handoff-docs-venv
+/tmp/rag-handoff-docs-venv/bin/python -m pip install -r requirements-docs.txt
+/tmp/rag-handoff-docs-venv/bin/python -m mkdocs build --clean --strict --site-dir /tmp/rag-handoff-docs-site
+```
+
+The review observed passing backend/Python checks alongside reproduced defects. It did not establish live AWS transaction behavior, account configuration, source connectivity, model access, billing attribution or Backstage proxy authentication. Obtain those facts when their slice requires them. Missing account details do not prevent local correctness work; never invent credentials, IDs, CIDRs or live proof.
+
+No AWS deployment, source implementation or commit was performed by the planning task. Deployment and destructive legacy retirement are separate actions with their recorded gates.
+
+## Suggested prompt for the next model
+
+> Read `IMPLEMENTATION_HANDOFF.md` and its authoritative references. Implement the owner-confirmed `docs/plans/final-improvements-plan.md` one slice per session, starting with P0. Use the saved evidence, preserve unrelated changes, and do not repeat settled planning questions. Run the required checks, update the project board with actual evidence, and report remaining integration dependencies honestly. Do not deploy AWS resources as part of the first local slice.

@@ -12,6 +12,15 @@ Builds on ADR-0005 (org-wide only) and ADR-0006 (`MANAGED` agentic uses flat API
 **Explicitly dropped for MVP:** per-call **reserve-worst-case-cost / reconcile-actual**. For the `MANAGED` baseline, a query-count cap is simpler and gives an immediate ceiling. (If the measured comparison lands on `CUSTOM`-capable at roughly `$0.068/query`, revisit - a cost-based reserve may then be worth it.)
 
 **Consequences:**
-- `CostGuardPort`'s **interface collapses to a single domain-specific call** - `authorizeAgenticCall(idempotencyKey) -> Allowed | Blocked{reason}` (ADR-0012) - an atomic check-and-increment against the daily cap, **not** `reserve`/`reconcile` (that two-method shape was vestigial once per-call cost stopped varying). `maxAgentIteration` still bounds each call. *(Corrects the earlier "keeps its shape" wording - the shape changes; the mechanism is the query-count cap.)*
+- `CostGuardPort`'s **interface collapses to a single domain-specific call** - `authorizeAgenticCall() -> Allowed | Blocked{reason}` (ADR-0012) - an atomic check-and-increment against the daily cap, **not** `reserve`/`reconcile` (that two-method shape was vestigial once per-call cost stopped varying). `maxAgentIteration` still bounds each call. Client request keys remain audit correlation, not admission state. *(Corrects the earlier "keeps its shape" wording - the shape changes; the mechanism is the query-count cap.)*
 - The domain `Reservation` concept becomes an **org-wide query-count increment**, not a per-call cost reservation.
 - Layers are independent: the query-count cap stops volume runaways in real time; Budgets+kill-switch catches cost anomalies (e.g. an accidental `CUSTOM` model swap) even if volume looks normal.
+
+
+## Amendment — fresh attempts consume a new count (accepted 2026-09-22; not yet implemented)
+
+The owner chose conservative per-attempt counting for the production pilot. Every fresh guarded retrieval/generation execution must obtain a new atomic count allowance, including a rerun with the same client key and question. A prior authorization does not authorize fresh paid work for free. Client request keys may remain correlation data; durable answer replay and concurrent-request coalescing are deferred. This supersedes any interpretation of the existing idempotency-key interface as permission to rerun without incrementing the counter.
+
+The trade-off is deliberate: a retry after a timeout or post-model audit failure can consume another allowance even when the caller received no answer. Required audit remains fail-closed. Ambiguous admission failures must not trigger blind paid execution, and model work already performed cannot be rolled back. The allowance bounds admitted application executions, not dollars or every internal model/SDK retry; those require explicit work bounds and telemetry.
+
+The count cap, atomic kill-switch check and project-scoped Budgets remain in place. This amendment changes the target contract, not the current implementation status; production code and tests still require the P2 correction in the final-improvements plan.
