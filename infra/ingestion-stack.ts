@@ -40,6 +40,8 @@ export class IngestionStack extends Stack {
   readonly gitlabDataSourceId: string;
   readonly confluenceDataSourceId: string;
   readonly exactTable: Table;
+  readonly freshnessTable: Table;
+  readonly freshnessSources: readonly string[];
   // The one shared ops-alerts topic (design Part 4). RetrievalStack imports it so its API/Lambda
   // alarms land in the same place as the ingestion DLQ / sync-failure alarms. Separate from cost.
   readonly opsTopic: ITopic;
@@ -67,6 +69,14 @@ export class IngestionStack extends Stack {
 
     // Exact-lookup index (DynamoExactLookup). Composite key value `kind#value` stored under 'pk'.
     this.exactTable = new Table(this, 'ExactIndexTable', {
+      partitionKey: { name: 'pk', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      removalPolicy,
+    });
+    // Source freshness and the latched all-query withdrawal pause are evidence controls, so they
+    // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
+    // verified completion records and QueryApi reads them before every answer path.
+    this.freshnessTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
       removalPolicy,
@@ -110,6 +120,10 @@ export class IngestionStack extends Stack {
       props?.captureAttachments ?? this.node.tryGetContext('captureAttachments'), false,
     );
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
+    this.freshnessSources = [
+      ...(allowedProjects.length > 0 ? ['gitlab'] : []),
+      ...(allowedSpaces.length > 0 ? ['confluence'] : []),
+    ];
 
     const gitlabIngestion = new IngestionConstruct(this, 'Ingestion', {
       corpusBucket,
@@ -142,10 +156,9 @@ export class IngestionStack extends Stack {
       opsTopic: this.opsTopic,
     });
 
-    // The Standard sync workflow (docs/11 Part 2): export → StartIngestionJob (deterministic
-    // ClientToken; ConflictException attaches to the running job) → poll to terminal → ops SNS
-    // on failure. Created only when at least one exporter is configured - an empty workflow
-    // would just fail nightly.
+    // The Standard sync workflow: export → StartIngestionJob (deterministic ClientToken) → poll
+    // the SAME job to verified terminal completion → source watermark; overlap conflicts fail and
+    // alert instead of attaching to another run. Created only with an enabled source.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
@@ -158,6 +171,7 @@ export class IngestionStack extends Stack {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
         opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
+        freshnessTable: this.freshnessTable,
       });
     }
 

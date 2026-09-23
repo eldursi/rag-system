@@ -54,6 +54,30 @@ aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitc
 While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The daily
 Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is required to resume.
 
+## Urgent withdrawal / stale-source pause (blocks every answer lane)
+
+This is separate from the cost kill-switch: it blocks Exact Match as well as generated answers when
+an urgent removal is pending, a configured source is missing a verified watermark, or that
+watermark is over 28 hours old. It does not retract delivered answers or promise cancellation of
+an already-running request. The command is an operator action, not an HTTP endpoint.
+
+```bash
+FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+  --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
+
+# Latch first, before investigating/removing sensitive evidence.
+npm run freshness:control -- pause --table "$FRESHNESS_TABLE" --operator Hiba --reason "<withdrawal or incident reason>"
+
+# Only after S3, exact index and semantic retrieval have EACH been checked and the evidence is
+# recorded. The reference identifies that verification; these flags are intentionally explicit.
+npm run freshness:control -- resume --table "$FRESHNESS_TABLE" --operator Hiba \
+  --s3-verified --exact-verified --semantic-verified \
+  --verification-reference "<incident/evidence reference>"
+```
+
+The current implementation is locally tested but has not been exercised in the destination
+account. Keep the pause latched until the P6a live drills prove the source-specific removal.
+
 ## Cost cap
 Org-wide daily query-count cap (default 2000, `dailyCap` context; ADR-0005/0007). Over-cap → HTTP 429
 `cost/over-cap`. Counter item `pk=count#<YYYY-MM-DD>` in the cost table; it self-resets daily by date key.

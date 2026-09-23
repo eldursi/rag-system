@@ -120,6 +120,22 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in res.body && res.body.kind).toBe('cost/over-cap');
   });
 
+  // P6a: stale/unknown evidence and a latched withdrawal are service-unavailable states, not
+  // content refusals. This reaches the client as a clear 503 while the Router tests separately
+  // prove it stops both exact and generated lanes before lookup/model work.
+  it('returns 503 while evidence is stale or an urgent withdrawal is paused', async () => {
+    for (const freshnessState of ['stale', 'paused'] as const) {
+      const res = await handleQuery(createFakeRouter({ freshnessState }), new FakeAuditLog(), {
+        text: 'status of PROJ-1234',
+        idempotencyKey: `freshness-${freshnessState}`,
+      });
+      expect(res.status).toBe(503);
+      expect('kind' in res.body && res.body.kind).toBe(
+        freshnessState === 'paused' ? 'freshness/paused' : 'freshness/stale-or-unknown',
+      );
+    }
+  });
+
   // Verifies exact-tier requests are logged with IP, timestamp, query, tier, and outcome,
   // because this audit trail is the accepted no-SSO MVP substitute.
   it('returns 200 for an identifier query via the exact tier (no cost spend)', async () => {

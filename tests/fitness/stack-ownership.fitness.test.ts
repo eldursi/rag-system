@@ -1,6 +1,6 @@
 // Fitness test file: enforces ADR-0016/0017 stack ownership - evidence resources live in
 // IngestionStack, serving resources live in RetrievalStack, and neither drifts into the other.
-import { describe, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
@@ -76,9 +76,11 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     template.resourceCountIs('AWS::ApiGateway::RestApi', 0);
   });
 
-  // Verifies the evidence spine is present: corpus bucket, exact table, export Lambda + DLQ.
+  // Verifies the evidence spine is present: corpus bucket, exact table, source-freshness/pause
+  // control table, export Lambda + DLQ. The control table remains evidence-owned so the sync
+  // workflow can write verified watermarks without reversing the stack dependency.
   it('IngestionStack owns the evidence spine', () => {
-    template.resourceCountIs('AWS::DynamoDB::Table', 1);
+    template.resourceCountIs('AWS::DynamoDB::Table', 2);
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
@@ -171,5 +173,14 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       Handler: 'confluence_export.handler.lambda_handler',
       Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
     });
+    // P6a: only the job started by this branch can advance its source watermark. A conflict fails
+    // the workflow (no AttachLatestJob fallback), and COMPLETE with any document failure cannot
+    // flow to MarkFresh.
+    const definition = JSON.stringify(configured.toJSON());
+    expect(definition).toContain('MarkFresh-gitlab');
+    expect(definition).toContain('MarkFresh-confluence');
+    expect(definition).toContain('DocumentsFailed');
+    expect(definition).toContain('NumericEquals\\\":0');
+    expect(definition).not.toContain('AttachLatestJob');
   });
 });

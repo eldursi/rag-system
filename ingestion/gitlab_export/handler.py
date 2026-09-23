@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import datetime, timezone
 
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 
@@ -34,6 +35,12 @@ def _gitlab_token(secrets_client, secret_arn: str) -> str:
     return secret
 
 
+def snapshot_captured_at(now: datetime | None = None) -> str:
+    """UTC source-listing start marker retained until the matching KB job verifies it."""
+    captured = now or datetime.now(timezone.utc)
+    return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     import boto3  # lazy import keeps unit tests boto3-free
 
@@ -54,6 +61,10 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
 
+    # This is deliberately taken before the source inventory begins. Step Functions records it
+    # only after its own data-source job completes without document failures, so completion time
+    # cannot make an old/incomplete snapshot look fresh.
+    captured_at = snapshot_captured_at()
     result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
     summary = {
         "written": result.written,
@@ -64,6 +75,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         "identifiers_removed": result.identifiers_removed,
         "conflicts": result.conflicts,
         "ingest_triggered": result.ingest_triggered,
+        "snapshotCapturedAt": captured_at,
     }
     log.info("gitlab export sync complete: %s", json.dumps(summary))
     return summary

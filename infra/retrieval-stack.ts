@@ -17,6 +17,8 @@ export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs (from IngestionStack): the S3 Vectors KB and the exact-lookup table.
   readonly knowledgeBaseId: string;
   readonly exactTable: ITable;
+  readonly freshnessTable: ITable;
+  readonly freshnessSources: readonly string[];
   // The shared ops-alerts topic owned by IngestionStack (design Part 4): API/Lambda/cost-breaker
   // alarms publish here. Optional so a standalone RetrievalStack still synths (no alarms then).
   readonly opsTopic?: ITopic;
@@ -89,6 +91,8 @@ export class RetrievalStack extends Stack {
       costTable,
       feedbackTable,
       exactTable: props.exactTable,
+      freshnessTable: props.freshnessTable,
+      freshnessSources: props.freshnessSources,
       auditLogGroup,
       dailyCap,
       allowedCidrs: [...allowedCidrs],
@@ -121,6 +125,8 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     knowledgeBaseId: ingestion.knowledgeBaseId,
     exactTable: ingestion.exactTable,
+    freshnessTable: ingestion.freshnessTable,
+    freshnessSources: ingestion.freshnessSources,
     opsTopic: ingestion.opsTopic, // one shared ops-alerts topic across both stacks
   });
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import datetime, timezone
 
 from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
 from gitlab_export.aws_adapters import BedrockKbSync
@@ -34,6 +35,12 @@ def _credentials(secrets_client, secret_arn: str) -> tuple[str, str]:
     return email, token
 
 
+def snapshot_captured_at(now: datetime | None = None) -> str:
+    """UTC source-listing start marker retained until the matching KB job verifies it."""
+    captured = now or datetime.now(timezone.utc)
+    return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     import boto3  # lazy import keeps unit tests boto3-free
 
@@ -51,6 +58,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
     else:
         kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
 
+    captured_at = snapshot_captured_at()
     result = run_sync(
         source=source, store=store, kb=kb, capture_attachments=cfg.capture_attachments
     )
@@ -62,6 +70,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
         "unchanged": result.unchanged,
         "skipped_attachments": len(result.skipped_attachments),
         "ingest_triggered": result.ingest_triggered,
+        "snapshotCapturedAt": captured_at,
     }
     log.info("confluence export complete: %s", json.dumps(summary))
     return summary

@@ -34,6 +34,10 @@ export interface QueryApiConstructProps {
   // instead of failing at Bedrock with a fabricated ARN.
   readonly modelArn?: string;
   readonly costTable: ITable;
+  // The target stack receives evidence-owned source watermarks here. Legacy use may reuse its
+  // cost table for the urgent-pause item until it is retired, but never supplies source watermarks.
+  readonly freshnessTable?: ITable;
+  readonly freshnessSources?: readonly string[];
   // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
   // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
   readonly feedbackTable?: ITable;
@@ -71,6 +75,8 @@ export class QueryApiConstruct extends Construct {
     super(scope, id);
     const stack = Stack.of(this);
     const backend = props.backend ?? 'managed-kb';
+    const freshnessTable = props.freshnessTable ?? props.costTable;
+    const freshnessSources = props.freshnessSources ?? [];
 
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
@@ -106,6 +112,9 @@ export class QueryApiConstruct extends Construct {
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
         COST_TABLE_NAME: props.costTable.tableName,
+        FRESHNESS_TABLE_NAME: freshnessTable.tableName,
+        FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
+        MAX_FRESHNESS_SECONDS: String(28 * 60 * 60),
         ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
         DAILY_CAP: String(props.dailyCap),
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
@@ -133,6 +142,7 @@ export class QueryApiConstruct extends Construct {
     // cap+kill-switch as ONE TransactWrite - without this grant the first agentic
     // authorize AccessDenies (Codex full-review H1).
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
+    freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable?.grantWriteData(queryFn); // PutItem for /feedback verdicts (when enabled)
 

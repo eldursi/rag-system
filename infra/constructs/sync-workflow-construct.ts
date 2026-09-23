@@ -7,9 +7,9 @@
 // When this workflow is active the exporters' own schedules are disabled and their in-Lambda
 // StartIngestionJob trigger is turned off (TRIGGER_INGESTION=false) - one sync owner.
 //
-// Overlap: the nightly cadence (24h) with a 4h workflow timeout cannot self-overlap; a manual
-// run overlapping the nightly hits the API's ConflictException, which is CAUGHT and attaches to
-// the already-running job (polls the data source's latest job instead) - visible, not swallowed.
+// Overlap: the nightly cadence (24h) with a 4h workflow timeout cannot self-overlap. A manual
+// run overlapping the nightly fails on ConflictException and alerts ops; it never attaches to a
+// different execution's job, because that job cannot verify this run's source snapshot.
 //
 // [VERIFY at first live run]: the aws-sdk service integration parameter casing, the IAM
 // authorization resources for the job APIs, ClientToken constraints, and the terminal status
@@ -29,12 +29,13 @@ import {
   JsonPath,
   type IChainable,
 } from 'aws-cdk-lib/aws-stepfunctions';
-import { LambdaInvoke, CallAwsService, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { LambdaInvoke, CallAwsService, SnsPublish, DynamoPutItem, DynamoAttributeValue } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -53,6 +54,9 @@ export interface SyncWorkflowConstructProps {
   // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
   // topic (the only caller today).
   readonly opsTopic: ITopic;
+  // Evidence-owned state: the branch writes its source snapshot ONLY after the same job it
+  // started has completed without document failures. This table is read by QueryApi admission.
+  readonly freshnessTable: ITable;
 }
 
 export class SyncWorkflowConstruct extends Construct {
@@ -79,7 +83,7 @@ export class SyncWorkflowConstruct extends Construct {
     // ConflictExceptions; nightly latency is irrelevant). Built back-to-front.
     let tail: IChainable = new Succeed(this, 'SyncComplete');
     for (const branch of [...props.branches].reverse()) {
-      tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, tail);
+      tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, props.freshnessTable, tail);
     }
 
     this.stateMachine = new StateMachine(this, 'SyncMachine', {
@@ -108,9 +112,16 @@ export class SyncWorkflowConstruct extends Construct {
     });
   }
 
-  // One branch: Export → StartIngestionJob (ClientToken = execution name + branch; on
-  // ConflictException attach to the data source's latest job) → poll to terminal.
-  private buildBranch(branch: SyncBranch, kbArn: string, kbId: string, onSuccess: IChainable): IChainable {
+  // One branch: Export → StartIngestionJob (ClientToken = execution name + branch) → poll to
+  // terminal → persist a verified watermark. A manual/nightly overlap FAILS rather than attaching
+  // to an unrelated job: only this branch's own snapshot may establish freshness.
+  private buildBranch(
+    branch: SyncBranch,
+    kbArn: string,
+    kbId: string,
+    freshnessTable: ITable,
+    onSuccess: IChainable,
+  ): IChainable {
     const n = branch.name;
 
     const notifyFail = new SnsPublish(this, `NotifyFailure-${n}`, {
@@ -121,7 +132,10 @@ export class SyncWorkflowConstruct extends Construct {
 
     const exportTask = new LambdaInvoke(this, `Export-${n}`, {
       lambdaFunction: branch.exportFn,
-      resultPath: JsonPath.DISCARD, // the export summary goes to logs; the flow needs no payload
+      payloadResponseOnly: true,
+      // Snapshot capture is returned by the exporter before it reads the source. Preserve it until
+      // the matching ingestion job completes; do not substitute a completion timestamp.
+      resultPath: `$.${n}Export`,
     });
     exportTask.addCatch(notifyFail, { resultPath: '$.error' });
 
@@ -137,36 +151,47 @@ export class SyncWorkflowConstruct extends Construct {
         DataSourceId: branch.dataSourceId,
         IngestionJobId: JsonPath.stringAt(`$.${n}Job.JobId`),
       },
-      resultSelector: { 'State.$': '$.IngestionJob.Status' },
+      resultSelector: {
+        'State.$': '$.IngestionJob.Status',
+        'DocumentsFailed.$': '$.IngestionJob.Statistics.NumberOfDocumentsFailed',
+      },
       resultPath: `$.${n}Status`,
     });
     getJob.addCatch(notifyFail, { resultPath: '$.error' });
+    const markFresh = DynamoPutItem.jsonPath(this, `MarkFresh-${n}`, {
+      table: freshnessTable,
+      item: {
+        pk: DynamoAttributeValue.fromString(`source#${n}`),
+        snapshotCapturedAt: DynamoAttributeValue.fromString(JsonPath.stringAt(`$.${n}Export.snapshotCapturedAt`)),
+        indexedAt: DynamoAttributeValue.fromString(JsonPath.stringAt('$$.State.EnteredTime')),
+        jobId: DynamoAttributeValue.fromString(JsonPath.stringAt(`$.${n}Job.JobId`)),
+      },
+      resultPath: JsonPath.DISCARD,
+    });
+    markFresh.addCatch(notifyFail, { resultPath: '$.error' });
+    markFresh.next(onSuccess);
+
     const verdict = new Choice(this, `IngestionDone-${n}`)
-      .when(Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'), onSuccess)
+      // COMPLETE alone is insufficient: a job with document failures cannot assert the snapshot
+      // is fully indexed. A missing statistic fails closed via the COMPLETE branch below.
+      .when(
+        Condition.and(
+          Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'),
+          Condition.numberEquals(`$.${n}Status.DocumentsFailed`, 0),
+        ),
+        markFresh,
+      )
       .when(
         Condition.or(
           Condition.stringEquals(`$.${n}Status.State`, 'FAILED'),
           Condition.stringEquals(`$.${n}Status.State`, 'STOPPED'),
+          Condition.stringEquals(`$.${n}Status.State`, 'COMPLETE'),
         ),
         notifyFail,
       )
       .otherwise(wait);
     wait.next(getJob);
     getJob.next(verdict);
-
-    // ConflictException = a job is already running on this data source (manual overlap or a
-    // self-heal race): ATTACH to it - list the latest job and poll that, don't fail the night.
-    const attachLatest = new CallAwsService(this, `AttachLatestJob-${n}`, {
-      service: 'bedrockagent',
-      action: 'listIngestionJobs',
-      iamAction: 'bedrock:ListIngestionJobs',
-      iamResources: [kbArn],
-      parameters: { KnowledgeBaseId: kbId, DataSourceId: branch.dataSourceId, MaxResults: 1 },
-      resultSelector: { 'JobId.$': '$.IngestionJobSummaries[0].IngestionJobId' },
-      resultPath: `$.${n}Job`,
-    });
-    attachLatest.addCatch(notifyFail, { resultPath: '$.error' });
-    attachLatest.next(wait);
 
     const startJob = new CallAwsService(this, `StartIngestionJob-${n}`, {
       service: 'bedrockagent',
@@ -184,7 +209,6 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: `$.${n}Job`,
     });
     startJob.addRetry({ maxAttempts: 2, interval: Duration.seconds(10), errors: ['BedrockAgent.ThrottlingException'] });
-    startJob.addCatch(attachLatest, { errors: ['BedrockAgent.ConflictException'], resultPath: '$.conflict' });
     startJob.addCatch(notifyFail, { resultPath: '$.error' });
 
     exportTask.next(startJob);

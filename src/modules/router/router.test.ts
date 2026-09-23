@@ -9,6 +9,7 @@ import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeLiveData } from '../../adapters/fake/fake-live-data.js';
+import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
 import { NoopLiveData } from '../../adapters/jira/noop-live-data.js';
 import { ok, err } from '../../core/result/result.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
@@ -29,6 +30,7 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
     retrieval: new FakeRetrieval(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(),
+    freshnessGate: new FakeFreshnessGate(),
     answerPolicy: new AnswerPolicy(new FakeGrounding(true)),
     liveData: new FakeLiveData(),
     ...overrides,
@@ -55,6 +57,24 @@ describe('Router (on fakes)', () => {
     const res = await router.route({ text: 'status of PROJ-1234' });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
+  });
+
+  it('blocks Exact Match before lookup when an urgent pause is latched', async () => {
+    let lookupCalls = 0;
+    const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
+    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('paused'), exactLookup }));
+    const result = await router.route({ text: 'Explain /checkout' });
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/paused' }) });
+    expect(lookupCalls).toBe(0);
+  });
+
+  it('blocks generated answering before the cost guard when a source is stale', async () => {
+    let authorizations = 0;
+    const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard }));
+    const result = await router.route({ text: 'How does checkout work?' });
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/stale-or-unknown' }) });
+    expect(authorizations).toBe(0);
   });
 
   // Verifies exact-path citations are resolvable provenance (snippet present), protecting C1 at

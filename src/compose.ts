@@ -9,6 +9,7 @@ import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from './adapters/fake/fake-grounding.js';
 import { FakeLiveData } from './adapters/fake/fake-live-data.js';
+import { FakeFreshnessGate } from './adapters/fake/fake-freshness-gate.js';
 import { JiraLiveData } from './adapters/jira/jira-live-data.js';
 import { NoopLiveData } from './adapters/jira/noop-live-data.js';
 import { makeJiraHttp } from './adapters/jira/client.js';
@@ -23,6 +24,7 @@ import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.j
 import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
+import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
 import { makeDynamoDocumentClient } from './adapters/dynamo/client.js';
 import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
 import { NoopFeedback } from './adapters/fake/noop-feedback.js';
@@ -34,6 +36,7 @@ export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
   readonly groundingTrace?: readonly TraceEvent[]; // carried into refusal audit events
   readonly dailyCap?: number; // 0 -> exercise the org-wide cost-cap block
+  readonly freshnessState?: 'available' | 'paused' | 'stale' | 'unavailable';
 }
 
 // Builds the AWS-free router graph used by tests and local checks, proving the application layer
@@ -43,6 +46,7 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
     retrieval: new FakeRetrieval(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(opts.dailyCap),
+    freshnessGate: new FakeFreshnessGate(opts.freshnessState),
     answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingTrace)),
     liveData: new FakeLiveData(),
   });
@@ -90,6 +94,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     ? { type: 'CUSTOM', modelArn }
     : undefined;
   const maxAgentIteration = optionalPositiveInt('MAX_AGENT_ITERATION');
+  const requiredFreshnessSources = (env.FRESHNESS_REQUIRED_SOURCES ?? '')
+    .split(',')
+    .map((source) => source.trim())
+    .filter(Boolean);
 
   const agentRuntime = makeBedrockAgentRuntimeClient();
   const docClient = makeDynamoDocumentClient();
@@ -134,6 +142,11 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     costGuard: new DynamoCostGuard(docClient, {
       tableName: required('COST_TABLE_NAME'),
       dailyCap: requiredPositiveInt('DAILY_CAP'),
+    }),
+    freshnessGate: new DynamoFreshnessGate(docClient, {
+      tableName: required('FRESHNESS_TABLE_NAME'),
+      requiredSources: requiredFreshnessSources,
+      maxFreshnessSeconds: requiredPositiveInt('MAX_FRESHNESS_SECONDS'),
     }),
     answerPolicy: new AnswerPolicy(
       new GuardrailsGrounding(makeBedrockRuntimeClient(), {

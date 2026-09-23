@@ -26,6 +26,13 @@ export type CostGuardError =
   | { kind: 'cost/kill-switch'; reason: string } // /rag/kill-switch engaged
   | { kind: 'cost/backend-unavailable'; message: string };
 
+// Evidence currency is an admission condition, not a content-based refusal. A failed freshness
+// read fails CLOSED, because it cannot prove both enabled sources are current and indexed.
+export type FreshnessError =
+  | { kind: 'freshness/paused'; reason: string }
+  | { kind: 'freshness/stale-or-unknown'; reason: string }
+  | { kind: 'freshness/backend-unavailable'; message: string };
+
 export type GroundingError =
   // Guardrail BLOCK surfaces here so the AnswerPolicy can turn it into a graceful refusal (ADR-0008)
   | { kind: 'grounding/backend-unavailable'; message: string };
@@ -60,6 +67,7 @@ export type AppError =
   | LookupError
   | LiveError
   | CostGuardError
+  | FreshnessError
   | GroundingError
   | IngestionError
   | AuditLogError;

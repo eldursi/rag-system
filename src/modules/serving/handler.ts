@@ -58,6 +58,10 @@ function statusForError(error: AppError): number {
     case 'cost/over-cap':
     case 'cost/kill-switch':
       return 429; // budget/runaway guard tripped (ADR-0007)
+    case 'freshness/paused':
+    case 'freshness/stale-or-unknown':
+    case 'freshness/backend-unavailable':
+      return 503; // evidence safety gate: retry only after verified resume/freshness
     case 'lookup/not-found':
       return 400;
     case 'retrieval/timeout':

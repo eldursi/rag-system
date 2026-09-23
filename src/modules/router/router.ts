@@ -7,6 +7,7 @@ import type { AppError, RetrievalError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
+import type { FreshnessGatePort } from '../ports/freshness-gate-port.js';
 import type { LiveDataPort } from '../ports/live-data-port.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
 import { classify } from './classifier.js';
@@ -17,6 +18,7 @@ export interface RouterDeps {
   readonly retrieval: RetrievalPort;
   readonly exactLookup: ExactLookupPort;
   readonly costGuard: CostGuardPort;
+  readonly freshnessGate: FreshnessGatePort;
   readonly answerPolicy: AnswerPolicy;
   // Live Jira overlay (ticket #13, wired 2026-07-16): the exact tier enriches jira-key queries with
   // CURRENT issue status fetched live (Jira changes too fast to index) and merged FAIL-SOFT into the
@@ -101,6 +103,15 @@ export class Router {
   // path end to end (docs §7 Tier 1/2 vs the agentic tier).
   async routeWithMetadata(query: Query): Promise<RouteOutcome> {
     const classification = classify(query);
+    // Currency/pause admission happens before every lane. Exact Match is deliberately covered:
+    // deterministic evidence is still unsafe when a withdrawal is pending or its source state is
+    // unknown. Do this before lookup/retrieval/cost so a blocked request starts no paid work.
+    const freshness = await this.deps.freshnessGate.authorizeAnswering();
+    if (!freshness.ok) return this.finish(classification.tier, freshness);
+    if (freshness.value.decision === 'blocked') {
+      const kind = freshness.value.cause === 'paused' ? 'freshness/paused' : 'freshness/stale-or-unknown';
+      return this.finish(classification.tier, err({ kind, reason: freshness.value.reason ?? 'answering is unavailable' }));
+    }
     // EXACT tier: deterministic identifier lookup, no agentic spend.
     if (classification.tier === 'exact') {
       return this.routeExact(query, classification);
