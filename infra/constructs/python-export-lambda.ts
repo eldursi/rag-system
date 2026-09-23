@@ -3,7 +3,22 @@
 // a 14-day SQS DLQ, a PYTHON_3_14 Lambda built from the same `ingestion/` asset (same exclude
 // list), a bounded-retention opsLogGroup, a nightly EventBridge Rule targeting the Lambda (with
 // the DLQ wired for failed async invocations), the verbatim `bedrock:StartIngestionJob` grant, and
-// a DLQ-not-empty ops alarm. Three copies of this bundle used to drift independently.
+// an invocation-Errors ops alarm. Three copies of this bundle used to drift independently.
+//
+// The alarm used to watch DLQ DEPTH, and in RagIngestionStack that alarm could never fire. A
+// Lambda `deadLetterQueue` receives ASYNCHRONOUS invocation failures only, and in that stack there
+// is no asynchronous invoker: the Step Functions sync workflow invokes each exporter SYNCHRONOUSLY
+// (`LambdaInvoke`), and both text exporters are created with `scheduleEnabled: false`, so the
+// EventBridge rule that would invoke them asynchronously is DISABLED in every configuration. The
+// queue therefore had no writer and the alarm read as coverage while being a dead resource.
+// https://docs.aws.amazon.com/lambda/latest/dg/invocation-async.html
+//
+// The DLQ itself STAYS (it is still the correct destination the moment any async path exists - the
+// legacy RagStack does enable these schedules - and the Lambda's DeadLetterConfig is locked by a
+// fitness test). What changes is the alarm's metric: `Errors` counts a failed invocation whatever
+// the invocation type, so the synchronous workflow path is finally covered. Alarms are stateless,
+// so the accompanying construct-ID rename (DlqAlarm -> ExportErrorsAlarm) costs only a replacement
+// - unlike the DLQ/log group, whose IDs this helper still pins byte-for-byte.
 //
 // Deliberately a plain helper FUNCTION, not an L3 Construct subclass (Codex High review, Commit
 // 4): a child construct inserts a new construct-path segment, which changes every nested
@@ -46,9 +61,12 @@ export interface PythonExportLambdaProps {
   readonly scheduleId?: string; // default 'NightlySchedule' (all three today)
   // Bedrock StartIngestionJob grant target (the KB this exporter's data source belongs to).
   readonly knowledgeBaseId: string;
-  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here.
+  // Ops-alerts topic (design Part 4). When provided, an invocation-Errors alarm publishes here.
   readonly opsTopic?: ITopic;
-  readonly alarmId?: string; // default 'DlqAlarm' (all three today)
+  readonly alarmId?: string; // default 'ExportErrorsAlarm' (none of the three overrides it)
+  // "<what stopped working> - <how we notice>". Only the SUBJECT (the text before the first
+  // ' - ') is used: the three callers still spell the mechanism as "messages in the <x> DLQ",
+  // which is no longer how this alarm fires, and those files are owned by another slice.
   readonly alarmDescription: string;
 }
 
@@ -93,13 +111,16 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     targets: [new LambdaTarget(fn, { deadLetterQueue: dlq })],
   });
 
-  // A message in the DLQ = a failed export run → the corpus/index stopped updating. Alarm on it.
+  // A failed export run = the corpus/index stopped updating. `Errors` is the one metric that moves
+  // for BOTH invocation styles - the synchronous Step Functions `LambdaInvoke` that actually runs
+  // this function today, and the asynchronous EventBridge schedule when it is enabled. DLQ depth
+  // moves for neither in RagIngestionStack (see the file header).
   if (props.opsTopic) {
-    opsAlarm(scope, props.alarmId ?? 'DlqAlarm', {
+    opsAlarm(scope, props.alarmId ?? 'ExportErrorsAlarm', {
       topic: props.opsTopic,
-      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      metric: fn.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }),
       threshold: 1,
-      alarmDescription: props.alarmDescription,
+      alarmDescription: `${props.alarmDescription.split(' - ')[0]} - the export Lambda reported invocation errors`,
     });
   }
 

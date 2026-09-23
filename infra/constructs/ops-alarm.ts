@@ -14,7 +14,13 @@ export interface OpsAlarmProps {
   readonly comparisonOperator?: ComparisonOperator; // default GREATER_THAN_OR_EQUAL_TO_THRESHOLD
   readonly alarmDescription: string;
   // Missing data is not-breaching by default: a quiet metric (zero errors/5xx) must not pin the
-  // alarm in ALARM. Override for metrics where absence itself is bad.
+  // alarm in ALARM.
+  //
+  // MUST be overridden with BREACHING for any alarm whose SUBJECT IS SILENCE - a heartbeat, a
+  // liveness signal, anything published only on success. The default is the right one for the
+  // error-count alarms that dominate this stack, and exactly the wrong one there: an alarm meant
+  // to catch a silent failure would itself sit in OK through the silence. See the
+  // SourceFreshnessAlarm in sync-workflow-construct.ts, which is the reason this note exists.
   readonly treatMissingData?: TreatMissingData;
 }
 
