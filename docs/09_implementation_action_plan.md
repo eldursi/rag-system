@@ -136,7 +136,7 @@ Do not start by processing every image, diagram, PDF, audio file, or video. Star
 2. Define typed `.metadata.json` sidecars for every normalized object.
 3. Required metadata fields should include source URL, title, owner, source type, modified time, access class, deprecation status, canonical document ID, content SHA, sidecar SHA, tombstone status, and last sync run.
 4. Preserve the invariant that unchanged content is not rewritten or re-embedded.
-5. Budget the filterable sidecar payload for the S3 Vectors engine's cap: Bedrock KB on S3 Vectors allows only 2 KB filterable / 40 KB total / 50 keys per vector (ADR-0015 amendment), and long source URLs and titles count against it.
+5. Budget the sidecar payload against the **binding** cap: a Bedrock KB on S3 Vectors allows only **1 KB of custom metadata total and 35 keys per vector** (D-25 as amended 2026-09-24). The raw-service 2 KB filterable / 40 KB total / 50 keys is looser and does not bind here - see item 8. Long source URLs and titles count against it.
 6. Decide whether source manifests live fully in DynamoDB or whether S3 manifests remain as a replay artifact.
 
 **Recommended decision:** use DynamoDB as the operational source-manifest table and keep S3 manifests only as replay/debug artifacts.

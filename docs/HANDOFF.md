@@ -35,8 +35,9 @@ describes the deployed single-stack system until the split lands.
 **Fact-check (2026-07-13, against current AWS docs - recorded as ADR-0015/0016 amendments):** S3
 Vectors is **GA in eu-west-1** and the native CFN/CDK shapes exist (`S3_VECTORS` storage type;
 `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0, installed) - the challenger is buildable natively.
-Constraints now on record: KB-on-S3-Vectors is **semantic-only** with a **2 KB-filterable / 50-key**
-custom-metadata cap (**1 KB total / 35 keys per vector** via Bedrock KB - D-25 amendment 2026-09-24); **no Bedrock reranker is available in eu-west-1** (Managed KB keeps its built-in
+Constraints now on record: KB-on-S3-Vectors is **semantic-only** with a binding **1 KB total /
+35-key** custom-metadata cap per vector (D-25 as amended 2026-09-24; the raw S3 Vectors service's
+2 KB-filterable / 50-key figure is looser and does not bind a Bedrock KB); **no Bedrock reranker is available in eu-west-1** (Managed KB keeps its built-in
 reranker - accepted challenger handicap); the `eu.` Haiku profile routes across EU regions (residency
 decision pending); the sync state machine is **Standard** Step Functions (Express's 5-minute cap can't
 cover ingestion-job polling); standalone BDA is GA in eu-west-1 but the KB's BDA parser option is

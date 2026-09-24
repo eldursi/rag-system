@@ -193,7 +193,8 @@ The real next steps (see `docs/10_next_phase_vertical_slices.md`):
 
 1. ~~**First dev deploy** of `RagIngestionStack` + `RagRetrievalStack`~~ - **DONE 2026-07-28**, live
    proof in `STEP0_CONSOLE_GATE.md`: S3 Vectors KB create/update/delete lifecycle, the `eu.`
-   inference-profile ARN, and the metadata sidecar vs the 2 KB-filterable / 50-key cap. Still owner-gated:
+   inference-profile ARN, and the metadata sidecar vs the binding **1 KB / 35-key** Bedrock-KB cap
+   (D-25 amendment 2026-09-24). Still owner-gated:
    **Haiku 4.5 model access - generation currently runs on Sonnet 4.5**, not the documented Haiku.
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
    Confluence spaces with source-owner sign-off; real office/VPN CIDRs on the allowlist.

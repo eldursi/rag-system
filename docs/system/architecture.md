@@ -498,7 +498,9 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    runtime removes more code than it adds (`CLAUDE.md:29`).
 2. **S3 Vectors as the target engine, chosen by the owner rather than a bake-off (ADR-0017).** The
    accepted risks are recorded rather than hidden: semantic-only retrieval, no in-region reranker,
-   no managed multi-hop, the 2 KB-filterable / 50-key metadata cap, and EU-wide `eu.` profile routing
+   no managed multi-hop, the **1 KB / 35-key** Bedrock-KB metadata cap (D-25 as amended 2026-09-24;
+   the looser 2 KB-filterable / 50-key figure is the raw S3 Vectors service limit and does not bind
+   here), and EU-wide `eu.` profile routing
    (`CLAUDE.md:33`). The gate is a ~30-question side-by-side spot check, not a measured comparison.
 3. **Two stacks, one-way dependency (ADR-0016).** Ingestion and retrieval become separately
    deployable, and the export surface is deliberately narrow — three values
