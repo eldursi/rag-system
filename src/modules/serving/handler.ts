@@ -182,11 +182,11 @@ function auditOutcome(result: Awaited<ReturnType<Router['routeWithMetadata']>>['
 // Turns an unexpected rejection into a routed result, so the caller still gets the ordinary
 // response-and-audit path. The tier is recomputed rather than guessed: `classify` is pure and
 // deterministic, so it yields the same lane the Router would have used.
-function unexpectedFor(query: Query) {
-  return (reason: unknown): Awaited<ReturnType<Router['routeWithMetadata']>> => ({
+function unexpectedResult(query: Query, reason: unknown): Awaited<ReturnType<Router['routeWithMetadata']>> {
+  return {
     tier: classify(query).tier,
     result: err({ kind: 'serving/unexpected', message: errorMessage(reason) }),
-  });
+  };
 }
 
 // Drives one query through the Router, writes the ADR-0009 audit record, and shapes a
@@ -197,7 +197,6 @@ export async function handleQuery(
   req: QueryRequest,
 ): Promise<QueryResponse> {
   const query: Query = { text: req.text, sourceIp: req.sourceIp };
-  const unexpected = unexpectedFor(query);
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
   const controller = req.deadlineMs === undefined ? undefined : new AbortController();
@@ -212,7 +211,7 @@ export async function handleQuery(
       // handleQuery, past the audit write, past the Lambda adapter (which does not wrap this
       // call), and out as a bare API Gateway 502 - no body, no traceId, and no audit record, on
       // the one path where you most want all three. ADR-0009 requires every request to be logged.
-      routed = await router.routeWithMetadata(query).catch(unexpected);
+      routed = await router.routeWithMetadata(query).catch((reason) => unexpectedResult(query, reason));
     } else {
       const timedOut = new Promise<never>((_, reject) => {
         controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
@@ -235,7 +234,7 @@ export async function handleQuery(
             // `throw new Error(...)` out of a function contracted never to throw, which skipped
             // the audit write entirely. Typed instead, so the ordinary path runs: caller-safe
             // copy, a traceId, and a record an operator can find.
-            unexpected(reason);
+            unexpectedResult(query, reason);
       }
     }
   } finally {

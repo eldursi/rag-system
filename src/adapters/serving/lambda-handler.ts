@@ -44,9 +44,12 @@ export interface LambdaInvocationContext {
 // kinds, but they are on the wire in `body.kind` exactly like one. The client narrows `kind`
 // against the union of both lists, and without this it classified all three as "unknown".
 //
-// Exported and used below rather than written inline three times: this list is half of what
-// `contracts/query-response.contract.json` pins, so a literal the list does not know about would
-// be a contract the client cannot honour.
+// Exported because this list is half of what `contracts/query-response.contract.json` pins.
+//
+// The SITES below still use the literal, deliberately. An earlier version addressed them by index
+// - `kind: REQUEST_ERROR_KINDS[0]` - which removed a duplicated string and, in exchange, made a
+// 403 unreadable at the place you actually read it. The type below is the union, so a literal the
+// list does not know about is a compile error; the duplication was never the risk.
 export const REQUEST_ERROR_KINDS = [
   'request/disallowed-origin',
   'request/unsupported-media-type',
@@ -92,7 +95,7 @@ export function makeApiGatewayHandler(
       note: string,
       queryText = '',
       idempotencyKey = '',
-      kind: (typeof REQUEST_ERROR_KINDS)[number] = REQUEST_ERROR_KINDS[2],
+      kind: (typeof REQUEST_ERROR_KINDS)[number] = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
       try {
         await auditLog.recordQuery({
@@ -187,10 +190,10 @@ export function makeFeedbackHandler(
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
     if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
-      return json(403, { error: 'browser origin is not allowed', kind: REQUEST_ERROR_KINDS[0] }, origin, browserPolicy);
+      return json(403, { error: 'browser origin is not allowed', kind: 'request/disallowed-origin' }, origin, browserPolicy);
     }
     if (!isJsonContentType(header(event, 'content-type'))) {
-      return json(415, { error: 'content-type must be application/json', kind: REQUEST_ERROR_KINDS[1] }, origin, browserPolicy);
+      return json(415, { error: 'content-type must be application/json', kind: 'request/unsupported-media-type' }, origin, browserPolicy);
     }
     let raw: string;
     try {

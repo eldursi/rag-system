@@ -39,6 +39,8 @@ const useStyles = makeStyles((theme) => ({
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
   const classes = useStyles();
+  // One call: this is the guard AND the value, and `laneLabel` is a switch, not a lookup.
+  const lane = laneLabel(answer.lane);
 
   if (answer.refused) {
     return (
@@ -72,9 +74,7 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
             operator vocabulary, and a word CONTEXT.md lists as one to avoid. `laneLabel` returns
             null for a tier this build does not recognise, which hides the badge rather than
             showing a value nobody can act on. */}
-        {laneLabel(answer.lane) && (
-          <Chip size="small" variant="outlined" label={laneLabel(answer.lane)} />
-        )}
+        {lane && <Chip size="small" variant="outlined" label={lane} />}
         <Chip size="small" variant="outlined" label={`${answer.contextUsagePercent}% context`} />
         <Chip size="small" variant="outlined" label={`${answer.latencyMs}ms`} />
         <Chip size="small" variant="outlined" label={`trace: ${answer.traceId}`} />

@@ -15,6 +15,8 @@ export interface AnswerViewProps {
  * answer bubble with citations/badges.
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
+  // One call: this is the guard AND the value, and `laneLabel` is a switch, not a lookup.
+  const lane = laneLabel(answer.lane);
   if (answer.refused) {
     return (
       <div className="rag-chat__refusal" role="status">
@@ -49,7 +51,7 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
             operator vocabulary, and a word CONTEXT.md lists as one to avoid. `laneLabel` returns
             null for a tier this build does not recognise, which hides the badge rather than
             showing a value nobody can act on. */}
-        {laneLabel(answer.lane) && <span className="rag-chat__badge">{laneLabel(answer.lane)}</span>}
+        {lane && <span className="rag-chat__badge">{lane}</span>}
         <span className="rag-chat__badge">{answer.contextUsagePercent}% context</span>
         <span className="rag-chat__badge">{answer.latencyMs}ms</span>
         <span className="rag-chat__badge rag-chat__badge--trace">trace: {answer.traceId}</span>
