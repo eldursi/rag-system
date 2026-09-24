@@ -17,10 +17,23 @@ Builds on ADR-0005 (org-wide only) and ADR-0006 (`MANAGED` agentic uses flat API
 - Layers are independent: the query-count cap stops volume runaways in real time; Budgets+kill-switch catches cost anomalies (e.g. an accidental `CUSTOM` model swap) even if volume looks normal.
 
 
-## Amendment — fresh attempts consume a new count (accepted 2026-09-22; not yet implemented)
+## Amendment — fresh attempts consume a new count (accepted 2026-09-22; **implemented, corrected 2026-09-25**)
 
 The owner chose conservative per-attempt counting for the production pilot. Every fresh guarded retrieval/generation execution must obtain a new atomic count allowance, including a rerun with the same client key and question. A prior authorization does not authorize fresh paid work for free. Client request keys may remain correlation data; durable answer replay and concurrent-request coalescing are deferred. This supersedes any interpretation of the existing idempotency-key interface as permission to rerun without incrementing the counter.
 
 The trade-off is deliberate: a retry after a timeout or post-model audit failure can consume another allowance even when the caller received no answer. Required audit remains fail-closed. Ambiguous admission failures must not trigger blind paid execution, and model work already performed cannot be rolled back. The allowance bounds admitted application executions, not dollars or every internal model/SDK retry; those require explicit work bounds and telemetry.
 
-The count cap, atomic kill-switch check and project-scoped Budgets remain in place. This amendment changes the target contract, not the current implementation status; production code and tests still require the P2 correction in the final-improvements plan.
+The count cap, atomic kill-switch check and project-scoped Budgets remain in place. ~~This amendment changes the target contract, not the current implementation status; production code and tests still require the P2 correction in the final-improvements plan.~~
+
+> **Status correction (2026-09-25).** The decision above is unchanged; only its implementation
+> status was wrong. The amendment **is** implemented and guarded. `src/modules/router/router.ts`
+> calls `costGuard.authorizeAgenticCall()` on every guarded execution, with a comment restating
+> this amendment's rule ("Every fresh retrieval/generation execution consumes a new allowance, even
+> when the caller repeats its request key"). Two tests pin it from both sides:
+> `router.test.ts` — *counts successive agentic executions as fresh paid attempts* — and
+> `handler.test.ts` — *counts an identical client-key retry as a fresh paid attempt*. The first is
+> demonstrably load-bearing: it fails when the cost-guard decision path is mutated.
+>
+> This matters because an ADR outranks the prose docs where they conflict, so an ADR carrying a
+> false implementation status is the most expensive kind of stale claim in the repository — it
+> would send the next reader to build something that already exists.
