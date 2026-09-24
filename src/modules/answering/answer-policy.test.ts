@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
-import { ok } from '../../core/result/result.js';
+import { err, ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
 
@@ -163,6 +163,31 @@ describe('AnswerPolicy', () => {
     const res = await policy.finalise('the user question', 'Retention is 90 days.', generatedEvidence);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
+  });
+
+  // The GROUNDING backend must fail CLOSED - the opposite of the judge directly below, and the
+  // asymmetry is the whole point. The judge answers "is this a soft refusal?", so losing it costs
+  // a nicety and availability wins. Guardrails answers "is this answer supported by the evidence?",
+  // which is the question the system exists to answer; losing it means we cannot tell, and shipping
+  // an answer we cannot vouch for is exactly what ADR-0008 and invariant #6 forbid.
+  //
+  // This had NO test. Deleting `if (!checked.ok) return checked;` left all 458 tests green, so a
+  // Guardrails outage would have shipped unverified answers as grounded, silently. The risk is not
+  // hypothetical: the two behaviours sit five lines apart in one file, and the fail-OPEN one is the
+  // documented one - someone making them "consistent" would flip this with nothing going red.
+  it('fails CLOSED: surfaces the error when the GROUNDING backend fails, never an answer', async () => {
+    let checks = 0;
+    const brokenGrounding: GroundingPort = {
+      async check() {
+        checks += 1;
+        return err({ kind: 'grounding/backend-unavailable', message: 'ApplyGuardrail timed out' });
+      },
+    };
+    const res = await new AnswerPolicy(brokenGrounding).finalise('the user question', 'Retention is 90 days.', evidence);
+
+    expect(checks).toBe(1); // it really did reach the grounding call
+    expect(res.ok).toBe(false); // a typed error, NOT ok({ refused: true }) and NOT an answer
+    if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
 
   it('fails OPEN: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
