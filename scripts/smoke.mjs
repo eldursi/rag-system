@@ -8,12 +8,35 @@
 // Exits non-zero on the first failed assertion so it can gate a deploy (like project-agent's ST-0,
 // but rag-system's own contract - grounded/refusal/response-v2, not project-agent's endpoints).
 
-const base = (process.env.RAG_BASE_URL ?? '').replace(/\/?$/, '/');
-if (!base) {
+// Validate the RAW value, not the normalised one. This guard used to test `base` after
+// `.replace(/\/?$/, '/')` - and that expression turns '' into '/', which is TRUTHY, so the guard
+// could never fire. Running the script with no environment variable printed no usage at all: it
+// reached `fetch('/query')` and died with "TypeError: Failed to parse URL from /" and a stack
+// trace. On the first thing anyone runs against a new deployment.
+const rawBase = (process.env.RAG_BASE_URL ?? '').trim();
+if (!rawBase) {
   console.error('RAG_BASE_URL is required (the /query REST API base, e.g. https://xxxx.execute-api.eu-west-1.amazonaws.com/prod/)');
   process.exit(2);
 }
+let base;
+try {
+  base = new URL(rawBase).toString().replace(/\/?$/, '/');
+} catch {
+  console.error(`RAG_BASE_URL is not a valid URL: ${rawBase}`);
+  process.exit(2);
+}
 const queryUrl = base + 'query';
+
+// A deploy gate that can hang is not a gate. Every request is bounded; the server's own budget is
+// 25s (Lambda) behind a 29s API Gateway cap, so 35s is "the server has definitively stopped".
+const REQUEST_TIMEOUT_MS = 35_000;
+
+// GUARDED ATTEMPTS THIS RUN. Each one consumes a unit of the org-wide daily cap, which defaults to
+// TEN - so a single smoke run costs ~20% of the day's allowance, and a few debug runs exhaust it.
+// When that happens /query starts returning 429 and the smoke test fails in a way that looks like
+// a broken deployment. Counting and printing it is the difference between "the deploy is fine,
+// you spent the budget" and an hour of misdirected debugging.
+let guardedAttempts = 0;
 
 // A question the seed corpus can answer, and one it cannot. Keep the grounded one aligned with
 // sample-corpus/ so the smoke test stays meaningful as the corpus evolves.
@@ -21,17 +44,27 @@ const GROUNDED_Q = 'What is the incident response process and who owns it?';
 const OUT_OF_CORPUS_Q = 'What is the capital of France?';
 
 let failures = 0;
+let skipped = 0;
 function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`);
   if (!ok) failures += 1;
 }
 
 async function post(text, idempotencyKey) {
-  const res = await fetch(queryUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(idempotencyKey === undefined ? { text } : { text, idempotencyKey }),
-  });
+  // A request WITH a key reaches the router and is charged; one without is rejected at the edge
+  // before the cost guard, so it costs nothing.
+  if (idempotencyKey !== undefined) guardedAttempts += 1;
+  let res;
+  try {
+    res = await fetch(queryUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(idempotencyKey === undefined ? { text } : { text, idempotencyKey }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return { status: 0, body: {}, transportError: error instanceof Error ? error.message : String(error) };
+  }
   let body = {};
   try {
     body = await res.json();
@@ -41,15 +74,27 @@ async function post(text, idempotencyKey) {
   return { status: res.status, body };
 }
 
+// Some non-200s mean "the system is working and telling you something", not "the deploy is
+// broken". Saying which is the whole value of a smoke test you run while tired.
+function diagnose(status) {
+  if (status === 0) return 'no response - network, DNS, or the request timed out';
+  if (status === 403) return 'your IP is not in the API allowlist (ADR-0009) - not a deploy failure';
+  if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged - not a deploy failure';
+  if (status === 503) return 'answering is PAUSED: the freshness gate is closed (stale/unknown watermark, or an operator pause) - not a deploy failure';
+  if (status === 502) return 'a backend failure - check the query Lambda logs and the traceId';
+  return '';
+}
+
 const runId = `smoke-${Date.now()}`;
 
 // 1. UI console serves behind the allowlist.
 const ui = await fetch(base);
-check('GET / (query console) returns 200', ui.status === 200, `status=${ui.status}`);
+check('GET / (query console) returns 200', ui.status === 200, `status=${ui.status}${diagnose(ui.status) ? ` - ${diagnose(ui.status)}` : ''}`);
 
 // 2. Grounded question -> cited answer, not refused, with the response v2 envelope.
 const grounded = await post(GROUNDED_Q, `${runId}-grounded`);
-check('grounded /query returns 200', grounded.status === 200, `status=${grounded.status}`);
+check('grounded /query returns 200', grounded.status === 200,
+  `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded.status) ? ` - ${diagnose(grounded.status)}` : ''}`);
 check('grounded answer is NOT refused', grounded.body.refused === false, `refused=${grounded.body.refused}`);
 check('grounded answer has >=1 citation', Array.isArray(grounded.body.citations) && grounded.body.citations.length >= 1,
   `citations=${grounded.body.citations?.length}`);
@@ -59,21 +104,39 @@ check('response v2 envelope present (lane/latencyMs/traceId)',
 
 // 3. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
 const refused = await post(OUT_OF_CORPUS_Q, `${runId}-refusal`);
-check('out-of-corpus /query is honestly refused', refused.body.refused === true, `refused=${refused.body.refused}`);
+check('out-of-corpus /query is honestly refused', refused.body.refused === true,
+  `refused=${refused.body.refused} status=${refused.status}${diagnose(refused.status) ? ` - ${diagnose(refused.status)}` : ''}`);
 
 // 4. Missing idempotency key -> 400 (the cost-cap guard requires it; invariant B1/ADR-0007).
 const noKey = await post(GROUNDED_Q, undefined);
-check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}`);
+check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey.status) ? ` - ${diagnose(noKey.status)}` : ''}`);
 
 // 5. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
 if (typeof grounded.body.traceId === 'string') {
-  const fb = await fetch(base + 'feedback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ traceId: grounded.body.traceId, verdict: 'up' }),
-  });
-  check('POST /feedback accepts a verdict (200)', fb.status === 200, `status=${fb.status}`);
+  let fb;
+  try {
+    fb = await fetch(base + 'feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ traceId: grounded.body.traceId, verdict: 'up' }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    fb = { status: 0, err: error instanceof Error ? error.message : String(error) };
+  }
+  check('POST /feedback accepts a verdict (200)', fb.status === 200,
+    `status=${fb.status}${fb.err ? ` - ${fb.err}` : ''}${diagnose(fb.status) ? ` - ${diagnose(fb.status)}` : ''}`);
+} else {
+  // Announced rather than silently omitted: a run that quietly prints one fewer line reads as a
+  // pass with less detail, when it is actually an untested contract.
+  console.log('SKIP  POST /feedback accepts a verdict - no traceId, because the grounded query did not succeed');
+  skipped += 1;
 }
 
-console.log(`\n${failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures} check(s))`}`);
+// Always print what this run COST, pass or fail. The daily cap defaults to ten, so a couple of
+// debug runs can exhaust it - and the next failure then looks like a broken deployment rather
+// than a spent budget.
+console.log(`\nGuarded attempts consumed by this run: ${guardedAttempts} (org-wide daily cap defaults to 10)`);
+if (skipped > 0) console.log(`Checks skipped: ${skipped}`);
+console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures} check(s))`);
 process.exit(failures === 0 ? 0 : 1);
