@@ -78,9 +78,15 @@ landed 2026-07-28; the remaining gate is now the ~30-question cutover spot check
   (title/date attribution); **Jira live tier WIRED** (exact tier enriches jira-key queries with
   current status, fail-soft, `liveDegraded` audited - ON only when Jira env is configured).
 
-**Still the open gate:** the slice-1 first dev deploy (S3 Vectors KB lifecycle, exact `eu.` Haiku
-profile ID, sidecar-fits-metadata-cap - all `[VERIFY]`), then the cutover spot check, then delete
-`RagStack`/`ManagedKbConstruct`. The parked eval harness (ADR-0002) still gates org-wide rollout.
+**The open gate (corrected 2026-09-25):** the first dev deploy is **done** - 2026-07-28,
+live-verified, evidence in `STEP0_CONSOLE_GATE.md`. This paragraph still called it "the open gate"
+while the section heading two lines above already recorded the deploy, so the file contradicted
+itself; the heading was right. The KB lifecycle and the `eu.` profile are resolved, and
+**sidecar-fits-metadata-cap is now measured rather than `[VERIFY]`**: a realistic enterprise
+document sits at 70% of the 1 KB cap after [D-44](decision-log.md#d-44) dropped `repo` and `path`
+(it was 95%, and one directory level deeper went over). What remains is the **~30-question cutover
+spot check**, then flip the endpoint and delete `RagStack`/`ManagedKbConstruct`. The parked eval
+harness (ADR-0002) still gates org-wide rollout.
 Validation last recorded (2026-07-16): `npm run check` green (210 passed, 1 todo), Python 88 passed.
 
 ## Actual implementation

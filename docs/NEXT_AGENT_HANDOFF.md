@@ -10,7 +10,7 @@ they are used as current evidence.
 
 1. Confirm `git status --short --branch` and that `HEAD` is on the intended branch.
 2. Read this file, then `IMPLEMENTATION_HANDOFF.md`, `docs/PROJECT-PLAN.md`, and decisions
-   D-26 through **D-43** in `docs/decision-log.md`.
+   D-26 through **D-44** in `docs/decision-log.md`.
 3. Do **not** deploy, alter an AWS account, populate a secret, or replace a non-routable
    placeholder without an explicit owner instruction. The GitLab URL may remain the checked-in
    placeholder until the real destination project is available.
@@ -35,12 +35,14 @@ configured source has no watermark, is paused, or is older than 28 hours.
 
 ## Validation actually run on this branch
 
-Re-run 2026-09-24, exit codes checked directly (never through a pipe):
+Re-run 2026-09-25, exit codes checked directly (never through a pipe):
 
 - Root TypeScript typecheck and lint: passed.
-- Root test suite: **50 files, 423 passed, 1 existing TODO**.
+- Root test suite: **58 files, 464 passed, 1 existing TODO**.
 - CDK synthesis: passed (no deployment); CDK reported its normal feature-flag/cross-stack warning.
-- Ingestion suite: **171 passed**. Eval suite: **25 passed**.
+- Ingestion suite: **186 passed**. Eval suite: **25 passed**.
+- All six `validate` CI jobs re-run from a **pristine clone** (no `node_modules`, no `dist/`):
+  every one exit 0, including the Backstage plugin's isolated install and its F6 portability check.
 - Frontend tests: **74 passed** across the two workspaces (53 + 21).
 - `mkdocs build --clean --strict`: **passed** — the blocker below is resolved.
 
@@ -48,6 +50,27 @@ Re-run 2026-09-24, exit codes checked directly (never through a pipe):
 > dangling interpreter symlink (`bin/python -> python3.14`, dated 12 July). Installing
 > `requirements-docs.txt` into the ambient interpreter runs the CI job's exact command, which now
 > passes. `.venv-docs` has been removed rather than repaired; recreate it only if you want isolation.
+
+## Fail-closed paths are now guarded (2026-09-25)
+
+A mutation sweep asked, for each safety decision, not *whether* a test caught it but **which**
+test did. Every "the dependency **said no**" path (over-cap, kill-switch, paused, stale, ungrounded,
+deprecated) already had a purpose-built test. Every "the dependency **broke**" path on the serving
+side did not, and four are now pinned:
+
+| path | was | now |
+|---|---|---|
+| grounding backend fails | **nothing caught it** — a Guardrails outage would ship an unverified answer marked grounded | `answer-policy.test.ts` "fails CLOSED …" |
+| freshness gate fails | caught only incidentally, by two tests about message redaction | `router.test.ts` "refuses when the freshness gate itself fails …" |
+| exact-lookup / retrieval outage | nothing caught either | two `router.test.ts` outage tests |
+| production `RETAIN` + termination protection | **never asserted anywhere** — only one test built a prod stack, about Node runtimes | `tests/production-data-protection.test.ts` |
+
+None of these was a bug: every path already behaved correctly. They were right by luck rather than
+by guard, which is the state that survives review and breaks later. The production one matters most
+— [D-22](decision-log.md#d-22) records that the knowledge base is **replaced** on an immutable index
+change, so `UpdateReplacePolicy`, not `cdk destroy`, is the realistic route to losing the corpus.
+
+Ingestion, infra and the frontend were swept the same way and needed no changes.
 
 ## Work still left — do not call this production-ready
 
