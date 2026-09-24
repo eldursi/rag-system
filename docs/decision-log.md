@@ -43,6 +43,34 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-42"></a>
+### D-42 🟢 A new withdrawal never inherits the last one's verification *(2026-09-24)*
+The operator pause is the **only** lever for urgent withdrawal ([[D-26]]): answering stops until
+removal is verified. `resume` records that verification - `s3Verified`, `exactVerified`,
+`semanticVerified`, `resumeVerification`, `resumedAt`, `resumedBy` - and `pause` did not clear any
+of it. A second withdrawal therefore produced an item that read, simultaneously:
+
+```
+engaged: true,  reason: "withdraw runbook B",  engagedAt: <today>
+s3Verified: true,  exactVerified: true,  semanticVerified: true
+resumeVerification: "<reference from the PREVIOUS withdrawal>",  resumedAt: <last month>
+```
+
+An operator or auditor opening that item **mid-incident** sees an active pause that appears to have
+already been verified as removed - the exact inverse of what it means, on the one record whose job
+is to say truthfully whether removal has been checked.
+
+**Not a serving bug:** `DynamoFreshnessGate` reads only `engaged`, so admission was always correct.
+Nothing reads the verification fields programmatically at all - they exist to be read by a **human,
+during an incident**, which is precisely why being misleading is the whole of the harm.
+
+**Decision: `pause` REMOVEs the previous cycle's resume evidence.** The asymmetry with `resume`,
+which deliberately keeps `reason`, `engagedAt` and `operator`, is intentional and now stated: *who
+paused, when and why* is history worth carrying forward; *evidence of a completed check* is not.
+
+**Reverses if:** the control item ever needs to hold a full withdrawal history, in which case each
+cycle belongs in its own item rather than being overwritten in place.
+
 <a id="d-41"></a>
 ### D-41 🟢 A quality bar of zero is not a quality bar *(2026-09-24)*
 The P8b general-use gate validates the *record of evidence* that would promote this from an

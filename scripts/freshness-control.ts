@@ -54,7 +54,24 @@ export function controlCommand(request: FreshnessControlRequest, now = new Date(
       TableName: request.tableName,
       Key: { pk: 'pause' },
       // OPERATOR is reserved by DynamoDB, so it must be expressed through an attribute-name alias.
-      UpdateExpression: 'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
+      //
+      // The REMOVE clause clears the PREVIOUS cycle's resume evidence, and it is not tidiness.
+      // Without it a second withdrawal produced an item that read, simultaneously:
+      //
+      //   engaged: true, reason: "withdraw runbook B", engagedAt: <today>
+      //   s3Verified: true, exactVerified: true, semanticVerified: true
+      //   resumeVerification: "<reference from the LAST withdrawal>", resumedAt: <last month>
+      //
+      // An operator or auditor opening that item mid-incident sees an active pause that appears to
+      // have already been verified as removed - the exact inverse of what it means. D-26 pauses
+      // answering *until removal is verified*, so stale verification flags are the one thing this
+      // record must not carry into a new withdrawal.
+      //
+      // The pause fields are deliberately NOT cleared by `resume` (see below): who paused, when
+      // and why is the history worth keeping. Evidence of a COMPLETED check is not.
+      UpdateExpression:
+        'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator '
+        + 'REMOVE resumedAt, resumedBy, resumeVerification, s3Verified, exactVerified, semanticVerified',
       ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: { ':engaged': true, ':reason': request.reason, ':now': now, ':operator': request.operator },
     });
