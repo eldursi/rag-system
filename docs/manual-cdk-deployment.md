@@ -1,23 +1,23 @@
-# Human-operated AWS CDK deployment
+# Human-operated AWS CDK deployment: the production path and the launch gate
 
-This is the short, operational guide for deploying this repository without an AI agent. It is
-deliberately prescriptive: an AWS account is easy to create resources in and hard to clean up
-afterwards.
+**This page covers production and the decision to launch.** It is deliberately prescriptive: an AWS
+account is easy to create resources in and hard to clean up afterwards.
 
-Read [DEPLOY.md](DEPLOY.md) for the complete reference and repository file
-`deployment/README.md` for the checked-in production configuration contract. This guide tells you
-which path is safe to follow.
+For the procedure itself — account preparation and a development deployment, one command at a time —
+use [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+`docs/deploy-to-a-new-aws-account.md`). It used to be written out here as well; one procedure in two
+places is how the two copies drift apart, so this page now defers to it and keeps what is only here:
+the production procedure, the proof required before trial traffic, the principal-engineer review and
+the stop conditions.
 
-If this is your first hand-run deployment into a new AWS account, read
-[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-`docs/deploy-to-a-new-aws-account.md`) first — it is the same procedure written step by step, with
-no assumed knowledge of this repository. Come back here for the production path and the review.
+[DEPLOY.md](DEPLOY.md) is the command-and-flag reference; `deployment/README.md` is the checked-in
+production configuration contract.
 
 ## Choose the correct path first
 
 | Your goal | Allowed path | Do not do |
 |---|---|---|
-| Prove the system in a disposable development account | Run the explicit two-stack CDK commands below from your machine. | Deploy `RagStack`, use `--all`, or set `env=prod`. |
+| Prove the system in a disposable development account | Follow [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), which names the two target stacks explicitly. | Deploy `RagStack`, use `--all`, or set `env=prod`. |
 | Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `npm run deploy:production` from a laptop. |
 | Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Deploy a legacy `RagStack` into a fresh account merely to retire it. |
 
@@ -53,78 +53,34 @@ CDK cannot create or safely infer these facts. Obtain and record them before dep
 Never put credentials, tokens, or passwords in `deployment/production.json`, CDK context, shell
 history, Git, or a CI artifact.
 
-## One-time account preparation
+## Account preparation and a development deployment
 
-Run these commands from the repository root, using your own SSO profile. Replace every angle-
-bracket value; do not copy them literally.
+Both were written out here and again, step by step, in
+[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+`docs/deploy-to-a-new-aws-account.md`). Two copies of one procedure is one copy too many, and the
+step-by-step version is the one that states what a good result looks like after each command and
+what to do when it fails. **Follow it, then come back here** for the production path and the
+launch gate below.
+
+The short form, for orientation only:
 
 ```bash
-export AWS_PROFILE=<your-sso-profile>
-export AWS_REGION=eu-west-1
-export AWS_DEFAULT_REGION=eu-west-1
-
-aws sts get-caller-identity
-# Confirm the returned 12-digit Account is the intended account before continuing.
-
-npm ci
+export AWS_PROFILE=<your-sso-profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
+aws sts get-caller-identity          # confirm the 12-digit account before anything else
+npm ci && npm run check
+# console: Bedrock -> Model access -> Claude Sonnet 4.5 + Titan Text Embeddings V2, eu-west-1
 npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
-npm run check
-cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
+./scripts/deploy-dev.sh              # diff only; --deploy to apply
 ```
 
-In the AWS console, enable the required Bedrock model access in `eu-west-1`, then obtain the
-profile ARN rather than typing one:
+`./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` and `allowedCidrs` on
+**every** deploy and both defaults are self-breaking. It reads the model ARN live from Bedrock and
+detects your public IP, so neither is typed.
 
-```bash
-aws bedrock list-inference-profiles --region eu-west-1 \
-  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku')].[inferenceProfileId,inferenceProfileArn]" \
-  --output table
-```
-
-Before relying on the query-cost breaker, activate the **`project`** cost-allocation tag in Billing
-after its first tagged resources exist. Until AWS starts reporting that tag, the tag-scoped budget
-does not protect this system. This is a delayed AWS billing control, not a deployment check.
-
-## Manual development deployment with CDK
-
-Use this only in a disposable development account. It creates the S3 Vectors target stacks with
-development removal policies; it is not a production substitute.
-
-1. Establish the exact trusted network value. For the diagnostic console this is your office/VPN
-   CIDR. For Backstage, it is the **backend's public egress CIDR**, not employee browser IPs.
-2. Run a diff with the same context you intend to deploy:
-
-   ```bash
-   npx cdk diff RagIngestionStack RagRetrievalStack \
-     --context allowedCidrs=<OFFICE_OR_BACKSTAGE_EGRESS_CIDR> \
-     --context allowedOrigins=https://<backstage-host> \
-     --context modelArn=<EU_INFERENCE_PROFILE_ARN>
-   ```
-
-3. Read the diff. Stop if it names `RagStack`, an optional static-hosting stack, an unexpected
-   account/region, replacement of a data-bearing resource, or a wider CIDR/origin than intended.
-4. Deploy the same two named stacks:
-
-   ```bash
-   npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
-     --context allowedCidrs=<OFFICE_OR_BACKSTAGE_EGRESS_CIDR> \
-     --context allowedOrigins=https://<backstage-host> \
-     --context modelArn=<EU_INFERENCE_PROFILE_ARN>
-   ```
-
-5. Read the `RagRetrievalStack` `QueryApiEndpoint` output. From an allowlisted machine, run the
-   smoke test:
-
-   ```bash
-   RAG_BASE_URL="<QueryApiEndpoint output>" npm run smoke
-   ```
-
-6. Do not enable scheduled source ingestion until source-owner approval and real source credentials
-   are ready. If you deploy with source context, add tokens only to the Secrets Manager secrets
-   created by `RagIngestionStack`, then start and observe a controlled text-only sync.
-
-For a less error-prone development path, `./scripts/deploy-dev.sh` performs the same two-stack
-selection and defaults to `cdk diff`; add `--deploy` only after reviewing its output.
+**A development deployment does not produce a `/query` that answers.** With no source configured
+the query Lambda refuses to start; with one configured the seeded corpus switches off and the
+freshness gate has no watermark to clear. That is the fail-closed design, not a misconfiguration,
+and there is no flag combination around it - see the guide above and the open item on the board.
 
 ## Human-approved production deployment
 

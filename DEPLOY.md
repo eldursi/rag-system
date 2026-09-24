@@ -95,13 +95,25 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    Without `modelArn`, `RagRetrievalStack` synths fine but the query Lambda **fails fast at cold start**
    (`missing required env var: MODEL_ARN`).
 
-6. **(Only for real ingestion)** GitLab / Confluence tokens - put into the secrets CDK creates, *after* deploy
-   (see below). Not needed for a dev deploy - the seeded sample corpus gives the KB content.
+6. **GitLab / Confluence tokens** - put into the secrets CDK creates, *after* deploy (see below).
+   A dev deploy can be done without them, but it will not answer questions: the seeded sample
+   corpus lands in the bucket and is never indexed, and the freshness gate refuses to serve a
+   source it has no watermark for. See the dev-deploy warning below.
 
 ---
 
-## Deploy - the S3 Vectors engine, dev (seeded sample corpus, no GitLab needed)
+## Deploy - the S3 Vectors engine, dev (infrastructure only; `/query` will not answer)
 `RagRetrievalStack` depends on `RagIngestionStack`, so deploy them together (CDK orders them).
+
+> ⚠️ **A dev deploy with no source configured cannot answer questions, and that is the fail-closed
+> design working.** With no `gitlabProjects`/`confluenceSpaces`, `freshnessSources` is empty, so the
+> query Lambda gets `FRESHNESS_REQUIRED_SOURCES=''` and refuses to start (`compose.ts`, D-35) -
+> every `/query` returns **502**. Configure a source and the Lambda starts, but the seeded corpus
+> switches off (seeding is gated on `allowedProjects.length === 0`) and, with no sync run, there is
+> no watermark - so the freshness gate returns `stale-or-unknown` and refuses every question.
+> Seeding requires no projects; serving requires at least one. **There is no flag combination that
+> yields a dev `/query` which answers** - tracked as an open owner decision on the board.
+> `docs/deploy-to-a-new-aws-account.md` is the step-by-step version of this.
 
 > ⚠️ **`RagRetrievalStack` needs BOTH `--context modelArn=…` AND `--context allowedCidrs=…` on EVERY
 > deploy.** Both defaults are intentionally safe but self-breaking: omit `modelArn` and the query
@@ -132,12 +144,15 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
 ```
 - **`allowedCidrs` is required in practice**: it defaults to the closed placeholder `203.0.113.0/24`, so
   without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
-- A dev deploy seeds `sample-corpus/` into the bucket and leaves the nightly sync **OFF** (no exporters
-  configured), so nothing fails on a timer.
+- A dev deploy seeds `sample-corpus/` into the bucket and leaves the twice-daily sync (03:00/15:00
+  UTC) **OFF** (no exporters configured), so nothing fails on a timer.
 - This deploy was the open launch gate (ADR-0017) and it **passed on 2026-07-28**: the live S3 Vectors KB
-  create/update/delete lifecycle, the profile ARN, and the sidecar-vs-metadata-cap evidence (the real cap is
-  **2 KB filterable / 50 keys**, D-25 - the old "1 KB / 35-key" figure was wrong) are recorded in
-  `docs/STEP0_CONSOLE_GATE.md`. The remaining gate **for the architecture switch** is the
+  create/update/delete lifecycle, the profile ARN, and the sidecar-vs-metadata-cap evidence are recorded in
+  `docs/STEP0_CONSOLE_GATE.md`. **The binding cap is 1 KB custom metadata / 35 keys**, per the
+  2026-09-24 amendment to D-25: 2 KB filterable / 50 keys is the *raw S3 Vectors service* limit,
+  while a Bedrock Knowledge Base **on** S3 Vectors - which is what this is - binds tighter, and an
+  over-limit sidecar fails the ingestion job. This line previously carried the looser figure and
+  called 1 KB/35 "wrong", which errs in the dangerous direction: it claims headroom we do not have. The remaining gate **for the architecture switch** is the
   ~30-question cutover spot check. The destination-account experimental trial is a separate
   workstream with open slices - see `docs/PROJECT-PLAN.md` and
   `docs/plans/final-improvements-plan.md`.

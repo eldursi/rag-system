@@ -6,8 +6,10 @@ and you are doing every step yourself.** No agent, no CI, no prior knowledge of 
 Every command here is meant to be copied and pasted. After each one there is a line telling you
 what a good result looks like, so you never have to guess whether it worked.
 
-Read this one first. [manual-cdk-deployment.md](manual-cdk-deployment.md) is the same procedure
-written for someone who already knows the repo, and [DEPLOY.md](DEPLOY.md) is the full reference.
+This is the only place the procedure is written out. When you are done,
+[manual-cdk-deployment.md](manual-cdk-deployment.md) covers what comes after it — the production
+path, and the proof required before anyone else uses the system. [DEPLOY.md](DEPLOY.md) is the
+command-and-flag reference.
 
 ---
 
