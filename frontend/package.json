@@ -12,7 +12,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm run pack:check) && npm run backstage:portability",
+    "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm test && npm run pack:check) && npm run backstage:portability",
     "backstage:install": "cd packages/backstage-plugin-rag && npm ci --legacy-peer-deps --no-workspaces",
     "backstage:portability": "node scripts/verify-plugin-portability.mjs",
     "build": "npm run build --workspaces --if-present",

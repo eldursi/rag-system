@@ -22,9 +22,10 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/vendor-chat-core.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pack:check": "npm pack --dry-run",
     "prepack": "npm run build",
-    "pack:check": "npm pack --dry-run"
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@backstage/core-components": "^0.18.12",
@@ -40,11 +41,15 @@
   },
   "devDependencies": {
     "@rag/chat-core": "file:../rag-chat-core",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.7",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "jsdom": "^25.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.9"
   }
 }

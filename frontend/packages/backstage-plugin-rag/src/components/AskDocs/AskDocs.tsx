@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, Button, CircularProgress, TextField, Typography, makeStyles } from '@material-ui/core';
 import { Alert } from '@material-ui/lab';
 import { isRagAbortError, ragErrorMessage } from '@rag/chat-core';
@@ -35,6 +35,12 @@ export function AskDocs(): React.JSX.Element {
   const client = useRagClient();
   const { ask, cancel, loading, result } = useRagQuery(client);
   const [text, setText] = useState('');
+  // Material-UI v4's TextField only emits `htmlFor` when it is GIVEN an id - unlike v5, it does
+  // not generate one. Without this the visible "Ask a question" label was not programmatically
+  // associated with the field, so a screen reader announced an unlabelled text box. Found by the
+  // first test written against this package, which could not locate the input by its own label.
+  // The standalone leg has always done this via useId.
+  const inputId = useId();
 
   const submit = useCallback(() => {
     const trimmed = text.trim();
@@ -70,6 +76,7 @@ export function AskDocs(): React.JSX.Element {
     <Box>
       <form className={classes.form} onSubmit={handleFormSubmit}>
         <TextField
+          id={inputId}
           label="Ask a question"
           placeholder="Ask about internal docs…"
           value={text}
@@ -103,6 +110,15 @@ export function AskDocs(): React.JSX.Element {
       </form>
 
       <div className={classes.result} aria-live="polite">
+        {/*
+          A screen reader needs TEXT here. Both branches below are gated on `!loading`, so while a
+          request was in flight this live region was empty and a screen-reader user heard nothing
+          at all for up to 35 seconds. The CircularProgress above is not a substitute: it sits
+          OUTSIDE this region, and a role="progressbar" appearing in the DOM is not an
+          announcement. The standalone leg has always rendered a status line here; this leg did
+          not, and having no tests is why nobody noticed.
+        */}
+        {loading && <Typography variant="body2">Searching the docs…</Typography>}
         {!loading && result && !result.ok && (
           // An abort is not a failure, and its raw message is a runtime artefact. `ragErrorMessage`
           // turns the two abort kinds into copy that says which one happened; every real backend
