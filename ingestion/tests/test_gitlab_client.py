@@ -120,5 +120,90 @@ class TestGitLabHttpSource(unittest.TestCase):
         self.assertEqual(set(listing.seen_keys), {"gitlab/team/repo/keep.md"})
 
 
+class TestAllowedPathPrefixes(unittest.TestCase):
+    """The path allowlist is an ADR-0010 control, and it was the untested half of the filter.
+
+    Every other test in this file constructs the source with NO prefixes, which takes the
+    `if not prefixes: return True` branch - so the branch that actually restricts scope was never
+    exercised. `_allowed_path` matches on a SEGMENT boundary rather than a raw `startswith`, and
+    that distinction is a fix (Codex M5) with no regression test behind it: loosened back to
+    `path.startswith(p)`, a repo approved for `docs` would start indexing `docs-private/`.
+
+    Indexing content nobody approved is the failure ADR-0010 and invariant 13 exist to prevent,
+    and it is silent - the documents simply appear in the corpus and become citable.
+    """
+
+    def _source_with(self, prefixes):
+        return GitLabHttpSource("https://gitlab.example.com", "tok", ("team/repo",), prefixes)
+
+    def _list(self, prefixes, paths):
+        def routes(url):
+            if "/repository/tree" in url:
+                return _resp([{"type": "blob", "path": p} for p in paths], {"x-next-page": ""})
+            if "/repository/files/" in url:
+                return _resp({"content": _b64("# t\nbody"), "last_commit_id": "c1"})
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            return self._list_paths(self._source_with(prefixes).list_documents())
+
+    @staticmethod
+    def _list_paths(listing):
+        return [d.path for d in listing.docs]
+
+    def test_a_sibling_directory_sharing_the_prefix_is_NOT_indexed(self):
+        # The defect this guards. "docs" must not admit "docs-private/" or "docsecret/".
+        got = self._list(("docs",), [
+            "docs/public.md",
+            "docs-private/secret.md",
+            "docsecret/other.md",
+        ])
+        self.assertEqual(got, ["docs/public.md"])
+
+    def test_nested_paths_under_an_approved_prefix_are_indexed(self):
+        got = self._list(("docs",), ["docs/a/b/deep.md", "docs/top.md"])
+        self.assertEqual(sorted(got), ["docs/a/b/deep.md", "docs/top.md"])
+
+    def test_a_trailing_slash_in_the_configured_prefix_behaves_identically(self):
+        # ALLOWED_PATH_PREFIXES is operator-typed CSV, so "docs/" and "docs" must not differ.
+        self.assertEqual(
+            self._list(("docs/",), ["docs/public.md", "docs-private/secret.md"]),
+            ["docs/public.md"],
+        )
+
+    def test_several_prefixes_admit_the_union_and_nothing_else(self):
+        got = self._list(("docs", "runbooks"), [
+            "docs/a.md",
+            "runbooks/b.md",
+            "internal/c.md",
+        ])
+        self.assertEqual(sorted(got), ["docs/a.md", "runbooks/b.md"])
+
+    def test_an_excluded_path_is_not_even_SEEN(self):
+        # seen_keys drives tombstoning. A path outside the allowlist must not appear there either:
+        # "seen but not indexed" and "never in scope" are different states, and confusing them
+        # would let the exporter tombstone documents it was never allowed to look at.
+        def routes(url):
+            if "/repository/tree" in url:
+                return _resp(
+                    [{"type": "blob", "path": "docs/in.md"}, {"type": "blob", "path": "docs-private/out.md"}],
+                    {"x-next-page": ""},
+                )
+            if "/repository/files/" in url:
+                return _resp({"content": _b64("# t\nbody"), "last_commit_id": "c1"})
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            listing = self._source_with(("docs",)).list_documents()
+        self.assertEqual(set(listing.seen_keys), {"gitlab/team/repo/docs/in.md"})
+
+    def test_no_prefixes_means_the_whole_repo_which_is_the_documented_default(self):
+        # Pinned deliberately: an empty list is "the repo was approved whole", not "approve
+        # nothing". Flipping that default would silently empty the corpus instead of widening it,
+        # so it should be a decision rather than a refactor.
+        got = self._list((), ["anywhere/a.md", "b.md"])
+        self.assertEqual(sorted(got), ["anywhere/a.md", "b.md"])
+
+
 if __name__ == "__main__":
     unittest.main()
