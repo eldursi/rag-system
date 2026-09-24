@@ -223,7 +223,7 @@ policy - the UI slice must pick a compliant serving path).
 | S3 Vectors storage + queries | ~$1–3/mo at this corpus + 3k queries/mo | S3 Vectors pricing page |
 | Titan V2 embeddings (ingest) | pennies per full re-embed at this corpus size | Bedrock pricing - embeddings |
 | Haiku generation | 3k × (~2k in / ~300 out tokens) ≈ $5–10/mo | Bedrock pricing - Haiku + `eu.` profile |
-| Step Functions (Standard) | < $1/mo at nightly cadence | Step Functions pricing |
+| Step Functions (Standard) | < $1/mo at twice-daily cadence (~60 executions/mo) | Step Functions pricing |
 | API GW + Lambda + DynamoDB + Guardrail | unchanged from today | current bill |
 | Dropped: Managed KB ($4/1k agentic + $1/1k retrieves + $5/GB-mo) | −$20–25/mo at same volume | - |
 

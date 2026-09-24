@@ -29,7 +29,7 @@ whole system with three ways in:
   real limit, the decision it encodes - so you can follow a question without leaving the slide.
   `Esc` clears the selection and returns to the walkthrough.
 - **Play a path.** "Play a question" traces one colleague's question to a cited answer in about
-  four seconds; "Play a nightly sync" does the same for the overnight path. If the room is quiet,
+  four seconds; "Play a sync run" does the same for the ingestion path. If the room is quiet,
   play the question twice: once while you narrate, once in silence.
 
 The shape is the message: **two bands, two different times.** The top runs once a night with
@@ -41,7 +41,7 @@ lease exists), **DYNAMODB** (every safety property is a conditional write) and *
 (the refusal).
 
 Two further slides animate step-by-step rather than all at once: **slide 4** (a question travelling through
-a RAG pipeline) and **slide 7** (the nightly ingestion workflow). Step them with `→`; each step
+a RAG pipeline) and **slide 7** (the ingestion workflow). Step them with `→`; each step
 swaps the caption underneath. Going *backwards* into an animated slide lands on it fully revealed,
 so you never replay it by accident when you step back to re-answer a question.
 

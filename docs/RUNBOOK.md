@@ -126,12 +126,13 @@ rejects the checked-in `replace-me@example.invalid` recipient before review or d
 
 Each source is leased for the duration of a sync (`lock#<source>` on the freshness/control table,
 D-28). The exporter takes the lease before its first write and the workflow holds it through
-indexing, so a manual run that overlaps the nightly **exports nothing for that source**, publishes
+indexing, so a manual run that overlaps a scheduled sync **exports nothing for that source**, publishes
 a `RAG ingestion skipped (<source>) - source already owned by a running sync` alert, and moves on.
 That is the intended outcome, not a failure to retry around.
 
-Before starting anything by hand, check whether the workflow is already running (the nightly fires
-at 03:00 UTC and may run for up to four hours):
+Before starting anything by hand, check whether the workflow is already running. **It fires twice a
+day — 03:00 and 15:00 UTC — and may run for up to four hours**, so there are two windows to avoid,
+not one (`SYNC_SCHEDULE_HOURS_UTC`):
 
 ```bash
 SM=$(aws stepfunctions list-state-machines \

@@ -410,7 +410,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, plus the optional attachment extractor; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
-| **Step Functions (Standard)** | The nightly sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, 03:00 UTC | `infra/constructs/sync-workflow-construct.ts:85-108` |
+| **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts:85-108` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts:58-64`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
@@ -466,7 +466,7 @@ gate showing `cdk diff` (`CLAUDE.md:64-66`).
 
 ### The ingestion path, end to end
 
-Nightly at 03:00 UTC an EventBridge rule starts the Standard state machine. Per configured branch,
+At 03:00 and 15:00 UTC an EventBridge rule (one per hour, `SyncSchedule03`/`SyncSchedule15`) starts the Standard state machine. Per configured branch,
 sequentially: invoke the exporter Lambda → `StartIngestionJob` with a **deterministic `ClientToken`**
 derived from the execution name, so a state retry cannot start a duplicate paid job → poll
 `GetIngestionJob` every 60 s → `COMPLETE` continues, `FAILED`/`STOPPED` publishes to `OpsAlerts` and

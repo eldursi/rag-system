@@ -49,8 +49,9 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
   run re-writes the identifiers it could read; those puts are idempotent and re-embed nothing.
 - Triggers the managed KB's incremental sync (`StartIngestionJob`) **unconditionally each run**:
   the managed sync no-ops on unchanged S3, so an asynchronously-FAILED ingestion job self-heals on
-  the next nightly run rather than leaving the KB stale.
-- Nightly via EventBridge Scheduler (the MVP deliverable; on-merge webhook is a post-MVP follow).
+  the next sync run (03:00 or 15:00 UTC) rather than leaving the KB stale.
+- Twice daily (03:00 + 15:00 UTC) via EventBridge, so one missed run cannot close the 28-hour
+  freshness gate (on-merge webhook is a post-MVP follow).
 
 ## Layout
 ```

@@ -40,7 +40,7 @@ graph TD
 
     subgraph rag["RAG System - this repository"]
         API["/query and /feedback REST API"]
-        ING["Nightly ingestion pipeline"]
+        ING["Scheduled ingestion pipeline"]
     end
 
     subgraph sources["Content sources - read only"]
@@ -187,7 +187,7 @@ graph TD
         LGL["Lambda - GitLab export, Python 3.14"]
         LCF["Lambda - Confluence page-text export, Python 3.14"]
         LBD["Optional Lambda - attachment extract via Bedrock Data Automation"]
-        SFN["Step Functions Standard - nightly sync at 03:00 UTC, 4 hour timeout"]
+        SFN["Step Functions Standard - sync at 03:00 and 15:00 UTC, 4 hour timeout"]
         DLQ["Three SQS dead letter queues"]
         OPS["SNS OpsAlerts topic"]
     end
@@ -247,13 +247,13 @@ graph TD
 
 ## 4. Sequence: document ingestion
 
-One nightly run of one branch. The SHA gate means unchanged documents are never rewritten and
+One scheduled run of one branch. The SHA gate means unchanged documents are never rewritten and
 therefore never re-embedded; a per-source lease excludes overlapping writers; and only a complete
 export plus successful, zero-failure ingestion can create a query-admission watermark.
 
 ```mermaid
 sequenceDiagram
-    participant EB as EventBridge nightly rule
+    participant EB as EventBridge schedule rule
     participant SF as Step Functions Standard
     participant EX as Export Lambda - Python
     participant SRC as GitLab or Confluence API

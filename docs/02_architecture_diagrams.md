@@ -263,7 +263,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant SCH as EventBridge Scheduler (nightly)
+    participant SCH as EventBridge Scheduler (03:00 + 15:00 UTC)
     participant L as GitLab export Lambda (Python)
     participant GL as GitLab API
     participant S3 as S3 (GitLab Markdown + manifest)

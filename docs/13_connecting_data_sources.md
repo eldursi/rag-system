@@ -14,7 +14,7 @@ Each source has an **exporter Lambda** that pulls content, writes clean Markdown
 `.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`), and the
 **Standard Step Functions sync** runs `StartIngestionJob` on the S3 Vectors KB and polls to terminal,
 alerting `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
-removals are **tombstoned**. Default cadence is **nightly 03:00 UTC**.
+removals are **tombstoned**. Default cadence is **twice daily, 03:00 and 15:00 UTC**.
 
 ---
 
@@ -42,7 +42,7 @@ aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string
 Scope: **`read_repository`** only. Rotating the token = another `put-secret-value` (no redeploy).
 
 ### GitLab webhook (push-triggered sync) - setup guide
-**Current behaviour:** ingestion runs on the **nightly schedule** - a code push is picked up at the
+**Current behaviour:** ingestion runs on the **twice-daily schedule** - a code push is picked up at the
 next 03:00 UTC run. This is the deliberate MVP cadence and is fine for launch.
 
 **To trigger a sync on every push** instead of waiting for the timer, set up a webhook. This needs a
@@ -65,7 +65,7 @@ take the lease exports nothing and alerts ([D-28](decision-log.md#d-28)). (`Star
 no `ClientToken`, and coalescing ingestion *jobs* would not have helped anyway - the race was in
 the exporter, before `StartIngestionJob`.) Keep it least-privilege (only `StartExecution` on that
 one state machine) and
-rate-limited. Until it exists, the nightly schedule remains the sync trigger.
+rate-limited. Until it exists, the twice-daily schedule remains the sync trigger.
 
 To change the **cadence** without a webhook, adjust the sync `Schedule` (currently `cron(0 3 * * ? *)`
 in `sync-workflow-construct.ts`).
@@ -104,7 +104,7 @@ Automation**. It is **OFF until a real profile ARN is supplied**:
 ```bash
 --context bdaProfileArn=<your BDA profile ARN>
 ```
-BDA runs after the Confluence export (nightly 04:00 UTC), is version-gated (a paid call never repeats
+BDA runs after the Confluence export (04:00 UTC on the per-exporter schedule, which the sync workflow replaces when active), is version-gated (a paid call never repeats
 for unchanged content), bounded per run, and fail-soft. Extracted text is attributed to the source page
 (the citation lands on the page holding the image).
 
@@ -122,7 +122,7 @@ three env vars are set** on the query Lambda (`compose.ts`): `JIRA_BASE_URL`, `J
 ## Quick reference
 | Source | Turn on with | Secret | Cadence |
 |---|---|---|---|
-| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_repository`) | nightly 03:00 (webhook = documented next step) |
-| Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | nightly 03:00 |
-| Confluence images | `bdaProfileArn` | (uses Confluence secret) | nightly 04:00 |
+| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_repository`) | 03:00 + 15:00 UTC (webhook = documented next step) |
+| Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
+| Confluence images | `bdaProfileArn` | (uses Confluence secret) | 04:00 UTC (per-exporter schedule) |
 | Jira live | `JIRA_*` env on the query Lambda | Jira API token | live per query |

@@ -62,7 +62,7 @@ A launch is ready when **all** of these are green:
       jobs enforced on a protected branch - not merely configured.
 - [ ] The **urgent-withdrawal pause and 28-hour staleness close** have been drilled against the
       destination tables (D-27), including a fetch-failure run that holds the watermark back.
-- [ ] **Concurrent manual/nightly sync** has been exercised and the per-source lease observed to
+- [ ] **Concurrent manual/scheduled sync** has been exercised and the per-source lease observed to
       skip the contended branch (D-28).
 - [ ] On an **upgraded** table, exact-index rows have been observed to migrate and identifier
       queries to return matches rather than backend errors (D-29).
