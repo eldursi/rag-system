@@ -77,3 +77,35 @@ Asai et al. arXiv:2310.11511 (Self-RAG, ICLR 2024), arXiv:2401.15884 (Corrective
 arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not recommended on an S3
 vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
 see the D-25 amendment in the decision log.
+
+## Browser-verified (2026-09-24)
+
+Until now this deck had only ever been checked *structurally* — that the HTML parses, the links
+resolve, the notes extract. It had never been rendered. An 80 KB single file with an interactive
+SVG map is exactly the kind of artefact that parses fine and throws on load, and nobody would have
+known until it was on a projector.
+
+Rendered in Chrome from a local HTTP server and exercised:
+
+- **No console errors or unhandled rejections**, on load or while stepping.
+- **Zero external references** — confirmed against the live DOM, not just the source. It genuinely
+  runs with no network.
+- **All 20 slides** reachable by keyboard (14 main line + 6 appendix); stepping reaches the final
+  appendix slide.
+- **Every slide has speaker notes** — none empty, none under 250 characters, 23,110 characters in
+  total. Slide 13 (the RAG-variations close) carries the most, at 3,596.
+- **The architecture map works**: `playPath('sync')` and `playPath('query')` both run clean and
+  light 13 of the 14 wires; clicking a node swaps the caption to that node's detail (verified on
+  the S3 evidence spine); 14 nodes present, as documented.
+- The map's schedule band reads **"SCHEDULED — 03:00 & 15:00 UTC"**, matching
+  `SYNC_SCHEDULE_HOURS_UTC`.
+
+Repeat it with:
+
+```bash
+cd presentation && python3 -m http.server 8847 --bind 127.0.0.1
+# then open http://127.0.0.1:8847/rag-system-overview.html
+```
+
+A `file://` URL works for presenting, but Chrome automation refuses it, which is why the check
+uses a local server.

@@ -47,7 +47,11 @@ these; they gate **org-wide** rollout, not the pilot or the cutover.
 ### Deliverable
 
 `presentation/rag-system-overview.html` — 20 slides, interactive animated architecture map, speaker
-notes, self-contained, fact-checked. Done.
+notes, self-contained, fact-checked. Done, and **browser-verified 2026-09-24**: no console errors,
+zero external references confirmed against the live DOM, all 20 slides reachable, every slide
+carrying notes (23,110 chars, none thin), and both animated paths plus click-to-inspect exercised.
+Until then it had only ever been checked structurally — an 80 KB file with an interactive SVG map
+is exactly the kind of artefact that parses fine and throws on load.
 
 ---
 
