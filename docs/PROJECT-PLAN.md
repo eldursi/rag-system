@@ -11,15 +11,21 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 
 This board promises an at-a-glance answer and did not give one. It does now.
 
-**The code is done; the proof is not.** 33 items are `CODE-COMPLETE` — built, committed, green
+**The code is done; the proof is not.** 41 items are `CODE-COMPLETE` — built, committed, green
 locally, never exercised against a live account. Nothing on this board is waiting on more code.
 
 | | |
 |---|---|
-| Branch | `fix/final-review-findings`, **76 commits ahead of `origin/main`, not merged, no PR open** |
-| Local green | `npm run check` — 50 test files, 423 passed / 1 todo · ingestion 171 · eval 25 · strict MkDocs |
+| Branch | `fix/final-review-findings`, **121 commits ahead of `origin/main`, not merged, no PR open** |
+| Local green | `npm run check` — 57 test files, 457 passed / 1 todo · ingestion 186 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
-| Board | 33 `CODE-COMPLETE` · 11 `IN PROGRESS` · 11 `DONE` · 10 `TODO` · 8 `BLOCKED` · 5 `PARKED` |
+| Board | 41 `CODE-COMPLETE` · 7 `IN PROGRESS` · 7 `DONE` · 7 `TODO` · 3 `BLOCKED` · 2 `PARKED` (67 tasks) |
+
+<small>The Board row counts every status token that labels a task — column 2 of a table row, a
+section heading, or a list bullet — excluding the status-key legend and this row itself. It is
+hand-maintained and had drifted badly: it read `33 · 11 · 11 · 10 · 8 · 5`, a total of 78 against an
+actual 67, understating `CODE-COMPLETE` by eight and overstating every other column. Recount on that
+definition rather than nudging it by hand.</small>
 
 ### Blocked on the owner — four things, none automatable
 
@@ -168,7 +174,7 @@ behaviour still needs proof.
 - `TODO` - not started.
 - `IN PROGRESS` - being worked now.
 - `CODE-COMPLETE` - built, committed, green through `npm run check` + Python tests, but **not
-  live-verified**. The dominant state on this board: roughly thirty items are here. A
+  live-verified**. The dominant state on this board: roughly forty items are here. A
   `CODE-COMPLETE` task is not `DONE` - it still owes a live proof.
   > **What this does NOT mean.** This key previously read "the S3 Vectors engine is built in code
   > and has never touched a real AWS account". That was true when written and has been false since
