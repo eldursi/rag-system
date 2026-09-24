@@ -3,8 +3,10 @@
 // API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
 // NOT HTTP API + WAF).
 //
-// Current proof: this construct is deployed in the single RagStack. ADR-0016 later moves /query
-// ownership into RetrievalStack; that split is not implemented here yet.
+// Ownership: instantiated TWICE - by the legacy RagStack (infra/app.ts) and by RagRetrievalStack
+// (infra/retrieval-stack.ts), which IS the ADR-0016 split, built and live-verified in dev on
+// 2026-07-28. Both paths stay live until the cutover spot check passes and RagStack is deleted, so
+// a change here lands on both.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';

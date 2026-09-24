@@ -599,11 +599,16 @@ end to end.
 
 ## 8. Known gaps or drift
 
-**Historical audit snapshot (2026-09-11).** The numbered notes below are retained for provenance;
-they are not the current handoff. In particular, frontend sources are now present, target Lambda
-runtimes/retention/CORS and the freshness workflow have been reconciled above. Current unresolved
-items are destination acceptance, source-age/alarm coverage, a second sync schedule and evaluation;
-see `NEXT_AGENT_HANDOFF.md`. Do not use this historical list to override the current sections.
+**Historical audit snapshot (2026-09-11, disclaimer refreshed 2026-09-24).** The numbered notes
+below are retained for provenance; they are not the current handoff. In particular, frontend sources
+are now present, target Lambda runtimes/retention/CORS and the freshness workflow have been
+reconciled above, and items 2–6 have since been fixed. Two things this disclaimer previously listed
+as unresolved are now done: the **second sync schedule** landed
+(`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts:91`) and
+**source-age alarm coverage** is per-source
+(`SourceFreshnessAlarm-${branch.name}`, same file, line 239). What remains genuinely unresolved is
+**destination acceptance** and **evaluation** (ADR-0002, parked); see `NEXT_AGENT_HANDOFF.md`.
+Do not use this historical list to override the current sections.
 
 1. **`frontend/` source is missing from the working tree.** 30 files tracked in `HEAD` are shown as
    deleted by `git status` — every `src/` file under `packages/rag-chat-core`, `rag-chat-ui`,
@@ -616,31 +621,32 @@ see `NEXT_AGENT_HANDOFF.md`. Do not use this historical list to override the cur
    names the missing hybrid search and missing reranker as ADR-0015/ADR-0017 accepted handicaps,
    matching `CLAUDE.md:30` and `CLAUDE.md:73`. Recorded here because the claim stood for a long
    time and may still be quoted in older exported HTML under `docs/`.
-3. **Stale "not yet" comments in `infra/` — code side still open, doc side fixed 2026-09-11.**
-   `infra/app.ts:6-8` says the S3 Vectors engine is
-   "not yet deployed" and its first dev deploy is the open gate — `CLAUDE.md:5` and `README.md:5`
-   both record it deployed and live-verified on 2026-07-28. The Markdown that repeated this
-   (`CONTEXT.md`, `AGENTS.md`, `docs/05_agents_md.md`, `docs/00_README.md`, `docs/decision-log.md`
-   D-02, `DEPLOY.md`) has been corrected; the three code comments are deliberately left alone and
-   remain drift.
-   `infra/constructs/query-api-construct.ts:6-7` says "ADR-0016 later moves `/query` ownership into
-   RetrievalStack; that split is not implemented here yet" — but `infra/retrieval-stack.ts:76`
-   instantiates this very construct. And `infra/ingestion-stack.ts:6-7` names the cross-stack
-   surface as `knowledgeBaseId`, `dataSourceId` and the exact-lookup table, while the actual wiring
-   at `infra/retrieval-stack.ts:100-109` passes `knowledgeBaseId`, `exactTable` and `opsTopic` —
-   `dataSourceId` is not exported to retrieval at all.
-4. **`src/adapters/jira/jira-live-data.ts:6-7` says the live tier "is not yet wired into the
-   Router"** — `src/modules/router/router.ts:140,220-226` wires it as `liveOverlay`, and
-   `CLAUDE.md:5` confirms the Jira live tier is WIRED. The header comment predates the wiring.
-5. **`src/modules/ports/retrieval-port.ts:8-10` describes the seam's two adapters as
-   "`Retrieve` (simple/hybrid) and the verified agentic runtime operation."** The actual second
-   production adapter is `S3VectorsRetrieval` — a different engine, not a second lane of the same
-   one. The port comment describes the pre-ADR-0017 plan.
-6. **"TWO stacks" vs "THREE" vs up to five — `CLAUDE.md` reconciled 2026-09-11; `infra/app.ts:1`
-   still drifts.** ADR-0016/0017 describe a *two*-stack application
-   split, `CLAUDE.md:5` now carries the same reconciliation as §2d (three by default, up to five)
-   while `infra/app.ts:1` still says the app synthesizes *three* stacks, and
-   `infra/app.ts:211-212` conditionally adds `RagDocsStack` and `RagWebStack` when their built
+3. ~~**Stale "not yet" comments in `infra/`.**~~ **— fixed 2026-09-24.** The doc side was
+   corrected on 2026-09-11 and the three code comments were left as known drift; they have now been
+   corrected too, because a header comment is what the next reader of that file actually reads.
+   `infra/app.ts` said the S3 Vectors engine was "not yet deployed" and that its first dev deploy
+   was the open gate (it was deployed and live-verified 2026-07-28; the open gate is the cutover
+   spot check). `infra/constructs/query-api-construct.ts` said the ADR-0016 split was "not
+   implemented here yet" while `infra/retrieval-stack.ts:88` instantiates that very construct.
+   `infra/ingestion-stack.ts` named the cross-stack surface as `knowledgeBaseId`, `dataSourceId` and
+   the exact-lookup table; `buildRetrievalStack()` actually passes `knowledgeBaseId`, `exactTable`,
+   `freshnessTable`, `freshnessSources` and `opsTopic`, and `dataSourceId` is ingestion-internal.
+   The same file also still described the sync as pending when `SyncWorkflowConstruct` is wired at
+   `infra/ingestion-stack.ts:190`.
+4. ~~**`src/adapters/jira/jira-live-data.ts:6-7` says the live tier "is not yet wired into the
+   Router"**~~ **— fixed 2026-09-24.** `src/modules/router/router.ts:150` calls `liveOverlay()` on
+   every classified query. The comment now states the real condition: wired, but active only when
+   the Jira env vars are set, degrading to doc-only answers otherwise.
+5. ~~**`src/modules/ports/retrieval-port.ts` describes the seam's two adapters as "`Retrieve`
+   (simple/hybrid) and the verified agentic runtime operation."**~~ **— fixed 2026-09-24.** The
+   correction had been *appended* below the imports while the original file header was left in
+   place, so the file asserted both versions five lines apart. The header no longer names adapters
+   at all, which is what let it drift; the note below the imports is the single place they appear.
+6. ~~**"TWO stacks" vs "THREE" vs up to five.**~~ **— `CLAUDE.md` reconciled 2026-09-11,
+   `infra/app.ts` fixed 2026-09-24.** ADR-0016/0017 describe a *two*-stack application
+   split, `CLAUDE.md:5` carries the same reconciliation as §2d (three by default, up to five), and
+   `infra/app.ts:1` now says "THREE stacks by default … and up to FIVE" rather than a bare three;
+   `infra/app.ts:231-232` conditionally adds `RagDocsStack` and `RagWebStack` when their built
    assets exist — the README's live-endpoints table (`README.md:14-15`) lists both as deployed.
    The three numbers answer three different questions and are reconciled in the table in §2d:
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy

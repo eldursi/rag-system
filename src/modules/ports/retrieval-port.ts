@@ -1,5 +1,6 @@
-// RetrievalPort contract: the main backend seam for Managed KB retrieval. It keeps Retrieve
-// and the future verified agentic runtime adapter behind one AWS-free interface.
+// RetrievalPort contract: the one AWS-free interface every retrieval engine sits behind. See the
+// note below the imports for which adapters those are - this header deliberately names none, so it
+// cannot drift out of step with it again.
 import type { Result } from '../../core/result/result.js';
 import type { Evidence, Query, RetrievalMode } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';

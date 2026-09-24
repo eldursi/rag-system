@@ -1,10 +1,12 @@
-// IngestionStack (ADR-0016/0017): owns the evidence - corpus bucket, GitLab export, exact-lookup
-// table, the S3 Vectors Knowledge Base + data source, and (until the Step Functions sync slice
-// lands) the export Lambda's own StartIngestionJob trigger. Fresh resources by design (docs/11
-// D1): nothing is migrated out of the legacy RagStack, which keeps serving until cutover.
+// IngestionStack (ADR-0016/0017), synthesized as `RagIngestionStack` (D-21): owns the evidence -
+// corpus bucket, GitLab export, exact-lookup table, the S3 Vectors Knowledge Base + data source,
+// and the Standard Step Functions sync workflow (export -> StartIngestionJob -> poll). Fresh
+// resources by design (docs/11 D1): nothing is migrated out of the legacy RagStack, which keeps
+// serving until cutover.
 //
-// Cross-stack surface (docs/11 Part 1, trimmed per Codex review): knowledgeBaseId, dataSourceId,
-// and the exact-lookup table. RetrievalStack must not reach deeper into ingestion internals.
+// Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
+// freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
+// ingestion-internal, consumed by the sync workflow. RetrievalStack must not reach deeper.
 import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';

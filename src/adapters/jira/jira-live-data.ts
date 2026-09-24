@@ -3,9 +3,10 @@
 // the port contract + ADR: **read-only**, **time-boxed**, **fail-soft** (a Jira outage must
 // degrade to doc-only answers, never break them).
 //
-// Current proof: this production adapter exists behind LiveDataPort with an injected `JiraHttp`
-// seam. The live tier is not yet wired into the Router (v1 is agentic-by-default + exact); this
-// adapter is ready for the secondary Jira-live path.
+// Current proof: this production adapter sits behind LiveDataPort with an injected `JiraHttp`
+// seam, and IS wired into the Router - `router.ts:150` calls `liveOverlay()` on every classified
+// query. It is ON only when the Jira env vars are set; with them unset the overlay is skipped and
+// answers are doc-only. A failure degrades rather than breaks, and is audited as `liveDegraded`.
 //
 // Invariants: #4 - never throw across the boundary; every failure becomes a typed LiveError in a
 // Result. Best-effort enrichment: per-issue problems are absorbed, only a total failure surfaces.

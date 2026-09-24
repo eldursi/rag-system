@@ -1,11 +1,16 @@
-// CDK app entry point. Synthesizes THREE stacks - the legacy RagStack plus the ADR-0016/0017
-// target split IngestionStack + RetrievalStack. Region is pinned to eu-west-1 (invariant #1); the
-// region fitness test asserts it on every stack.
+// CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack plus the
+// ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to FIVE: buildApp()
+// appends RagDocsStack and RagWebStack only when their pre-built asset directories exist.
+// The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
+// project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
+// Region is pinned to eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
 //
 // Current state: RagStack was deployed and live-verified on 2026-06-23 and keeps serving until
-// cutover. The ADR-0017 S3 Vectors engine (IngestionStack + RetrievalStack) is now BUILT here in
-// code - synth-clean, green through `npm run check` - but not yet deployed; its first dev deploy is
-// the open launch gate. See DEPLOY.md + docs/10.
+// cutover. The ADR-0017 S3 Vectors engine (RagIngestionStack + RagRetrievalStack) was DEPLOYED and
+// LIVE-VERIFIED IN DEV on 2026-07-28 - KB lifecycle proven native, seed corpus indexed 10/10,
+// /query returned both a grounded cited answer and an honest refusal (docs/STEP0_CONSOLE_GATE.md).
+// The open gate is no longer the first dev deploy; it is the ~30-question cutover spot check, after
+// which the endpoint flips and RagStack is deleted. See DEPLOY.md + docs/10.
 import { App, Stack, RemovalPolicy, Tags, Token, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
