@@ -17,7 +17,30 @@ budget, shown in the notes pane.
 | `F` | fullscreen |
 | `?` | key help |
 
-Two slides animate step-by-step rather than all at once: **slide 4** (a question travelling through
+## The architecture map (slide 6)
+
+The centrepiece, and the slide to *present from* rather than read. It is a live diagram of the
+whole system with three ways in:
+
+- **Step it with `→`.** Eight beats, each lighting the boxes and wires it talks about and swapping
+  the caption underneath. The narrative and the diagram cannot drift apart, because each beat
+  names the parts it lights.
+- **Click any box.** Fourteen of them, each with real detail behind it - the actual service, the
+  real limit, the decision it encodes - so you can follow a question without leaving the slide.
+  `Esc` clears the selection and returns to the walkthrough.
+- **Play a path.** "Play a question" traces one colleague's question to a cited answer in about
+  four seconds; "Play a nightly sync" does the same for the overnight path. If the room is quiet,
+  play the question twice: once while you narrate, once in silence.
+
+The shape is the message: **two bands, two different times.** The top runs once a night with
+nobody watching; the bottom runs in the two seconds after someone presses Enter. They meet in
+exactly two places - the Knowledge Base and DynamoDB.
+
+Don't try to cover all fourteen boxes. The three that repay attention are **SYNC WORKFLOW** (why a
+lease exists), **DYNAMODB** (every safety property is a conditional write) and **ANSWER POLICY**
+(the refusal).
+
+Two further slides animate step-by-step rather than all at once: **slide 4** (a question travelling through
 a RAG pipeline) and **slide 7** (the nightly ingestion workflow). Step them with `→`; each step
 swaps the caption underneath. Going *backwards* into an animated slide lands on it fully revealed,
 so you never replay it by accident when you step back to re-answer a question.

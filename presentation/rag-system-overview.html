@@ -79,6 +79,50 @@ ul.points li::before{content:"";position:absolute;left:0;top:.55em;width:.42em;h
   padding:.65em 1em;cursor:pointer;transition:.2s}
 .ctl button:hover{color:var(--fg);border-color:var(--accent)}
 
+
+/* ---------- interactive architecture map ---------- */
+.map{position:relative;width:100%;aspect-ratio:1000/520;max-height:56vh;margin:0 auto}
+.map svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.wire{fill:none;stroke:#2b3440;stroke-width:1.6;transition:stroke .45s ease}
+.wire.on{stroke:#33507a}
+.pulse{fill:none;stroke:var(--accent);stroke-width:2.2;stroke-linecap:round;
+  stroke-dasharray:18 2000;stroke-dashoffset:2018;opacity:0}
+.pulse.run{opacity:1;animation:flow 1.15s cubic-bezier(.4,0,.35,1) forwards}
+.pulse.sync{stroke:var(--warn)}
+@keyframes flow{from{stroke-dashoffset:2018}to{stroke-dashoffset:1700}}
+
+.nd{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--line);
+  background:var(--panel);border-radius:9px;padding:.55em .7em;text-align:center;cursor:pointer;
+  transition:opacity .4s ease,border-color .4s ease,box-shadow .4s ease,transform .25s ease;
+  opacity:.26;min-width:6.4em;user-select:none}
+.nd:hover{transform:translate(-50%,-50%) scale(1.045);border-color:#44536b}
+.nd .t{font:600 .62rem/1.2 var(--mono);letter-spacing:.02em;white-space:nowrap}
+.nd .s{font-size:.53rem;color:var(--dim);margin-top:.28em;line-height:1.3;white-space:nowrap}
+.nd.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 1px rgba(88,166,255,.3),0 10px 34px -14px rgba(88,166,255,.65)}
+.nd.on.warn{border-color:var(--warn);box-shadow:0 0 0 1px rgba(210,153,34,.3),0 10px 34px -14px rgba(210,153,34,.6)}
+.nd.on.good{border-color:var(--good);box-shadow:0 0 0 1px rgba(63,185,80,.3),0 10px 34px -14px rgba(63,185,80,.6)}
+.nd.sel{opacity:1;border-color:var(--violet);box-shadow:0 0 0 2px rgba(188,140,255,.35)}
+.band{position:absolute;font:600 .56rem/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;
+  color:#55627a;opacity:.32;transition:opacity .4s ease}
+.band.on{opacity:1;color:var(--accent)}
+.band.on.warn{color:var(--warn)}
+
+#mapcap{margin-top:1.2vh;min-height:3.4em;font-size:clamp(.88rem,1.35vw,1.1rem);line-height:1.45;max-width:78ch}
+#mapcap .step{font:600 .64rem/1 var(--mono);color:var(--accent);letter-spacing:.14em;
+  text-transform:uppercase;display:block;margin-bottom:.45em}
+#mapcap.detail .step{color:var(--violet)}
+.mapctl{margin-top:.8vh;display:flex;gap:.5em;flex-wrap:wrap;align-items:center}
+.mapctl button{font:600 .62rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  background:transparent;color:var(--dim);border:1px solid var(--line);border-radius:5px;
+  padding:.55em .8em;cursor:pointer;transition:.2s}
+.mapctl button:hover{color:var(--fg);border-color:var(--accent)}
+.mapctl .hint{font:500 .58rem/1 var(--mono);color:#55627a;margin-left:.3em}
+body.notes-on .map{max-height:30vh}
+body.notes-on .nd{padding:.32em .45em;min-width:5em}
+body.notes-on .nd .t{font-size:.52rem}
+body.notes-on .nd .s{display:none}
+body.notes-on #mapcap{font-size:.82rem;min-height:2.6em;margin-top:.6vh}
+
 /* ---------- pipeline (ingestion) ---------- */
 .pipe{display:flex;flex-direction:column;gap:.5em;width:100%}
 .stage{display:grid;grid-template-columns:2.2em 1fr auto;gap:1em;align-items:center;
@@ -242,7 +286,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 5 -->
-<section class="slide" data-sect="What RAG is" data-budget="1:00">
+<section class="slide" data-sect="What RAG is" data-budget="0:30">
   <div class="two">
     <div>
       <div class="kicker">The obvious alternatives</div>
@@ -262,19 +306,76 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 6 -->
-<section class="slide" data-sect="The system" data-budget="1:00">
-  <div class="kicker">Our system</div>
-  <h2>Four moving parts.</h2>
-  <div class="cards" style="margin-top:2vh">
-    <div class="card"><h5>1 &middot; SOURCE SYNC</h5><p>GitLab and Confluence exported to S3 nightly. Jira is <em>not</em> indexed &mdash; tickets change too fast, so we fetch them live.</p></div>
-    <div class="card"><h5>2 &middot; INDEXING</h5><p>Bedrock Knowledge Base chunks, embeds and stores. 512-token chunks, 20% overlap, Titan V2 at 1024 dimensions.</p></div>
-    <div class="card"><h5>3 &middot; RETRIEVAL</h5><p>Four lanes. The question decides which one it takes.</p></div>
-    <div class="card"><h5>4 &middot; SERVING</h5><p>One <span class="mono">/query</span> endpoint behind a Backstage plugin, plus every guard-rail.</p></div>
+<section class="slide" data-sect="The system" data-budget="2:30" data-anim="map" data-steps="8">
+  <div class="kicker">The whole system &middot; click any box, or step with &rarr;</div>
+  <div class="map" id="archmap">
+    <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <path id="w1"  d="M 118 47 C 180 47, 190 94, 222 94"/>
+        <path id="w2"  d="M 118 140 C 180 140, 190 94, 222 94"/>
+        <path id="w3"  d="M 322 94 L 418 94"/>
+        <path id="w4"  d="M 522 94 L 618 94"/>
+        <path id="w5"  d="M 722 94 L 832 94"/>
+        <path id="w6"  d="M 270 122 C 270 200, 380 250, 418 250"/>
+        <path id="w7"  d="M 112 395 L 172 395"/>
+        <path id="w8"  d="M 270 395 L 320 395"/>
+        <path id="w9"  d="M 420 395 L 495 395"/>
+        <path id="w10" d="M 548 368 C 548 306, 540 252, 524 250"/>
+        <path id="w11" d="M 598 378 C 684 336, 692 158, 670 124"/>
+        <path id="w12" d="M 550 422 L 550 466"/>
+        <path id="w13" d="M 606 395 L 686 395"/>
+        <path id="w14" d="M 796 395 L 862 395"/>
+      </defs>
+      <use href="#w1"  class="wire" id="k1"/><use href="#w2"  class="wire" id="k2"/>
+      <use href="#w3"  class="wire" id="k3"/><use href="#w4"  class="wire" id="k4"/>
+      <use href="#w5"  class="wire" id="k5"/><use href="#w6"  class="wire" id="k6"/>
+      <use href="#w7"  class="wire" id="k7"/><use href="#w8"  class="wire" id="k8"/>
+      <use href="#w9"  class="wire" id="k9"/><use href="#w10" class="wire" id="k10"/>
+      <use href="#w11" class="wire" id="k11"/><use href="#w12" class="wire" id="k12"/>
+      <use href="#w13" class="wire" id="k13"/><use href="#w14" class="wire" id="k14"/>
+      <use href="#w1"  class="pulse sync" id="p1"/><use href="#w2"  class="pulse sync" id="p2"/>
+      <use href="#w3"  class="pulse sync" id="p3"/><use href="#w4"  class="pulse sync" id="p4"/>
+      <use href="#w5"  class="pulse sync" id="p5"/><use href="#w6"  class="pulse sync" id="p6"/>
+      <use href="#w7"  class="pulse" id="p7"/><use href="#w8"  class="pulse" id="p8"/>
+      <use href="#w9"  class="pulse" id="p9"/><use href="#w10" class="pulse" id="p10"/>
+      <use href="#w11" class="pulse" id="p11"/><use href="#w12" class="pulse" id="p12"/>
+      <use href="#w13" class="pulse" id="p13"/><use href="#w14" class="pulse" id="p14"/>
+    </svg>
+
+    <div class="band warn" id="band-sync" style="left:1%;top:1.5%">Nightly &mdash; 03:00 UTC</div>
+    <div class="band" id="band-query" style="left:1%;top:62%">At query time</div>
+
+    <div class="nd warn" id="n-gitlab"     style="left:7%;top:9%"><div class="t">GITLAB</div><div class="s">.md only</div></div>
+    <div class="nd warn" id="n-confluence" style="left:7%;top:27%"><div class="t">CONFLUENCE</div><div class="s">page text</div></div>
+    <div class="nd warn" id="n-sync"       style="left:27%;top:18%"><div class="t">SYNC WORKFLOW</div><div class="s">Step Functions</div></div>
+    <div class="nd warn" id="n-spine"      style="left:47%;top:18%"><div class="t">S3 SPINE</div><div class="s">replayable</div></div>
+    <div class="nd warn" id="n-kb"         style="left:67%;top:18%"><div class="t">KNOWLEDGE BASE</div><div class="s">chunk &middot; embed</div></div>
+    <div class="nd warn" id="n-vectors"    style="left:88%;top:18%"><div class="t">S3 VECTORS</div><div class="s">1024-dim</div></div>
+
+    <div class="nd good" id="n-ddb"        style="left:47%;top:48%"><div class="t">DYNAMODB</div><div class="s">lease &middot; watermark &middot; cap &middot; exact</div></div>
+
+    <div class="nd" id="n-person"  style="left:7%;top:76%"><div class="t">COLLEAGUE</div><div class="s">asks</div></div>
+    <div class="nd" id="n-ui"      style="left:22%;top:76%"><div class="t">BACKSTAGE</div><div class="s">plugin</div></div>
+    <div class="nd" id="n-api"     style="left:37%;top:76%"><div class="t">API GATEWAY</div><div class="s">IP allowlist</div></div>
+    <div class="nd" id="n-router"  style="left:55%;top:76%"><div class="t">ROUTER</div><div class="s">picks the lane</div></div>
+    <div class="nd" id="n-policy"  style="left:74%;top:76%"><div class="t">ANSWER POLICY</div><div class="s">ground or refuse</div></div>
+    <div class="nd good" id="n-answer" style="left:91%;top:76%"><div class="t">ANSWER</div><div class="s">with citations</div></div>
+    <div class="nd" id="n-jira"    style="left:55%;top:94%"><div class="t">JIRA</div><div class="s">live, never indexed</div></div>
+  </div>
+
+  <div id="mapcap"><span class="step">Press &rarr; to walk it &middot; click any box for detail</span>Two things happen here, and they happen at different times.</div>
+  <div class="mapctl">
+    <button onclick="replay()">&#8635; Replay walkthrough</button>
+    <button onclick="playPath('sync')">&#9654; Play a nightly sync</button>
+    <button onclick="playPath('query')">&#9654; Play a question</button>
+    <span class="hint">click a box for detail &middot; Esc clears</span>
   </div>
   <script type="application/x-notes">
-  <p>Keep this to about a minute &mdash; it's a map, not a destination. The next three slides each take one of these apart.</p>
-  <p><strong>The Jira decision is worth pausing on for ten seconds.</strong> Everything else gets indexed overnight. Jira doesn't, because a ticket's status can change four times in a morning, and an index that's twelve hours stale would confidently tell you a resolved incident is still open. So we pay a live API call at question time instead. That's a deliberate trade: slower, but correct.</p>
-  <p>If asked about the chunk numbers: 512 tokens with 20% overlap. The overlap stops an answer being cut in half at a chunk boundary.</p>
+  <p><strong>This is the slide to present from, not to read.</strong> Step it with the arrow key; each press lights the next part and changes the caption. Roughly 18 seconds a step.</p>
+  <p>The shape is the message: <strong>two bands, two different times.</strong> Everything on top happens once a night with nobody watching. Everything on the bottom happens in the two seconds after someone presses Enter. They meet in exactly two places — the Knowledge Base and DynamoDB — and that is the whole architecture.</p>
+  <p><strong>Use the two play buttons for the reveal.</strong> "Play a question" traces one colleague's question all the way to a cited answer in about four seconds; "Play a nightly sync" does the same for the overnight path. If the room is quiet, play the question twice — once while you narrate, once in silence.</p>
+  <p><strong>If someone asks about a specific box, click it.</strong> Every box has real detail behind it — the actual service, the real limit, the decision it encodes — so you can follow a question without leaving the diagram or hunting for a different slide. Escape clears the selection and returns to the walkthrough.</p>
+  <p>Don't try to cover all fourteen boxes. The three that repay attention are <strong>SYNC WORKFLOW</strong> (why a lease exists), <strong>DYNAMODB</strong> (every safety property is a conditional write) and <strong>ANSWER POLICY</strong> (the refusal).</p>
   </script>
 </section>
 
@@ -301,7 +402,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 8 -->
-<section class="slide" data-sect="The system" data-budget="2:00">
+<section class="slide" data-sect="The system" data-budget="1:30">
   <div class="kicker">Retrieval</div>
   <h2>The question picks the lane.</h2>
   <table class="v" style="margin-top:1vh">
@@ -384,7 +485,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 12 -->
-<section class="slide" data-sect="Honesty" data-budget="1:00">
+<section class="slide" data-sect="Honesty" data-budget="0:30">
   <div class="two">
     <div>
       <div class="kicker">Being straight about it</div>
@@ -592,14 +693,151 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     ]
   };
 
+  // The walkthrough. Each beat names the boxes and wires it lights, so the narrative and the
+  // diagram cannot drift apart - a caption that mentions the lease while the lease box stays dark
+  // is the failure mode this structure removes.
+  var MAP_STEPS = [
+    { n: [], w: [], b: [], cap: ['Press &rarr; to walk it &middot; click any box for detail',
+        'Two things happen here, and they happen at different times.'] },
+    { n: [], w: [], b: ['sync', 'query'], cap: ['Two bands',
+        'Everything on top runs once a night with nobody watching. Everything on the bottom runs in the two seconds after someone presses Enter.'] },
+    { n: ['gitlab', 'confluence', 'sync'], w: [1, 2], b: ['sync'], cap: ['1 &middot; Export what changed',
+        'The workflow leases each source, then pulls only the documents whose content actually changed. A removed page gets a tombstone so it can never be cited again.'] },
+    { n: ['spine', 'kb', 'vectors'], w: [3, 4, 5], b: ['sync'], cap: ['2 &middot; Index it',
+        'Normalised text lands in S3, then the Knowledge Base chunks and embeds it into S3 Vectors. We own none of that &mdash; it is the managed part.'] },
+    { n: ['sync', 'ddb'], w: [6], b: ['sync'], cap: ['3 &middot; Prove it happened',
+        'The freshness watermark is written only when the run read everything it listed AND indexed it with zero failures. It is evidence, not a timestamp.'] },
+    { n: ['person', 'ui', 'api', 'router'], w: [7, 8, 9], b: ['query'], cap: ['4 &middot; A question arrives',
+        'Through Backstage, into an IP-allowlisted API, to the Router &mdash; which reads the question and decides which of the four lanes it takes.'] },
+    { n: ['router', 'ddb'], w: [10], b: ['query'], cap: ['5 &middot; Gates first, before any paid work',
+        'Is the corpus fresh enough? Is there daily allowance left? Both are conditional writes on the same table, and both fail closed.'] },
+    { n: ['router', 'kb', 'jira'], w: [11, 12], b: ['query'], cap: ['6 &middot; Retrieve',
+        'Passages come back from the Knowledge Base. A question naming a Jira ticket also fetches it live &mdash; time-boxed, and never indexed.'] },
+    { n: ['policy', 'answer'], w: [13, 14], b: ['query'], cap: ['7 &middot; Ground it, or refuse',
+        'The answer is checked against its own evidence and every citation resolved to a real passage. Unsupported means refused &mdash; that is the whole point.'] },
+  ];
+
+  // What each box actually is, for when somebody asks mid-talk.
+  var MAP_DETAIL = {
+    gitlab:     ['GitLab', 'Approved repositories, Markdown only. Exported nightly - never queried live.'],
+    confluence: ['Confluence', 'Page text exported to S3 ourselves rather than through the native connector, which skips the diagram-heavy pages we care about.'],
+    sync:       ['Sync workflow', 'Step Functions Standard, 03:00 UTC, 4-hour timeout. Leases the source before its first write and holds it through indexing - AWS allows exactly ONE ingestion job per knowledge base, so this is a hard quota, not a precaution.'],
+    spine:      ['S3 evidence spine', 'The replayable record: raw files, normalised text, metadata sidecars, manifests. Everything downstream can be rebuilt from it.'],
+    kb:         ['Bedrock Knowledge Base', 'Owns parsing, chunking (512 tokens / 20% overlap) and embedding with Titan Text Embeddings V2. The managed retrieval core - the reason there is no orchestration framework in this codebase.'],
+    vectors:    ['S3 Vectors', 'The cheap durable vector store. Semantic search only - no hybrid keyword+vector - and 1 KB of metadata per vector, which throws at ingestion if exceeded.'],
+    ddb:        ['DynamoDB', 'Four tables, and every safety property in the system lives here as a CONDITIONAL WRITE: the source lease, the freshness watermark, the daily cap with its kill switch, and the exact-match index. A guarantee that is not atomic is not a guarantee.'],
+    person:     ['A colleague', 'No per-user identity in the trial - access is by IP allowlist and the Backstage host. An accepted, recorded risk.'],
+    ui:         ['Backstage plugin', 'Ships as a self-contained tarball. There is also a standalone SPA and a stdlib-only console served from the API itself.'],
+    api:        ['API Gateway', 'REST, edge-optimized, IP-allowlisted by resource policy. Its 29-second integration timeout cannot be raised, which is why the Lambda is set to 25 - we time out first and return a trace id.'],
+    router:     ['Router', 'Picks the lane: EXACT for identifiers (no model, no cost), SIMPLE for most questions, AGENTIC for multi-part ones, LIVE for anything naming a Jira issue.'],
+    policy:     ['Answer policy', 'Refuses on no passages, no resolvable citation, or an answer unsupported by its evidence - checked by Bedrock Guardrails contextual grounding, configured to block rather than warn.'],
+    answer:     ['The answer', 'Every citation resolved to a real retrieved passage before the response leaves the system, so a citation pointing at nothing is a detectable bug rather than a hope.'],
+    jira:       ['Jira', 'Fetched at query time, deliberately never indexed - a ticket can change four times in a morning, and a twelve-hour-stale index would confidently call a resolved incident open.'],
+  };
+
+  function mapEl(id) { return document.getElementById(id); }
+  var mapSelection = null;
+
+  function paintMap(step) {
+    var st = MAP_STEPS[Math.min(step, MAP_STEPS.length - 1)];
+    Object.keys(MAP_DETAIL).forEach(function (k) {
+      var el = mapEl('n-' + k);
+      if (el) el.classList.toggle('on', st.n.indexOf(k) >= 0);
+    });
+    for (var i = 1; i <= 14; i++) {
+      var k = mapEl('k' + i);
+      if (k) k.classList.toggle('on', st.w.indexOf(i) >= 0);
+    }
+    ['sync', 'query'].forEach(function (b) {
+      var el = mapEl('band-' + b);
+      if (el) el.classList.toggle('on', st.b.indexOf(b) >= 0);
+    });
+    if (!mapSelection) {
+      var cap = document.getElementById('mapcap');
+      cap.className = '';
+      cap.innerHTML = '<span class="step">' + st.cap[0] + '</span>' + st.cap[1];
+    }
+    // Pulse the wires this beat introduced, so the eye is pulled along the direction of flow.
+    st.w.forEach(function (i, idx) { setTimeout(function () { firePulse(i); }, idx * 110); });
+  }
+
+  function firePulse(i) {
+    var el = mapEl('p' + i);
+    if (!el) return;
+    el.classList.remove('run');
+    void el.getBoundingClientRect();
+    el.classList.add('run');
+  }
+
+  function selectNode(key) {
+    mapSelection = key;
+    Object.keys(MAP_DETAIL).forEach(function (k) {
+      var el = mapEl('n-' + k);
+      if (el) el.classList.toggle('sel', k === key);
+    });
+    var d = MAP_DETAIL[key];
+    var cap = document.getElementById('mapcap');
+    cap.className = 'detail';
+    cap.innerHTML = '<span class="step">' + d[0] + '</span>' + d[1];
+  }
+
+  function clearSelection() {
+    if (!mapSelection) return;
+    mapSelection = null;
+    Object.keys(MAP_DETAIL).forEach(function (k) {
+      var el = mapEl('n-' + k);
+      if (el) el.classList.remove('sel');
+    });
+    paint();
+  }
+
+  // The two set-pieces: trace one path end to end, in order, at a speed the eye can follow.
+  var PATHS = {
+    sync:  { nodes: ['gitlab', 'confluence', 'sync', 'spine', 'kb', 'vectors', 'ddb'],
+             wires: [1, 2, 3, 4, 5, 6], bands: ['sync'],
+             cap: ['Playing &middot; a nightly sync', 'Lease, export what changed, index it, and only then write the watermark that says it happened.'] },
+    query: { nodes: ['person', 'ui', 'api', 'router', 'ddb', 'kb', 'policy', 'answer'],
+             wires: [7, 8, 9, 10, 11, 13, 14], bands: ['query'],
+             cap: ['Playing &middot; one question', 'Gates before any paid work, retrieve, ground it, answer with citations - in about two seconds.'] },
+  };
+
+  window.playPath = function (which) {
+    var pth = PATHS[which];
+    if (!pth) return;
+    clearSelection();
+    Object.keys(MAP_DETAIL).forEach(function (k) {
+      var el = mapEl('n-' + k); if (el) el.classList.remove('on');
+    });
+    for (var i = 1; i <= 14; i++) { var k = mapEl('k' + i); if (k) k.classList.remove('on'); }
+    ['sync', 'query'].forEach(function (b) {
+      var el = mapEl('band-' + b); if (el) el.classList.toggle('on', pth.bands.indexOf(b) >= 0);
+    });
+    var cap = document.getElementById('mapcap');
+    cap.className = '';
+    cap.innerHTML = '<span class="step">' + pth.cap[0] + '</span>' + pth.cap[1];
+
+    pth.nodes.forEach(function (n, i) {
+      setTimeout(function () { var el = mapEl('n-' + n); if (el) el.classList.add('on'); }, i * 420);
+    });
+    pth.wires.forEach(function (w, i) {
+      setTimeout(function () {
+        var k = mapEl('k' + w); if (k) k.classList.add('on');
+        firePulse(w);
+      }, i * 420 + 200);
+    });
+  };
+
   function anim(s) { return s.getAttribute('data-anim'); }
-  function steps(s) { return anim(s) ? 6 : 0; }
+  // Per-slide, because the map walks 8 beats while the two pipelines walk 6.
+  function steps(s) { return anim(s) ? Number(s.getAttribute('data-steps') || 6) : 0; }
 
   function paint() {
     slides.forEach(function (s, i) { s.classList.toggle('on', i === cur); });
     var s = slides[cur], a = anim(s);
 
-    if (a) {
+    if (a === 'map') {
+      paintMap(step);
+    } else if (a) {
       var sel = a === 'rag' ? '#ragflow .node' : '#pipeflow .stage';
       var nodes = [].slice.call(s.querySelectorAll(sel));
       var arrows = [].slice.call(s.querySelectorAll('.arrow'));
@@ -644,9 +882,10 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   }
 
   window.replay = function () {
+    var total = steps(slides[cur]);
     step = 0; paint();
     var i = 0, t = setInterval(function () {
-      if (++i > 6) { clearInterval(t); return; }
+      if (++i > total) { clearInterval(t); return; }
       step = i; paint();
     }, 900);
   };
@@ -678,7 +917,10 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     else if (k === 't' || k === 'T') { toggleTimer(); }
     else if (k === 'r' || k === 'R') { if (anim(slides[cur])) window.replay(); }
     else if (k === '?') { document.getElementById('help').classList.toggle('on'); }
-    else if (k === 'Escape') { document.getElementById('help').classList.remove('on'); }
+    else if (k === 'Escape') {
+      document.getElementById('help').classList.remove('on');
+      clearSelection();
+    }
     else if (k === 'f' || k === 'F') {
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen();
@@ -691,6 +933,11 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   // Click-to-advance, but not on the notes pane or a button.
   document.addEventListener('click', function (e) {
     if (e.target.closest('#notes') || e.target.closest('button') || e.target.closest('#help')) return;
+    // A box on the architecture map inspects rather than advances - otherwise following a question
+    // about one service would skip the slide you are answering it on.
+    var node = e.target.closest('.nd');
+    if (node && node.id.indexOf('n-') === 0) { selectNode(node.id.slice(2)); return; }
+    if (mapSelection) { clearSelection(); return; }
     go(1);
   });
 
