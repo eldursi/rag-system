@@ -112,3 +112,69 @@ describe('AskDocs (Backstage leg)', () => {
     expect(marker.getAttribute('aria-hidden'), 'the number must be announced').toBeNull();
   });
 });
+
+// D-30 named TWO render surfaces: "a partial /query body produced an answer whose `citations` was
+// undefined, which both render surfaces dereference with no error boundary - a white screen."
+// The standalone surface was rendered in a browser and proven on 2026-09-24. THIS one - the leg
+// that actually ships into Backstage behind SSO - had four tests, all accessibility, and none
+// covering the defect D-30 was about or any error the backend can return.
+describe('AskDocs: a body the backend can really send', () => {
+  const respond = (status: number, body: unknown) => () =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
+    );
+
+  /** The alert's title, matched exactly: the backend's message can contain the same words. */
+  const exactly = (want: string) => (_: string, el: Element | null) =>
+    el?.textContent?.trim() === want && !el.querySelector('*');
+
+  const ask = async (handler: () => Promise<Response>) => {
+    const input = mountWith(handler);
+    await userEvent.type(input, 'how do I roll back a deploy?');
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+
+  it('renders an answer whose citations key is absent, instead of white-screening (D-30)', async () => {
+    // The exact shape: a 200, an answer, and NO `citations` key at all. Before the fix this
+    // surface dereferenced it with no error boundary.
+    await ask(respond(200, { answer: 'A partial body with no citations key.', refused: false, lane: 'exact', traceId: 't-partial', latencyMs: 12 }));
+
+    expect(await screen.findByText(/partial body with no citations key/i)).toBeTruthy();
+    // Still interactive afterwards - a crashed React tree would have unmounted the input.
+    expect(screen.getByLabelText(/ask a question/i)).toBeTruthy();
+  });
+
+  it('calls a freshness pause a pause, not a failure', async () => {
+    // The backend's error body is { error, kind } - `toRagError` ignores a kind that arrives
+    // without an `error` string, so this shape matters (see frontend/README.md).
+    await ask(respond(503, { error: 'answering is paused while source freshness is unverified', kind: 'freshness/stale-or-unknown' }));
+
+    expect(await screen.findByText(exactly('Answering is paused'))).toBeTruthy();
+    expect(screen.queryByText(/something went wrong/i), 'a deliberate pause is not a fault').toBeNull();
+    // The operator-facing detail still reaches the user underneath the title.
+    expect(screen.getByText(/source freshness is unverified/i)).toBeTruthy();
+  });
+
+  it('calls an exhausted daily cap a budget, not a failure', async () => {
+    await ask(respond(429, { error: 'the daily question budget is used up', kind: 'cost/over-cap' }));
+
+    expect(await screen.findByText(exactly('Daily limit reached'))).toBeTruthy();
+    expect(screen.queryByText(/something went wrong/i), 'a budget is not a fault').toBeNull();
+  });
+
+  it('shows an honest refusal as a refusal rather than as an answer', async () => {
+    await ask(respond(200, { answer: "I couldn't find that in the indexed documents.", refused: true, citations: [], lane: 'agentic', traceId: 't-refuse', latencyMs: 40 }));
+
+    expect(await screen.findByText(/couldn't find that in the indexed documents/i)).toBeTruthy();
+  });
+
+  it('degrades an unrecognised error kind instead of throwing', async () => {
+    // The backend may ship a new kind before this plugin is redeployed. That must degrade to the
+    // generic title, not crash the panel - which is the one case where "Something went wrong" is
+    // the RIGHT words.
+    await ask(respond(500, { error: 'a kind this build has never seen', kind: 'future/not-yet-invented' }));
+
+    expect(await screen.findByText(exactly('Something went wrong'))).toBeTruthy();
+    expect(screen.getByLabelText(/ask a question/i)).toBeTruthy();
+  });
+});
