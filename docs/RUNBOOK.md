@@ -197,8 +197,9 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 ## Known operational caveats (live-found)
 - **Create-once KB/index params need destroy+recreate** (D-22): changing the S3 Vectors index's
   non-filterable keys (or anything forcing KB replacement) fails with `409 AlreadyExists` on the fixed
-  KB name. Procedure: empty the index (`aws s3vectors delete-vectors ...`), `cdk destroy RagIngestionStack`,
-  then deploy fresh. Safe in dev; needs a maintenance window in prod.
+  KB name. Procedure: delete the index (`aws s3vectors delete-index --vector-bucket-name <B>
+  --index-name <I>` - not `delete-vectors`, which needs an explicit `--keys` list), then
+  `cdk destroy RagIngestionStack` and deploy fresh. Safe in dev; needs a maintenance window in prod.
 - **A custom generation prompt template breaks citations** (D-23): leave `GENERATION_PROMPT_TEMPLATE`
   unset/`off`. A custom template makes RetrieveAndGenerate drop `retrievedReferences` → every answer refuses.
 - **Upgrading an existing deployment migrates exact-index rows on the next sync** (D-29). The reader
@@ -217,9 +218,22 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   account has no manifest and needs none of this.
 
 ## Teardown (dev)
+A vector bucket only deletes when it is **empty**, and after any ingestion it is not — so a plain
+`cdk destroy` stops at `DELETE_FAILED` on `RagIngestionStack`. Delete the index first; that is what
+empties the bucket. (`delete-vectors` is the wrong tool here: it requires `--keys` and has no
+delete-all form, so using it to empty an index means enumerating every vector.)
+
 ```bash
-# Empty the S3 Vectors index first (it only deletes when empty), then:
+# 1. find the vector bucket and the index inside it
+aws s3vectors list-vector-buckets
+aws s3vectors list-indexes --vector-bucket-name <BUCKET_NAME>
+
+# 2. delete the index - this is what empties the bucket
+aws s3vectors delete-index --vector-bucket-name <BUCKET_NAME> --index-name <INDEX_NAME>
+
+# 3. now the stacks can go. RetrievalStack first: it depends on IngestionStack.
 npx cdk destroy RagRetrievalStack RagIngestionStack
 ```
 The corpus S3 bucket auto-empties (dev `autoDeleteObjects`); prod uses `RETAIN`. Never `destroy` the
-non-`Rag*` stacks.
+non-`Rag*` stacks. If a stack still sticks, its CloudFormation **Events** tab names the one resource
+that blocked it.
