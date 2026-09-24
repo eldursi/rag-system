@@ -68,6 +68,34 @@ describe('Router (on fakes)', () => {
     expect(lookupCalls).toBe(0);
   });
 
+  // The freshness gate FAILING is not the same as the gate SAYING no, and only the second had a
+  // test of its own. A DynamoDB outage returns `freshness/backend-unavailable`, and the safe
+  // reading of "I cannot tell you whether the corpus is current" is the same as "it is not" - the
+  // 28-hour rule is fail-closed and has no operator escape hatch (D-27).
+  //
+  // Mutation-checked: flipping `if (!freshness.ok)` to proceed went red ONLY in
+  // handler.test.ts's two "does not leak internal detail to the caller" cases - tests about
+  // message redaction, which happen to notice because the caller receives something different.
+  // Rewrite those to assert only on redaction, as their names say they do, and answering from an
+  // unverifiable corpus would ship silently. This test exists so the behaviour is guarded for its
+  // own reason.
+  it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
+    let authorizations = 0;
+    let lookupCalls = 0;
+    const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
+    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('unavailable'), costGuard, exactLookup }));
+
+    // Both lanes: the gate runs before the tier branch, so neither may proceed on an unknown state.
+    const agentic = await router.route({ text: 'How does checkout work?' });
+    const exact = await router.route({ text: 'Explain /checkout' });
+
+    expect(agentic).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/backend-unavailable' }) });
+    expect(exact).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/backend-unavailable' }) });
+    expect(authorizations).toBe(0);
+    expect(lookupCalls).toBe(0);
+  });
+
   it('blocks generated answering before the cost guard when a source is stale', async () => {
     let authorizations = 0;
     const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
