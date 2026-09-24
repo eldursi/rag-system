@@ -1,6 +1,6 @@
 # Current handoff — next agent
 
-**As of 2026-09-23, branch `fix/final-review-findings`: local implementation is green and
+**As of 2026-09-24, branch `fix/final-review-findings`: local implementation is green and
 pushed; no deployment is authorised by this handoff.** This document is the concise operational
 status for the next agent. It does not erase the historical dev-deployment records elsewhere in
 the repository; those records must be independently checked in the intended AWS account before
@@ -10,7 +10,7 @@ they are used as current evidence.
 
 1. Confirm `git status --short --branch` and that `HEAD` is on the intended branch.
 2. Read this file, then `IMPLEMENTATION_HANDOFF.md`, `docs/PROJECT-PLAN.md`, and decisions
-   D-26 through D-35 in `docs/decision-log.md`.
+   D-26 through **D-43** in `docs/decision-log.md`.
 3. Do **not** deploy, alter an AWS account, populate a secret, or replace a non-routable
    placeholder without an explicit owner instruction. The GitLab URL may remain the checked-in
    placeholder until the real destination project is available.
@@ -23,6 +23,11 @@ they are used as current evidence.
 | Query deadline | `812f64b` | The query handler derives a deadline before Lambda's 25-second hard stop, aborts the composed AWS clients, returns an audited typed `retrieval/timeout` response (HTTP 504), and retains time for audit. |
 | Docs/config reconciliation | `526d3b5` | The documented/default agentic cap is 10 UTC-day requests; the Backstage instructions use `discoveryApi` and include the needed proxy setting. |
 | Workflow regression | `58fff1c` | The synthesized state machine test pins `MarkFresh → PublishWatermark → ReleaseLock`. |
+| Eval measured the wrong system | `3826030` | `run_eval.py` sent no `retrievalConfiguration`, so it scored unfiltered retrieval and could pass a **deprecated** document — the class the serving path exists to withhold. Both sides now read `contracts/retrieval-parameters.contract.json`; `--backend` is required with no default ([D-43](decision-log.md#d-43)). |
+| Eval scored outages as bad answers | `e52ac13` | `run_live_eval.mjs` never checked `res.ok`, so a 403/429/503 scored as "source not cited". 9 golden cases against a cap of 10 means a run could exhaust the budget and score its own exhaustion as a quality collapse. A partial run now publishes **no** rate and exits 2. |
+| Seed sidecar bytes | `2178326` | The generator claimed byte-identity with the Python exporter and sorted only the outer keys; it also ran `main()` at import, so importing it rewrote all 11 sidecars. Both fixed, pinned by one `GOLDEN` literal asserted from each language. |
+| Docs stopped being code-grounded | `c018118` | The cadence changed and 26 live claims still said "nightly", including the RUNBOOK telling on-call one collision window when there are two. `tests/doc-drift.test.ts` now reads the live constants from source and fails when a document contradicts them. |
+| Degrade-or-surface untested | `6e11ae9` | `retrieval-error-map.ts` — shared by both production adapters, deciding whether a failure degrades or surfaces — had no test. Now asserted against the Router's own transient set rather than a copy. |
 
 The **watermark** is the durable per-source proof that a complete export was indexed successfully:
 source capture time, workflow/job identity, and indexed time. Query admission fails closed if a
@@ -30,17 +35,19 @@ configured source has no watermark, is paused, or is older than 28 hours.
 
 ## Validation actually run on this branch
 
-- Root TypeScript typecheck and lint: passed.
-- Root test suite: **316 passed, 1 existing TODO**.
-- CDK synthesis: passed (no deployment); CDK reported its normal feature-flag/cross-stack warning.
-- Ingestion suite: **166 passed**.
-- Frontend typecheck, tests, and production build: passed (**56 frontend tests**).
-- Focused freshness, deadline, fake-cost-guard, router, and serving tests: passed.
+Re-run 2026-09-24, exit codes checked directly (never through a pipe):
 
-`mkdocs build --clean --strict` was not rerun in this final slice because the checked-in
-`.venv-docs` interpreter target is missing. Recreate an isolated temporary environment using
-`requirements-docs.txt`, as documented in `IMPLEMENTATION_HANDOFF.md`, then run the strict build
-before treating documentation validation as complete.
+- Root TypeScript typecheck and lint: passed.
+- Root test suite: **50 files, 423 passed, 1 existing TODO**.
+- CDK synthesis: passed (no deployment); CDK reported its normal feature-flag/cross-stack warning.
+- Ingestion suite: **171 passed**. Eval suite: **25 passed**.
+- Frontend tests: **74 passed** across the two workspaces (53 + 21).
+- `mkdocs build --clean --strict`: **passed** — the blocker below is resolved.
+
+> The previous handoff could not run the strict docs build: the checked-in `.venv-docs` carried a
+> dangling interpreter symlink (`bin/python -> python3.14`, dated 12 July). Installing
+> `requirements-docs.txt` into the ambient interpreter runs the CI job's exact command, which now
+> passes. `.venv-docs` has been removed rather than repaired; recreate it only if you want isolation.
 
 ## Work still left — do not call this production-ready
 
@@ -64,16 +71,38 @@ before treating documentation validation as complete.
 
 ### Remaining local engineering / documentation follow-up
 
-- The highest-value unresolved reliability change is a second scheduled sync with deliberate
-  timing slack. The present 24-hour schedule plus four-hour workflow limit exactly consumes the
-  28-hour freshness allowance; one missed or incomplete run closes answering.
-- Implement source-age monitoring and fix the unreachable export-DLQ / incomplete-workflow alarm
-  coverage. The current execution-failure alarm cannot prove a successful-but-incomplete export.
-- Decide and pin the optional docs/web stack-set behaviour (asset-dependent synthesis vs explicit
-  context), with a test. This is the remaining Phase-0 item in
-  `docs/plans/post-review-remediation-plan.md`.
-- Run strict MkDocs in a newly created temporary virtual environment and record the result. Do not
-  repair or rely on the stale copied `.venv-docs`.
+**Four items on this list were completed or found already covered on 2026-09-24 and are struck.
+Do not start them.** They are kept visible because a handoff that silently drops work is harder to
+trust than one that says what happened to it.
+
+- ~~The highest-value unresolved reliability change is a second scheduled sync with deliberate
+  timing slack.~~ **Done.** The sync runs **twice daily, 03:00 and 15:00 UTC**
+  (`SYNC_SCHEDULE_HOURS_UTC`). Worst case after one missed run is a 24 h watermark against the 28 h
+  ceiling; ops pages at 18 h. `tests/fitness/sync-cadence.fitness.test.ts` pins the relationship
+  between the three numbers rather than the numbers themselves.
+- ~~Implement source-age monitoring and fix the unreachable export-DLQ / incomplete-workflow alarm
+  coverage.~~ **Already covered — the premise was wrong**, checked against the code rather than
+  carried forward. The export alarm watches `Errors`, not DLQ depth, so the synchronous Step
+  Functions path is covered; the sync alarm fires on Failed, TimedOut **and** Aborted; a
+  watermark-heartbeat alarm with `treatMissingData: BREACHING` catches the silent
+  successful-but-incomplete case; and a per-source freshness alarm already exists. What the review
+  *did* find was a defect the cadence change introduced — a 26 h heartbeat window derived from the
+  dead nightly premise — now derived from the cadence itself ([D-40](decision-log.md#d-40)).
+- ~~Run strict MkDocs in a newly created temporary virtual environment.~~ **Done** — see Validation
+  above. `.venv-docs` removed rather than repaired.
+- **STILL OPEN:** decide and pin the optional docs/web stack-set behaviour (asset-dependent
+  synthesis vs explicit context), with a test. This is the remaining Phase-0 item in
+  `docs/plans/post-review-remediation-plan.md`, and it is an **owner decision**.
+
+**Added 2026-09-24 — a second owner decision, not a bug to fix.** A development deploy cannot
+produce a `/query` that answers, by any combination of context flags. With no source configured the
+query Lambda refuses to start (`FRESHNESS_REQUIRED_SOURCES` empty, D-35) and every `/query` 502s;
+with a source configured the seeded sample corpus switches off (seeding is gated on
+`allowedProjects.length === 0` and has no context flag) and, with no sync run, the freshness gate
+has no watermark and refuses everything. Seeding requires no projects; serving requires at least
+one. Every route out touches the 28-hour fail-closed rule or the seed gating, so it is the owner's
+call. `docs/deploy-to-a-new-aws-account.md` states this plainly rather than promising an answer it
+cannot deliver.
 - Before general availability, complete the parked evaluation gate: owner-curated real query set,
   calibrated metrics, answer-quality judge, CI gate, and promotion record. The experimental trial
   and general-use gates are intentionally different.
