@@ -1,0 +1,15 @@
+{
+  "_comment": [
+    "The /query response contract, shared by two packages that cannot import each other.",
+    "",
+    "src/** (backend) and frontend/** (client) are separate npm projects with no build",
+    "dependency in either direction, so a TypeScript type cannot span them. This file is the",
+    "seam instead: each side derives its own union from a runtime constant, and a test on each",
+    "side asserts that constant against this file. Rename a tier on one side alone and the other",
+    "side's test goes red - which is exactly what the exact-index row already does across the",
+    "Python/TypeScript seam (ingestion/tests/fixtures/exact_index_contract.json).",
+    "",
+    "It is data, not code, precisely because neither side may own it."
+  ],
+  "lanes": ["simple", "exact", "agentic", "live"]
+}

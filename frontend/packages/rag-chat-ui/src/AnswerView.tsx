@@ -1,4 +1,5 @@
 import ReactMarkdown from 'react-markdown';
+import { laneLabel } from '@rag/chat-core';
 import type { RagAnswer, RagClient } from '@rag/chat-core';
 import { CitationCard } from './CitationCard.js';
 import { FeedbackControl } from './FeedbackControl.js';
@@ -44,7 +45,11 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
         {answer.degraded && (
           <span className="rag-chat__badge rag-chat__badge--degraded">degraded</span>
         )}
-        <span className="rag-chat__badge">{answer.lane}</span>
+        {/* The raw tier used to render here, so a colleague read a chip saying `agentic` -
+            operator vocabulary, and a word CONTEXT.md lists as one to avoid. `laneLabel` returns
+            null for a tier this build does not recognise, which hides the badge rather than
+            showing a value nobody can act on. */}
+        {laneLabel(answer.lane) && <span className="rag-chat__badge">{laneLabel(answer.lane)}</span>}
         <span className="rag-chat__badge">{answer.contextUsagePercent}% context</span>
         <span className="rag-chat__badge">{answer.latencyMs}ms</span>
         <span className="rag-chat__badge rag-chat__badge--trace">trace: {answer.traceId}</span>

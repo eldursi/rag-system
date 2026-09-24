@@ -3,7 +3,12 @@
 // were "ours" in the self-managed design (chunking, merge, sufficiency) are now managed,
 // so this models routing, evidence handling, and answer policy - not retrieval internals.
 
-export type Tier = 'simple' | 'exact' | 'agentic' | 'live';
+// Runtime-first, type derived. A bare type union is invisible at runtime, so nothing could check
+// it against the client's copy of the same list - and the client had widened `lane` to `string`,
+// silently discarding the union at the HTTP seam. Deriving `Tier` from `TIERS` keeps one source
+// of truth here, and `contracts/query-response.contract.json` pins it against the client's.
+export const TIERS = ['simple', 'exact', 'agentic', 'live'] as const;
+export type Tier = (typeof TIERS)[number];
 // 'answer' (was 'agentic'): dispatches to a generation call. On the legacy Managed KB adapter that
 // is `AgenticRetrieveStream` (managed multi-hop); on the ADR-0017 S3 Vectors adapter it is a
 // single-pass `RetrieveAndGenerate` - no multi-hop loop there. 'agentic' was a misnomer once the

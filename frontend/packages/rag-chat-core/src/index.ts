@@ -9,9 +9,11 @@ export {
   ragErrorMessage,
 } from './errors.js';
 export type { RagClientErrorKind } from './errors.js';
+export { RAG_LANES, laneLabel } from './types.js';
 export type {
   FeedbackVerdict,
   RagAnswer,
+  RagLane,
   RagCitation,
   RagError,
   RagFeedbackInput,

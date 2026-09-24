@@ -1,6 +1,7 @@
 import { Box, Chip, List, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
 import { MarkdownContent } from '@backstage/core-components';
+import { laneLabel } from '@rag/chat-core';
 import type { RagAnswer, RagClient } from '@rag/chat-core';
 import { CitationCard } from './CitationCard.js';
 import { FeedbackControl } from './FeedbackControl.js';
@@ -67,7 +68,13 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
 
       <Box className={classes.meta}>
         {answer.degraded && <Chip size="small" color="secondary" label="degraded" />}
-        <Chip size="small" variant="outlined" label={answer.lane} />
+        {/* The raw tier used to render here, so a colleague read a chip saying `agentic` -
+            operator vocabulary, and a word CONTEXT.md lists as one to avoid. `laneLabel` returns
+            null for a tier this build does not recognise, which hides the badge rather than
+            showing a value nobody can act on. */}
+        {laneLabel(answer.lane) && (
+          <Chip size="small" variant="outlined" label={laneLabel(answer.lane)} />
+        )}
         <Chip size="small" variant="outlined" label={`${answer.contextUsagePercent}% context`} />
         <Chip size="small" variant="outlined" label={`${answer.latencyMs}ms`} />
         <Chip size="small" variant="outlined" label={`trace: ${answer.traceId}`} />

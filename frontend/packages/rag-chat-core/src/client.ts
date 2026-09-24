@@ -3,8 +3,10 @@ import {
   RAG_TIMEOUT_ABORT_REASON,
   type RagClientErrorKind,
 } from './errors.js';
+import { RAG_LANES } from './types.js';
 import type {
   RagAnswer,
+  RagLane,
   RagCitation,
   RagError,
   RagFeedbackInput,
@@ -213,11 +215,19 @@ function toRagAnswer(body: unknown): RagAnswer | null {
       typeof body.contextUsagePercent === 'number' && Number.isFinite(body.contextUsagePercent)
         ? body.contextUsagePercent
         : 0,
-    lane: typeof body.lane === 'string' ? body.lane : 'unknown',
+    lane: toRagLane(body.lane),
     latencyMs:
       typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) ? body.latencyMs : 0,
     traceId: typeof body.traceId === 'string' ? body.traceId : '',
   };
+}
+
+// A tier this build does not recognise is data, not a crash: the backend may ship a new one before
+// the client is redeployed. It narrows to 'unknown', which `laneLabel` renders as no badge at all.
+function toRagLane(value: unknown): RagLane {
+  return typeof value === 'string' && (RAG_LANES as readonly string[]).includes(value)
+    ? (value as RagLane)
+    : 'unknown';
 }
 
 /** Citations are evidence: a malformed entry is dropped rather than rendered as a broken card. */
