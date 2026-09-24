@@ -1,3 +1,4 @@
+export { SNIPPET_MAX, formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
 export { RagClient } from './client.js';
 export type { RagClientOptions, RagQueryOptions, RagRequestOptions } from './client.js';
 export {
