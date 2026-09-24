@@ -12,6 +12,14 @@ import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeLiveData } from '../../adapters/fake/fake-live-data.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 
+// `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
+// response that unexpectedly succeeded fails here, with a readable message, instead of silently
+// reading `undefined` and passing every `not.toContain` in the caller.
+function errorBody(res: QueryResponse): ErrorBody {
+  expect('error' in res.body, 'expected an error response, got an answer').toBe(true);
+  return res.body as ErrorBody;
+}
+
 // Groups handler behavior around the serialized response contract, because API Gateway should
 // remain a thin transport adapter.
 describe('handleQuery (on fakes)', () => {
@@ -215,13 +223,6 @@ describe('handleQuery (on fakes)', () => {
 describe('handleQuery does not leak internal detail to the caller', () => {
   const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1', idempotencyKey: 'k1' };
 
-  // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast
-  // means a response that unexpectedly succeeded fails here, with a readable message, instead
-  // of silently reading `undefined` and passing every `not.toContain` below.
-  function errorBody(res: QueryResponse): ErrorBody {
-    expect('error' in res.body, 'expected an error response, got an answer').toBe(true);
-    return res.body as ErrorBody;
-  }
 
   // A router whose freshness gate blocks with an operator-authored reason, as the real
   // DynamoFreshnessGate does when someone engages the urgent pause from the CLI.
@@ -286,5 +287,71 @@ describe('handleQuery does not leak internal detail to the caller', () => {
     const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), REQ);
     expect(res.status).toBe(429);
     expect(errorBody(res).error).toContain('daily query allowance');
+  });
+});
+
+// `handleQuery`'s contract is that it RETURNS a QueryResponse. It used to throw a raw Error when
+// the Router rejected for a reason that was not the deadline - and `makeApiGatewayHandler` does
+// not wrap the call, so that propagated out of the Lambda as a bare API Gateway 502: no body, no
+// traceId, and NO AUDIT RECORD. ADR-0009 requires every /query request to be logged, and this was
+// the one path where an operator most needs the record.
+//
+// Both branches are covered because both awaited the Router unguarded - the deadline branch and
+// the no-deadline branch.
+describe('handleQuery survives an unexpected failure below it', () => {
+  const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1', idempotencyKey: 'k9' };
+
+  // A Router that rejects the way a real bug would: a TypeError from inside an adapter, not a
+  // typed Result and not the deadline.
+  function throwingRouter(message: string) {
+    return {
+      routeWithMetadata: async () => {
+        throw new TypeError(message);
+      },
+    } as unknown as Router;
+  }
+
+  it('returns a typed 502 and still writes the audit record (no deadline)', async () => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(throwingRouter('cannot read properties of undefined'), audit, REQ);
+
+    expect(res.status).toBe(502);
+    const body = errorBody(res);
+    expect(body.kind).toBe('serving/unexpected');
+    expect(body.traceId, 'the caller needs a handle into the audit record').toBeTruthy();
+    // Our bug is still not the caller's business: they get safe copy, not the TypeError.
+    expect(body.error).not.toContain('cannot read properties');
+
+    expect(audit.events, 'ADR-0009: every request is logged').toHaveLength(1);
+    expect(audit.events[0]).toMatchObject({
+      outcome: 'error',
+      status: 502,
+      errorKind: 'serving/unexpected',
+      traceId: body.traceId,
+    });
+    // The operator keeps what the caller does not.
+    expect(audit.events[0]?.errorDetail).toContain('cannot read properties');
+  });
+
+  it('returns a typed 502 and still writes the audit record (with a deadline)', async () => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(throwingRouter('adapter blew up'), audit, { ...REQ, deadlineMs: 5_000 });
+
+    expect(res.status).toBe(502);
+    expect(errorBody(res).kind).toBe('serving/unexpected');
+    expect(audit.events).toHaveLength(1);
+    expect(audit.events[0]).toMatchObject({ errorKind: 'serving/unexpected' });
+  });
+
+  // The deadline path must NOT be relabelled by the change above: an actual timeout is still a
+  // timeout, not "we have a bug".
+  it('still reports a real deadline as a timeout, not as an unexpected failure', async () => {
+    const audit = new FakeAuditLog();
+    const never = { routeWithMetadata: () => new Promise(() => {}) } as unknown as Router;
+    const res = await handleQuery(never, audit, { ...REQ, deadlineMs: 5 });
+
+    expect(res.status).toBe(504);
+    expect(errorBody(res).kind).toBe('retrieval/timeout');
+    expect(audit.events[0]).toMatchObject({ errorKind: 'retrieval/timeout' });
   });
 });

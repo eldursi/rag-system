@@ -96,6 +96,7 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'ingestion/source-unavailable',
   'ingestion/write-failed',
   'audit/backend-unavailable',
+  'serving/unexpected',
   'request/disallowed-origin',
   'request/unsupported-media-type',
   'request/malformed',
@@ -160,6 +161,7 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'ingestion/source-unavailable':
     case 'ingestion/write-failed':
     case 'audit/backend-unavailable':
+    case 'serving/unexpected':
     case 'network_error':
     case 'unknown_error':
       return 'broken';

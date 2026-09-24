@@ -43,6 +43,41 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-38"></a>
+### D-38 🟢 An unexpected failure is a typed `serving/unexpected`, never a bare 502 *(2026-09-24)*
+`handleQuery`'s contract is that it **returns** a `QueryResponse`. It threw a raw `Error` when the
+Router rejected for a reason that was not the request deadline - and `makeApiGatewayHandler` does
+not wrap that call - so an unexpected exception anywhere below it (a `TypeError` in an adapter, an
+SDK response shaped differently from its types) propagated out of the Lambda as a **bare API
+Gateway 502: no body, no `traceId`, and no audit record.** [ADR-0009] requires every `/query`
+request to be logged, and this was the one path where an operator most needs the record. Both
+awaits leaked - the deadline branch and the no-deadline branch.
+
+**Decision: convert the rejection into a typed result and let the ordinary path run** - caller-safe
+copy, a `traceId`, an audit record with `errorKind` and `errorDetail`. The tier is recomputed with
+`classify`, which is pure and deterministic, so it is the same lane the Router would have used.
+
+**A new kind rather than a reused one.** `serving/unexpected` is distinct from
+`retrieval/backend-unavailable` because the audit record is read **during an incident**, and *"the
+retrieval backend is unavailable"* and *"we have a bug"* call for different responses.
+Mislabelling the second as the first sends whoever is on call to look at AWS. **Rejected:**
+*reusing an existing kind* - cheaper by four edits, and wrong in the log that matters most.
+
+**The contract machinery made this a guided change, which is the point of [[D-37]] and its two
+tracers.** Adding the union member produced a compile error at each exhaustive switch
+(`statusForError`, `messageForError`), then a red fitness test until
+`contracts/query-response.contract.json` learned the kind, then a red client test until the
+client's union and `errorTone` did. Four sites, none of them found by memory.
+
+**Accepted consequence:** a genuine bug now returns 502 with polite copy rather than crashing
+loudly. That is the right trade for a caller, and the loudness moves to where it belongs - the
+audit record and the alarm - but it does mean the `serving/unexpected` count is worth watching
+once there is traffic. **`[VERIFY]` at first destination run:** confirm the kind appears in the
+audit log and that nothing routine produces it.
+
+Mutation-checked: restoring the raw throw, dropping the no-deadline guard, and relabelling the
+failure as a timeout each turn the matching test red.
+
 <a id="d-37"></a>
 ### D-37 🟢 An answer with zero references is a refusal, not a 502 - and both engines now say so *(2026-09-24)*
 `RetrievalPort` is the project's one real seam ([ADR-0012]) with two production adapters. On the

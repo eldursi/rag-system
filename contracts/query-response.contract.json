@@ -38,6 +38,7 @@
     "ingestion/source-unavailable",
     "ingestion/write-failed",
     "audit/backend-unavailable",
+    "serving/unexpected",
     "request/disallowed-origin",
     "request/unsupported-media-type",
     "request/malformed"

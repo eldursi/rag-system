@@ -54,6 +54,16 @@ export type IngestionError =
 
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
+// The serving layer's own failure. NOT a port failure: this is what an unexpected exception
+// anywhere below `handleQuery` becomes - a TypeError in an adapter, an SDK response shaped
+// differently than its types claim, a bug of ours.
+//
+// It is a distinct kind rather than a reused `retrieval/backend-unavailable` because the audit
+// record is read during an incident, and "the retrieval backend is unavailable" and "we have a
+// bug" call for completely different responses. Mislabelling the second as the first sends
+// whoever is on call to look at AWS.
+export type ServingError = { kind: 'serving/unexpected'; message: string };
+
 // Best-effort human string from an unknown thrown value, without assuming Error. `unknown` in,
 // `unknown` out - no AWS types, so this is fine in core (invariant #2). Shared by every adapter
 // that maps a caught error into a typed *Error's `message` field.
@@ -70,7 +80,8 @@ export type AppError =
   | FreshnessError
   | GroundingError
   | IngestionError
-  | AuditLogError;
+  | AuditLogError
+  | ServingError;
 
 // The runtime form of `AppError['kind']`, for the same reason `TIERS` exists: a bare type union is
 // invisible at runtime, so nothing could check it against the client's copy - and the client had
@@ -100,6 +111,7 @@ export const APP_ERROR_KINDS = [
   'ingestion/source-unavailable',
   'ingestion/write-failed',
   'audit/backend-unavailable',
+  'serving/unexpected',
 ] as const;
 
 type ListedKind = (typeof APP_ERROR_KINDS)[number];

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { match } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
 import type { Answer, Query, Tier } from '../../core/entities/entities.js';
-import type { AppError } from '../../core/errors/errors.js';
+import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js';
 import { withRequestDeadline } from './request-deadline.js';
@@ -85,6 +85,8 @@ function statusForError(error: AppError): number {
       return 502;
     case 'audit/backend-unavailable':
       return 502;
+    case 'serving/unexpected': // our bug, surfaced as ours rather than leaking a bare 502
+      return 502;
     default:
       return assertNever(error);
   }
@@ -150,6 +152,7 @@ function messageForError(error: AppError): string {
     case 'audit/backend-unavailable':
     case 'ingestion/source-unavailable':
     case 'ingestion/write-failed':
+    case 'serving/unexpected':
       return 'Something went wrong on our side and the question was not answered. '
         + 'Please try again shortly.';
 
@@ -176,6 +179,16 @@ function auditOutcome(result: Awaited<ReturnType<Router['routeWithMetadata']>>['
   return result.value.refused ? 'refused' : 'answered';
 }
 
+// Turns an unexpected rejection into a routed result, so the caller still gets the ordinary
+// response-and-audit path. The tier is recomputed rather than guessed: `classify` is pure and
+// deterministic, so it yields the same lane the Router would have used.
+function unexpectedFor(query: Query) {
+  return (reason: unknown): Awaited<ReturnType<Router['routeWithMetadata']>> => ({
+    tier: classify(query).tier,
+    result: err({ kind: 'serving/unexpected', message: errorMessage(reason) }),
+  });
+}
+
 // Drives one query through the Router, writes the ADR-0009 audit record, and shapes a
 // serialisable response. A graceful refusal is a 200 with refused=true (invariant R1).
 export async function handleQuery(
@@ -184,6 +197,7 @@ export async function handleQuery(
   req: QueryRequest,
 ): Promise<QueryResponse> {
   const query: Query = { text: req.text, sourceIp: req.sourceIp };
+  const unexpected = unexpectedFor(query);
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
   const controller = req.deadlineMs === undefined ? undefined : new AbortController();
@@ -193,7 +207,12 @@ export async function handleQuery(
   let routed: Awaited<ReturnType<Router['routeWithMetadata']>>;
   try {
     if (!controller) {
-      routed = await router.routeWithMetadata(query);
+      // Guarded for the same reason as the deadline branch below: this function's whole contract
+      // is that it RETURNS a QueryResponse. An unexpected rejection here used to propagate out of
+      // handleQuery, past the audit write, past the Lambda adapter (which does not wrap this
+      // call), and out as a bare API Gateway 502 - no body, no traceId, and no audit record, on
+      // the one path where you most want all three. ADR-0009 requires every request to be logged.
+      routed = await router.routeWithMetadata(query).catch(unexpected);
     } else {
       const timedOut = new Promise<never>((_, reject) => {
         controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
@@ -203,15 +222,20 @@ export async function handleQuery(
           controller.signal,
           () => Promise.race([router.routeWithMetadata(query), timedOut]),
         );
-      } catch {
+      } catch (reason) {
         // The cancellation signal is propagated to every production AWS SDK call by the
         // composition-root client wrappers. Do not wait for a transport to notice it: return the
         // typed timeout while the reserved Lambda time remains available for the audit write.
-        if (!controller.signal.aborted) throw new Error('query routing failed outside the request deadline');
-        routed = {
-          tier: classify(query).tier,
-          result: err({ kind: 'retrieval/timeout', message: 'query request deadline exceeded' }),
-        };
+        routed = controller.signal.aborted
+          ? {
+              tier: classify(query).tier,
+              result: err({ kind: 'retrieval/timeout', message: 'query request deadline exceeded' }),
+            }
+          : // NOT the deadline, so something below threw for a reason of its own. This used to
+            // `throw new Error(...)` out of a function contracted never to throw, which skipped
+            // the audit write entirely. Typed instead, so the ordinary path runs: caller-safe
+            // copy, a traceId, and a record an operator can find.
+            unexpected(reason);
       }
     }
   } finally {
