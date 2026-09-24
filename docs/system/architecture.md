@@ -652,11 +652,19 @@ Do not use this historical list to override the current sections.
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
    `RagStack`), five is the full synthesizable set. The wording in the sources is what drifts, not
    the code.
-7. **`Tier` has four arms, the classifier emits two.** `src/core/entities/entities.ts:6` defines
-   `'simple' | 'exact' | 'agentic' | 'live'`, and `docs/01_architecture.md:367-372` tabulates all
-   four. `src/modules/router/classifier.ts:30-36` can only ever return `exact` or `agentic`. The
-   docs do flag this ("Provisional v1 scope: 2 lanes"), but the response v2 `lane` field can
-   consequently never report `simple` or `live`.
+7. ~~**`Tier` has four arms, the classifier emits two.**~~ **— fixed 2026-09-24.** The gap was real
+   and had reached a consumer. `classifier.ts` has exactly two `tier:` returns and the Router passes
+   the tier through unchanged on every branch, so `lane` can only ever be `exact` or `agentic` —
+   yet `contracts/query-response.contract.json` declared all four, and the frontend's `laneLabel()`
+   is a four-arm switch rendering a user-facing badge. Two arms were dead, and the Backstage
+   plugin's **default test fixture used `lane: 'simple'`**, so its assertions ran against a response
+   shape `/query` cannot produce. Fixed by making the contract say both things: `lanes` stays the
+   declared union (the switch must remain exhaustive) and a new **`reachableLanes`** records what v1
+   emits, guarded by `tests/lane-reachability.test.ts` — mutation-checked from both sides (widen
+   `reachableLanes`, or add a third tier to the classifier, and it goes red). The fixture now uses
+   `exact`, and `docs/01_architecture.md`'s tier table gained an `In v1?` column. The `live` row is
+   the subtle one: the Jira overlay **is** wired (`router.ts:150`), but it enriches the *exact* tier
+   rather than reporting itself, which is why `lane` never reads `live`.
 8. ~~**`eval/run_eval.py` is written for the legacy engine.**~~ **Closed 2026-09-24.** It sent no
    `retrievalConfiguration` — correct for a *MANAGED* KB, which rejects `vectorSearchConfiguration`,
    and wrong for the target classic KB, where the serving adapter sets top-k 12 plus a `deprecated`

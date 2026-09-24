@@ -330,12 +330,20 @@ ingestion/     # Python: gitlab_export/ + confluence_export/ + attachment_extrac
 
 Route each query to the path best suited to it. AWS's Well-Architected agentic guidance still recommends explicit iteration limits; `maxAgentIteration` is the API parameter enforcing that, and remains a sensible bound.
 
-| Tier | Trigger | Path | Why this tier |
-|---|---|---|---|
-| **1 - Simple** | Single-source, factual, no identifiers | `Retrieve` (hybrid) + cheap model | Lower latency; agentic decomposition adds nothing |
-| **2 - Exact** | Query contains identifiers (Jira key, route, flag, error code, service/repo) | DynamoDB exact lookup **+** `Retrieve` | Deterministic precision on exact strings |
-| **3 - Agentic** | Multi-hop, cross-source, why/how, multi-team | Verified agentic runtime operation, `maxAgentIteration`=2–3 | Multi-hop reasoning + sufficiency; worth the latency here |
-| **Live** | References a live Jira ticket | Jira live tool (+ any tier) | Live data, not indexable |
+This is the **designed** taxonomy. Only two of the four are reachable in v1 - see the `In v1?`
+column, and `reachableLanes` in `contracts/query-response.contract.json`, which is what the
+response's `lane` field can actually carry.
+
+| Tier | Trigger | Path | Why this tier | In v1? |
+|---|---|---|---|---|
+| **1 - Simple** | Single-source, factual, no identifiers | `Retrieve` + cheap model | Lower latency; agentic decomposition adds nothing | **No** - classifier never selects it |
+| **2 - Exact** | Query contains identifiers (Jira key, route, flag, error code, service/repo) | DynamoDB exact lookup **+** `Retrieve` | Deterministic precision on exact strings | **Yes** |
+| **3 - Agentic** | Multi-hop, cross-source, why/how, multi-team | Verified agentic runtime operation, `maxAgentIteration`=2–3 | Multi-hop reasoning + sufficiency; worth the latency here | **Yes** (the default) |
+| **Live** | References a live Jira ticket | Jira live tool (+ any tier) | Live data, not indexable | **Not as a lane.** The Jira overlay IS wired (`router.ts:150`), but it enriches the *exact* tier rather than reporting itself as a tier, so `lane` never reads `live` |
+
+*(The Simple row previously read ``Retrieve` (hybrid)`. Hybrid search describes the legacy Managed
+KB, which is deleted at cutover - the target S3 Vectors engine has none, an accepted handicap under
+ADR-0015/0017. See §10 item 1.)*
 
 **Classification** happens before invocation (deterministic identifier rules + a small complexity classifier). Don't over-engineer the classifier. **Provisional v1 scope:** start *agentic-by-default + exact-lookup tier for identifiers* (2 lanes), reversible behind the port. Whether the cheap **simple lane** is needed depends on the FM side-by-side test (ADR-0004/0006): on **`MANAGED`** (flat API pricing; current estimate about `$0.006/query` only at about two underlying retrieves) the simple lane is mainly a *latency* tweak and likely unnecessary for MVP; on **`CUSTOM`-capable** (token-metered) it becomes a real **cost** lever worth adding before launch. Decide from the smoke-test accuracy-and-cost numbers, not up front.
 

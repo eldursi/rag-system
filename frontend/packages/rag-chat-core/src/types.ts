@@ -54,6 +54,10 @@ export type RagLane = (typeof RAG_LANES)[number] | 'unknown';
  */
 export function laneLabel(lane: RagLane): string | null {
   switch (lane) {
+    // 'simple' and 'live' are DECLARED but not reachable: the backend classifier only ever returns
+    // 'exact' or 'agentic' (contracts/query-response.contract.json `reachableLanes`). Both arms are
+    // kept deliberately - the union is closed, the switch must stay exhaustive, and the labels are
+    // ready if a lane is wired - but no production answer renders them today.
     case 'simple':
       return 'Doc search';
     case 'exact':

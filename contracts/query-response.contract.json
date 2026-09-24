@@ -11,13 +11,18 @@
     "",
     "It is data, not code, precisely because neither side may own it.",
     "",
-    "`errorKinds` is everything /query can put in `body.kind`: the AppError kinds the Router produces, PLUS the request/* kinds the edge emits before a request ever reaches it. The second group was easy to miss precisely because `kind` was a bare string - the client classified all three as unknown, including the 403 a browser gets from a disallowed origin."
+    "`errorKinds` is everything /query can put in `body.kind`: the AppError kinds the Router produces, PLUS the request/* kinds the edge emits before a request ever reaches it. The second group was easy to miss precisely because `kind` was a bare string - the client classified all three as unknown, including the 403 a browser gets from a disallowed origin.",
+    "`lanes` is the DECLARED union (the backend's `Tier`, mirrored by the client's `RagLane`) - not what /query can actually emit. `reachableLanes` is what v1 emits: src/modules/router/classifier.ts returns only 'exact' or 'agentic', and the Router passes that tier through unchanged on every branch, so 'simple' and 'live' are declared-but-unreachable. A consumer switching on `lane` - `laneLabel()` in the frontend is exactly that - should treat those two arms as forward compatibility, not as cases production traffic exercises. Wiring a lane must update `reachableLanes` in the same change; tests/lane-reachability.test.ts enforces it."
   ],
   "lanes": [
     "simple",
     "exact",
     "agentic",
     "live"
+  ],
+  "reachableLanes": [
+    "exact",
+    "agentic"
   ],
   "errorKinds": [
     "retrieval/backend-unavailable",

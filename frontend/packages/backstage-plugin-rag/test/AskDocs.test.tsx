@@ -28,7 +28,10 @@ const answer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 50,
-  lane: 'simple',
+  // 'exact', not 'simple': the backend can only ever emit 'exact' or 'agentic'
+  // (contracts/query-response.contract.json `reachableLanes`). This fixture previously used
+  // 'simple', so every assertion below ran against a response shape /query cannot produce.
+  lane: 'exact',
   latencyMs: 120,
   traceId: 'trace-1',
 };
