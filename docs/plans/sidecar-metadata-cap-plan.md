@@ -13,7 +13,7 @@ metadata cap. OUT — the Confluence and attachment sidecars (same builder famil
 but they are behind `captureAttachments: false` and the unexercised Confluence path); OUT — any
 change to the cap itself, the chunking, or the retrieval filter.
 **Depends on / touches:** [D-25](../decision-log.md#d-25) as amended (the binding cap),
-[ADR-0010](../adr/) (indexing only approved content), the F3 completeness contract,
+[ADR-0010](../adr/0010-index-only-employee-readable-corpus.md) (indexing only approved content), the F3 completeness contract,
 `ingestion/gitlab_export/content.py`, `ingestion/gitlab_export/manifest.py`.
 **New ADR needed?** **Probably yes for option B** — silently omitting an approved document is an
 ADR-0010-adjacent choice. Options A and C are below the ADR bar and would be `D-#` entries.
