@@ -18,3 +18,9 @@ spikes/bakeoff/results.csv
 # Agent worktrees: git places these INSIDE the repo, and they are other checkouts,
 # not content. Committing them creates embedded repositories that clones cannot resolve.
 .claude/worktrees/
+
+# iCloud Drive conflict copies. This checkout lives on iCloud, which resolves a sync conflict by
+# writing "<name> 2.md" alongside the original rather than by asking. They are stale snapshots,
+# never intentional content, and one under docs/ already broke a strict docs build locally.
+# Committing one would move that break into CI.
+* [0-9].*
