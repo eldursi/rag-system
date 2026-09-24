@@ -7,7 +7,6 @@ only thing they share, which is the point.
 """
 from __future__ import annotations
 
-import json
 import pathlib
 import sys
 import unittest
@@ -16,9 +15,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from run_eval import BACKENDS, CONTRACT, retrieval_configuration, _retrieve_uris  # noqa: E402
-
-CONTRACT_FILE = HERE.parent.parent / "contracts" / "retrieval-parameters.contract.json"
-
 
 class FakeAgentRuntime:
     """Records the request instead of calling AWS."""
@@ -37,22 +33,16 @@ def _uri(name: str) -> dict:
 
 
 class RetrievalParameterContract(unittest.TestCase):
-    def test_the_contract_file_is_where_the_typescript_side_looks_for_it(self):
-        # This replaces a test that compared `CONTRACT` against a fresh parse of the same path - a
-        # tautology that could never fail, named as if it proved cross-language linkage. What is
-        # actually checkable from Python is that the file lives where the TypeScript test resolves
-        # it (`../../../contracts/retrieval-parameters.contract.json` from src/adapters/bedrock/)
-        # and carries the keys that side reads. If it moves, this goes red here too, rather than
-        # only in the other language.
-        self.assertTrue(CONTRACT_FILE.is_file(), f"contract missing at {CONTRACT_FILE}")
-        ts_view = CONTRACT_FILE.parent.parent / "src" / "adapters" / "bedrock"
-        self.assertTrue(
-            (ts_view / "retrieval-parameters.contract.test.ts").is_file(),
-            "the TypeScript half of this contract is gone; the Python side is now unanchored",
-        )
+    def test_the_contract_carries_the_keys_both_sides_read(self):
+        # The original here compared `CONTRACT` against a fresh parse of the same path - a
+        # tautology. Its replacement asserted that a TypeScript *test file* existed on disk, which
+        # checks repository layout rather than behaviour and reddens on a harmless rename. What is
+        # worth pinning from Python is the shape: drop a key the TypeScript side reads and this
+        # fails here too, in the language that would otherwise not notice until runtime.
         self.assertEqual(
             set(CONTRACT["s3-vectors"]["vectorSearchConfiguration"]), {"numberOfResults", "filter"}
         )
+        self.assertIn("acceptsVectorSearchConfiguration", CONTRACT["managed-kb"])
 
     def test_s3_vectors_sends_the_deprecation_filter(self):
         # The defect this suite exists for: without the filter, a DEPRECATED document can be

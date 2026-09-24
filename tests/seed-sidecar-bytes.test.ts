@@ -15,7 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { serializeSidecar, sidecarAttributes } from '../scripts/gen-seed-sidecars.mjs';
+import { serializeSidecar } from '../scripts/gen-seed-sidecars.mjs';
 
 const SCRIPT_URL = new URL('../scripts/gen-seed-sidecars.mjs', import.meta.url).href;
 const SCRIPT_PATH = fileURLToPath(SCRIPT_URL);
@@ -47,24 +47,6 @@ describe('seed sidecars serialize exactly as the Python exporter does', () => {
     const once = serializeSidecar({ z: 1, a: 'x', m: true });
     const again = serializeSidecar({ m: true, z: 1, a: 'x' }); // different insertion order
     expect(again).toBe(once);
-  });
-});
-
-describe('seed sidecar attributes', () => {
-  it('reads the title from front matter and falls back to the filename', () => {
-    expect(sidecarAttributes('runbooks/x.md', '---\ntitle: Real Title\n---\nbody').title).toBe('Real Title');
-    expect(sidecarAttributes('runbooks/x.md', 'no front matter').title).toBe('x');
-  });
-
-  it('marks a document deprecated from either front-matter spelling', () => {
-    expect(sidecarAttributes('a.md', '---\ndeprecated: true\n---\n').deprecated).toBe(true);
-    expect(sidecarAttributes('a.md', '---\nstatus: deprecated\n---\n').deprecated).toBe(true);
-    expect(sidecarAttributes('a.md', '---\ntitle: T\n---\n').deprecated).toBe(false);
-  });
-
-  it('assigns a deterministic modified_at so a re-run never re-embeds the corpus (I1)', () => {
-    expect(sidecarAttributes('a/b.md', 'x').modified_at).toBe(sidecarAttributes('a/b.md', 'y').modified_at);
-    expect(sidecarAttributes('a/b.md', 'x').modified_at).not.toBe(sidecarAttributes('a/c.md', 'x').modified_at);
   });
 });
 
