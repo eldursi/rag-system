@@ -11,7 +11,7 @@
 // Run:  node scripts/gen-seed-sidecars.mjs   (writes *.md.metadata.json next to each sample .md)
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CORPUS = join(ROOT, 'sample-corpus');
@@ -51,7 +51,23 @@ function seededModifiedAt(relPath) {
 
 // Typed metadataAttributes envelope, byte-identical to common/metadata.py serialize_sidecar
 // (sorted keys, no spaces; None/undefined dropped; bool→BOOLEAN, number→NUMBER, else STRING).
-function serializeSidecar(attrs) {
+//
+// "Sorted keys" means EVERY level. Python's json.dumps(sort_keys=True) sorts recursively, so it
+// emits {"booleanValue":false,"type":"BOOLEAN"}; this sorted only the outer attribute names and
+// left the inner literals in source order ({"type":...,"booleanValue":...}). Same JSON, different
+// bytes - so the byte-identical claim above was simply false. It does not bite today (the seed and
+// the real exporter write different prefixes and nothing compares them), but the stated reason for
+// the property is I1: the sidecar SHA gates re-embedding, and "these bytes match" is exactly the
+// kind of claim that gets relied on later. Sort at every level so the comment is true.
+function sortDeep(value) {
+  if (Array.isArray(value)) return value.map(sortDeep);
+  if (value === null || typeof value !== 'object') return value;
+  const out = {};
+  for (const k of Object.keys(value).sort()) out[k] = sortDeep(value[k]);
+  return out;
+}
+
+export function serializeSidecar(attrs) {
   const typed = {};
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === null) continue;
@@ -59,31 +75,41 @@ function serializeSidecar(attrs) {
     else if (typeof v === 'number') typed[k] = { value: { type: 'NUMBER', numberValue: v } };
     else typed[k] = { value: { type: 'STRING', stringValue: String(v) } };
   }
-  const sortedKeys = Object.keys(typed).sort();
-  const ordered = {};
-  for (const k of sortedKeys) ordered[k] = typed[k];
-  return JSON.stringify({ metadataAttributes: ordered });
+  return JSON.stringify(sortDeep({ metadataAttributes: typed }));
 }
 
-let count = 0;
-for (const file of walk(CORPUS)) {
-  if (!file.endsWith('.md')) continue;
-  const md = readFileSync(file, 'utf8');
+/** The sidecar attributes for one sample document. Pure: no filesystem writes. */
+export function sidecarAttributes(relPath, md) {
   const fm = parseFrontMatter(md);
-  const relPath = relative(CORPUS, file);
-  const deprecated = (fm.deprecated ?? '').toLowerCase() === 'true' || (fm.status ?? '').toLowerCase() === 'deprecated';
-  const title = fm.title ?? relPath.replace(/\.md$/, '').split('/').pop();
-  const attrs = {
+  return {
     source: 'gitlab',
     repo: REPO,
     path: relPath,
     commit: SEED_COMMIT,
     url: `https://gitlab.example.com/${REPO}/-/blob/main/${relPath}`,
-    title,
-    deprecated,
+    title: fm.title ?? relPath.replace(/\.md$/, '').split('/').pop(),
+    deprecated:
+      (fm.deprecated ?? '').toLowerCase() === 'true' || (fm.status ?? '').toLowerCase() === 'deprecated',
     modified_at: seededModifiedAt(relPath),
   };
-  writeFileSync(`${file}.metadata.json`, serializeSidecar(attrs));
-  count += 1;
 }
-console.log(`wrote ${count} sidecars under sample-corpus/`);
+
+function main() {
+  let count = 0;
+  for (const file of walk(CORPUS)) {
+    if (!file.endsWith('.md')) continue;
+    const relPath = relative(CORPUS, file);
+    const attrs = sidecarAttributes(relPath, readFileSync(file, 'utf8'));
+    writeFileSync(`${file}.metadata.json`, serializeSidecar(attrs));
+    count += 1;
+  }
+  console.log(`wrote ${count} sidecars under sample-corpus/`);
+}
+
+// Entry guard. Without it, merely IMPORTING this module rewrote every sidecar under
+// sample-corpus/ - which is how a test that only wanted `serializeSidecar` discovered it. The same
+// defect was found in scripts/deploy-production.ts this week, where `main()` at import made the
+// module untestable by construction: you could not exercise a refusal without running a deploy.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

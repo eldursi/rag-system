@@ -15,8 +15,8 @@
     "confluenceBaseUrl": "https://example.atlassian.net",
     "captureAttachments": false,
     "groundingThreshold": 0.7,
-    "numberOfResults": 20,
-    "suppressDeprecated": false,
+    "numberOfResults": 12,
+    "suppressDeprecated": true,
     "generationPromptTemplate": "off",
     "queryDecomposition": false,
     "opsAlertEmail": "replace-me@example.invalid"
