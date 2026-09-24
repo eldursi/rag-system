@@ -112,8 +112,23 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
 - Ops alarms (API 5xx, Lambda errors/throttles/p95, DLQ-visible, sync ExecutionsFailed) → the shared
   **`OpsAlerts`** SNS topic (`RagIngestionStack`). Production configuration requires
   `opsAlertEmail`; AWS still requires the recipient to confirm the SNS email subscription.
-- Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**
-  (sourceIp, queryText, tier, outcome, status, traceId). Correlate a user report by `traceId`.
+- Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**,
+  retained **30 days** (`RetentionDays.ONE_MONTH`). Correlate a user report by `traceId`.
+
+  **Diagnosing a 👎 report.** The record carries `sourceIp`, `queryText`, `tier`, `outcome`,
+  `status`, `traceId`, the `degraded`/`degradationKind` flags, `errorDetail` (the AWS message or
+  pause reason the response deliberately withholds), and — for an answer — `citedUris` and
+  `contextUsagePercent`. Those last two are what let you tell the two failure modes apart:
+
+  | what you see | what it means |
+  |---|---|
+  | `citedUris` are the **wrong documents** | retrieval, not generation. Check the corpus, the embedding, the deprecation filter |
+  | `citedUris` are the **right documents** | generation. The model had the evidence and misread it |
+  | `contextUsagePercent` very low | the answer leant on a fraction of what was retrieved — often a breadth or ranking problem |
+  | `citedUris` empty on an answer | it answered without citing anything; check `AnswerPolicy` and the refusal path |
+
+  Snippets are deliberately **not** recorded — the URI identifies the document, and copying
+  document text into a second store would give it a second retention policy.
 
 ## P6b operational-readiness drill (destination account only)
 
