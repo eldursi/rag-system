@@ -1,6 +1,17 @@
 # Challenger architecture: classic vector KB + S3 Vectors measured against the Managed Knowledge Base path
 
-**Status: accepted 2026-07-12 (architecture rethink session). Pre-implementation.**
+> **STATUS: the DECIDER below is SUPERSEDED by [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md); the technical shape of the S3 Vectors arm is KEPT.** ADR-0017 records that the
+> owner *chose* S3 Vectors rather than letting a measured two-arm comparison decide, and lists "no
+> measured comparison happened" as accepted risk 6. So the decision below — *"do not bet - measure"*
+> — is no longer how the architecture gets settled; the remaining gate is a ~30-question cutover
+> spot check. **"Pre-implementation" is also stale:** the S3 Vectors arm was built, deployed to dev
+> and live-verified on 2026-07-28 (`STEP0_CONSOLE_GATE.md`). ADR-0017 declared this supersession,
+> but this file never recorded it, so read directly it looked like a live undecided bake-off.
+> Everything else here — the rejected candidates, the technical shape of the arm, and the accepted
+> handicaps in the 2026-07-13 amendment — still stands.
+
+**Status: accepted 2026-07-12 (architecture rethink session). ~~Pre-implementation.~~ Built and
+dev-deployed 2026-07-28; decider superseded by ADR-0017 — see the banner above.**
 
 A rethink driven by three concerns - cost fear (a `CUSTOM`-mode result breaks the £600 budget), accuracy doubt (unproven on a real corpus), and simplification (the Lambda-backed custom resource, the port surface) - examined replacing the retrieval core. Candidates considered and **rejected**: edge/Outposts self-hosting (no residency need beyond eu-west-1, which stays the invariant; ~20× budget), Aurora pgvector (cost floor + ops burden for semantic-only search), whole-corpus-in-context (viable only while the corpus is tiny; unproven at real-corpus scale), fully custom Step-Functions-to-S3-Vectors pipeline (maximum owned code, re-opens every solved problem), App Runner/Fargate serving (Lambda-sufficient volume), HTTP API Gateway (no resource-policy support - breaks the ADR-0009 IP-allowlist access model).
 
