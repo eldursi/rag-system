@@ -86,6 +86,19 @@ npm run freshness:control -- resume --table "$FRESHNESS_TABLE" --operator Hiba \
   --verification-reference "<incident/evidence reference>"
 ```
 
+**Confirm it took effect.** While paused, `/query` returns **HTTP 503 `freshness/paused`** on every
+lane (an ageing watermark gives 503 `freshness/stale-or-unknown` instead — same gate, different
+cause). Deliberately not the cap's 429: a browser client renders 503 as "Answering is paused" and
+429 as "Daily limit reached", so an operator checking for the wrong code mid-incident would
+conclude a working control had failed.
+
+> **A second withdrawal does NOT inherit the first one's verification ([D-42](decision-log.md#d-42)).**
+> `pause` clears `resumedAt`, `resumedBy`, `resumeVerification`, `s3Verified`, `exactVerified` and
+> `semanticVerified` from the item. Re-check S3, the exact index and semantic retrieval, and supply
+> a fresh `--verification-reference`, every time. Before this, an item could read "engaged" and
+> "already verified as removed" at once — the exact inverse of what it means, on the one record
+> whose job is to say whether the content is gone.
+
 The current implementation is locally tested but has not been exercised in the destination
 account. Keep the pause latched until the P6a live drills prove the source-specific removal.
 
