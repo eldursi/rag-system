@@ -38,8 +38,11 @@ harvested regressions and an explicit owner decision.
 cd eval && python3 -m unittest discover -s tests -t .
 
 # live gate (needs AWS creds + boto3); --query-fn enables refusal cases
-python3 eval/run_eval.py --kb-id <KB_ID> --region eu-west-1 \
-  --query-fn <queryLambdaName> --top-k 5
+# --backend is required: the two engines take different requests, and the wrong one
+# silently scores a different system than the one users hit.
+python3 eval/run_eval.py --kb-id <KB_ID> --backend s3-vectors --region eu-west-1 \
+  --query-fn <queryLambdaName>
+# --top-k overrides retrieval breadth; omit it to use the serving path's own value.
 
 # P8b only: this test protects the fail-closed evidence-record contract.
 npm run eval:gate:test

@@ -43,6 +43,45 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-43"></a>
+### D-43 🟢 The eval harness sends the serving path's retrieval parameters, from a contract both sides read *(2026-09-24)*
+`eval/run_eval.py` called `Retrieve` with **no `retrievalConfiguration`**. That was correct when it
+was written, against the legacy `MANAGED` KB, which rejects `vectorSearchConfiguration` outright.
+It went quietly wrong when the S3 Vectors engine landed, because the serving adapter sends
+`numberOfResults: 12` **and** `filter: { notEquals: { key: 'deprecated', value: true } }`.
+
+So the harness scored a different system than the one users hit. The mild half of that is breadth.
+The serious half is the filter: **unfiltered retrieval can return a deprecated document, and the
+harness would count finding it as a PASS** - a document the serving path is built never to cite
+(slice 5, ADR-0010). An eval harness producing numbers that look like production and are not is
+worse than no harness, because the numbers get believed and recorded.
+
+**Decision.** The parameters live in `contracts/retrieval-parameters.contract.json`, with a test on
+each side of the language boundary. `--backend` is **required with no default**, mirroring [[D-33]]:
+the two engines take genuinely different requests, and guessing wrong is either a 400 (legacy KB,
+loud) or a silently different score (target engine, quiet) - the quiet one is the one worth
+designing against.
+
+**Why data and not a comment.** A comment was already tried. `run_eval.py` carried the line *"the
+production adapter likewise sends none and relies on the managed default"*, true the day it was
+written and false the day the target engine shipped, with nothing to notice. This is the same seam
+shape as `contracts/query-response.contract.json` and
+`ingestion/tests/fixtures/exact_index_contract.json`: two runtimes that cannot import each other, so
+the shared thing is data, and each side asserts against it.
+
+The TypeScript half deliberately **drives the real adapter with a recording client** and asserts the
+request that leaves the process, rather than reading `DEFAULT_NUMBER_OF_RESULTS`. A test against the
+constant stays green if the builder stops using it. Mutation-checked: dropping the filter, changing
+the breadth to 8, and editing the contract alone each turn the TypeScript suite red; making the
+harness stop sending the block turns the Python suite red.
+
+**Not taken:** having the harness read the deployed Lambda's environment. It would be closer to
+truth and needs live AWS to run, which would make the offline suite un-runnable - the harness's one
+real advantage over `run_live_eval.mjs`.
+
+**Scope.** This fixes what the harness *measures*. It does not curate the golden set, calibrate the
+bars, or add the LLM judge - ADR-0002 still parks those, and they still gate org-wide rollout.
+
 <a id="d-42"></a>
 ### D-42 🟢 A new withdrawal never inherits the last one's verification *(2026-09-24)*
 The operator pause is the **only** lever for urgent withdrawal ([[D-26]]): answering stops until

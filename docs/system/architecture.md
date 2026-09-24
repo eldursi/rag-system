@@ -194,12 +194,11 @@ and logged-out integration proof.
 - `bars.json` — per-category minimum accuracy, self-labelled `PLACEHOLDER`.
 - `scoring.py` — pure, AWS-free scoring, unit-tested in `eval/tests/`.
 - `run_eval.py` — the boto3 runner: `Retrieve` for retrieval cases, a direct query-Lambda `invoke`
-  for refusal cases. Exits non-zero when a category is under its bar. **Known limitation — its
-  retrieval scores do not represent production.** It sends no `retrievalConfiguration`
-  (`eval/run_eval.py:26-29`), so it measures unfiltered, default-breadth retrieval, while the
-  production adapter sends top-k 12 plus a `deprecated != true` filter
-  (`src/adapters/bedrock/s3-vectors-retrieval.ts:98-104`). See
-  [Known gaps or drift](#8-known-gaps-or-drift) item 8; `run_live_eval.mjs` is unaffected.
+  for refusal cases. Exits non-zero when a category is under its bar. It sends the **serving
+  path's own** `retrievalConfiguration` — top-k plus the `deprecated != true` filter — read from
+  `contracts/retrieval-parameters.contract.json`, with `--backend` required and no default because
+  the legacy `MANAGED` KB rejects that block. Until 2026-09-24 it sent none, so it measured
+  unfiltered, default-breadth retrieval and could score a **deprecated** document as a hit.
 - `run_live_eval.mjs` — the *end-to-end* runner: Node stdlib `fetch` against a deployed `/query`
   base URL, scoring retrieval, refusal and a keyword hook. Must run from an allowlisted IP.
 
@@ -650,14 +649,17 @@ see `NEXT_AGENT_HANDOFF.md`. Do not use this historical list to override the cur
    four. `src/modules/router/classifier.ts:30-36` can only ever return `exact` or `agentic`. The
    docs do flag this ("Provisional v1 scope: 2 lanes"), but the response v2 `lane` field can
    consequently never report `simple` or `live`.
-8. **`eval/run_eval.py:26-29` is written for the legacy engine.** Its comment explains it sends no
-   `retrievalConfiguration` because a *MANAGED* KB rejects `vectorSearchConfiguration` — but the
-   target classic KB honours it, and the production adapter sets top-k 12 plus a `deprecated`
-   filter (`src/adapters/bedrock/s3-vectors-retrieval.ts:98-104`). The harness therefore scores an
-   unfiltered, default-breadth retrieval, not the one users get. `run_live_eval.mjs` (which goes through
-   `/query`) does not have this problem. Recorded as a known limitation in §3.5, `FR-EVAL-02`,
-   `docs/08_tickets.md` and `CLAUDE.md` so the scores are not read as production numbers; the code
-   defect itself is untouched.
+8. ~~**`eval/run_eval.py` is written for the legacy engine.**~~ **Closed 2026-09-24.** It sent no
+   `retrievalConfiguration` — correct for a *MANAGED* KB, which rejects `vectorSearchConfiguration`,
+   and wrong for the target classic KB, where the serving adapter sets top-k 12 plus a `deprecated`
+   filter. The harness scored unfiltered, default-breadth retrieval: it could count a **deprecated**
+   document as a correct hit, which is the one document class the serving path exists to withhold.
+   Both sides now read `contracts/retrieval-parameters.contract.json` and `--backend` is required
+   with no default. The comment that drifted here is instructive — it was *true when written* and
+   quietly went false when the S3 Vectors engine landed, which is why the replacement is data with a
+   test on each side rather than another comment. The TypeScript half drives the real adapter and
+   asserts the request that leaves the process, so it fails if the adapter stops matching the file.
+   [D-43](../decision-log.md#d-43).
 9. **Generation model is not the documented one.** `CLAUDE.md:73` and `README.md:17` both record
    generation running on Claude Sonnet 4.5 because Haiku 4.5 model access is not yet enabled, while
    the design throughout refers to "`eu.` Haiku". Owner-gated, tracked, not a code defect.

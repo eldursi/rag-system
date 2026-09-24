@@ -3,10 +3,16 @@ exits non-zero if any category falls below its placeholder bar. It is a diagnost
 mechanic, not the P8b CI or endorsed-general-use gate until a harvested real-query set, calibrated
 judge and approved general-use record exist.
 
-  python3 eval/run_eval.py --kb-id <KB_ID> [--region eu-west-1] [--query-fn <queryLambdaName>] [--top-k 5]
+  python3 eval/run_eval.py --kb-id <KB_ID> --backend s3-vectors [--region eu-west-1]
+                           [--query-fn <queryLambdaName>] [--top-k 5]
 
 - Retrieval cases use bedrock-agent-runtime `Retrieve` and check the expected source doc is in the
   top-k results (deterministic, no model needed).
+- `--backend` is REQUIRED and has no default, because the two engines take different requests and
+  the wrong one silently scores a different system than the one users hit. The parameters come from
+  `contracts/retrieval-parameters.contract.json`, which the serving adapter is tested against - see
+  that file for why a comment was not enough. This mirrors D-33: the serving path likewise refuses
+  to default its engine.
 - Refusal cases need the full /query answer path: pass --query-fn to invoke the query Lambda and
   check `refused`. Without it, refusal cases are reported as NOT EXERCISED (and fail their bar, so
   CI stays honest rather than silently green).
@@ -25,17 +31,49 @@ from scoring import Observation, aggregate, score_case
 HERE = pathlib.Path(__file__).parent
 
 
-def _retrieve_uris(client, kb_id: str, query: str, top_k: int) -> list[str]:
-    # No retrievalConfiguration: a MANAGED KB rejects vectorSearchConfiguration ("use
-    # managedSearchConfiguration instead") - and the production adapter likewise sends none and
-    # relies on the managed default. We take the default ranking and slice to top_k client-side.
-    resp = client.retrieve(knowledgeBaseId=kb_id, retrievalQuery={"text": query})
+CONTRACT = json.loads(
+    (HERE.parent / "contracts" / "retrieval-parameters.contract.json").read_text()
+)
+
+BACKENDS = tuple(k for k in CONTRACT if not k.startswith("_"))
+
+
+def retrieval_configuration(backend: str, top_k: int | None = None) -> dict | None:
+    """The `retrievalConfiguration` to send for this engine, or None when it takes none.
+
+    Sourced from the contract file rather than written out here, so a change to the serving path's
+    breadth or deprecation filter cannot leave the harness scoring the old parameters. `top_k`
+    overrides the contract's breadth ONLY when the caller asked for one explicitly; the default is
+    production's own value, not a number chosen for convenience.
+    """
+    spec = CONTRACT[backend]
+    if not spec["acceptsVectorSearchConfiguration"]:
+        # The legacy MANAGED KB rejects this block outright (400, "use managedSearchConfiguration
+        # instead"), so the only honest request is none - and its scores are therefore NOT
+        # comparable to the S3 Vectors engine's. ADR-0017 retires this engine at cutover.
+        return None
+    vsc = dict(spec["vectorSearchConfiguration"])
+    if top_k is not None:
+        vsc["numberOfResults"] = top_k
+    return {"vectorSearchConfiguration": vsc}
+
+
+def _retrieve_uris(client, kb_id: str, query: str, backend: str, top_k: int | None) -> list[str]:
+    # Ask the engine for the breadth we want rather than over-fetching and slicing: retrieval
+    # ranking within a k-sized candidate set is not the first k of a larger one, so a client-side
+    # slice does not reproduce what the serving path sees.
+    request = {"knowledgeBaseId": kb_id, "retrievalQuery": {"text": query}}
+    config = retrieval_configuration(backend, top_k)
+    if config is not None:
+        request["retrievalConfiguration"] = config
+    resp = client.retrieve(**request)
     uris: list[str] = []
     for r in resp.get("retrievalResults", []):
         uri = (r.get("location") or {}).get("s3Location", {}).get("uri")
         if uri:
             uris.append(uri)
-    return uris[:top_k]
+    # A MANAGED KB ignored the breadth request, so it still needs the client-side bound.
+    return uris if config is not None else uris[: (top_k or len(uris))]
 
 
 def _refused(lambda_client, fn: str, query: str, case_id: str) -> bool:
@@ -55,7 +93,18 @@ def main() -> int:
     ap.add_argument("--kb-id", required=True)
     ap.add_argument("--region", default="eu-west-1")
     ap.add_argument("--query-fn", default=None, help="query Lambda name (enables refusal cases)")
-    ap.add_argument("--top-k", type=int, default=5)
+    ap.add_argument(
+        "--backend",
+        required=True,
+        choices=BACKENDS,
+        help="which engine the KB is (no default: the wrong one scores a different system)",
+    )
+    ap.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="override retrieval breadth; default is the serving path's own value",
+    )
     args = ap.parse_args()
 
     import boto3  # lazy so unit tests don't need it
@@ -72,7 +121,11 @@ def main() -> int:
             refused = _refused(lambda_client, args.query_fn, case["query"], case["id"]) if lambda_client else None
             obs = Observation(refused=refused)
         else:
-            obs = Observation(retrieved_uris=tuple(_retrieve_uris(agent_rt, args.kb_id, case["query"], args.top_k)))
+            obs = Observation(
+                retrieved_uris=tuple(
+                    _retrieve_uris(agent_rt, args.kb_id, case["query"], args.backend, args.top_k)
+                )
+            )
         r = score_case(case, obs)
         results.append(r)
         print(f"  [{'PASS' if r.passed else 'FAIL'}] {r.case_id} ({r.category}): {r.detail}")
@@ -82,7 +135,10 @@ def main() -> int:
     for cat, c in report["categories"].items():
         bar = c["bar"] if c["bar"] is not None else "-"
         print(f"  {cat:18} {c['passed']}/{c['total']}  acc={c['accuracy']}  bar={bar}  {'OK' if c['ok'] else 'BELOW BAR'}")
-    print(f"\nLAUNCH GATE: {'PASSED' if report['passed'] else 'FAILED'}")
+    # Name the engine and the exact parameters in the output. A recorded score that does not say
+    # what it measured cannot be checked later against what the serving path was doing at the time.
+    print(f"\nengine: {args.backend}  retrievalConfiguration: {retrieval_configuration(args.backend, args.top_k)}")
+    print(f"LAUNCH GATE: {'PASSED' if report['passed'] else 'FAILED'}")
     return 0 if report["passed"] else 1
 
 

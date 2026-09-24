@@ -389,7 +389,7 @@ The evaluation harness after the 2026-07-12 rethink: binding quality measurement
 
 ### Pre-gate implementation record
 `eval/` scaffolds the harness: pure scoring (`scoring.py`, 10 unit tests, zero AWS), a live runner
-(`run_eval.py` - `Retrieve` for retrieval cases + query-Lambda invoke for refusal cases; **note: it sends no `retrievalConfiguration`, so its retrieval scores reflect unfiltered default-breadth retrieval, not the production top-k-12 + `deprecated`-filtered path - known defect, use `run_live_eval.mjs` for production-representative numbers**, exits
+(`run_eval.py` - `Retrieve` for retrieval cases + query-Lambda invoke for refusal cases; **it sends the serving path's own `retrievalConfiguration`, read from `contracts/retrieval-parameters.contract.json` and required per `--backend`; fixed 2026-09-24, previously unfiltered default-breadth**, exits
 non-zero below per-category bars = the CI gate), a STARTER `golden_set.json` over `sample-corpus/`,
 and placeholder `bars.json`. **Run live 2026-06-23** against the deployed KB: retrieval 100%
 (factual 2/2, exact 3/3, multi-hop 2/2); refusal 1/2 → gate correctly **FAILED** (exit 1), surfacing
