@@ -342,7 +342,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
       <use href="#w13" class="pulse" id="p13"/><use href="#w14" class="pulse" id="p14"/>
     </svg>
 
-    <div class="band warn" id="band-sync" style="left:1%;top:1.5%">Nightly &mdash; 03:00 UTC</div>
+    <div class="band warn" id="band-sync" style="left:1%;top:1.5%">Scheduled &mdash; 03:00 &amp; 15:00 UTC</div>
     <div class="band" id="band-query" style="left:1%;top:62%">At query time</div>
 
     <div class="nd warn" id="n-gitlab"     style="left:7%;top:9%"><div class="t">GITLAB</div><div class="s">.md only</div></div>
@@ -366,14 +366,14 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <div id="mapcap"><span class="step">Press &rarr; to walk it &middot; click any box for detail</span>Two things happen here, and they happen at different times.</div>
   <div class="mapctl">
     <button onclick="replay()">&#8635; Replay walkthrough</button>
-    <button onclick="playPath('sync')">&#9654; Play a nightly sync</button>
+    <button onclick="playPath('sync')">&#9654; Play a sync run</button>
     <button onclick="playPath('query')">&#9654; Play a question</button>
     <span class="hint">click a box for detail &middot; Esc clears</span>
   </div>
   <script type="application/x-notes">
   <p><strong>This is the slide to present from, not to read.</strong> Step it with the arrow key; each press lights the next part and changes the caption. Roughly 18 seconds a step.</p>
-  <p>The shape is the message: <strong>two bands, two different times.</strong> Everything on top happens once a night with nobody watching. Everything on the bottom happens in the two seconds after someone presses Enter. They meet in exactly two places — the Knowledge Base and DynamoDB — and that is the whole architecture.</p>
-  <p><strong>Use the two play buttons for the reveal.</strong> "Play a question" traces one colleague's question all the way to a cited answer in about four seconds; "Play a nightly sync" does the same for the overnight path. If the room is quiet, play the question twice — once while you narrate, once in silence.</p>
+  <p>The shape is the message: <strong>two bands, two different times.</strong> Everything on top happens on a schedule with nobody watching. Everything on the bottom happens in the two seconds after someone presses Enter. They meet in exactly two places — the Knowledge Base and DynamoDB — and that is the whole architecture.</p>
+  <p><strong>Use the two play buttons for the reveal.</strong> "Play a question" traces one colleague's question all the way to a cited answer in about four seconds; "Play a sync run" does the same for the ingestion path. If the room is quiet, play the question twice — once while you narrate, once in silence.</p>
   <p><strong>If someone asks about a specific box, click it.</strong> Every box has real detail behind it — the actual service, the real limit, the decision it encodes — so you can follow a question without leaving the diagram or hunting for a different slide. Escape clears the selection and returns to the walkthrough.</p>
   <p>Don't try to cover all fourteen boxes. The three that repay attention are <strong>SYNC WORKFLOW</strong> (why a lease exists), <strong>DYNAMODB</strong> (every safety property is a conditional write) and <strong>ANSWER POLICY</strong> (the refusal).</p>
   </script>
@@ -381,7 +381,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 
 <!-- 7 — ingestion animation -->
 <section class="slide" data-sect="The system" data-budget="2:00" data-anim="pipe">
-  <div class="kicker">Nightly sync &middot; Step Functions &middot; 03:00 UTC</div>
+  <div class="kicker">Scheduled sync &middot; Step Functions &middot; 03:00 &amp; 15:00 UTC</div>
   <div class="pipe" id="pipeflow">
     <div class="stage" data-i="0"><div class="n">01</div><div class="l">Take the source lease<small>One writer per source. AWS allows exactly one ingestion job per knowledge base.</small></div><div class="tag">exclusive</div></div>
     <div class="stage" data-i="1"><div class="n">02</div><div class="l">Export changed documents<small>Fingerprint each file; skip anything unchanged. Removed docs get a tombstone.</small></div><div class="tag">incremental</div></div>
@@ -449,7 +449,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <div class="kicker">Two switches that fail closed</div>
   <h2>When in doubt, stop.</h2>
   <div class="cards" style="margin-top:1vh">
-    <div class="card w"><h5>THE 28-HOUR RULE</h5><p>If a source's freshness watermark is older than 28 hours &mdash; or unreadable, or missing &mdash; <strong>all answering pauses</strong>. Nightly sync gives roughly four hours of slack before anyone notices.</p></div>
+    <div class="card w"><h5>THE 28-HOUR RULE</h5><p>If a source's freshness watermark is older than 28 hours &mdash; or unreadable, or missing &mdash; <strong>all answering pauses</strong>. Syncing twice a day means one missed run still leaves the watermark 24h old against that 28h ceiling &mdash; and ops is paged at 18h.</p></div>
     <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of guarded attempts per day, checked atomically before any paid work starts. Plus a kill switch that stops everything at once.</p></div>
   </div>
   <div class="stat" style="margin-top:3vh">
@@ -504,7 +504,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <script type="application/x-notes">
   <p><strong>Put this slide in deliberately.</strong> An architecture talk with no trade-offs reads as marketing, and this audience will find the gaps anyway. Naming them first is what buys you credibility for everything else.</p>
   <p>On the reranker: a reranker re-scores retrieved passages with a second, smarter model, and it's one of the highest-value accuracy upgrades available &mdash; and Bedrock's isn't offered in Ireland. We took the regional constraint over the accuracy gain. That was a considered choice, and it's revisitable.</p>
-  <p>On the metadata cap: the interesting part is <em>when</em> it fails. Exceed it and the ingestion job throws &mdash; so it breaks the nightly sync, not a user's query. Loud, in the right place, at the right time.</p>
+  <p>On the metadata cap: the interesting part is <em>when</em> it fails. Exceed it and the ingestion job throws &mdash; so it breaks a sync run, not a user's query. Loud, in the right place, at the right time.</p>
   <p>On the last bullet, be unambiguous: <strong>this is an experimental trial open to employees, not an endorsed service.</strong> A calibrated evaluation gate comes before anyone should treat it as authoritative.</p>
   </script>
 </section>
@@ -566,7 +566,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <div class="stage lit"><div class="n">BR</div><div class="l">Bedrock Knowledge Base &mdash; Titan Text Embeddings V2, 1024 dims<small>Owns parsing, chunking (512 tokens / 20% overlap), embedding and retrieval.</small></div><div class="tag">managed</div></div>
     <div class="stage lit"><div class="n">BR</div><div class="l">RetrieveAndGenerate + an <span class="mono">eu.</span> Claude inference profile<small>One metered call: retrieve and answer. The guardrail is attached to it.</small></div><div class="tag">managed</div></div>
     <div class="stage gate lit"><div class="n">BR</div><div class="l">Guardrails &mdash; contextual grounding, BLOCK-only<small>Threshold 0.7, provisional until the eval harness calibrates it.</small></div><div class="tag">gate</div></div>
-    <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the nightly sync<small>03:00 UTC, 4-hour timeout, one execution per source.</small></div><div class="tag">orchestration</div></div>
+    <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the sync workflow<small>03:00 and 15:00 UTC, 4-hour timeout, one execution per source.</small></div><div class="tag">orchestration</div></div>
     <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &times;4 &mdash; exact index, cost guard, freshness control, feedback<small>Every guard rail in the system is a conditional write on one of these.</small></div><div class="tag">state</div></div>
     <div class="stage term lit"><div class="n">API</div><div class="l">API Gateway REST + Lambda<small>IP allowlist by resource policy. Python exporters, TypeScript query handler.</small></div><div class="tag">serving</div></div>
   </div>
@@ -583,7 +583,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <h2 style="margin-bottom:.4em">Forced, not chosen.</h2>
   <table class="v">
     <tr><th>Limit</th><th>Consequence</th></tr>
-    <tr><td>1 ingestion job per KB<br><span class="cite">concurrent, not adjustable</span></td><td class="n">This is <em>why</em> the source lease exists. Not a precaution &mdash; a hard service quota that a second nightly run would hit.</td></tr>
+    <tr><td>1 ingestion job per KB<br><span class="cite">concurrent, not adjustable</span></td><td class="n">This is <em>why</em> the source lease exists. Not a precaution &mdash; a hard service quota that two overlapping runs would hit.</td></tr>
     <tr><td>1&nbsp;KB metadata / 35 keys<br><span class="cite">per vector, via Bedrock KB</span></td><td class="n">Tighter than raw S3 Vectors (2&nbsp;KB / 50), and it throws at <em>ingestion</em>. Titles and URLs are the fields that grow.</td></tr>
     <tr><td>50 text units of grounding source<br><span class="cite">eu-west-1; 100 in us-east-1</span></td><td class="n">Region-split, and the prose page never says so. Caps how much evidence the guardrail can see &mdash; roughly 50,000 characters.</td></tr>
     <tr><td>No reranker in eu-west-1</td><td class="n">One of the highest-value accuracy upgrades, unavailable in Ireland. Accepted handicap.</td></tr>
@@ -592,7 +592,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   </table>
   <script type="application/x-notes">
   <p><strong>This is the most useful slide in the deck for an engineering audience</strong>, because every row is a decision that looks arbitrary until you know the constraint behind it.</p>
-  <p>Lead with the first row: "people ask why there's a distributed lease in a system with one nightly job. It's because AWS allows exactly one ingestion job per knowledge base, and a retry that overlapped the previous run would fail against that quota."</p>
+  <p>Lead with the first row: "people ask why there's a distributed lease in a system with two scheduled jobs a day. It's because AWS allows exactly one ingestion job per knowledge base, so a run that overlapped the previous one would fail against that quota &mdash; and the schedule is spaced wider than the workflow's own 4-hour timeout precisely so that cannot happen."</p>
   <p>The third row is the one to be candid about: <strong>we had it wrong.</strong> The user guide states 100,000 characters; the quota table splits it by region and Ireland gets half. We were clamping to a limit the region does not offer. It's a good example of why "the docs said so" isn't verification.</p>
   <p>The last row is a nice illustration of designing for the failure: if the gateway times out first, the user gets an uncorrelatable 504. If we time out first, they get an error with a trace id that appears in the audit log.</p>
   </script>
@@ -625,7 +625,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <li><strong>Alarms to one SNS topic</strong>, one named operator. No SLA &mdash; it's an internal trial and says so.</li>
   </ul>
   <script type="application/x-notes">
-  <p>The split matters operationally: the retrieval stack is the one that changes often, and it can be deployed without going anywhere near the nightly sync.</p>
+  <p>The split matters operationally: the retrieval stack is the one that changes often, and it can be deployed without going anywhere near the sync workflow.</p>
   <p><strong>The config gate is worth dwelling on.</strong> It validates the deployment inputs before CDK is invoked at all &mdash; account id, region, the model ARN's shape, the source scope. The reason is that a CDK failure halfway through leaves you reasoning about partially-applied infrastructure; a config failure leaves you with nothing changed.</p>
   <p>"No console" is a real constraint, not a preference. Anything created by hand is invisible to the next deploy and will be silently reverted or duplicated.</p>
   <p>Be straight about the last point: one alert recipient and no SLA is appropriate for an internal trial and inappropriate for anything anyone depends on. If this becomes load-bearing, that changes first.</p>
@@ -700,7 +700,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     { n: [], w: [], b: [], cap: ['Press &rarr; to walk it &middot; click any box for detail',
         'Two things happen here, and they happen at different times.'] },
     { n: [], w: [], b: ['sync', 'query'], cap: ['Two bands',
-        'Everything on top runs once a night with nobody watching. Everything on the bottom runs in the two seconds after someone presses Enter.'] },
+        'Everything on top runs twice a day with nobody watching. Everything on the bottom runs in the two seconds after someone presses Enter.'] },
     { n: ['gitlab', 'confluence', 'sync'], w: [1, 2], b: ['sync'], cap: ['1 &middot; Export what changed',
         'The workflow leases each source, then pulls only the documents whose content actually changed. A removed page gets a tombstone so it can never be cited again.'] },
     { n: ['spine', 'kb', 'vectors'], w: [3, 4, 5], b: ['sync'], cap: ['2 &middot; Index it',
@@ -719,9 +719,9 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 
   // What each box actually is, for when somebody asks mid-talk.
   var MAP_DETAIL = {
-    gitlab:     ['GitLab', 'Approved repositories, Markdown only. Exported nightly - never queried live.'],
+    gitlab:     ['GitLab', 'Approved repositories, Markdown only. Exported on the sync schedule - never queried live.'],
     confluence: ['Confluence', 'Page text exported to S3 ourselves rather than through the native connector, which skips the diagram-heavy pages we care about.'],
-    sync:       ['Sync workflow', 'Step Functions Standard, 03:00 UTC, 4-hour timeout. Leases the source before its first write and holds it through indexing - AWS allows exactly ONE ingestion job per knowledge base, so this is a hard quota, not a precaution.'],
+    sync:       ['Sync workflow', 'Step Functions Standard, 03:00 and 15:00 UTC, 4-hour timeout. Leases the source before its first write and holds it through indexing - AWS allows exactly ONE ingestion job per knowledge base, so this is a hard quota, not a precaution. Twice a day because freshness is measured from CAPTURE time: with one run, a single failure closed answering the same morning.'],
     spine:      ['S3 evidence spine', 'The replayable record: raw files, normalised text, metadata sidecars, manifests. Everything downstream can be rebuilt from it.'],
     kb:         ['Bedrock Knowledge Base', 'Owns parsing, chunking (512 tokens / 20% overlap) and embedding with Titan Text Embeddings V2. The managed retrieval core - the reason there is no orchestration framework in this codebase.'],
     vectors:    ['S3 Vectors', 'The cheap durable vector store. Semantic search only - no hybrid keyword+vector - and 1 KB of metadata per vector, which throws at ingestion if exceeded.'],
@@ -795,7 +795,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   var PATHS = {
     sync:  { nodes: ['gitlab', 'confluence', 'sync', 'spine', 'kb', 'vectors', 'ddb'],
              wires: [1, 2, 3, 4, 5, 6], bands: ['sync'],
-             cap: ['Playing &middot; a nightly sync', 'Lease, export what changed, index it, and only then write the watermark that says it happened.'] },
+             cap: ['Playing &middot; a sync run', 'Lease, export what changed, index it, and only then write the watermark that says it happened.'] },
     query: { nodes: ['person', 'ui', 'api', 'router', 'ddb', 'kb', 'policy', 'answer'],
              wires: [7, 8, 9, 10, 11, 13, 14], bands: ['query'],
              cap: ['Playing &middot; one question', 'Gates before any paid work, retrieve, ground it, answer with citations - in about two seconds.'] },
