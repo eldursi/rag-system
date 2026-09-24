@@ -38,7 +38,7 @@ Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence
 
 ## Hard invariants (enforce when building)
 1. **eu-west-1 only.** (Region fitness test on every stack.)
-2. **No AWS SDK in `src/core/**` or `src/modules/**`** - AWS only in `src/adapters/**`. (ESLint no-restricted-imports.)
+2. **No AWS SDK in `src/core/**` or `src/modules/**`** - AWS only in `src/adapters/**`. **Two rules, two enforcers, and `npm run lint` alone only covers the first:** ESLint `no-restricted-imports` blocks `@aws-sdk/*` in core/modules; the *direction* rule - `src/modules` must import nothing from `src/adapters` - is enforced by `tests/fitness/no-aws-in-core.fitness.test.ts`, not by lint. Verified 2026-09-25 by mutation: an `@aws-sdk` import into `src/core` fails lint, while a `src/modules` -> `src/adapters` import passes lint (exit 0) and is caught only by that fitness test. Run `npm run check`, not `npm run lint`, to enforce this invariant.
 3. **Boundaries sealed; seams honest (ADR-0012).** External-boundary ports have one production adapter + one fake; a port is a "real seam" only with ≥2 production adapters. A fake never counts as proof of substitutability. `RetrievalPort` is **now a real seam: two production adapters - `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine) - selected by `RETRIEVAL_BACKEND`.** (Both are deployed: the legacy path since 2026-06-23, the S3 Vectors adapter live-verified in dev 2026-07-28.)
 4. **Errors are discriminated unions in `Result`** - no throwing across module boundaries.
 5. **The agentic runtime call always sets `maxAgentIteration`** (min 2; use 2–3). Never unbounded.
