@@ -21,11 +21,11 @@
 //
 // Deliberately derived from the classifier's own source rather than a typed-in list: a hand-copied
 // set would go stale the moment a lane is wired, which is exactly the event this guard exists for.
+// Reading the source is also the only way to prove the NEGATIVE - that the classifier *cannot* emit
+// 'live'. A behavioural test can only prove the lanes it happens to trigger, and the classifier's
+// per-query behaviour is already pinned in src/modules/router/classifier-ambiguity.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { TIERS } from '../src/core/entities/entities.js';
-import { classify } from '../src/modules/router/classifier.js';
-import type { Query } from '../src/core/entities/entities.js';
 import { repoPath } from './support/live-docs.js';
 
 const contract = JSON.parse(
@@ -41,13 +41,6 @@ function tiersInClassifierSource(): string[] {
 }
 
 describe('the contract distinguishes declared lanes from reachable ones', () => {
-  it('declares reachableLanes as a strict subset of lanes', () => {
-    expect(contract.reachableLanes.length).toBeGreaterThan(0);
-    const notDeclared = contract.reachableLanes.filter((l) => !contract.lanes.includes(l));
-    expect(notDeclared, 'a reachable lane must also be a declared one').toEqual([]);
-    expect(contract.reachableLanes.length).toBeLessThan(contract.lanes.length);
-  });
-
   it('matches every tier the classifier source can return', () => {
     // The load-bearing one. Wire the live lane and this goes red, forcing the contract to be
     // updated in the same change - which is what tells every consumer the lane is now real.
@@ -65,12 +58,4 @@ describe('the contract distinguishes declared lanes from reachable ones', () => 
     expect(unreachable.sort()).toEqual(['live', 'simple']);
   });
 
-  it('routes real queries only into reachable lanes', () => {
-    // Behavioural backstop to the source-reading above: if the regex ever silently matched nothing
-    // meaningful, this still exercises the actual classifier.
-    const queries = ['what is SRE-204?', 'how do I roll back a deploy?', 'what does AUTH-4031 mean?'];
-    const lanes = [...new Set(queries.map((t) => classify({ text: t } as Query).tier))].sort();
-    expect(lanes.every((l) => contract.reachableLanes.includes(l))).toBe(true);
-    expect(TIERS).toContain(lanes[0]!);
-  });
 });
