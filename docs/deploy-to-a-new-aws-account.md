@@ -13,16 +13,19 @@ written for someone who already knows the repo, and [DEPLOY.md](DEPLOY.md) is th
 
 ## Read this before anything else
 
-**You cannot do a production deploy from your laptop, and that is on purpose.**
+**Do not try to deploy production from your laptop. The repo is built to stop you.**
 
-The repo refuses it, by two separate gates, whichever way you come at it:
+Two gates refuse it, whichever way you come at it:
 
 - `cdk deploy --context env=prod` stops with
   `CDK production context is GitLab CI only; use the protected deployment:production job`
 - `npm run deploy:production` stops with `production deploy is GitLab CI only`
 
-Production needs a reviewed config file, an account check, and a recorded approval — things a laptop
-cannot provide. That path is described in
+Both gates work by checking the `GITLAB_CI` environment variable, so they are a guard against
+*accident*, not a lock — you could set that variable yourself and walk straight past them. **Don't.**
+Everything the gate protects would be skipped with it: the reviewed configuration file, the check
+that you are in the right account, the recorded diff, and the approval. You would have deployed
+production with none of the evidence that makes it production. The real path is described in
 [manual-cdk-deployment.md](manual-cdk-deployment.md) under "Human-approved production deployment"
 and it needs GitLab set up first.
 
@@ -125,22 +128,27 @@ request access to each model, per account, per region.
 1. Sign in to the AWS console **as the same account you checked in Step 1**.
 2. Switch the region selector (top right) to **Europe (Ireland) eu-west-1**.
 3. Go to **Amazon Bedrock** → **Model access** (left sidebar).
-4. Enable access to the **Anthropic Claude** models and **Amazon Titan Text Embeddings V2**.
+4. Enable access to **Claude Sonnet 4.5** and **Amazon Titan Text Embeddings V2**.
 5. Access is usually granted in a minute or two. Refresh until it says granted.
 
-Then confirm from the terminal that the account can actually see a model:
+**Sonnet 4.5 specifically.** The deploy helper looks up exactly that model and stops if it is not
+there (`scripts/deploy-dev.sh`). Enabling a different Claude — Haiku, say — will let you pass this
+step and then fail the next one. If you want a different model, pass `MODEL_ARN=<arn>` in Step 5
+rather than hoping the lookup finds it.
+
+Then confirm from the terminal that the account can actually see that exact model:
 
 ```bash
 aws bedrock list-inference-profiles --region eu-west-1 \
-  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude')].[inferenceProfileId,inferenceProfileArn]" \
+  --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-sonnet-4-5-20250929-v1:0'].[inferenceProfileId,inferenceProfileArn]" \
   --output table
 ```
 
-**Worked when:** you get a table with at least one row starting `eu.anthropic.claude-...`.
+**Worked when:** you get one row back, with an ARN.
 
-**If the table is empty:** model access is not granted yet. Go back to the console and check. Do
-not continue — the deploy will succeed and then the system will fail to answer anything, which is a
-much more confusing problem to debug.
+**If the table is empty:** model access is not granted yet, or you granted a different model. Go
+back to the console and check. Do not continue — the deploy would succeed and the system would then
+fail to answer anything, which is a much more confusing problem to debug.
 
 ---
 
@@ -208,6 +216,17 @@ lookup. Find your IP another way and pass it in:
 ./scripts/deploy-dev.sh --deploy
 ```
 
+**Worth adding an email address.** The deploy creates alarms — API failures, ingestion failures, the
+cost breaker tripping — but by default they have **nowhere to send anything**. Extra arguments are
+passed straight through to CDK, so:
+
+```bash
+./scripts/deploy-dev.sh --deploy --context opsAlertEmail=you@example.com
+```
+
+AWS then emails you a subscription confirmation; the alarms stay silent until you click it. Without
+this, a cost breaker can trip and you will not hear about it.
+
 This takes roughly **15–30 minutes**, mostly waiting on AWS. It will pause and ask you to confirm
 security-related changes — read them, then approve.
 
@@ -238,6 +257,12 @@ aws cloudformation describe-stacks --region eu-west-1 \
 `https://abc123xyz.execute-api.eu-west-1.amazonaws.com/prod/`.
 
 ### Step 8: Run the smoke test
+
+**Before you run it:** this test asks two real questions, and each one spends a unit of a daily
+allowance that defaults to **ten**. So one run costs a fifth of the day. Re-run it a handful of
+times while debugging and you will exhaust the day's allowance, after which `/query` returns 429 and
+the smoke test fails in a way that looks exactly like a broken deployment. The script prints how
+many it used. Read that number.
 
 ```bash
 RAG_BASE_URL="<the URL from Step 7>" npm run smoke
@@ -293,7 +318,8 @@ This deploys real, billable AWS resources. Three guards are built in:
 1. **A daily spend budget** — 50 USD/day, scoped to this project's resources.
 2. **A daily query cap** — 10 *agentic* queries (the expensive lane) per UTC day by default, then
    that lane returns 429. Cheap exact-match lookups keep working; only the costly path is capped.
-3. **A kill switch** — trips automatically if the budget alarm fires and stops the system answering.
+3. **A kill switch** — trips automatically if the budget alarm fires. Like the cap, it closes the
+   **agentic lane only**; exact-match lookups keep answering. It is a spend brake, not an off switch.
 
 **One important catch on the budget.** It only works once you activate the `project` cost-allocation
 tag in the AWS Billing console (**Billing → Cost allocation tags → User-defined**). Until you do,
@@ -308,12 +334,27 @@ The other two guards work immediately and do not depend on the tag.
 npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
 ```
 
-In a development deploy the data-holding resources are set to be removed and the corpus bucket is
-set to empty itself, so this genuinely tears it down.
+**This will probably fail the first time, and that is expected.** The document bucket empties
+itself, but the **vector bucket does not** — AWS only deletes a vector bucket when it is empty, and
+once you have indexed anything it is not. `RagIngestionStack` then stops at `DELETE_FAILED`.
 
-Afterwards, glance at S3 and CloudFormation in the console to confirm nothing is left behind. If a
-stack is stuck in `DELETE_FAILED`, the reason is named in its Events tab — usually one resource that
-still has contents.
+When that happens, empty it by deleting the index inside it, then re-run the destroy:
+
+```bash
+# find the vector bucket
+aws s3vectors list-vector-buckets --region eu-west-1
+
+# list what's inside it, then delete the index
+aws s3vectors list-indexes --region eu-west-1 --vector-bucket-name <BUCKET_NAME>
+aws s3vectors delete-index --region eu-west-1 \
+  --vector-bucket-name <BUCKET_NAME> --index-name <INDEX_NAME>
+
+# now the destroy can finish
+npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+```
+
+Afterwards, check S3 and CloudFormation in the console and confirm nothing is left. Anything still
+standing is still billing. If a stack is stuck, its Events tab names the resource that blocked it.
 
 Never run `cdk destroy` against anything holding real data. `RETAIN` is not a backup.
 
@@ -342,18 +383,18 @@ Never run `cdk destroy` against anything holding real data. `RETAIN` is not a ba
 export AWS_PROFILE=<profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 aws sts get-caller-identity          # CHECK THE ACCOUNT NUMBER
 npm ci && npm run check
-# → console: Bedrock → Model access → enable Claude + Titan Embeddings V2, in eu-west-1
+# → console: Bedrock → Model access → enable Claude SONNET 4.5 + Titan Embeddings V2, in eu-west-1
 npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 
 # every deploy
 ./scripts/deploy-dev.sh              # preview only, read it
-./scripts/deploy-dev.sh --deploy     # ~15-30 min
+./scripts/deploy-dev.sh --deploy --context opsAlertEmail=you@example.com   # ~15-30 min
 
 # prove it
 aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text
-RAG_BASE_URL="<that url>" npm run smoke
+RAG_BASE_URL="<that url>" npm run smoke   # costs 2 of the day's 10 agentic queries
 
-# tear down
+# tear down (expect DELETE_FAILED the first time: empty the vector bucket, then re-run)
 npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
 ```
