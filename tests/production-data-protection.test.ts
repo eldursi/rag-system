@@ -51,15 +51,12 @@ function statefulResources(isProd: boolean): { stacks: Stack[]; entries: [string
 }
 
 describe('production retains its data; dev stays disposable', () => {
-  it('finds stateful resources to check, in both stacks', () => {
-    // Guards against the whole file passing vacuously if the stacks stop synthesising these.
-    const { entries } = statefulResources(true);
-    expect(entries.length).toBeGreaterThanOrEqual(8);
-    expect(new Set(entries.map(([, r]) => r.Type)).size).toBeGreaterThanOrEqual(4);
-  });
-
   it('retains every stateful resource in production, on delete AND on replacement', () => {
     const { entries } = statefulResources(true);
+    // The vacuity check belongs here, not in an `it` of its own: the filter below returns [] for an
+    // empty set, so this assertion IS the thing that stops the file passing on nothing.
+    expect(entries.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(entries.map(([, r]) => r.Type)).size).toBeGreaterThanOrEqual(4);
     const unprotected = entries.filter(
       ([, r]) => r.DeletionPolicy !== 'Retain' || r.UpdateReplacePolicy !== 'Retain',
     );
