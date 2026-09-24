@@ -79,6 +79,30 @@ describe('Router (on fakes)', () => {
   // Rewrite those to assert only on redaction, as their names say they do, and answering from an
   // unverifiable corpus would ship silently. This test exists so the behaviour is guarded for its
   // own reason.
+  // The two dependency-OUTAGE paths. Both already behaved correctly - a typed error, surfaced, no
+  // throw across the boundary (invariant #4) - but deleting either `if (!x.ok) return ...` left the
+  // whole suite green, so the behaviour was true by luck rather than by guard.
+  //
+  // This is the same class as the freshness and grounding gaps found alongside them: every
+  // "the dependency SAID NO" path (over-cap, kill-switch, paused, stale, ungrounded) had a
+  // purpose-built test, while "the dependency BROKE" paths did not. An outage is precisely when
+  // these run, so they are worth pinning.
+  it('surfaces a typed error when the exact-lookup backend is down, rather than answering', async () => {
+    const exactLookup: ExactLookupPort = {
+      async lookup() { return err({ kind: 'lookup/backend-unavailable', message: 'ddb down' }); },
+    };
+    const result = await new Router(deps({ exactLookup })).route({ text: 'Explain /checkout' });
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'lookup/backend-unavailable' }) });
+  });
+
+  it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
+    const retrieval: RetrievalPort = {
+      async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
+    };
+    const result = await new Router(deps({ retrieval })).route({ text: 'How does checkout work?' });
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'retrieval/backend-unavailable' }) });
+  });
+
   it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;
