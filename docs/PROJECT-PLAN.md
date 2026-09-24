@@ -46,10 +46,15 @@ on this board, are **proven locally only**.
 | **One derivation for the lease duration** | `CODE-COMPLETE` (2026-09-24) | `14400` was written out four times against one real derivation (`SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT`). The legacy `RagStack` was the path actually running on the hard-coded fallback. Both construct props are now required and un-defaulted, and Python fails fast rather than leasing for a duration nobody chose - a lease shorter than the workflow that holds it breaks the "expired means dead, not slow" property. |
 | **Typed contracts across the HTTP seam, and a 502 that skipped the audit** | `CODE-COMPLETE` (2026-09-24) | `lane` and `kind` were `string` on the client while both are closed unions on the backend, so the union evaporated at the seam - `lane` was rendered raw into a user-facing badge and nothing read `kind` or the status, making a cap exhausted, a pause and an outage indistinguishable. Both are now pinned by `contracts/query-response.contract.json`, asserted from each side, with `APP_ERROR_KINDS` checked against `AppError['kind']` at compile time in both directions. Building it found three `request/*` kinds the edge emits that no one had accounted for, and a client test asserting a kind the backend has never sent. Separately, `handleQuery` threw a raw `Error` past the audit write on any unexpected rejection - a bare 502 with no traceId and no ADR-0009 record - now a typed `serving/unexpected`. [D-37](decision-log.md#d-37), [D-38](decision-log.md#d-38). |
 
-**Known open, not yet implemented:** the freshness window has **no slack** - a 24 h schedule plus a
-4 h machine timeout equals exactly the 28 h limit - so a single missed or incomplete nightly sync
-closes answering the following working morning. A second scheduled run per window is the
-highest-value outstanding change. Also open: alarms that cannot currently fire (both export DLQ
+**Closed 2026-09-24:** ~~the freshness window has no slack~~. The sync now runs **twice a day
+(03:00 and 15:00 UTC)**, so a single missed or incomplete run no longer closes answering. The
+arithmetic that made it urgent: freshness is measured from the exporter's **capture** time, so a
+Monday 03:00 capture closed the gate at 07:00 Tuesday and the Tuesday 03:00 run was the only
+chance to refresh it - one bad night shut the service four hours later, the same working morning.
+With two runs the worst case after one miss is a 24 h watermark against a 28 h ceiling. Two
+*consecutive* failures still close it, which is correct. `tests/fitness/sync-cadence.fitness.test.ts`
+pins the relationship between the three numbers rather than the numbers themselves, and asserts
+the exporters' own schedules stay disabled so there is still one sync owner. Still open: alarms that cannot currently fire (both export DLQ
 alarms are unreachable, and the sync alarm watches only `ExecutionsFailed`), source-age monitoring,
 and an explicit/pinned optional docs-and-web stack-set policy. The Budgets topic policy, guardrail
 versioning and conservative daily cap default (10) are now fixed locally; their destination

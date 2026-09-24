@@ -43,6 +43,41 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-39"></a>
+### D-39 🟢 The sync runs twice a day, so one bad night does not close the service *(2026-09-24)*
+Freshness is measured from the exporter's **capture** time, not from when the job finished
+([[D-27]]). With a single run at 03:00 the arithmetic was unforgiving: a Monday capture closed the
+gate at **07:00 on Tuesday**, and Tuesday's 03:00 run was the only chance to refresh it - so one
+failed sync shut answering **four hours later, the same working morning**, before anyone was
+reasonably going to notice, let alone fix it. Every individual number looked sensible; the defect
+was in how three of them multiplied.
+
+**Decision: two runs, 03:00 and 15:00 UTC.** After one missed run the watermark is at worst 24 h
+old against a 28 h ceiling, so answering survives. **Two consecutive failures still close it**, and
+should - at that point the ingestion path is genuinely broken and serving stale evidence is the
+worse answer. The [[D-26]] "no operator override" stance is untouched: this adds slack, it does not
+add an escape hatch.
+
+**The gap must exceed `SYNC_MACHINE_TIMEOUT`.** Each run leases its sources for the machine's whole
+timeout, so runs closer together than that would have the second exporting nothing and alerting
+every day, by design. 12 h against a 4 h timeout leaves a wide margin.
+
+**`tests/fitness/sync-cadence.fitness.test.ts` pins the RELATIONSHIP, not the numbers** - the three
+values live in three files and nothing else relates them. It reads the freshness ceiling off the
+synthesised Lambda rather than re-declaring it, because a constant copied into a test agrees with
+itself forever. It also asserts the exporters' own schedules stay **disabled**, since an exporter
+running on its own cron would contend for the lease the workflow takes.
+
+**A correction worth keeping.** The first version of that test asserted `smallest gap x 2 <
+window`. That measures the wrong thing: for `[3, 18]` it yields 18 h when the true worst case is
+24 h, so it **understated** and could have passed an unsafe schedule. Consecutive gaps always sum
+to a day, so with two or more runs the worst case after one miss is 24 h whatever the split. Found
+by a mutation that was expected to fail and didn't.
+
+**Accepted cost:** twice the ingestion runs. Sync is incremental - unchanged documents are not
+re-embedded - so the marginal cost is the listing and the manifest diff, not the corpus.
+**Reverses if:** the freshness window is ever widened enough that one run a day has real slack.
+
 <a id="d-38"></a>
 ### D-38 🟢 An unexpected failure is a typed `serving/unexpected`, never a bare 502 *(2026-09-24)*
 `handleQuery`'s contract is that it **returns** a `QueryResponse`. It threw a raw `Error` when the

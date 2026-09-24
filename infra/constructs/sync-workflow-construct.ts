@@ -70,6 +70,25 @@ import { opsAlarm } from './ops-alarm.js';
 // the writer is dead, never merely slow. Raising the timeout without raising the lease would
 // reintroduce the window where an expired owner is still writing.
 export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
+
+// TWO runs a day, not one, and the second is what stops a single bad night closing the service.
+//
+// Answering is admitted only while a source's watermark is under 28 hours old ([[D-27]]), and that
+// age is measured from the EXPORTER'S CAPTURE time, not from when the job finished. With one run
+// at 03:00 the arithmetic was: Monday's capture closes the gate at 07:00 on Tuesday, and Tuesday's
+// 03:00 run is the only chance to refresh it. So a single failed sync closed answering four hours
+// later - the same working morning, before anyone was reasonably going to fix it.
+//
+// A second run twelve hours later changes the failure from "one bad night" to "two consecutive bad
+// runs": Monday 15:00 capture -> Tuesday 03:00 fails -> Tuesday 15:00 recovers, and the gate never
+// closes. Two consecutive failures still close it, which is correct - at that point the ingestion
+// path is genuinely broken and serving stale evidence would be the worse answer.
+//
+// The gap MUST exceed SYNC_MACHINE_TIMEOUT. Each run leases its sources for the machine's whole
+// timeout, so two runs closer together than that would have the second exporting nothing and
+// alerting, every day, by design. 12 hours against a 4-hour timeout leaves a wide margin; the
+// fitness test pins the relationship rather than the numbers.
+export const SYNC_SCHEDULE_HOURS_UTC = [3, 15] as const;
 export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
 
 // The watermark heartbeat (F5). The DynamoDB watermark item is what query admission reads, but a
@@ -100,7 +119,10 @@ export interface SyncBranch {
 export interface SyncWorkflowConstructProps {
   readonly knowledgeBaseId: string;
   readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters - empty is a caller bug
-  readonly schedule?: Schedule;
+  // UTC hours to run at. Hours rather than a Schedule because the INVARIANT is about the gap
+  // between runs relative to SYNC_MACHINE_TIMEOUT, and a cron expression cannot be checked for
+  // that. Defaults to SYNC_SCHEDULE_HOURS_UTC.
+  readonly scheduleHoursUtc?: readonly number[];
   // The stack's shared ops-alerts topic (design Part 4) - required so the sync failure alarm and
   // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
   // topic (the only caller today).
@@ -208,24 +230,28 @@ export class SyncWorkflowConstruct extends Construct {
     // https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html
     const targetDlq = new Queue(this, 'SyncTargetDlq', { retentionPeriod: Duration.days(14) });
 
-    // Nightly owner of ingestion (03:00 UTC - replaces the exporters' own schedules).
-    new Rule(this, 'NightlySync', {
-      schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
-      targets: [
-        new SfnStateMachine(this.stateMachine, {
-          // CDK attaches the `events.amazonaws.com` / `sqs:SendMessage` resource policy to this
-          // queue for us (same account+region); AWS only does that automatically for the CONSOLE,
-          // not for the PutTargets API path CloudFormation uses.
-          deadLetterQueue: targetDlq,
-          // Retries only help the transient class (throttling, internal error); the no-retry class
-          // above bypasses them entirely. Two attempts inside an hour, then the DLQ - a missed
-          // night is also caught by the freshness alarm, so there is no value in retrying for the
-          // AWS default 24 hours and confusing the next night's run.
-          retryAttempts: 2,
-          maxEventAge: Duration.hours(1),
-        }),
-      ],
-    });
+    // Sole owner of ingestion (replaces the exporters' own schedules). One rule per scheduled
+    // hour - see SYNC_SCHEDULE_HOURS_UTC for why there is more than one.
+    const hours = props.scheduleHoursUtc ?? SYNC_SCHEDULE_HOURS_UTC;
+    for (const hour of hours) {
+      new Rule(this, `SyncSchedule${String(hour).padStart(2, '0')}`, {
+        schedule: Schedule.cron({ minute: '0', hour: String(hour) }),
+        targets: [
+          new SfnStateMachine(this.stateMachine, {
+            // CDK attaches the `events.amazonaws.com` / `sqs:SendMessage` resource policy to this
+            // queue for us (same account+region); AWS only does that automatically for the CONSOLE,
+            // not for the PutTargets API path CloudFormation uses.
+            deadLetterQueue: targetDlq,
+            // Retries only help the transient class (throttling, internal error); the no-retry class
+            // above bypasses them entirely. Two attempts inside an hour, then the DLQ - a missed
+            // night is also caught by the freshness alarm, so there is no value in retrying for the
+            // AWS default 24 hours and confusing the next night's run.
+            retryAttempts: 2,
+            maxEventAge: Duration.hours(1),
+          }),
+        ],
+      });
+    }
 
     opsAlarm(this, 'SyncTargetDlqAlarm', {
       topic: this.opsTopic,
