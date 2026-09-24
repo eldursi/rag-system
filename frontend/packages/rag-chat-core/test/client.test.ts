@@ -61,7 +61,7 @@ describe('RagClient.query', () => {
   });
 
   it('returns ok:false with the error body on an HTTP 400', async () => {
-    const errorBody = { error: 'text is required', kind: 'validation_error', traceId: 't-400' };
+    const errorBody = { error: 'text is required', kind: 'request/malformed', traceId: 't-400' };
     const { fetchImpl } = fakeFetch(() => jsonResponse(400, errorBody));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
 

@@ -1,5 +1,5 @@
 import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { RagClient, isRagAbortError, ragErrorMessage } from '@rag/chat-core';
+import { RagClient, errorTitle, ragErrorMessage } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { AnswerView } from './AnswerView.js';
 import './styles.css';
@@ -115,9 +115,11 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
         {loading && <p className="rag-chat__status">Thinking…</p>}
         {!loading && result && !result.ok && (
           <div className="rag-chat__error" role="alert">
-            <p className="rag-chat__error-title">
-              {isRagAbortError(result.error) ? 'Request stopped' : 'Request failed'}
-            </p>
+            {/* Was a two-way stopped/failed split, which gave a cap exhausted, a deliberate
+                pause and a broken backend the same three words. `errorTitle` is exhaustive over
+                the narrowed kind union, so a new kind is a compile error rather than a silent
+                fall-through to the generic heading. */}
+            <p className="rag-chat__error-title">{errorTitle(result.error.kind)}</p>
             {/* An abort's raw message is a runtime artefact; `ragErrorMessage` turns the two
                 abort kinds into copy that says which one happened, and passes every real backend
                 message through untouched. */}

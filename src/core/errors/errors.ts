@@ -71,3 +71,40 @@ export type AppError =
   | GroundingError
   | IngestionError
   | AuditLogError;
+
+// The runtime form of `AppError['kind']`, for the same reason `TIERS` exists: a bare type union is
+// invisible at runtime, so nothing could check it against the client's copy - and the client had
+// widened `kind` to `string`, discarding it at the HTTP seam.
+//
+// The two checks below are the whole point. They are compile-time only and cost nothing at
+// runtime, but they make this list impossible to let rot: add a member to any of the unions above
+// without listing it here and `_everyKindIsListed` stops type-checking; list something that is not
+// a real kind and `_nothingExtraIsListed` does. Without them this would be a hand-maintained
+// duplicate of the union - the exact failure mode it exists to prevent.
+export const APP_ERROR_KINDS = [
+  'retrieval/backend-unavailable',
+  'retrieval/timeout',
+  'retrieval/invalid-query',
+  'retrieval/permanent',
+  'lookup/not-found',
+  'lookup/backend-unavailable',
+  'live/timeout',
+  'live/unavailable',
+  'cost/over-cap',
+  'cost/kill-switch',
+  'cost/backend-unavailable',
+  'freshness/paused',
+  'freshness/stale-or-unknown',
+  'freshness/backend-unavailable',
+  'grounding/backend-unavailable',
+  'ingestion/source-unavailable',
+  'ingestion/write-failed',
+  'audit/backend-unavailable',
+] as const;
+
+type ListedKind = (typeof APP_ERROR_KINDS)[number];
+const _everyKindIsListed: [Exclude<AppError['kind'], ListedKind>] extends [never] ? true : never = true;
+const _nothingExtraIsListed: [Exclude<ListedKind, AppError['kind']>] extends [never] ? true : never = true;
+void _everyKindIsListed;
+void _nothingExtraIsListed;
+

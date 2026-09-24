@@ -3,9 +3,10 @@ import {
   RAG_TIMEOUT_ABORT_REASON,
   type RagClientErrorKind,
 } from './errors.js';
-import { RAG_LANES } from './types.js';
+import { RAG_BACKEND_ERROR_KINDS, RAG_LANES } from './types.js';
 import type {
   RagAnswer,
+  RagErrorKind,
   RagLane,
   RagCitation,
   RagError,
@@ -248,12 +249,22 @@ function toRagCitations(value: unknown): RagCitation[] {
   return citations;
 }
 
+// A kind this build does not recognise narrows to 'unknown_error', which `errorTone` treats as
+// 'broken'. The backend may ship a new kind before the client is redeployed; that must degrade,
+// not throw.
+function toRagErrorKind(value: unknown): RagErrorKind {
+  if (typeof value !== 'string') return 'unknown_error';
+  if ((RAG_BACKEND_ERROR_KINDS as readonly string[]).includes(value)) return value as RagErrorKind;
+  if (value === 'network_error' || value === 'timeout' || value === 'cancelled') return value;
+  return 'unknown_error';
+}
+
 function toRagError(body: unknown, status: number): RagError {
   if (isRecord(body) && typeof body.error === 'string') {
     return {
       error: body.error,
-      kind: typeof body.kind === 'string' ? body.kind : 'unknown_error',
-      lane: typeof body.lane === 'string' ? body.lane : undefined,
+      kind: toRagErrorKind(body.kind),
+      lane: typeof body.lane === 'string' ? toRagLane(body.lane) : undefined,
       latencyMs: typeof body.latencyMs === 'number' ? body.latencyMs : undefined,
       traceId: typeof body.traceId === 'string' ? body.traceId : undefined,
     };

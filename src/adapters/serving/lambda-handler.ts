@@ -40,6 +40,19 @@ export interface LambdaInvocationContext {
 
 // The hard Lambda timeout is 25s. Keep four seconds for serialisation and the required audit
 // write after cancellation rather than letting the runtime terminate the process mid-request.
+// Kinds this EDGE emits, before a request ever reaches the Router - so they are not `AppError`
+// kinds, but they are on the wire in `body.kind` exactly like one. The client narrows `kind`
+// against the union of both lists, and without this it classified all three as "unknown".
+//
+// Exported and used below rather than written inline three times: this list is half of what
+// `contracts/query-response.contract.json` pins, so a literal the list does not know about would
+// be a contract the client cannot honour.
+export const REQUEST_ERROR_KINDS = [
+  'request/disallowed-origin',
+  'request/unsupported-media-type',
+  'request/malformed',
+] as const;
+
 export const QUERY_DEADLINE_AUDIT_RESERVE_MS = 4_000;
 
 export interface BrowserRequestPolicy {
@@ -79,7 +92,7 @@ export function makeApiGatewayHandler(
       note: string,
       queryText = '',
       idempotencyKey = '',
-      kind = 'request/malformed',
+      kind: (typeof REQUEST_ERROR_KINDS)[number] = REQUEST_ERROR_KINDS[2],
     ): Promise<ApiGatewayProxyResult> => {
       try {
         await auditLog.recordQuery({
@@ -174,10 +187,10 @@ export function makeFeedbackHandler(
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
     if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
-      return json(403, { error: 'browser origin is not allowed', kind: 'request/disallowed-origin' }, origin, browserPolicy);
+      return json(403, { error: 'browser origin is not allowed', kind: REQUEST_ERROR_KINDS[0] }, origin, browserPolicy);
     }
     if (!isJsonContentType(header(event, 'content-type'))) {
-      return json(415, { error: 'content-type must be application/json', kind: 'request/unsupported-media-type' }, origin, browserPolicy);
+      return json(415, { error: 'content-type must be application/json', kind: REQUEST_ERROR_KINDS[1] }, origin, browserPolicy);
     }
     let raw: string;
     try {

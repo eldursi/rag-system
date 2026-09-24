@@ -11,19 +11,31 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { TIERS } from '../../src/core/entities/entities.js';
+import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
+import { REQUEST_ERROR_KINDS } from '../../src/adapters/serving/lambda-handler.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[] };
+) as { lanes: string[]; errorKinds: string[] };
 
 describe('fitness: /query response contract (backend side)', () => {
   it('Tier is exactly the contract lane set', () => {
     expect([...TIERS].sort()).toEqual([...contract.lanes].sort());
   });
 
+  // Both producers, because both reach `body.kind`. The edge kinds were the ones nobody noticed:
+  // a request rejected before it reaches the Router is not an AppError, but on the wire it is
+  // indistinguishable from one.
+  it('every kind the wire can carry is exactly the contract error-kind set', () => {
+    const emitted = [...APP_ERROR_KINDS, ...REQUEST_ERROR_KINDS];
+    expect(emitted.sort()).toEqual([...contract.errorKinds].sort());
+  });
+
   // Order is not part of the contract, but duplicates and emptiness would make the check vacuous.
   it('the contract lane set is well formed', () => {
-    expect(contract.lanes.length).toBeGreaterThan(0);
-    expect(new Set(contract.lanes).size).toBe(contract.lanes.length);
+    for (const set of [contract.lanes, contract.errorKinds]) {
+      expect(set.length).toBeGreaterThan(0);
+      expect(new Set(set).size).toBe(set.length);
+    }
   });
 });

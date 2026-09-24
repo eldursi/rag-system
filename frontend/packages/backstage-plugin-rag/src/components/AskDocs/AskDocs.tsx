@@ -1,7 +1,8 @@
 import { useCallback, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, Button, CircularProgress, TextField, Typography, makeStyles } from '@material-ui/core';
-import { Alert } from '@material-ui/lab';
-import { isRagAbortError, ragErrorMessage } from '@rag/chat-core';
+import { Alert, AlertTitle } from '@material-ui/lab';
+import { errorTitle, errorTone, ragErrorMessage } from '@rag/chat-core';
+import type { RagErrorTone } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { useRagClient } from '../../hooks/useRagClient.js';
 import { AnswerView } from './AnswerView.js';
@@ -30,6 +31,21 @@ const useStyles = makeStyles((theme) => ({
  * Consumes `@rag/chat-core`'s `useRagQuery` hook against a client built
  * from Backstage config + `fetchApi` (see `useRagClient`).
  */
+// Material-UI's severity vocabulary, kept here rather than in chat-core: the tone is a product
+// decision shared by both legs, the colour it maps to is this leg's design system.
+function severityFor(tone: RagErrorTone): 'info' | 'warning' | 'error' {
+  switch (tone) {
+    case 'paused':
+    case 'stopped':
+      return 'info';
+    case 'budget':
+    case 'rejected':
+      return 'warning';
+    case 'broken':
+      return 'error';
+  }
+}
+
 export function AskDocs(): React.JSX.Element {
   const classes = useStyles();
   const client = useRagClient();
@@ -120,10 +136,13 @@ export function AskDocs(): React.JSX.Element {
         */}
         {loading && <Typography variant="body2">Searching the docs…</Typography>}
         {!loading && result && !result.ok && (
-          // An abort is not a failure, and its raw message is a runtime artefact. `ragErrorMessage`
-          // turns the two abort kinds into copy that says which one happened; every real backend
-          // message passes through untouched.
-          <Alert severity={isRagAbortError(result.error) ? 'info' : 'error'} role="alert">
+          // Was `isRagAbortError(...) ? 'info' : 'error'`, which put a cap exhausted, a
+          // deliberate pause and a broken backend in one red box. The tone comes from the now
+          // narrowed `kind` union, so the three read differently before the message is read at
+          // all. `ragErrorMessage` still supplies the sentence - caller-safe copy from the
+          // backend ([[D-36]]), with the two client-side abort kinds written here.
+          <Alert severity={severityFor(errorTone(result.error.kind))} role="alert">
+            <AlertTitle>{errorTitle(result.error.kind)}</AlertTitle>
             <Typography variant="body2">{ragErrorMessage(result.error)}</Typography>
           </Alert>
         )}

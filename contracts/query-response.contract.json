@@ -9,7 +9,37 @@
     "side's test goes red - which is exactly what the exact-index row already does across the",
     "Python/TypeScript seam (ingestion/tests/fixtures/exact_index_contract.json).",
     "",
-    "It is data, not code, precisely because neither side may own it."
+    "It is data, not code, precisely because neither side may own it.",
+    "",
+    "`errorKinds` is everything /query can put in `body.kind`: the AppError kinds the Router produces, PLUS the request/* kinds the edge emits before a request ever reaches it. The second group was easy to miss precisely because `kind` was a bare string - the client classified all three as unknown, including the 403 a browser gets from a disallowed origin."
   ],
-  "lanes": ["simple", "exact", "agentic", "live"]
+  "lanes": [
+    "simple",
+    "exact",
+    "agentic",
+    "live"
+  ],
+  "errorKinds": [
+    "retrieval/backend-unavailable",
+    "retrieval/timeout",
+    "retrieval/invalid-query",
+    "retrieval/permanent",
+    "lookup/not-found",
+    "lookup/backend-unavailable",
+    "live/timeout",
+    "live/unavailable",
+    "cost/over-cap",
+    "cost/kill-switch",
+    "cost/backend-unavailable",
+    "freshness/paused",
+    "freshness/stale-or-unknown",
+    "freshness/backend-unavailable",
+    "grounding/backend-unavailable",
+    "ingestion/source-unavailable",
+    "ingestion/write-failed",
+    "audit/backend-unavailable",
+    "request/disallowed-origin",
+    "request/unsupported-media-type",
+    "request/malformed"
+  ]
 }

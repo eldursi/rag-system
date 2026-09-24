@@ -67,11 +67,133 @@ export function laneLabel(lane: RagLane): string | null {
   }
 }
 
+/**
+ * The error kinds `/query` can report, mirroring the backend's `AppError['kind']`.
+ *
+ * This was `kind: string`, and the cost was concrete: nothing in the UI read it or the status
+ * code, so a cap exhausted (429), answering paused (503) and the backend being down (502) all
+ * rendered identically - the two most likely production failures, given identical treatment, when
+ * they need three different sentences from the user's point of view.
+ *
+ * Pinned against the backend by `contracts/query-response.contract.json`.
+ */
+export const RAG_BACKEND_ERROR_KINDS = [
+  'retrieval/backend-unavailable',
+  'retrieval/timeout',
+  'retrieval/invalid-query',
+  'retrieval/permanent',
+  'lookup/not-found',
+  'lookup/backend-unavailable',
+  'live/timeout',
+  'live/unavailable',
+  'cost/over-cap',
+  'cost/kill-switch',
+  'cost/backend-unavailable',
+  'freshness/paused',
+  'freshness/stale-or-unknown',
+  'freshness/backend-unavailable',
+  'grounding/backend-unavailable',
+  'ingestion/source-unavailable',
+  'ingestion/write-failed',
+  'audit/backend-unavailable',
+  'request/disallowed-origin',
+  'request/unsupported-media-type',
+  'request/malformed',
+] as const;
+
+/**
+ * Every kind the client may hold: the backend's, the three the client produces itself when there
+ * is no response to read, and `'unknown_error'` for a kind this build does not recognise.
+ */
+export type RagErrorKind =
+  | (typeof RAG_BACKEND_ERROR_KINDS)[number]
+  | 'network_error'
+  | 'timeout'
+  | 'cancelled'
+  | 'unknown_error';
+
+/**
+ * What KIND of problem this is, from the reader's point of view rather than the system's.
+ *
+ * The UI needs to say three different things - "you have run out of allowance", "this is paused
+ * and will come back", "this is broken and someone has been told" - and it could not, because it
+ * had a bare string. Exhaustive on purpose: a new kind is a compile error here, which forces the
+ * decision about what a colleague should read rather than defaulting it to the generic arm.
+ */
+export type RagErrorTone = 'budget' | 'paused' | 'broken' | 'stopped' | 'rejected';
+
+export function errorTone(kind: RagErrorKind): RagErrorTone {
+  switch (kind) {
+    // A budget, not a fault. The user needs to know it resets, not that something failed.
+    case 'cost/over-cap':
+    case 'cost/kill-switch':
+      return 'budget';
+    // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
+    case 'freshness/paused':
+    case 'freshness/stale-or-unknown':
+    case 'freshness/backend-unavailable':
+      return 'paused';
+    // The request itself could not be answered as asked - rephrasing or a different question is
+    // the next move, which is not the same advice as "try again later".
+    case 'lookup/not-found':
+    case 'retrieval/invalid-query':
+    // Rejected at the EDGE, before the Router: a malformed body or an unsupported content type is
+    // this client's own bug, and a disallowed origin is a deployment that has not been told about
+    // this page. None of them is "try again later".
+    case 'request/malformed':
+    case 'request/unsupported-media-type':
+    case 'request/disallowed-origin':
+      return 'rejected';
+    // The caller stopped it, or the client's own deadline did. Not a failure to report.
+    case 'timeout':
+    case 'cancelled':
+      return 'stopped';
+    // Everything else is ours to fix, and the user can only be told that it is being seen.
+    case 'retrieval/backend-unavailable':
+    case 'retrieval/timeout':
+    case 'retrieval/permanent':
+    case 'lookup/backend-unavailable':
+    case 'live/timeout':
+    case 'live/unavailable':
+    case 'cost/backend-unavailable':
+    case 'grounding/backend-unavailable':
+    case 'ingestion/source-unavailable':
+    case 'ingestion/write-failed':
+    case 'audit/backend-unavailable':
+    case 'network_error':
+    case 'unknown_error':
+      return 'broken';
+  }
+}
+
+/**
+ * The heading a colleague reads above the message.
+ *
+ * Both legs used a two-way "Request stopped" / "Request failed", which put a cap exhausted, a
+ * deliberate pause and a broken backend under the same three words. The message underneath is
+ * already caller-safe copy from the backend ([[D-36]]); this is the part that tells the reader
+ * WHICH of those it is before they read it.
+ */
+export function errorTitle(kind: RagErrorKind): string {
+  switch (errorTone(kind)) {
+    case 'budget':
+      return 'Daily limit reached';
+    case 'paused':
+      return 'Answering is paused';
+    case 'rejected':
+      return "Couldn't answer that";
+    case 'stopped':
+      return 'Request stopped';
+    case 'broken':
+      return 'Something went wrong';
+  }
+}
+
 /** An error shape returned by `/query` (non-2xx, or missing `answer`). */
 export interface RagError {
   error: string;
-  kind: string;
-  lane?: string;
+  kind: RagErrorKind;
+  lane?: RagLane;
   latencyMs?: number;
   traceId?: string;
 }

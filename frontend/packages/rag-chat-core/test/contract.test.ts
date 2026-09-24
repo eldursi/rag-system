@@ -10,11 +10,11 @@
 // The backend half is `tests/fitness/query-response-contract.fitness.test.ts`.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { RAG_LANES, laneLabel } from '../src/types.js';
+import { RAG_BACKEND_ERROR_KINDS, RAG_LANES, errorTitle, errorTone, laneLabel } from '../src/types.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[] };
+) as { lanes: string[]; errorKinds: string[] };
 
 describe('/query response contract (client side)', () => {
   it('RAG_LANES is exactly the contract lane set', () => {
@@ -38,5 +38,44 @@ describe('/query response contract (client side)', () => {
   it('an unrecognised lane hides the badge instead of rendering it', () => {
     expect(contract.lanes).not.toContain('unknown');
     expect(laneLabel('unknown')).toBeNull();
+  });
+});
+
+describe('/query error-kind contract (client side)', () => {
+  it('RAG_BACKEND_ERROR_KINDS is exactly the contract error-kind set', () => {
+    expect([...RAG_BACKEND_ERROR_KINDS].sort()).toEqual([...contract.errorKinds].sort());
+  });
+
+  // The reason for narrowing `kind` at all. Nothing in the UI read it or the status code, so a
+  // cap exhausted, answering paused and the backend being down were indistinguishable - the two
+  // most likely production failures given identical treatment.
+  it('the failures a user is most likely to hit read differently', () => {
+    expect(errorTone('cost/over-cap')).toBe('budget');
+    expect(errorTone('freshness/paused')).toBe('paused');
+    expect(errorTone('retrieval/permanent')).toBe('broken');
+    const titles = new Set([
+      errorTitle('cost/over-cap'),
+      errorTitle('freshness/paused'),
+      errorTitle('retrieval/permanent'),
+    ]);
+    expect(titles.size, 'three different situations need three different headings').toBe(3);
+  });
+
+  // Exhaustiveness is enforced by the compiler, but only for kinds the compiler knows about.
+  // This catches the other direction: a kind added to the contract and to the union, then given
+  // no thought at all beyond satisfying the switch.
+  it('every contract kind has a tone and a heading', () => {
+    for (const kind of contract.errorKinds) {
+      const k = kind as (typeof RAG_BACKEND_ERROR_KINDS)[number];
+      expect(errorTone(k), `no tone for "${kind}"`).toBeTruthy();
+      expect(errorTitle(k), `no heading for "${kind}"`).toBeTruthy();
+    }
+  });
+
+  // An unrecognised kind must degrade to 'broken', not throw: the backend may ship a new kind
+  // before this client is redeployed.
+  it('an unrecognised kind degrades instead of throwing', () => {
+    expect(contract.errorKinds).not.toContain('unknown_error');
+    expect(errorTone('unknown_error')).toBe('broken');
   });
 });
