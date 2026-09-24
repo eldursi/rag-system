@@ -1,6 +1,9 @@
 {
   "name": "rag-system",
   "version": "0.0.0",
+  "engines": {
+    "node": ">=24"
+  },
   "private": true,
   "type": "module",
   "description": "Internal org-wide high-accuracy RAG on Bedrock Managed KB + AgenticRetrieveStream. AWS-free skeleton (ADR-0013).",
