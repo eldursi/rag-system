@@ -40,8 +40,14 @@ export interface ConfluenceIngestionConstructProps {
   readonly controlTable?: ITable;
   // How long the lease is held. It MUST exceed this Lambda's own timeout by a wide margin, so an
   // expired lease proves the writer is dead rather than merely slow - that is what makes handing
-  // ownership to another execution safe. The sync workflow passes its machine timeout.
-  readonly leaseSeconds?: number;
+  // ownership to another execution safe.
+  //
+  // REQUIRED, and deliberately un-defaulted. This used to be optional with a `?? 14400` fallback -
+  // a second, silent statement of the 4-hour window that `SOURCE_LEASE_SECONDS` already derives
+  // from `SYNC_MACHINE_TIMEOUT` eight lines from where that timeout is defined. Raising the machine
+  // timeout would have updated the derived path and left a hard-coded 4 hours behind here,
+  // reintroducing exactly the gap the derivation exists to close. Pass `SOURCE_LEASE_SECONDS`.
+  readonly leaseSeconds: number;
 }
 
 export class ConfluenceIngestionConstruct extends Construct {
@@ -72,7 +78,7 @@ export class ConfluenceIngestionConstruct extends Construct {
         ...(props.controlTable
           ? {
               CONTROL_TABLE_NAME: props.controlTable.tableName,
-              SOURCE_LEASE_SECONDS: String(props.leaseSeconds ?? 14400),
+              SOURCE_LEASE_SECONDS: String(props.leaseSeconds),
             }
           : {}),
       },

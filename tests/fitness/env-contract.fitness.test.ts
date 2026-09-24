@@ -21,6 +21,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { SYNC_MACHINE_TIMEOUT } from '../../infra/constructs/sync-workflow-construct.js';
 import { createProductionApp } from '../../src/compose.js';
 
 // A PRODUCTION-SHAPED context. This matters: synthesising with CDK defaults produces a stack that
@@ -119,5 +120,41 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect(vars.TRUSTED_ORIGINS, 'browser access').toBe('https://backstage.example.test');
     // Absent => the application defaults, which is the fail-OPEN case compose deliberately removed.
     expect(vars.RETRIEVAL_BACKEND, 'engine must be stated, never inferred').toBeDefined();
+  });
+});
+
+// The lease duration is a DERIVED value: SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT. The lease
+// must outlive the workflow's own timeout, because that is what makes "the lease expired" mean
+// "the writer is dead" rather than "the writer is slow" - and handing ownership to another
+// execution is only safe under the first reading.
+//
+// Making the constructs' `leaseSeconds` prop required removed three hard-coded `14400`s, but
+// TYPES ALONE CANNOT HOLD THIS: relaxing the prop back to optional with a `?? 14400` fallback
+// still compiles, because that is a widening. So the guard asserts the synthesised VALUE against
+// the derivation rather than the shape of the props.
+//
+// What this does and does not catch, stated honestly because the first version of this comment
+// overclaimed. It CANNOT detect a re-introduced literal that happens to equal the derivation
+// today - `14400` is four hours, so a stale fallback and the derived value are indistinguishable
+// while the timeout stays at four hours. What it DOES catch is the divergence, which is the
+// failure that actually hurts: someone raises SYNC_MACHINE_TIMEOUT to six hours and a hard-coded
+// 14400 stays behind, leaving a lease SHORTER than the workflow that holds it - so an expiry no
+// longer proves the writer is dead and two exporters can own one source. Mutation-verified in
+// exactly that combination; mutating either half alone passes, correctly.
+describe('fitness: the deployed lease duration tracks the sync machine timeout', () => {
+  it('every exporter leases for exactly the sync machine timeout', () => {
+    const app = new App({ context: PRODUCTION_CONTEXT });
+    const template = Template.fromStack(buildIngestionStack(app, false));
+    const leased = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+      (fn) => (fn as any).Properties?.Environment?.Variables?.SOURCE_LEASE_SECONDS !== undefined,
+    );
+    // GitLab and Confluence. If this ever drops to zero the assertion below would vacuously pass.
+    expect(leased.length, 'exporters that take a source lease').toBeGreaterThanOrEqual(2);
+    for (const fn of leased) {
+      const vars = (fn as any).Properties.Environment.Variables;
+      expect(vars.SOURCE_LEASE_SECONDS).toBe(String(SYNC_MACHINE_TIMEOUT.toSeconds()));
+      // Leasing is only meaningful against the control table; they are set together by contract.
+      expect(vars.CONTROL_TABLE_NAME, 'lease duration without a control table').toBeDefined();
+    }
   });
 });

@@ -141,9 +141,20 @@ def lease_source(table_factory, env, event, request_id: str) -> tuple[object | N
     if not table_name:
         return None, source, ""
     owner = (event or {}).get("owner") or request_id
-    lease = DynamoSourceLease(
-        table_factory(table_name), lease_seconds=int(env.get("SOURCE_LEASE_SECONDS", "14400"))
-    )
+    # Un-defaulted on purpose. This used to fall back to "14400" - a fourth hard-coded statement
+    # of the 4-hour window that `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` on the
+    # CDK side. A silent default is the worst option here: if the variable ever went missing, the
+    # exporter would lease for a duration nobody chose, and a lease shorter than the workflow's own
+    # timeout breaks the property the lease exists for - that an expired lease proves the writer is
+    # DEAD rather than merely slow. Infra sets this alongside CONTROL_TABLE_NAME, so reaching this
+    # line without it means the deployment is wrong; say so at cold start instead of guessing.
+    lease_seconds = env.get("SOURCE_LEASE_SECONDS")
+    if not lease_seconds:
+        raise ValueError(
+            "SOURCE_LEASE_SECONDS must be configured wherever CONTROL_TABLE_NAME is: the lease must "
+            "outlive the sync workflow's own timeout, and that duration is not ours to guess"
+        )
+    lease = DynamoSourceLease(table_factory(table_name), lease_seconds=int(lease_seconds))
     lease.acquire(source, owner=owner)
     return lease, source, owner
 

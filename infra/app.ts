@@ -13,6 +13,7 @@ import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3'
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
+import { SOURCE_LEASE_SECONDS } from './constructs/sync-workflow-construct.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { ManagedKbConstruct } from './constructs/managed-kb-construct.js';
@@ -167,6 +168,7 @@ export class RagStack extends Stack {
       // Only run the nightly export once real GitLab projects are configured (a bare dev deploy uses
       // the seeded sample corpus instead, so the schedule stays off and the DLQ stays empty).
       scheduleEnabled: allowedProjects.length > 0,
+      leaseSeconds: SOURCE_LEASE_SECONDS, // one derivation, never a second 4-hour literal
     });
 
     // Confluence page text is always the trial scope. Binary attachment capture needs an explicit
@@ -184,6 +186,7 @@ export class RagStack extends Stack {
       allowedSpaces,
       captureAttachments,
       scheduleEnabled: allowedSpaces.length > 0,
+      leaseSeconds: SOURCE_LEASE_SECONDS, // one derivation, never a second 4-hour literal
     });
 
     if (captureAttachments) {

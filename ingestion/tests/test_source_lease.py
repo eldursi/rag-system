@@ -296,3 +296,44 @@ class TestLockedOutcomeIsData(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeaseSecondsIsRequired(unittest.TestCase):
+    """SOURCE_LEASE_SECONDS is un-defaulted: a lease of a duration nobody chose is worse than a
+    cold-start failure, because a lease shorter than the workflow timeout silently breaks the
+    'expired means dead, not slow' property that makes handing ownership over safe."""
+
+    def setUp(self) -> None:
+        self.table = FakeTable()
+        self.factory = lambda name: self.table
+
+    def _env(self, **overrides):
+        env = {
+            "SOURCE_NAME": "gitlab",
+            "CONTROL_TABLE_NAME": "control",
+            "SOURCE_LEASE_SECONDS": "14400",
+        }
+        env.update(overrides)
+        return env
+
+    def test_missing_lease_seconds_fails_fast_rather_than_assuming_four_hours(self) -> None:
+        env = self._env()
+        del env["SOURCE_LEASE_SECONDS"]
+        with self.assertRaises(ValueError) as caught:
+            lease_source(self.factory, env, {}, "req-1")
+        self.assertIn("SOURCE_LEASE_SECONDS", str(caught.exception))
+
+    def test_empty_lease_seconds_is_treated_as_missing(self) -> None:
+        with self.assertRaises(ValueError):
+            lease_source(self.factory, self._env(SOURCE_LEASE_SECONDS=""), {}, "req-1")
+
+    def test_an_unleased_source_never_reads_it(self) -> None:
+        # No CONTROL_TABLE_NAME means leasing is off entirely, and the exporter returns before it
+        # would need the duration - so the new requirement must not break that path.
+        env = self._env()
+        del env["CONTROL_TABLE_NAME"]
+        del env["SOURCE_LEASE_SECONDS"]
+        lease, source, owner = lease_source(self.factory, env, {}, "req-1")
+        self.assertIsNone(lease)
+        self.assertEqual(source, "gitlab")
+        self.assertEqual(owner, "")
