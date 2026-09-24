@@ -100,15 +100,48 @@ export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
 export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
 export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
 
-// 26 hours of silence: longer than the 24-hour nightly cadence plus a full 4-hour machine timeout,
-// and still inside the 28-hour fail-closed cut-off (D-26) - so ops is paged BEFORE query admission
-// closes, which is the whole point given the rule has no operator escape hatch.
+// How long a source may go without a verified watermark before ops is paged.
 //
-// Expressed as 2h x 13 rather than one 26h period because CloudWatch caps an alarm's total current
+// DERIVED from the cadence, not written down, because it was written down once and went stale the
+// moment the cadence changed. The original constant was 26h, justified as "longer than the
+// 24-hour nightly cadence plus a full 4-hour machine timeout". Moving to two runs a day
+// (SYNC_SCHEDULE_HOURS_UTC) left that premise false: 26h of silence now means TWO missed runs, by
+// which point the 28-hour gate is about to close anyway, so the page would arrive with about two
+// hours of warning instead of half a day.
+//
+// The bound that matters is the longest silence a HEALTHY system can produce. A run publishes on
+// success, so the gap between two publishes is worst when a fast run is followed by a slow one:
+// the schedule gap plus one full machine timeout. Alarming at exactly that would page on a slow
+// but correct night, so there is a margin on top - and the whole thing still has to land inside
+// the 28-hour fail-closed cut-off ([[D-26]]), because a page after admission has already closed
+// is not a warning, it is a notification. The fitness test pins both bounds.
+//
+// Expressed as 2-hour periods rather than one long one because CloudWatch caps an alarm's total
 // evaluation range at 7 days AND at ONE day when the period is under an hour; a 2-hour period is
 // over that hour line, so only the 7-day cap applies. (PutMetricAlarm reference, `Period`.)
 const FRESHNESS_ALARM_PERIOD = Duration.hours(2);
-const FRESHNESS_ALARM_EVALUATION_PERIODS = 13;
+const FRESHNESS_ALARM_MARGIN = Duration.hours(2);
+
+// Smallest wait between scheduled runs, wrapping midnight.
+function smallestScheduleGapHours(hours: readonly number[]): number {
+  const sorted = [...hours].sort((a, b) => a - b);
+  return Math.min(
+    ...sorted.map((h, i) => (i === sorted.length - 1 ? sorted[0]! + 24 - h : sorted[i + 1]! - h)),
+  );
+}
+
+/** The longest silence a healthy system can produce: one schedule gap plus one full run. */
+export const MAX_HEALTHY_WATERMARK_SILENCE_HOURS =
+  smallestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + SYNC_MACHINE_TIMEOUT.toHours();
+
+const FRESHNESS_ALARM_EVALUATION_PERIODS = Math.ceil(
+  (MAX_HEALTHY_WATERMARK_SILENCE_HOURS + FRESHNESS_ALARM_MARGIN.toHours()) /
+    FRESHNESS_ALARM_PERIOD.toHours(),
+);
+
+/** When ops is actually paged, in hours - exported so the fitness test can bound it. */
+export const FRESHNESS_ALARM_WINDOW_HOURS =
+  FRESHNESS_ALARM_EVALUATION_PERIODS * FRESHNESS_ALARM_PERIOD.toHours();
 
 export interface SyncBranch {
   readonly name: string; // e.g. 'gitlab' - used in state names and result paths
@@ -217,7 +250,7 @@ export class SyncWorkflowConstruct extends Construct {
         evaluationPeriods: FRESHNESS_ALARM_EVALUATION_PERIODS,
         treatMissingData: TreatMissingData.BREACHING,
         alarmDescription:
-          `No verified ${branch.name} watermark for ~26h - /query answering closes at 28h (D-26). ` +
+          `No verified ${branch.name} watermark for ~${FRESHNESS_ALARM_WINDOW_HOURS}h - /query answering closes at 28h (D-26). ` +
           'Covers a failed, timed-out, aborted or incomplete sync AND a nightly rule that never fired.',
       });
     }

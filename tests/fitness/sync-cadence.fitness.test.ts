@@ -17,6 +17,8 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import {
+  FRESHNESS_ALARM_WINDOW_HOURS,
+  MAX_HEALTHY_WATERMARK_SILENCE_HOURS,
   SYNC_MACHINE_TIMEOUT,
   SYNC_SCHEDULE_HOURS_UTC,
 } from '../../infra/constructs/sync-workflow-construct.js';
@@ -107,5 +109,41 @@ describe('fitness: the sync cadence survives one missed run', () => {
   it('leaves the exporters own schedules disabled, so there is one sync owner', () => {
     const disabled = scheduledRules().filter((r) => !r.enabled);
     expect(disabled.length, 'the exporter schedules should still exist, switched off').toBeGreaterThan(0);
+  });
+});
+
+// The freshness alarm is the only thing that tells an operator the gate is about to close, and it
+// has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct
+// night, which trains people to ignore it. Too late and it arrives after admission has already
+// stopped, which is a notification rather than a warning.
+//
+// This was a live defect, not a hypothetical: the window was a hard-coded 26h, justified as "the
+// 24-hour nightly cadence plus a full 4-hour machine timeout". Moving to two runs a day left that
+// premise false and nothing said so - 26h of silence then meant TWO missed runs, and the page
+// would have arrived roughly two hours before the gate closed instead of half a day.
+describe('fitness: the freshness alarm warns before the gate closes', () => {
+  it('does not page on the longest silence a healthy system can produce', () => {
+    expect(FRESHNESS_ALARM_WINDOW_HOURS,
+      `a fast run followed by a slow one is ${MAX_HEALTHY_WATERMARK_SILENCE_HOURS}h of legitimate silence`)
+      .toBeGreaterThan(MAX_HEALTHY_WATERMARK_SILENCE_HOURS);
+  });
+
+  it('pages with real warning left, not as the gate shuts', () => {
+    const window = deployedFreshnessHours();
+    expect(FRESHNESS_ALARM_WINDOW_HOURS, 'the alarm must fire before admission closes')
+      .toBeLessThan(window);
+    // A page that lands minutes before the service stops is not actionable. Half the freshness
+    // ceiling is an arbitrary line, but SOME lower bound on warning time has to be asserted or
+    // "before the gate" quietly degrades into "as the gate shuts".
+    expect(window - FRESHNESS_ALARM_WINDOW_HOURS, 'too little warning to act on')
+      .toBeGreaterThan(window / 4);
+  });
+
+  it('tracks the cadence rather than restating it', () => {
+    // If the schedule changes, the alarm must move with it. Pinning the derivation rather than the
+    // number is the whole point - the previous hard-coded 26h went stale silently.
+    expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(
+      Math.min(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + SYNC_MACHINE_TIMEOUT.toHours(),
+    );
   });
 });

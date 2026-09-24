@@ -16,7 +16,8 @@
 //   3. An INCOMPLETE export SUCCEEDS (NotifyIncomplete -> release -> Succeed), so ExecutionsFailed
 //      stays at zero through exactly the failure that withholds the watermark. The watermark is a
 //      DynamoDB item and a CloudWatch alarm cannot read an item, so the workflow now PUBLISHES a
-//      custom metric on the markFresh success path only, and the alarm is SUM < 1 over 26 hours
+//      custom metric on the markFresh success path only, and the alarm is SUM < 1 over a window
+//      DERIVED from the sync cadence (see FRESHNESS_ALARM_WINDOW_HOURS)
 //      with TreatMissingData=BREACHING. That covers timeout, abort, incomplete export, a failed
 //      run, and "EventBridge never fired" alike.
 //   4. The EventBridge SfnStateMachine target had no DLQ and no retry policy. AWS documents that
@@ -28,6 +29,7 @@
 // `ops-alarm.ts` is precisely that it defaults treatMissingData to NOT_BREACHING: an alarm designed
 // to catch a silent failure would itself fail silently if the override did not reach the template.
 import { describe, it, expect } from 'vitest';
+import { FRESHNESS_ALARM_WINDOW_HOURS } from '../../infra/constructs/sync-workflow-construct.js';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
@@ -117,7 +119,7 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       // A CloudWatch alarm cannot read a DynamoDB item - the metric is what makes the watermark
       // observable. It is reached ONLY after the exportComplete===true arm has durably written
       // the watermark. Publishing first would let a failed PutItem suppress the stale-evidence
-      // alarm for 26 hours even though query admission correctly closes at 28 hours.
+      // alarm for the whole freshness window even though query admission correctly closes at 28h.
       const choice = States[`ExportComplete-${source}`] as { Choices: { Next: string }[]; Default: string };
       expect(choice.Choices.map((c) => c.Next)).toEqual([`MarkFresh-${source}`]);
       expect(choice.Default).toBe(`NotifyIncomplete-${source}`);
@@ -138,7 +140,7 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
   });
 
   // 3b. The alarm that catches every silent cause, including a succeeded-but-incomplete run.
-  it('alarms SUM < 1 over 26 hours with TreatMissingData BREACHING, per source', () => {
+  it('alarms SUM < 1 over the derived freshness window with TreatMissingData BREACHING, per source', () => {
     const t = syncedTemplate();
     for (const source of ['gitlab', 'confluence']) {
       const found = alarms(t).filter(
@@ -155,10 +157,21 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       // would leave the alarm silent through exactly the silence it is meant to detect.
       expect(a.TreatMissingData, `${source} freshness alarm must treat missing data as BREACHING`)
         .toBe('breaching');
-      // ~26 hours of silence, and comfortably inside the 28h fail-closed cut-off so ops is paged
-      // BEFORE answering closes. CloudWatch caps a total evaluation range at 7 days, and at 1 day
-      // when the period is under an hour - hence a 2-hour period x 13, not a sub-hour period.
-      expect((a.Period ?? 0) * (a.EvaluationPeriods ?? 0)).toBe(26 * 3600);
+      // The window ops is paged after, asserted against the DERIVATION rather than a literal.
+      //
+      // This line used to read `.toBe(26 * 3600)`. The 26h came from "the 24-hour nightly cadence
+      // plus a full 4-hour machine timeout" - and when the cadence became twice daily that premise
+      // went false while this assertion kept passing, because it agreed with a number rather than
+      // with a reason. Binding it to FRESHNESS_ALARM_WINDOW_HOURS means a future cadence change
+      // moves the alarm and this test together, instead of pinning a stale value in place.
+      //
+      // The BOUNDS on that window - late enough not to page on a slow but correct night, early
+      // enough to be a warning rather than a notification - are asserted in
+      // sync-cadence.fitness.test.ts, which is where the three related numbers meet.
+      //
+      // CloudWatch caps a total evaluation range at 7 days, and at 1 day when the period is under
+      // an hour - hence a 2-hour period, not a sub-hour one.
+      expect((a.Period ?? 0) * (a.EvaluationPeriods ?? 0)).toBe(FRESHNESS_ALARM_WINDOW_HOURS * 3600);
       expect(a.Period).toBeGreaterThanOrEqual(3600);
       expect(a.AlarmActions && a.AlarmActions.length > 0, 'freshness alarm has no SNS action').toBe(true);
     }

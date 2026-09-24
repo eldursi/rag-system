@@ -43,6 +43,35 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-40"></a>
+### D-40 🟢 The freshness alarm window is derived from the cadence, not written down *(2026-09-24)*
+Changing the sync to twice a day ([[D-39]]) silently invalidated the alarm that warns before the
+gate closes. Its window was a hard-coded **26 h**, justified in a comment as *"longer than the
+24-hour nightly cadence plus a full 4-hour machine timeout"*. That premise became false and nothing
+failed: 26 h of silence now means **two** missed runs, so the page would have arrived roughly two
+hours before admission closed at 28 h. A warning that late is a notification.
+
+**Decision: derive it.** The bound that matters is the longest silence a *healthy* system can
+produce - a fast run followed by a slow one, i.e. one schedule gap plus one full machine timeout
+(12 + 4 = **16 h**). A 2-hour margin on top gives an **18 h** window against the 28 h gate, so
+roughly **ten hours** of warning instead of two.
+
+**Bounded on both sides, because only one bound is the obvious one.** Too late and the page lands
+as the service stops. **Too early** and it fires on a slow but entirely correct night, which trains
+people to ignore it - the more expensive failure, and the one a single-sided assertion would miss.
+The fitness test asserts both, plus a floor on how much warning counts as warning at all, so
+*"before the gate"* cannot quietly degrade into *"as the gate shuts"*.
+
+**Also corrected: three plan-board items that were stale.** Checked against the code rather than
+carried forward - the export alarm already watches `Errors` rather than DLQ depth (so the
+synchronous Step Functions path is covered), the sync alarms already include TimedOut and Aborted
+plus the heartbeat, and per-source freshness monitoring already exists. **A stale board is a
+production-readiness hazard in its own right:** it sends whoever picks this up next to re-fix
+things that are done, and buries the one item that is real.
+
+**Reverses if:** the cadence or the freshness ceiling changes - in which case the derivation moves
+with it, which is the point.
+
 <a id="d-39"></a>
 ### D-39 🟢 The sync runs twice a day, so one bad night does not close the service *(2026-09-24)*
 Freshness is measured from the exporter's **capture** time, not from when the job finished

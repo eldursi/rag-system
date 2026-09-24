@@ -54,9 +54,22 @@ chance to refresh it - one bad night shut the service four hours later, the same
 With two runs the worst case after one miss is a 24 h watermark against a 28 h ceiling. Two
 *consecutive* failures still close it, which is correct. `tests/fitness/sync-cadence.fitness.test.ts`
 pins the relationship between the three numbers rather than the numbers themselves, and asserts
-the exporters' own schedules stay disabled so there is still one sync owner. Still open: alarms that cannot currently fire (both export DLQ
-alarms are unreachable, and the sync alarm watches only `ExecutionsFailed`), source-age monitoring,
-and an explicit/pinned optional docs-and-web stack-set policy. The Budgets topic policy, guardrail
+the exporters' own schedules stay disabled so there is still one sync owner. **Three items on this list were stale and are struck (2026-09-24), checked against the code rather
+than carried forward:** ~~both export DLQ alarms are unreachable~~ - the export alarm watches
+`Errors`, not DLQ depth, so the synchronous Step Functions path is covered; ~~the sync alarm
+watches only `ExecutionsFailed`~~ - it alarms on Failed, TimedOut **and** Aborted, plus a
+watermark-heartbeat alarm whose `treatMissingData: BREACHING` catches the silent case where an
+incomplete export *succeeds*; ~~source-age monitoring~~ - there is a per-source freshness alarm.
+
+What the alarm review *did* find is a defect introduced by the twice-daily change above: the
+heartbeat alarm's window was a hard-coded 26 h, derived from *"the 24-hour nightly cadence plus a
+4-hour machine timeout"*. That premise went false the moment the cadence changed, and nothing said
+so - 26 h of silence would have meant two missed runs, paging about two hours before the gate
+closed. The window is now **derived** from the cadence (16 h of legitimate silence + 2 h margin =
+**18 h**, against a 28 h gate), giving roughly ten hours of warning, and
+`tests/fitness/sync-cadence.fitness.test.ts` bounds it from both sides. See [D-40](decision-log.md#d-40).
+
+Still open: an explicit/pinned optional docs-and-web stack-set policy (an owner decision). The Budgets topic policy, guardrail
 versioning and conservative daily cap default (10) are now fixed locally; their destination
 behaviour still needs proof.
 
