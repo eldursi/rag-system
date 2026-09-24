@@ -26,7 +26,12 @@ Read live IDs: `aws bedrock-agent list-knowledge-bases` · `aws cloudformation d
 ```bash
 npm run check                       # tsc + eslint + tests + synth - must be green
 npx cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN> --context allowedCidrs=<CIDR>
-npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval never \
+# any-change, NOT never: CDK then shows IAM and security-group changes and waits. This page gets
+# followed under pressure, which is exactly when a silent security change is worst - and it is the
+# flag every other deploy path in the repo uses for these two stacks (DEPLOY.md, deploy-dev.sh,
+# package.json, docs/12). `never` here is only correct for the static-site stacks, which have no
+# IAM surface.
+npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context modelArn=<eu. inference-profile ARN> --context allowedCidrs=<office/VPN CIDR>[,<CIDR>...]
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke

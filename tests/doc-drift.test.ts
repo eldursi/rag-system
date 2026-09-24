@@ -140,6 +140,38 @@ describe('the freshness numbers in the docs are the ones the code enforces', () 
   });
 });
 
+describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
+  // `--require-approval never` applies IAM and security-group changes without showing them or
+  // asking. docs/RUNBOOK.md had drifted to it for the two target stacks, in the one document people
+  // follow under incident pressure - where a silent security change is worst - while DEPLOY.md,
+  // scripts/deploy-dev.sh, package.json's `deploy` and docs/12 all use `any-change`.
+  //
+  // The subject here is narrow on purpose, because `never` is CORRECT in two other places and
+  // writing this guard is what surfaced them:
+  //   - the static-site stacks (RagDocsStack / RagWebStack) have no IAM surface;
+  //   - a CI job has no TTY to answer a prompt at all. scripts/deploy-production.ts passes `never`
+  //     deliberately, because GitLab's protected manual job and the reviewed diff artifact ARE the
+  //     approval gate. A CI example that used `any-change` would simply hang.
+  //
+  // So this catches one thing: a person at a terminal, told by a document to skip the prompt.
+  it('pairs --require-approval never only with a static site or a CI job', () => {
+    const offenders: string[] = [];
+    for (const doc of DOCS) {
+      for (const line of read(doc).split('\n')) {
+        if (!line.includes('--require-approval never')) continue;
+        if (/RagDocsStack|RagWebStack/.test(line)) continue; // no IAM surface
+        if (/\bstage:|\bscript:/.test(line)) continue; // a CI pipeline definition, not a human
+        offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
+      }
+    }
+    expect(
+      offenders,
+      'Deploying RagIngestionStack/RagRetrievalStack must use --require-approval any-change, so ' +
+        'IAM and security-group changes are shown before they are applied.',
+    ).toEqual([]);
+  });
+});
+
 describe('the metadata cap the documents budget against is the binding one', () => {
   // Two real caps at different scopes. The raw S3 Vectors service allows 2 KB filterable / 50 keys;
   // a Bedrock Knowledge Base ON S3 Vectors binds tighter at 1 KB total / 35 keys, and an over-limit
