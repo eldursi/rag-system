@@ -42,13 +42,6 @@ function routerTransientKinds(): Set<string> {
 const TRANSIENT = routerTransientKinds();
 
 describe('the degrade/surface split (the part with a consequence)', () => {
-  it('reads a non-empty transient set out of the Router', () => {
-    // Without this, an extraction that silently returned nothing would make every "is not
-    // degradable" assertion below trivially true.
-    expect(TRANSIENT.size).toBeGreaterThan(0);
-    expect(TRANSIENT).toContain('retrieval/backend-unavailable');
-  });
-
   it.each([
     ['AccessDeniedException', 'the deploy role lost a permission'],
     ['ResourceNotFoundException', 'the knowledge-base id is wrong'],
@@ -59,6 +52,9 @@ describe('the degrade/surface split (the part with a consequence)', () => {
     expect(TRANSIENT.has(kind), `${name} -> ${kind}, which the Router would degrade`).toBe(false);
   });
 
+  // These double as the emptiness check: an extraction that silently returned nothing would make
+  // every "is never degraded" assertion above trivially true, and each of these fail. Verified by
+  // mutating the extraction to match nothing - so a separate vacuity test would be ceremony.
   it.each([
     ['ThrottlingException'],
     ['InternalServerException'],

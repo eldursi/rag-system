@@ -68,17 +68,15 @@ const ENTRY_FEEDBACK_PATH = feedbackPathFromEntrypoint();
 const PATHS = synthesizedResourcePaths();
 
 describe('the Lambda dispatches on a path the API actually serves', () => {
-  it('synthesizes some API resources (a contract checked against nothing always passes)', () => {
-    expect(PATHS.length).toBeGreaterThan(0);
-    expect(PATHS).toContain('/query');
-  });
-
   it('the path entry.ts routes to the feedback handler exists on the API', () => {
+    // No separate emptiness check: `toContain` on an empty path list fails here anyway, and the
+    // query path is asserted alongside it.
     expect(
       PATHS,
       `entry.ts dispatches feedback on "${ENTRY_FEEDBACK_PATH}", which the API does not serve. ` +
         'Every feedback POST would fall through to the query handler, silently.',
     ).toContain(ENTRY_FEEDBACK_PATH);
+    expect(PATHS).toContain('/query');
   });
 
   it('feedback and query are different paths, so the fall-through branch means something', () => {
