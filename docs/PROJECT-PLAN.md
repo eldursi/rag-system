@@ -86,8 +86,20 @@ behaviour still needs proof.
 - `TODO` - not started.
 - `IN PROGRESS` - being worked now.
 - `CODE-COMPLETE` - built, committed, green through `npm run check` + Python tests, but **not
-  live-verified** (rag-system's dominant state: the S3 Vectors engine is built in code and has
-  never touched a real AWS account). A `CODE-COMPLETE` task is not `DONE` - it still owes a live proof.
+  live-verified**. The dominant state on this board: roughly thirty items are here. A
+  `CODE-COMPLETE` task is not `DONE` - it still owes a live proof.
+  > **What this does NOT mean.** This key previously read "the S3 Vectors engine is built in code
+  > and has never touched a real AWS account". That was true when written and has been false since
+  > **2026-07-28**, when `RagIngestionStack` + `RagRetrievalStack` were deployed and live-verified
+  > in the shared dev account (284455008985, eu-west-1) - KB lifecycle proven native, sample corpus
+  > indexed 10/10, `/query` returning a grounded cited answer and an honest refusal. Evidence is in
+  > [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md); the board's own Epic 1.2 has said `DONE` since
+  > that date, and `CLAUDE.md` has said the same. The sentence contradicted the table directly below
+  > it and understated where the project actually stands.
+  >
+  > What the `CODE-COMPLETE` items genuinely owe is narrower: they were built **after** that deploy
+  > and have not been exercised against a live account since. The **production** account is the one
+  > nothing has ever touched.
 - `DONE` - built **and** live-verified, with evidence recorded (in `docs/STEP0_CONSOLE_GATE.md`
   for deploy proofs).
 - `BLOCKED` - waiting on an external input (AWS account, a real token, an owner decision).
