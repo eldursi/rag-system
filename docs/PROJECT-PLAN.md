@@ -287,6 +287,16 @@ deterministically across runs** (was ~78-100% swinging) after **R1** shipped the
 - **Refusal reliability gap: FIXED (2026-07-28, R1).** The measured soft-refusal miss (grounded
   "I couldn't find it" shipping as `refused:false`) is closed by the answerability judge; a top-1
   score gate was proven insufficient (score overlap). ADR-0008 amended.
+- **The harness measured the wrong system: FIXED (2026-09-24, [D-43](decision-log.md#d-43)).**
+  `run_eval.py` sent no `retrievalConfiguration` - correct against the legacy `MANAGED` KB, wrong
+  once the S3 Vectors engine landed, where the serving adapter sends top-k 12 **and** a
+  `deprecated != true` filter. Unfiltered retrieval can return a **deprecated** document and the
+  harness scored finding it as a PASS: the one document class the serving path exists to withhold.
+  Parameters now come from `contracts/retrieval-parameters.contract.json` with a test each side of
+  the language boundary, and `--backend` is required with no default. Mutation-checked against four
+  drifts. **Consequence for the numbers above:** the 9/9 live baseline came from `npm run eval:live`
+  (`run_live_eval.mjs`, through `/query`), which never had this defect, so it stands. Any figure
+  taken from `run_eval.py` before this date measured unfiltered, default-breadth retrieval.
 - **E1** - owner-curated golden set (expand the 9-case starter to ~100-150 real cases). `TODO`
 - **E2** - calibrated numeric per-category bars + **grounding/judge threshold calibration**. `TODO`
 - **E3** - broader answer-quality judge (faithfulness/relevancy) - prefer **Bedrock RAG Evaluation**
