@@ -29,17 +29,10 @@ does the server-side proxying, no custom backend plugin needed).
 
 ### 1. Add the dependency
 
-```jsonc
-// packages/app/package.json
-{
-  "dependencies": {
-    "@internal/plugin-rag": "^0.1.0"
-  }
-}
-```
-
-The package is **not published to any registry** (`"private": true`), so a host installs the
-packed tarball produced by this repository:
+The package is **not published to any registry** (`"private": true`), so do not write a version
+range into `packages/app/package.json` and run `npm install` — `@internal/plugin-rag@^0.1.0` does
+not exist publicly, and npm fails with `E404 … could not be found or you do not have permission`.
+Install the packed tarball instead:
 
 ```bash
 # in this repo
@@ -50,6 +43,17 @@ cd packages/backstage-plugin-rag && npm pack      # -> internal-plugin-rag-0.1.0
 npm install --legacy-peer-deps /path/to/internal-plugin-rag-0.1.0.tgz -w packages/app
 ```
 
+That command writes the dependency itself, as a path rather than a range — you do not hand-edit it:
+
+```jsonc
+// packages/app/package.json, after the install above
+{
+  "dependencies": {
+    "@internal/plugin-rag": "file:internal-plugin-rag-0.1.0.tgz"
+  }
+}
+```
+
 The tarball is **self-contained**: the shared runtime `@rag/chat-core` is compiled into
 `dist/vendor/chat-core/` at build time, so the host does not need this repository or any
 registry entry for it. `npm run backstage:portability` proves that by packing the real tarball,
@@ -58,7 +62,8 @@ not carry. Its only external requirements are the peer dependencies a Backstage 
 (`react`, `react-dom`, `react-router-dom`) and the `@backstage/*` and `@material-ui/*` packages
 listed in `dependencies`.
 
-If you later publish to an internal registry, install normally by version instead.
+If you later publish to an internal registry, a version range becomes correct — but only then, and
+`"private": true` has to come off the package first.
 
 ### 2. Add the route
 

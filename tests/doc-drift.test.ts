@@ -235,6 +235,43 @@ describe('no document shows the production gate being defeated', () => {
   });
 });
 
+describe('no document tells a host to install the plugin from a registry', () => {
+  // @internal/plugin-rag is `"private": true` and published nowhere. Writing a version RANGE into
+  // packages/app/package.json and running npm install gives, verbatim:
+  //   npm error 404  The requested resource '@internal/plugin-rag@^0.1.0' could not be found
+  // The install path is the packed tarball, and `npm install <tgz>` writes the dependency itself as
+  // "file:internal-plugin-rag-0.1.0.tgz" — confirmed by running both, not by reading the docs.
+  //
+  // D-30's write-up records these instructions being corrected once already, because they
+  // "advertised a registry version that does not exist". The PROSE was corrected; the jsonc block
+  // showing `"^0.1.0"` was not, so the same defect survived inside the same file.
+  //
+  // A range becomes correct the day the package is published to an internal registry — so this
+  // reads `private` from package.json rather than banning the string outright, and goes quiet on
+  // its own when that day comes.
+  it('shows a version range only if the package is publishable', () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL('../frontend/packages/backstage-plugin-rag/package.json', import.meta.url), 'utf8'),
+    ) as { private?: boolean; name: string };
+    if (pkg.private !== true) return; // publishable: a range is legitimate
+
+    const offenders: string[] = [];
+    for (const doc of DOCS) {
+      for (const line of read(doc).split('\n')) {
+        if (!line.includes(pkg.name)) continue;
+        if (line.trimStart().startsWith('>')) continue;
+        // A range like "^0.1.0" or "~0.1.0" or a bare "0.1.0" as the dependency value.
+        if (/["']\s*:\s*["'][\^~]?\d+\.\d+\.\d+["']/.test(line)) offenders.push(`${doc}: ${line.trim().slice(0, 90)}`);
+      }
+    }
+    expect(
+      offenders,
+      `${pkg.name} is private and published nowhere; a version range gives npm E404. Install the ` +
+        'packed tarball, which writes "file:…" itself.',
+    ).toEqual([]);
+  });
+});
+
 describe('the metadata cap the documents budget against is the binding one', () => {
   // Two real caps at different scopes. The raw S3 Vectors service allows 2 KB filterable / 50 keys;
   // a Bedrock Knowledge Base ON S3 Vectors binds tighter at 1 KB total / 35 keys, and an over-limit
