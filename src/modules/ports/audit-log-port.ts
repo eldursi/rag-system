@@ -37,6 +37,20 @@ export interface QueryAuditEvent {
   // The live Jira overlay soft-failed (Jira down) so the answer shipped without live enrichment
   // (ticket #13). Recorded so the fail-soft is visible for tuning/incident response.
   readonly liveDegraded?: boolean;
+  // WHICH documents the answer cited, and how much of the retrieved context it used.
+  //
+  // Without these the audit record cannot explain an answer. A user flags a bad one with 👎 and a
+  // traceId (ADR-0002 harvesting); the operator looks it up and sees the question, the lane and
+  // "answered" - but not whether retrieval fetched the wrong documents or the model misread the
+  // right ones. Those have different fixes, and the record could not tell them apart.
+  //
+  // URIs ONLY, deliberately: a snippet would copy document text into a second store with its own
+  // retention, and the sourceUri already identifies the document. `queryText` above is already the
+  // more sensitive field.
+  readonly citedUris?: readonly string[];
+  // cited passages / retrieved passages, 0-100. Mirrors the value the caller receives, so a
+  // support conversation and the audit trail describe the same answer. 0 on a refusal.
+  readonly contextUsagePercent?: number;
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or

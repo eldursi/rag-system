@@ -242,6 +242,19 @@ export async function handleQuery(
   }
   const latencyMs = Date.now() - start;
   const diagnostics: ResponseDiagnostics = { lane: routed.tier, latencyMs, traceId };
+  // Derived once, for BOTH the response and the audit record. Computing them separately is how a
+  // support conversation and the audit trail end up describing the same answer differently.
+  const answered = routed.result.ok ? routed.result.value : undefined;
+  const contextUsagePercent =
+    answered && routed.retrievedPassages && routed.retrievedPassages > 0
+      ? Math.round((answered.citations.length / routed.retrievedPassages) * 100)
+      : 0;
+  // URIs only - a snippet would copy document text into the audit store. A citation without a
+  // sourceUri (the adapter leaves it absent when the result carried no location) is dropped rather
+  // than recorded as a blank, so the list reflects what is actually traceable.
+  const citedUris = answered
+    ? answered.citations.map((c) => c.sourceUri).filter((u): u is string => typeof u === 'string')
+    : undefined;
   const response = match(routed.result, {
     // Serialises successful answers as 200, including graceful refusals as answer bodies.
     ok: (answer): QueryResponse => ({
@@ -254,10 +267,7 @@ export async function handleQuery(
         degraded: routed.degraded ?? false,
         // Percentage of retrieved context the answer cited: cited passages / retrieved passages.
         // 0 when nothing was retrieved (denominator absent) or nothing cited (refusal).
-        contextUsagePercent:
-          routed.retrievedPassages && routed.retrievedPassages > 0
-            ? Math.round((answer.citations.length / routed.retrievedPassages) * 100)
-            : 0,
+        contextUsagePercent,
       },
     }),
     // Serialises typed errors without throwing, preserving Result-based error handling.
@@ -285,6 +295,10 @@ export async function handleQuery(
     // visible for tuning/incident response (Codex review Findings 2 & 3).
     degraded: routed.degraded,
     degradationKind: routed.degradationKind,
+    // What the answer actually rested on. Without these a flagged answer cannot be diagnosed: the
+    // record would say "answered" and nothing about the evidence behind it.
+    citedUris,
+    contextUsagePercent: answered ? contextUsagePercent : undefined,
     liveDegraded: routed.liveDegraded, // Jira live overlay soft-failed (ticket #13)
   });
   if (!logged.ok) {

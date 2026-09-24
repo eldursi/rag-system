@@ -355,3 +355,58 @@ describe('handleQuery survives an unexpected failure below it', () => {
     expect(audit.events[0]).toMatchObject({ errorKind: 'retrieval/timeout' });
   });
 });
+
+
+// A flagged answer has to be diagnosable. The feedback control sends {traceId, verdict, comment}
+// (ADR-0002 harvesting); an operator then looks the traceId up in the audit trail, which under
+// ADR-0009 is the ONLY record - there is no per-user audit in the no-SSO MVP.
+//
+// It used to say "answered" and nothing about the evidence. That cannot distinguish "retrieval
+// fetched the wrong documents" from "the model misread the right ones", which are different bugs
+// with different fixes.
+describe('the audit record can explain the answer it recorded', () => {
+  const ask = async (text = 'how long are logs retained?') => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(createFakeRouter(), audit, {
+      text,
+      idempotencyKey: 'diag-1',
+      traceId: 'diag-trace',
+    });
+    return { res, event: audit.events[0]! };
+  };
+
+  it('records WHICH documents the answer cited', async () => {
+    const { event } = await ask();
+    expect(event.citedUris).toEqual(['s3://docs/logging.md']);
+  });
+
+  it('records URIs only - never the snippet text', async () => {
+    // A snippet would copy document content into a second store with its own retention. The
+    // sourceUri already identifies the document, and queryText above is the more sensitive field.
+    const { event } = await ask();
+    expect(JSON.stringify(event)).not.toContain('Logs are retained for 90 days');
+  });
+
+  it('agrees with the response about how much context was used', async () => {
+    // Derived once and used twice on purpose: computing it separately is how a support
+    // conversation and the audit trail end up describing the same answer differently.
+    const { res, event } = await ask();
+    const body = res.body as { contextUsagePercent: number };
+    expect(event.contextUsagePercent).toBe(body.contextUsagePercent);
+    expect(typeof event.contextUsagePercent).toBe('number');
+  });
+
+  it('leaves the evidence fields absent when there was no answer to explain', async () => {
+    // An error path has no citations. Recording an empty list would read as "cited nothing",
+    // which is a different statement from "never got that far".
+    const audit = new FakeAuditLog();
+    await handleQuery(createFakeRouter({ dailyCap: 0 }), audit, {
+      text: 'what is the escalation path?',
+      idempotencyKey: 'diag-2',
+    });
+    const event = audit.events[0]!;
+    expect(event.outcome).not.toBe('answered');
+    expect(event.citedUris).toBeUndefined();
+    expect(event.contextUsagePercent).toBeUndefined();
+  });
+});
