@@ -43,6 +43,34 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-41"></a>
+### D-41 🟢 A quality bar of zero is not a quality bar *(2026-09-24)*
+The P8b general-use gate validates the *record of evidence* that would promote this from an
+experimental trial ([[D-26]]) to an endorsed service. It checked each category bar with a
+`[0, 1]` range test - which **accepted 0**. A record could therefore be `status: approved`,
+structurally complete, with every quality bar set to zero: an endorsement for general use carrying
+**no quality requirement at all**, passing the gate whose entire purpose is to make missing
+evidence fail closed.
+
+It got through because it arrived **wearing a number**. Every other absence in this record is a
+missing field or a placeholder string, and both are caught; a zero is none of those, and a range
+check has nothing to say about it.
+
+**Decision: a bar must be strictly greater than zero.** That is the minimal honest tightening - it
+rejects "no requirement" without inventing what the requirement should be. **Rejected:** *a floor
+like 0.5* - that would be this validator deciding the quality policy, which is the reviewers' job.
+**1.0 stays legal**: demanding perfection is implausible, but it is a real choice, and refusing it
+would be the same over-reach in the other direction.
+
+**The rest of the validator held up.** Probed for permissive gaps across nine dimensions and this
+was the only one: `exactKeys` rejects unknown *and* missing fields, placeholders are caught in
+every reference, the case set must be harvested from real queries with a valid digest, and
+raw-query retention is bounded by the [[D-26]] one-month window. Coverage went from 5 tests to 15,
+every new one asserting a refusal, all mutation-checked.
+
+**Reverses if:** the bars stop being unit-interval scores - a different scale would need its own
+floor.
+
 <a id="d-40"></a>
 ### D-40 🟢 The freshness alarm window is derived from the cadence, not written down *(2026-09-24)*
 Changing the sync to twice a day ([[D-39]]) silently invalidated the alarm that warns before the

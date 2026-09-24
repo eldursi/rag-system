@@ -87,10 +87,28 @@ function validateCalibration(value) {
   reference(calibration.methodRecord, 'calibration.methodRecord');
 }
 
+// A quality bar must be ABOVE zero, not merely within [0, 1].
+//
+// `unitInterval` accepted 0, so a record could be `status: approved` with every bar set to zero
+// and pass as structurally valid - an endorsement for general use carrying no quality requirement
+// at all. That is exactly the absence this gate exists to make fail closed, and it arrived wearing
+// a number, which is how it got past a range check.
+//
+// Strictly greater than zero is the minimal honest tightening: it rejects "no requirement" without
+// inventing what the requirement should be. Choosing a floor like 0.5 would be this validator
+// deciding the quality policy, which is the reviewers' job, not its own. 1.0 stays legal -
+// demanding perfection is implausible but it is a real choice, and rejecting it would be the same
+// over-reach in the other direction.
+function qualityBar(value, name) {
+  unitInterval(value, name);
+  if (value === 0) throw new Error(`${name} must be greater than 0 - a bar of 0 is no bar`);
+  return value;
+}
+
 function validateBars(value) {
   const bars = record(value, 'categoryBars');
   exactKeys(bars, REQUIRED_CATEGORIES, 'categoryBars');
-  for (const category of REQUIRED_CATEGORIES) unitInterval(bars[category], `categoryBars.${category}`);
+  for (const category of REQUIRED_CATEGORIES) qualityBar(bars[category], `categoryBars.${category}`);
 }
 
 function validateRegressionGate(value) {
