@@ -37,8 +37,22 @@ def _uri(name: str) -> dict:
 
 
 class RetrievalParameterContract(unittest.TestCase):
-    def test_the_harness_reads_the_same_file_the_adapter_is_tested_against(self):
-        self.assertEqual(CONTRACT, json.loads(CONTRACT_FILE.read_text()))
+    def test_the_contract_file_is_where_the_typescript_side_looks_for_it(self):
+        # This replaces a test that compared `CONTRACT` against a fresh parse of the same path - a
+        # tautology that could never fail, named as if it proved cross-language linkage. What is
+        # actually checkable from Python is that the file lives where the TypeScript test resolves
+        # it (`../../../contracts/retrieval-parameters.contract.json` from src/adapters/bedrock/)
+        # and carries the keys that side reads. If it moves, this goes red here too, rather than
+        # only in the other language.
+        self.assertTrue(CONTRACT_FILE.is_file(), f"contract missing at {CONTRACT_FILE}")
+        ts_view = CONTRACT_FILE.parent.parent / "src" / "adapters" / "bedrock"
+        self.assertTrue(
+            (ts_view / "retrieval-parameters.contract.test.ts").is_file(),
+            "the TypeScript half of this contract is gone; the Python side is now unanchored",
+        )
+        self.assertEqual(
+            set(CONTRACT["s3-vectors"]["vectorSearchConfiguration"]), {"numberOfResults", "filter"}
+        )
 
     def test_s3_vectors_sends_the_deprecation_filter(self):
         # The defect this suite exists for: without the filter, a DEPRECATED document can be
@@ -103,6 +117,48 @@ class RetrieveRequestShape(unittest.TestCase):
         client = FakeAgentRuntime([{"content": {"text": "no location"}}, _uri("real.md")])
         uris = _retrieve_uris(client, "kb-1", "q", "s3-vectors", None)
         self.assertEqual(uris, ["s3://corpus/real.md"])
+
+    def test_managed_kb_is_bounded_on_the_DEFAULT_path_not_just_an_explicit_top_k(self):
+        # The defect: `uris[: (top_k or len(uris))]` applied NO bound when top_k was None - which
+        # is the default - while the comment above it claimed the legacy engine "still needs the
+        # client-side bound". Every test covered an explicit --top-k, so the default path, the one
+        # that actually runs, was the untested one.
+        contract_k = CONTRACT["s3-vectors"]["vectorSearchConfiguration"]["numberOfResults"]
+        client = FakeAgentRuntime([_uri(f"{i}.md") for i in range(50)])
+        uris = _retrieve_uris(client, "kb-1", "q", "managed-kb", None)
+        self.assertEqual(len(uris), contract_k)
+
+    def test_top_k_zero_returns_nothing_rather_than_everything(self):
+        # `top_k or <fallback>` is falsy on 0, so --top-k 0 returned ALL results - the inverse of
+        # the request. (main() now also rejects 0 on the command line; this pins the function.)
+        client = FakeAgentRuntime([_uri(f"{i}.md") for i in range(50)])
+        self.assertEqual(_retrieve_uris(client, "kb-1", "q", "managed-kb", 0), [])
+
+
+class CommandLineValidation(unittest.TestCase):
+    def test_out_of_range_top_k_is_refused_before_any_aws_call(self):
+        # Bedrock documents numberOfResults as 1-100. Unvalidated, 0 or -1 reached the API and died
+        # with a ValidationException partway through the golden set - after spending cap units.
+        import subprocess
+
+        for bad in ("0", "-1", "101"):
+            proc = subprocess.run(
+                [sys.executable, str(HERE.parent / "run_eval.py"),
+                 "--kb-id", "kb-1", "--backend", "s3-vectors", "--top-k", bad],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0, f"--top-k {bad} was accepted")
+            self.assertIn("--top-k must be between 1 and 100", proc.stderr)
+
+    def test_backend_is_required_with_no_default(self):
+        import subprocess
+
+        proc = subprocess.run(
+            [sys.executable, str(HERE.parent / "run_eval.py"), "--kb-id", "kb-1"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("--backend", proc.stderr)
 
 
 if __name__ == "__main__":

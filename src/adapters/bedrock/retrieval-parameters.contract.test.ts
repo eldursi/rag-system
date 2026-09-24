@@ -28,6 +28,15 @@ const CONTRACT = JSON.parse(
 
 const EXPECTED = CONTRACT['s3-vectors'].vectorSearchConfiguration;
 
+// What a production deploy actually runs with. The adapter's DEFAULTS are only reached when nobody
+// sets these, and production always does: `numberOfResults` and `suppressDeprecated` are REQUIRED
+// fields of the reviewed config (infra/deployment-config.ts), flow through CDK context into the
+// query Lambda's env, and are read by src/compose.ts. So a test that only exercises the defaults
+// proves nothing about the deployed system - see the suite below.
+const PRODUCTION = JSON.parse(
+  readFileSync(new URL('../../../deployment/production.json', import.meta.url), 'utf8'),
+) as { context: { numberOfResults: number; suppressDeprecated: boolean } };
+
 const CONFIG = {
   knowledgeBaseId: 'kb-s3v',
   modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model',
@@ -94,5 +103,32 @@ describe('the serving path sends the parameters the eval harness scores', () => 
     // adapter deliberately sends no retrievalConfiguration at all (see bedrock-retrieval.ts).
     expect(CONTRACT['managed-kb'].acceptsVectorSearchConfiguration).toBe(false);
     expect(CONTRACT['s3-vectors'].acceptsVectorSearchConfiguration).toBe(true);
+  });
+});
+
+describe('the reviewed production config matches the contract the harness scores', () => {
+  // WHY THIS EXISTS. The suite above builds the adapter with no numberOfResults and no
+  // suppressDeprecated, so it only ever proved the module DEFAULTS equal the contract. Production
+  // sets both explicitly, so the defaults are never used there and nothing tied the deployed values
+  // to the file the eval harness reads.
+  //
+  // That gap is not hypothetical. On 2026-09-24 deployment/production.json was changed to
+  // numberOfResults 20 / suppressDeprecated false and committed by accident (a subagent's mutation
+  // test swept into `git add -A` from a concurrent session). All 238 tests stayed green, while the
+  // harness went on scoring 12-with-filter. `suppressDeprecated: false` disables the
+  // deprecated-document filter - an ADR-0010 control - in production.
+  //
+  // docs/14 R2 plans raising breadth to 20-40, so this WILL be edited deliberately. That is the
+  // point: changing it now means changing the contract too, which drags the eval harness along
+  // instead of letting it quietly measure the old system.
+
+  it('deploys the breadth the harness scores', () => {
+    expect(PRODUCTION.context.numberOfResults).toBe(EXPECTED.numberOfResults);
+  });
+
+  it('deploys with deprecation suppression ON, matching the contract filter', () => {
+    // The contract carries a filter, so the config that turns filtering off contradicts it.
+    expect(EXPECTED.filter).toBeDefined();
+    expect(PRODUCTION.context.suppressDeprecated).toBe(true);
   });
 });

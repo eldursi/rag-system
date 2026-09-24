@@ -38,6 +38,20 @@ ingestion:
     - cd ingestion
     - python -m unittest discover -s tests -t .
 
+# The eval harness's own tests. These were enforced only by someone remembering the command in
+# eval/README.md: `npm run check` runs `eval:gate:test` (the general-use-gate suite) and nothing
+# else under eval/, and the `ingestion` job above only covers ingestion/. So the PYTHON half of
+# contracts/retrieval-parameters.contract.json - the half that stops the harness from scoring a
+# different system than users hit (D-43) - could be deleted and the pipeline would stay green.
+# A separate job rather than extra steps in `ingestion`, so a failure names the eval harness
+# directly, matching how the backstage-plugin job is split out.
+eval-harness:
+  stage: validate
+  image: python:3.14
+  script:
+    - cd eval
+    - python -m unittest discover -s tests -t .
+
 # Build the MkDocs-visible project record strictly, rather than treating source Markdown as proof.
 documentation:
   stage: validate

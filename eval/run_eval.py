@@ -72,8 +72,16 @@ def _retrieve_uris(client, kb_id: str, query: str, backend: str, top_k: int | No
         uri = (r.get("location") or {}).get("s3Location", {}).get("uri")
         if uri:
             uris.append(uri)
-    # A MANAGED KB ignored the breadth request, so it still needs the client-side bound.
-    return uris if config is not None else uris[: (top_k or len(uris))]
+    if config is not None:
+        # The engine was asked for the breadth we want and honoured it; re-slicing here would only
+        # let a client-side number disagree with the request that was actually sent.
+        return uris
+    # A MANAGED KB ignores the breadth request, so the bound has to be applied here. It must use
+    # the CONTRACT's breadth when no --top-k was given: `top_k or len(uris)` applied no bound at
+    # all on that path (top_k is None by default) while the comment claimed otherwise, and `or`
+    # also turned `--top-k 0` into "return everything" - the inverse of what was asked.
+    bound = top_k if top_k is not None else CONTRACT["s3-vectors"]["vectorSearchConfiguration"]["numberOfResults"]
+    return uris[:bound]
 
 
 def _refused(lambda_client, fn: str, query: str, case_id: str) -> bool:
@@ -106,6 +114,11 @@ def main() -> int:
         help="override retrieval breadth; default is the serving path's own value",
     )
     args = ap.parse_args()
+    # Bedrock documents numberOfResults as 1-100. Reject out-of-range here so the run fails on the
+    # command line rather than with a ValidationException traceback partway through the golden set,
+    # after it has already spent cap units.
+    if args.top_k is not None and not 1 <= args.top_k <= 100:
+        ap.error("--top-k must be between 1 and 100 (Bedrock's documented numberOfResults range)")
 
     import boto3  # lazy so unit tests don't need it
 

@@ -67,8 +67,36 @@ Get these in hand before you type anything. Four of the five cannot be created b
    and starts closed. The helper script finds your IP for you, so you don't need to look it up.
 5. **Node.js and Python 3 installed** on your machine, and `git`.
 
-You do **not** need GitLab, Confluence, or any company credentials for this guide. The deploy seeds
-a small sample set of documents so you get a working system with nothing to connect.
+**What you will and will not get.** This guide stands up the whole system in your account and
+proves the infrastructure builds, deploys and is reachable. It does **not** end with a `/query` that
+answers questions, and that is a property of the system, not a mistake in the guide — see
+"Why `/query` will not answer yet" below before you start, so the ending is not a surprise.
+
+---
+
+## Why `/query` will not answer yet
+
+The system refuses to serve answers it cannot prove are fresh. That rule is deliberate and has no
+operator override. It has a consequence for a brand-new account that is easy to hit and confusing
+if nobody warns you:
+
+- **Deploy with no document source configured** and the query Lambda refuses to start at all. It
+  needs at least one source to enforce freshness against, gets none, and fails at cold start with
+  `FRESHNESS_REQUIRED_SOURCES must name at least one source`. Every `/query` returns **502**.
+- **Deploy with a source configured** and the Lambda starts, but no sync has run yet, so there is
+  no freshness watermark. The gate reports `stale-or-unknown` and **refuses every question**. The
+  sample corpus is also switched off in this mode, and a real sync needs real credentials.
+
+There is no combination of the flags in this guide that produces a `/query` which answers. The
+sample corpus is copied into the bucket, but nothing indexes it — indexing is started by a sync run,
+and a sync run needs a real source.
+
+**So the finish line for this guide is:** both stacks deployed, the endpoint reachable, and `/query`
+returning a *well-formed refusal* rather than an answer. That is the fail-closed behaviour working
+correctly. Getting real answers needs an approved document source and one completed sync — see
+`docs/13_connecting_data_sources.md`, and get source-owner approval first.
+
+This gap is recorded on the board as an open item; it is not something you can configure around.
 
 ---
 
@@ -268,7 +296,15 @@ many it used. Read that number.
 RAG_BASE_URL="<the URL from Step 7>" npm run smoke
 ```
 
-**Worked when:** it reports passes and exits cleanly.
+**Worked when:** it reaches the endpoint and reports its checks. Expect the *grounded answer*
+checks to FAIL, for the reason in "Why `/query` will not answer yet" — with no indexed corpus there
+is nothing to ground an answer in. What this step proves is that the endpoint exists, your IP is
+allowed through, and the service responds. A connection error or a 403 is a real problem; a refusal
+is the system working.
+
+**If you get 502 on every request:** the query Lambda is refusing to start. Almost always this is
+the empty-source case above, not the model setting. Check the Lambda's CloudWatch logs for
+`FRESHNESS_REQUIRED_SOURCES`.
 
 **If you get 403:** your IP is not on the allow list. Your home IP may have changed since Step 6,
 or you are on a different network or a VPN. Re-run `./scripts/deploy-dev.sh --deploy` from the
@@ -284,11 +320,11 @@ behaviour, not a fault.
 Open the `QueryApiEndpoint` URL in a browser **from the same network** you deployed from. There is a
 small query console there. Ask it something answerable from the sample documents.
 
-**Worked when:** you get an answer with citations pointing at sample documents.
-
-Also try something the sample documents cannot possibly answer. **Worked when:** it refuses and
-says so, rather than making something up. That refusal is a feature — it is the main safety
-property of the system, and seeing it work is part of proving the deploy.
+**Worked when:** the console loads and your question comes back as an honest refusal rather than an
+error page or an invented answer. With nothing indexed, a refusal is the correct result, and seeing
+the system refuse rather than guess is the single most important property to observe — it is the
+main safety behaviour. An answer with citations needs an indexed corpus, which this guide does not
+set up.
 
 ---
 
@@ -299,7 +335,7 @@ property of the system, and seeing it work is part of proving the deploy.
 | `Unable to resolve AWS account` | No usable credentials | Re-run Step 1; log in again |
 | `Environment ... has not been bootstrapped` | Step 4 was skipped or ran against another account | Re-run Step 4 with the right account ID |
 | Deploy fails on a Bedrock resource | Model access not granted | Step 3, then re-run the deploy |
-| Deploy succeeds, `/query` returns 502 | Model setting missing | Always deploy via `./scripts/deploy-dev.sh`, never bare `cdk deploy` |
+| Every `/query` returns 502 | Usually no document source configured, so the query Lambda refuses to start (see "Why `/query` will not answer yet"). Less often, a missing model setting | Read the Lambda's logs. `FRESHNESS_REQUIRED_SOURCES` = the first; `MODEL_ARN` = the second. Always deploy via `./scripts/deploy-dev.sh`, never bare `cdk deploy` |
 | `/query` returns 403 from your own machine | Your IP is not allowed, or it changed | Re-run the deploy from the machine you will use |
 | `/query` returns 429 | Daily agentic-query cap reached | Expected. Wait for the next UTC day, or raise the cap deliberately |
 | Answers say the data is stale or refuse everything | The freshness guard has tripped | Correct — it fails closed rather than serving old data. See `docs/RUNBOOK.md` |
@@ -362,9 +398,10 @@ Never run `cdk destroy` against anything holding real data. `RETAIN` is not a ba
 
 ## What this guide deliberately does not do
 
-- **It does not connect GitLab, Confluence, or Jira.** It uses a small built-in sample document set
-  so you get a working system with nothing to configure. Connecting real sources needs source-owner
-  approval first — see `docs/13_connecting_data_sources.md`.
+- **It does not connect GitLab, Confluence, or Jira, and therefore does not produce answers.** The
+  sample corpus lands in the bucket but is never indexed, and the freshness gate refuses to serve
+  without a completed sync. Connecting real sources needs source-owner approval first — see
+  `docs/13_connecting_data_sources.md`.
 - **It does not deploy production.** See the top of this page.
 - **It does not turn on scheduled ingestion against real sources.** Don't, until you have approval
   and real credentials in Secrets Manager.
@@ -394,6 +431,7 @@ npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text
 RAG_BASE_URL="<that url>" npm run smoke   # costs 2 of the day's 10 agentic queries
+# Expect the grounded-answer checks to FAIL: nothing is indexed yet. Reachability is what this proves.
 
 # tear down (expect DELETE_FAILED the first time: empty the vector bucket, then re-run)
 npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
