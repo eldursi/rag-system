@@ -89,6 +89,7 @@ nav:
       - Frontend Chat Architecture: plans/frontend-chat-architecture-plan.md
       - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
       - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
+      - Sidecar Metadata Cap (proposal): plans/sidecar-metadata-cap-plan.md
   - Design & Build:
       - Build Plan: 03_build_plan.md
       - Implementation Tickets: 08_tickets.md
