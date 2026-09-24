@@ -392,6 +392,17 @@ deterministically across runs** (was ~78-100% swinging) after **R1** shipped the
   (`run_live_eval.mjs`, through `/query`), which never had this defect, so it stands. Any figure
   taken from `run_eval.py` before this date measured unfiltered, default-breadth retrieval.
 - **E1** - owner-curated golden set (expand the 9-case starter to ~100-150 real cases). `TODO`
+  **Read this before trusting a per-category number (2026-09-24).** Classifying every case through
+  the real `classifier.ts` shows the labels do not hold: of three `exact-identifier` cases, **one**
+  reaches the exact lane with a hit. `e2` (error code `AUTH-4031`) classifies as a jira-key, finds
+  no such identifier, and is answered by the semantic fallback; `e3` (`new_checkout_v2`) is not
+  detected at all, because the classifier's feature-flag pattern requires a trailing `_flag` the
+  corpus does not use. `e1` additionally yields a spurious `service-repo` from its own route text.
+  None of this is a bug — `classifier.ts` states that precise error-code detection is deliberately
+  out of v1 — but the `exact-identifier` accuracy is not a measure of the exact lane, and the 9/9
+  baseline above should be read as an overall rate only. Behaviour now pinned by
+  `src/modules/router/classifier-ambiguity.test.ts`; labels deliberately **not** changed, since
+  re-categorising would move a recorded baseline and curation is this task.
 - **E2** - calibrated numeric per-category bars + **grounding/judge threshold calibration**. `TODO`
 - **E3** - broader answer-quality judge (faithfulness/relevancy) - prefer **Bedrock RAG Evaluation**
   (GA, managed; `docs/16`). The narrow answerability judge (R1) already ships. `TODO`
