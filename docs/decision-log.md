@@ -43,6 +43,54 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-37"></a>
+### D-37 🟢 An answer with zero references is a refusal, not a 502 - and both engines now say so *(2026-09-24)*
+`RetrievalPort` is the project's one real seam ([ADR-0012]) with two production adapters. On the
+**identical** upstream condition - the knowledge base returned a synthesised answer with **zero
+supporting passages** - they did opposite things, each with a comment defending its choice and
+neither referencing the other:
+
+| Engine | Behaviour | Caller sees |
+|---|---|---|
+| `BedrockRetrieval` (legacy managed KB) | `err('retrieval/backend-unavailable')` | **502** |
+| `S3VectorsRetrieval` ([ADR-0017] target) | `ok` + empty evidence + `rag-no-references` | **graceful refusal** |
+
+Both were pinned by their own unit tests, so **both suites were green while the implementations
+contradicted each other**. Because S3 Vectors is the cutover target, cutover would have silently
+converted a 502 into a refusal for an unchanged corpus - a user-visible behaviour change nobody
+had decided.
+
+**Decision: the S3 Vectors behaviour is correct; the legacy engine converges on it.** A 502 says
+*"we are broken"*. The service was not broken - it answered, and simply found nothing citable.
+[[C1]] forbids shipping an answer whose citations resolve to nothing, so the honest outcome is a
+refusal. The adapter drops `generatedAnswer`, `synthesise()` then yields `''`, and `AnswerPolicy`
+produces the refusal through its existing, already-tested gate.
+
+**The original rationale is retired, not overruled.** The 502 existed to stop *"a permissive
+grounding adapter"* shipping an ungrounded answer. `AnswerPolicy` now refuses on zero passages,
+zero resolvable citations, or empty answer text **before** it calls the grounding port at all - so
+no grounding adapter, permissive or otherwise, can see this case. The guard moved to a better
+place; the 502 was the vestige.
+
+**The durable fix is the contract, not the branch.** The rule now lives on `RetrievalPort` itself -
+answer-with-no-references is refusal-eligible empty evidence; *neither* answer *nor* passages is a
+backend failure - because an interface includes its error modes, and the absence of that sentence
+is what let two adapters diverge in good faith. A **parity suite**
+(`src/adapters/bedrock/retrieval-contract.test.ts`) drives BOTH adapters through the same
+situations; mutation-checked in both directions, so a future divergence fails even when both
+per-adapter suites pass.
+
+**One trap recorded so it is not re-introduced:** the engines speak different APIs, so *"a
+malformed response"* is not the same payload on both sides. For S3 Vectors it is a
+`RetrieveAndGenerate` body with no `output`; for the legacy engine it is a stream that ends with
+**no result event** - an event carrying an *empty* result set is the ordinary "found nothing" case
+and must stay a refusal. The first draft of the parity suite conflated these and reported a
+divergence that was an artefact of the harness. **Parity is asserted on the situation, never on a
+literal payload shape.**
+
+**Reverses if:** a future engine can distinguish "answered but deliberately withheld references"
+from "found nothing", which would deserve its own kind rather than either existing arm.
+
 <a id="d-36"></a>
 ### D-36 🟢 `/query` error strings are caller-safe copy; the detail goes to the audit record *(2026-09-24)*
 `messageForError` returned `error.reason` / `error.message` verbatim, so two internal strings were

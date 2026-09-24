@@ -241,11 +241,24 @@ export class BedrockRetrieval implements RetrievalPort {
       return err({ kind: 'retrieval/backend-unavailable', message: 'agentic stream produced no result event' });
     }
     const generatedAnswer = answer || chunks.join('') || undefined;
-    // A synthesised answer with NO supporting passages is ungroundable and uncitable - treat it as
-    // malformed evidence rather than letting a permissive grounding adapter ship it (Codex full
-    // review, Medium). With passages present, AnswerPolicy still does the grounding check.
+    // A synthesised answer with NO supporting passages is ungroundable and uncitable. It is
+    // REFUSAL-ELIGIBLE EMPTY EVIDENCE, not a backend failure - see the contract note on
+    // `RetrievalPort`, which both engines now implement identically.
+    //
+    // This used to return `retrieval/backend-unavailable`, i.e. a 502. That was wrong in two ways.
+    // It told the caller the service was broken when the service had answered perfectly well, and
+    // it diverged from `S3VectorsRetrieval`, which returns empty evidence for the same upstream
+    // condition - so cutover would have silently converted a 502 into a refusal for an unchanged
+    // corpus, with tests on both sides pinning the disagreement in place.
+    //
+    // The original rationale was to stop "a permissive grounding adapter" shipping an ungrounded
+    // answer. That is now handled where it belongs: `AnswerPolicy` refuses on zero passages, zero
+    // resolvable citations, or empty answer text BEFORE it calls the grounding port at all, so no
+    // grounding adapter - permissive or otherwise - ever sees this case. Dropping `generatedAnswer`
+    // here is what routes it there: `synthesise()` then yields '' and the policy refuses.
     if (generatedAnswer && passages.length === 0) {
-      return err({ kind: 'retrieval/backend-unavailable', message: 'agentic answer returned with no supporting passages' });
+      const noRefs: TraceEvent[] = [...trace, { step: trace.length, type: 'rag-no-references' }];
+      return ok({ passages: [], citations: [], trace: noRefs });
     }
     return ok({
       passages,

@@ -187,14 +187,23 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('retrieval/permanent');
   });
 
-  // An agentic answer with NO supporting passages is ungroundable → malformed evidence error.
-  it('errors when an agentic answer has no supporting passages', async () => {
+  // CHANGED 2026-09-24 ([[D-37]]). This previously asserted `retrieval/backend-unavailable`, i.e.
+  // a 502. That is not a weakening - the assertion is strictly stronger now (it pins the trace
+  // event and the dropped answer as well as the outcome), and the behaviour it pinned was the
+  // defect: this engine reported "the service is broken" for a response the service had handled
+  // correctly, and disagreed with `S3VectorsRetrieval` on the identical upstream condition.
+  // See the contract note on `RetrievalPort` and the parity suite in retrieval-contract.test.ts.
+  it('answer with zero supporting passages → refusal-eligible empty evidence, not a 502', async () => {
     const client = mockClient(() => ({
       stream: streamOf({ result: { results: [], generatedResponse: { answer: 'ungrounded claim' } } }),
     }));
     const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('retrieval/backend-unavailable');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.passages).toEqual([]);
+    // Dropping the answer is what routes this to AnswerPolicy's refusal: synthesise() yields ''.
+    expect(res.value.generatedAnswer).toBeUndefined();
+    expect(res.value.trace?.some((t) => t.type === 'rag-no-references')).toBe(true);
   });
 
   // An exception delivered INSIDE the stream union (not thrown) is still surfaced as an error.
