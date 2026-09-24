@@ -2,16 +2,17 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
 
 type Command = 'validate' | 'review' | 'deploy';
-interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
+export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
 
 function usage(): never {
   throw new Error('Usage: deploy-production.ts <validate|review|deploy> --config <path> [--review-output <path>|--review-input <path>]');
 }
 
-function option(args: string[], name: string): string | undefined {
+export function option(args: string[], name: string): string | undefined {
   const index = args.indexOf(name);
   if (index === -1) return undefined;
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`${name} requires a value`);
@@ -44,7 +45,7 @@ function writeReview(path: string, artifact: ReviewArtifact): void {
   writeFileSync(path, `${JSON.stringify(artifact, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
-function readReview(path: string): ReviewArtifact {
+export function readReview(path: string): ReviewArtifact {
   let value: unknown;
   try { value = JSON.parse(readFileSync(path, 'utf8')); } catch { throw new Error(`${path} is not a valid review artifact`); }
   if (!value || typeof value !== 'object') throw new Error(`${path} is not a review artifact`);
@@ -54,7 +55,7 @@ function readReview(path: string): ReviewArtifact {
   return artifact as ReviewArtifact;
 }
 
-function assertReviewed(artifact: ReviewArtifact, configSha256: string, config: DeploymentConfig): void {
+export function assertReviewed(artifact: ReviewArtifact, configSha256: string, config: DeploymentConfig): void {
   if (artifact.revision !== revision()) throw new Error('review artifact was created for a different git revision');
   if (artifact.configSha256 !== configSha256) throw new Error('review artifact was created for different deployment configuration');
   if (artifact.accountId !== config.expectedAccountId || artifact.targetStacks.join(',') !== config.targetStacks.join(',')) {
@@ -68,9 +69,17 @@ function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
   execFileSync('npx', args, { stdio: 'inherit' });
 }
 
-function main(args: string[]): void {
+export function main(args: string[]): void {
   const command = args[0] as Command | undefined;
   if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();
+  // Refuse the thing that can be refused for free, FIRST. This check used to sit after config
+  // validation and an `aws sts get-caller-identity` call, so running `deploy` outside CI reached
+  // out to AWS before declining. Harmless (the call is read-only) but backwards: a gate that needs
+  // nothing should never queue behind one that needs credentials, and putting it here also makes
+  // it reachable in a test without a valid config or an AWS session.
+  if (command === 'deploy' && process.env.GITLAB_CI !== 'true') {
+    throw new Error('production deploy is GitLab CI only');
+  }
   const configPath = option(args, '--config');
   if (!configPath) usage();
   const { config, sha256 } = readDeploymentConfig(resolve(configPath));
@@ -88,11 +97,21 @@ function main(args: string[]): void {
     writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks });
     return;
   }
-  if (process.env.GITLAB_CI !== 'true') throw new Error('production deploy is GitLab CI only');
   const reviewInput = option(args, '--review-input');
   if (!reviewInput) usage();
   assertReviewed(readReview(resolve(reviewInput)), sha256, config);
   runCdk('deploy', config);
 }
 
-main(process.argv.slice(2));
+// Run only when this file IS the entry point.
+//
+// It used to call main() unconditionally at import time, which made the most production-critical
+// script in the repo untestable by construction: importing it to exercise a refusal would instead
+// execute a deploy command. That is why none of the refusals below had a test - not because they
+// were judged low risk, but because there was no way to reach them.
+//
+// `npm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
+// every existing invocation working; a test importing the module matches nothing and runs nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2));
+}
