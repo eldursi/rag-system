@@ -741,7 +741,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     { n: ['sync', 'ddb'], w: [6], b: ['sync'], cap: ['3 &middot; Prove it happened',
         'The freshness watermark is written only when the run read everything it listed AND indexed it with zero failures. It is evidence, not a timestamp.'] },
     { n: ['person', 'ui', 'api', 'router'], w: [7, 8, 9], b: ['query'], cap: ['4 &middot; A question arrives',
-        'Through Backstage, into an IP-allowlisted API, to the Router &mdash; which reads the question and decides which of the four lanes it takes.'] },
+        'Through Backstage, into an IP-allowlisted API, to the Router &mdash; which reads the question and decides, by regex scan alone, which of the two shipping lanes it takes.'] },
     { n: ['router', 'ddb'], w: [10], b: ['query'], cap: ['5 &middot; Gates first, before any paid work',
         'Is the corpus fresh enough? Is there daily allowance left? A strongly consistent READ of the watermark, then a conditional WRITE on the cost table - different tables, both fail closed.'] },
     { n: ['router', 'kb', 'jira'], w: [11, 12], b: ['query'], cap: ['6 &middot; Retrieve',
