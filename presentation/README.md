@@ -64,7 +64,9 @@ The notes are written as things to *say*, not as a summary of the slide — the 
 carry very little text. Slides 4, 7, 9 and 13 have the most in the notes and are the ones worth
 reading before you present.
 
-If you have less than 20 minutes: cut slide 5 (why not fine-tune) and slide 13 (RAG variations).
+If you have less than 20 minutes: cut slide 3 (one headline, and slide 4 re-teaches it as an
+animation) and take the map's steps 5-8 at pace. **Do not** cut slide 13's right-hand column -
+it is the answer to "so what next", and it is the only forward-looking thing on a slide face.
 Do not cut slide 9 (refusal) or 10 (the two gates) — they are the argument.
 
 ## Sources

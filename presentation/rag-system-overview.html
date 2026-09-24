@@ -153,6 +153,14 @@ table.v th{text-align:left;font:600 .66rem/1 var(--mono);letter-spacing:.14em;te
 table.v td{padding:.75em 1em .75em 0;border-bottom:1px solid #1d232c;vertical-align:top;line-height:1.45}
 table.v td:first-child{font-family:var(--mono);font-size:.8rem;color:var(--fg);white-space:nowrap;padding-right:2em}
 table.v td.n{color:var(--dim)}
+/* Single-column prose table (slide 13's landscape). The shared rule nowraps `td:first-child`,
+   which is correct when that cell is a short label and catastrophic when it is a sentence: the
+   table refuses to shrink and overlaps the next grid column. Overlap is not overflow, so a
+   scrollWidth check does not see it. */
+table.v.prose{table-layout:fixed}
+table.v.prose td:first-child{white-space:normal;font-family:var(--sans);font-size:.84rem;
+  color:var(--dim);padding-right:0;line-height:1.5}
+table.v.prose td:first-child strong{color:var(--fg);font-family:var(--mono);font-size:.78rem}
 .cite{font-family:var(--mono);font-size:.68rem;color:#6b7785}
 .demo{border:2px dashed var(--accent);border-radius:14px;padding:2em 2.4em;background:rgba(88,166,255,.05)}
 .demo ol{margin:.4em 0 0;padding-left:1.3em;font-size:clamp(.95rem,1.6vw,1.25rem);line-height:1.9}
@@ -246,7 +254,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 3 -->
-<section class="slide" data-sect="What RAG is" data-budget="1:00">
+<section class="slide" data-sect="What RAG is" data-budget="0:30">
   <div class="kicker">The idea</div>
   <h2 style="max-width:20ch">Don't teach the model.<br>Hand it the page.</h2>
   <p class="sub" style="max-width:48ch">Retrieval-Augmented Generation: find the few passages that actually answer the question, put them in front of the model, and require the answer to come from them.</p>
@@ -258,7 +266,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 4 — the centrepiece animation -->
-<section class="slide" data-sect="What RAG is" data-budget="2:30" data-anim="rag">
+<section class="slide" data-sect="What RAG is" data-budget="2:00" data-anim="rag">
   <div class="kicker">One question, end to end</div>
   <div class="flow" id="ragflow">
     <div class="node" data-i="0"><span class="ico">&#128172;</span><div class="t">QUESTION</div><div class="d">plain english</div></div>
@@ -286,7 +294,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 5 -->
-<section class="slide" data-sect="What RAG is" data-budget="0:30">
+<section class="slide" data-sect="What RAG is" data-budget="1:00">
   <div class="two">
     <div>
       <div class="kicker">The obvious alternatives</div>
@@ -295,6 +303,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <div class="cards">
       <div class="card r"><h5>Fine-tune a model</h5><p>Expensive, and stale the moment a page changes. Teaches <em>style</em> far better than it teaches <em>facts</em> &mdash; and gives you no citation.</p></div>
       <div class="card w"><h5>Paste everything in</h5><p>Long context is real, but our corpus is far larger than any window, and you pay for every token on every question.</p></div>
+      <div class="card v"><h5>Buy one</h5><p>Glean, Rovo, Copilot &mdash; real options, and the honest answer is we haven't priced them. A trial you can cancel costs less than a per-seat contract you can't.</p></div>
       <div class="card g"><h5>Retrieve, then answer</h5><p>Fresh the moment a document syncs. Cites its sources. Costs a few passages per question, not a corpus.</p></div>
     </div>
   </div>
@@ -302,11 +311,13 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p>Expect the fine-tuning question &mdash; it's the most common one from engineers who haven't worked with this. <strong>The killer argument is citation:</strong> a fine-tuned model can't tell you which page it got something from, so nobody can check it. Ours links straight back to the Confluence page.</p>
   <p>On long context: don't dismiss it, it's a legitimate and improving approach. The honest framing is cost and scale &mdash; we'd be paying to re-read the entire corpus on every single question, and it still wouldn't fit.</p>
   <p>Freshness is the quiet winner. When somebody edits a runbook tonight, tomorrow's answers use the new one. No retraining.</p>
+  <p><strong>Do not skip the third card, and do not oversell it.</strong> "Why didn't you just buy Glean?" is the first question a manager asks and the worst one to be surprised by. The honest answer is that we have <em>not</em> run a vendor evaluation - so say that, rather than implying one happened. What we can defend is the sequencing: an internal trial on infrastructure we already pay for is cheap to build and cheaper to cancel, and it produces the thing a purchase decision actually needs - real questions, real refusals, a measured error rate. If it proves valuable, "should we buy this instead" becomes a much better-informed question than it is today.</p>
+  <p>If pushed on cost: ten guarded attempts a day org-wide under a separate AWS budget cap. That is deliberately too small to be useful at scale and deliberately too small to hurt.</p>
   </script>
 </section>
 
 <!-- 6 -->
-<section class="slide" data-sect="The system" data-budget="2:30" data-anim="map" data-steps="8">
+<section class="slide" data-sect="The system" data-budget="2:00" data-anim="map" data-steps="8">
   <div class="kicker">The whole system &middot; click any box, or step with &rarr;</div>
   <div class="map" id="archmap">
     <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true">
@@ -397,7 +408,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p><strong>01 &mdash; the lease:</strong> "AWS permits exactly one ingestion job per knowledge base at a time. That's not our rule, it's a hard service quota. So a source is leased before its first write and held right through indexing. If a second run can't take the lease, it exports nothing and exits quietly rather than corrupting the first."</p>
   <p><strong>03 &mdash; the completeness gate.</strong> This is the subtle one and it's worth the airtime. "Suppose we list two hundred pages and one of them fails to download. The naive thing is to carry on and declare success. We keep the old copy of that page &mdash; we don't delete it &mdash; but the run is marked incomplete, and an incomplete run is <em>not allowed to advance the freshness watermark</em>."</p>
   <p><strong>Why that matters:</strong> "Otherwise retained old content would keep looking freshly verified. The watermark is evidence that we genuinely re-read everything, not a timestamp of the last attempt."</p>
-  <p>That watermark is what the next-but-one slide's 28-hour rule reads.</p>
+  <p>That watermark is what the 28-hour rule reads, three slides from here.</p>
   </script>
 </section>
 
@@ -407,15 +418,16 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <h2>The question picks the lane.</h2>
   <table class="v" style="margin-top:1vh">
     <tr><th>Lane</th><th>When</th><th>Why it exists</th></tr>
-    <tr><td style="color:var(--accent)">EXACT</td><td>"What is PROJ-1423?"</td><td class="n">Semantic search is weak on exact strings. A ticket key or error code is looked up deterministically &mdash; no model, no cost.</td></tr>
-    <tr><td style="color:var(--good)">SIMPLE</td><td>"How do I rotate the signing key?"</td><td class="n">One hybrid retrieve, one pass. Most questions land here.</td></tr>
-    <tr><td style="color:var(--violet)">AGENTIC</td><td>"Why did checkout latency regress in Q2?"</td><td class="n">Breaks the question into sub-questions, retrieves for each, iterates to a bound.</td></tr>
-    <tr><td style="color:var(--warn)">LIVE</td><td>Anything naming a Jira issue</td><td class="n">Fetched at query time, time-boxed. Never indexed.</td></tr>
+    <tr><td style="color:var(--accent)">EXACT</td><td>The question names an identifier &mdash; ticket key, error code, feature flag, route</td><td class="n">Semantic search is weak on exact strings. Resolved deterministically from an index, with <strong>no generative model</strong>. A live Jira status is overlaid here, time-boxed, never indexed.</td></tr>
+    <tr><td style="color:var(--violet)">AGENTIC</td><td>Everything else</td><td class="n">Retrieve, then generate over the passages &mdash; one metered call. This is the default, not the exception.</td></tr>
   </table>
+  <p class="sub" style="max-width:54ch;margin-top:1.4vh">Two lanes ship. <span class="mono">Tier</span> also declares <span class="mono">simple</span> and <span class="mono">live</span> &mdash; deliberately not routed yet, pending the evaluation that would show they earn their cost.</p>
   <script type="application/x-notes">
-  <p><strong>The EXACT lane is the most interesting thing on this slide</strong> and the least obvious. "Embeddings are good at meaning and surprisingly bad at identifiers. 'PROJ-1423' and 'PROJ-1424' are near-identical as meanings and completely different as facts. So when we detect an identifier &mdash; a ticket key, an error code, a feature-flag name &mdash; we bypass semantic search entirely and do a direct lookup. It's deterministic, it's instant, and it costs nothing."</p>
-  <p>AGENTIC: be honest that it's the expensive lane and used sparingly. It's for genuinely multi-part questions.</p>
-  <p>LIVE ties back to the Jira decision from two slides ago &mdash; this is where that trade-off actually shows up. It's time-boxed so a slow Jira can't hang the whole answer; if it doesn't respond in time we answer from the indexed material and say the live data was unavailable.</p>
+  <p><strong>The EXACT lane is the most interesting thing on this slide</strong> and the least obvious. "Embeddings are good at meaning and surprisingly bad at identifiers. 'PROJ-1423' and 'PROJ-1424' are near-identical as meanings and completely different as facts. So when we detect an identifier we bypass semantic search and do a direct lookup."</p>
+  <p><strong>Be precise about cost, because someone will check.</strong> The exact lane skips the <em>generative</em> model, not all spend - it still runs a retrieve to enrich the hit, and the grounding check still runs. "No generative LLM" is true; "costs nothing" is not.</p>
+  <p><strong>Say the second row out loud: AGENTIC is the DEFAULT.</strong> Anything without an identifier lands there. The classifier is two-way and its own comment says so, so implying most traffic takes a cheap path would be describing a system we have not built.</p>
+  <p>If asked why <span class="mono">simple</span> and <span class="mono">live</span> are declared but not routed: adding a cheaper lane is only justified once a measurement shows it costs no accuracy, and that measurement is the thing we do not have. Same argument as everything else here.</p>
+  <p>Jira ties back to the decision two slides ago. Time-boxed at two seconds, so a slow Jira cannot hang the answer; if it does not respond we answer from indexed material and say so.</p>
   </script>
 </section>
 
@@ -432,7 +444,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
         <li>No passages, or no citation that resolves &rarr; <strong>refuse</strong></li>
         <li>Answer not supported by the evidence &rarr; <strong>refuse</strong></li>
         <li>A faithful non-answer &mdash; "the docs don't cover this" &rarr; <strong>refuse, deliberately</strong></li>
-        <li>Otherwise &rarr; answer, <strong>with every citation resolved to a real passage</strong></li>
+        <li>Otherwise &rarr; answer, <strong>and every citation the caller receives resolves to a real passage</strong></li>
       </ul>
     </div>
   </div>
@@ -450,7 +462,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <h2>When in doubt, stop.</h2>
   <div class="cards" style="margin-top:1vh">
     <div class="card w"><h5>THE 28-HOUR RULE</h5><p>If a source's freshness watermark is older than 28 hours &mdash; or unreadable, or missing &mdash; <strong>all answering pauses</strong>. Syncing twice a day means one missed run still leaves the watermark 24h old against that 28h ceiling &mdash; and ops is paged at 18h.</p></div>
-    <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of guarded attempts per day, checked atomically before any paid work starts. Plus a kill switch that stops everything at once.</p></div>
+    <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of guarded attempts per day, checked atomically before any generated answer. A kill switch stops that lane at once &mdash; the freshness pause is the one that stops <em>everything</em>.</p></div>
   </div>
   <div class="stat" style="margin-top:3vh">
     <div><div class="v">28h</div><div class="k">stale &rarr; paused</div></div>
@@ -480,12 +492,12 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p><strong>1.</strong> Ask something you know is covered. When the answer lands, <em>click the citation</em> &mdash; that's the moment the room believes it. "This isn't the model remembering. That's our page."</p>
   <p><strong>2.</strong> Paste a real ticket key. Point out the latency difference and say "no model was involved in that one."</p>
   <p><strong>3.</strong> This is the one to end on, and it's the one people don't expect you to show. Ask something genuinely uncovered and let the refusal sit on screen for a beat. "That's the system working. It found nothing it could stand behind, so it said so."</p>
-  <p><strong>If the demo fails:</strong> say so plainly, move on, and offer to show it afterwards. Do not debug live &mdash; you have a hard budget and eight minutes of deck left.</p>
+  <p><strong>If the demo fails:</strong> say so plainly, move on, and offer to show it afterwards. Do not debug live &mdash; you have a hard budget and three and a half minutes of deck left.</p>
   </script>
 </section>
 
 <!-- 12 -->
-<section class="slide" data-sect="Honesty" data-budget="0:30">
+<section class="slide" data-sect="Honesty" data-budget="1:00">
   <div class="two">
     <div>
       <div class="kicker">Being straight about it</div>
@@ -510,25 +522,39 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 13 -->
-<section class="slide" data-sect="Landscape" data-budget="1:30">
-  <div class="kicker">Ours is one point in a large space</div>
-  <h2>There is no &ldquo;the&rdquo; RAG.</h2>
-  <table class="v" style="margin-top:1vh">
-    <tr><th>Variation</th><th>The idea in one line</th></tr>
-    <tr><td>Naive &rarr; Advanced &rarr; Modular</td><td class="n">The standard taxonomy: plain retrieve-read, then pre/post-retrieval optimisation, then swappable components. <span class="cite">Gao et al., arXiv:2312.10997</span></td></tr>
-    <tr><td>Agentic RAG</td><td class="n">The model plans, decomposes and re-retrieves in a loop. <span class="cite">arXiv:2501.09136</span> &mdash; <span style="color:var(--violet)">we use this as one lane</span></td></tr>
-    <tr><td>Self-RAG</td><td class="n">The model critiques its own retrieval and output as it goes. <span class="cite">Asai et al., ICLR 2024, arXiv:2310.11511</span></td></tr>
-    <tr><td>Corrective RAG (CRAG)</td><td class="n">Grade the retrieved documents; if they're poor, go and search elsewhere. <span class="cite">arXiv:2401.15884</span></td></tr>
-    <tr><td>GraphRAG</td><td class="n">Retrieve over a knowledge graph, not a flat list &mdash; good for "how do these relate?" <span class="cite">arXiv:2501.00309</span></td></tr>
-    <tr><td>HyDE</td><td class="n">Have the model draft a hypothetical answer, then search using <em>that</em>.</td></tr>
-    <tr><td>Hierarchical chunking</td><td class="n">Match small chunks, return their bigger parents. <span style="color:var(--bad)">Explicitly not recommended on our vector store.</span></td></tr>
-  </table>
+<section class="slide" data-sect="Landscape" data-budget="2:00">
+  <div class="kicker">A large space &mdash; and what we would actually do next</div>
+  <h2 style="margin-bottom:.5em">There is no &ldquo;the&rdquo; RAG.</h2>
+  <div class="two" style="gap:3vw">
+    <div>
+      <table class="v prose">
+        <tr><th>The landscape</th></tr>
+        <tr><td class="n"><strong>Naive &rarr; Advanced &rarr; Modular</strong> &mdash; the standard taxonomy. <span class="cite">Gao et al., arXiv:2312.10997</span></td></tr>
+        <tr><td class="n"><strong>Agentic</strong> &mdash; plan, decompose, re-retrieve in a loop. <span class="cite">arXiv:2501.09136</span><br><span style="color:var(--violet)">we run a single-pass version of this</span></td></tr>
+        <tr><td class="n"><strong>Self-RAG / Corrective RAG</strong> &mdash; the model grades its own retrieval, and goes elsewhere when it is poor. <span class="cite">arXiv:2310.11511 &middot; 2401.15884</span></td></tr>
+        <tr><td class="n"><strong>GraphRAG</strong> &mdash; retrieve over a knowledge graph, for &ldquo;how do these relate?&rdquo; <span class="cite">arXiv:2501.00309</span></td></tr>
+        <tr><td class="n"><strong>HyDE</strong> &mdash; draft a hypothetical answer, search with <em>that</em>. <span class="cite">arXiv:2212.10496</span></td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="pipe">
+        <div class="stage lit"><div class="n">1</div><div class="l">Measure it<small>An evaluation harness. Everything below waits on this &mdash; we don't adopt what we can't measure.</small></div><div class="tag">the gate</div></div>
+        <div class="stage lit"><div class="n">2</div><div class="l">Turn on what is already built<small>Query decomposition is wired and switched off. Wide-retrieve + prompt-side reordering is the in-store answer to having no reranker.</small></div><div class="tag">waiting</div></div>
+        <div class="stage gate lit"><div class="n">3</div><div class="l">Hierarchical chunking &mdash; struck<small>AWS: <em>&ldquo;not recommended when using S3 vector bucket as your vector store.&rdquo;</em> On the record, not deferred.</small></div><div class="tag">closed</div></div>
+        <div class="stage term lit"><div class="n">4</div><div class="l">Reconsider the store &mdash; one trigger<small>Only if the eval shows a keyword-recall gap that query reformulation cannot close.</small></div><div class="tag">reserve</div></div>
+      </div>
+    </div>
+  </div>
   <script type="application/x-notes">
-  <p>Two minutes, and <strong>do not read the table</strong>. The point is the shape of the space, not the list.</p>
-  <p><strong>Say:</strong> "RAG is a category, not a product. The version we built is deliberately near the simple end &mdash; and the research frontier is a long way past it."</p>
-  <p>Pick two to actually talk about. <strong>Corrective RAG</strong> is the most intuitive: grade what you retrieved, and if it's bad, go looking somewhere else instead of answering from it anyway. <strong>GraphRAG</strong> is the one worth flagging for our corpus, because a lot of our real questions are relational &mdash; "what depends on this service?" &mdash; and flat passage retrieval is genuinely weak at those.</p>
-  <p>The last row is a useful sting: hierarchical chunking is one of the most widely recommended upgrades in the field, and AWS explicitly advises against it on the vector store we chose. We looked at it and struck it. <strong>Good general advice can be wrong for your specific stack</strong> &mdash; that's the transferable lesson.</p>
-  <p>If someone asks what's next: an evaluation harness first. You can't safely adopt any of these without being able to measure whether they helped.</p>
+  <p><strong>Do not read either column.</strong> Left is context, right is the answer to "so what next" &mdash; and the right-hand column is the one that matters to this room.</p>
+  <p><strong>Say:</strong> "RAG is a category, not a product. We surveyed it and deliberately built near the simple end. Here is what would move us, and in what order."</p>
+  <p><strong>Left, ten seconds:</strong> the frontier is a long way past us, and that is fine. If you talk about one, make it <strong>Corrective RAG</strong> &mdash; grade what you retrieved, and if it is poor go elsewhere rather than answering from it anyway. That is the most intuitive to a room that has not read the papers.</p>
+  <p><strong>Right, the real content, and the thesis is one sentence: we don't adopt anything we can't measure.</strong></p>
+  <p><strong>1 &mdash; evaluation first.</strong> Not the exciting item, and the one everything else genuinely waits on. Without it, "we added GraphRAG and it feels better" is not a claim anyone can check.</p>
+  <p><strong>2 &mdash; the two levers already built.</strong> This is the strongest thing on the slide, so say it plainly: query decomposition is <em>wired and switched off in production</em>, waiting on the eval to justify turning it on. And wide-retrieve + prompt-side reordering is our in-store answer to having no reranker in Ireland &mdash; it claws back some of the handicap named two slides ago, without leaving the store. Neither is a wish; both are code.</p>
+  <p><strong>3 &mdash; struck, on the record.</strong> Hierarchical chunking is one of the most widely recommended upgrades in the field, and AWS explicitly advises against it on the store we chose. We looked and struck it. <em>Good general advice can be wrong for your specific stack</em> &mdash; the transferable lesson.</p>
+  <p><strong>4 &mdash; held in reserve, with a trigger rather than a plan.</strong> Moving off S3 Vectors buys hybrid keyword+vector search. Be careful here: it does <strong>not</strong> bring the managed reranker to Ireland &mdash; that is a region constraint, not a store one. So the trigger is narrow: only if the eval shows a keyword-recall gap that query reformulation cannot close.</p>
+  <p><strong>If someone asks about GraphRAG specifically:</strong> genuinely interesting for our corpus, because a lot of real questions are relational. Be honest that it is not on the plan &mdash; on a managed Bedrock KB it is not a flag, it needs entity extraction, a graph store and a retrieval path we do not have. Interesting, not scheduled.</p>
   </script>
 </section>
 
@@ -543,7 +569,11 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <script type="application/x-notes">
   <p><strong>Land this and stop.</strong> Don't add a summary slide; you've had twenty minutes and the room is done.</p>
   <p>The closing line is the thesis of the whole talk. Anyone can wire up an embedding search in an afternoon &mdash; there are tutorials. What takes the time, and what determines whether people trust it after week two, is every gate in the middle of this deck.</p>
-  <p><strong>Expect these questions:</strong> What does it cost? (capped daily, deliberately small while it's a trial.) Can it see private repos? (only content already readable by all employees &mdash; that's an explicit rule, not a side effect.) When is it "done"? (when there's a measured accuracy gate; until then it's a trial and we say so.)</p>
+  <p><strong>Expect these questions, and answer them with mechanisms rather than intentions &mdash; that is the standard the rest of the deck sets.</strong></p>
+  <p><em>What does it cost?</em> Ten guarded attempts a day org-wide, enforced as a conditional write, under a separate AWS daily budget cap. Small on purpose while it is a trial.</p>
+  <p><em>Can it see private repos?</em> Be precise here. It indexes a <strong>closed-by-default allowlist</strong> of approved sources - an empty allowlist fails the sync rather than indexing everything, and the owner of each source attests it is employee-readable before it goes on the list. What it is <em>not</em> is a permission check: nothing reads GitLab visibility or Confluence page restrictions at query time. Allowlist a restricted space and it would be indexed. That is a real limitation and worth saying out loud, because "only employee-readable content" is a rule enforced by process, not by code.</p>
+  <p><em>When is it "done"?</em> When there is a measured accuracy gate. Until then it is a trial and we say so.</p>
+  <p><em>What happens when you are on holiday?</em> Nothing pages anyone else. One named operator, no SLA - appropriate for a trial, and the first thing that has to change if this becomes load-bearing.</p>
   </script>
 </section>
 
@@ -560,21 +590,21 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <section class="slide" data-sect="Appendix · AWS" data-appendix="1">
-  <div class="kicker">One region &middot; eu-west-1 &middot; two stacks</div>
+  <div class="kicker">One region &middot; eu-west-1 &middot; three stacks today, two after cutover</div>
   <div class="pipe" style="gap:.4em">
-    <div class="stage lit"><div class="n">S3</div><div class="l">Corpus bucket + S3 Vectors bucket &amp; index<small>Raw exported documents, and the vectors themselves. Cheapest durable vector store AWS offers.</small></div><div class="tag">storage</div></div>
+    <div class="stage lit"><div class="n">S3</div><div class="l">Corpus bucket + S3 Vectors bucket &amp; index<small>Raw exported documents, and the vectors themselves. The cheapest durable option we evaluated.</small></div><div class="tag">storage</div></div>
     <div class="stage lit"><div class="n">BR</div><div class="l">Bedrock Knowledge Base &mdash; Titan Text Embeddings V2, 1024 dims<small>Owns parsing, chunking (512 tokens / 20% overlap), embedding and retrieval.</small></div><div class="tag">managed</div></div>
     <div class="stage lit"><div class="n">BR</div><div class="l">RetrieveAndGenerate + an <span class="mono">eu.</span> Claude inference profile<small>One metered call: retrieve and answer. The guardrail is attached to it.</small></div><div class="tag">managed</div></div>
     <div class="stage gate lit"><div class="n">BR</div><div class="l">Guardrails &mdash; contextual grounding, BLOCK-only<small>Threshold 0.7, provisional until the eval harness calibrates it.</small></div><div class="tag">gate</div></div>
     <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the sync workflow<small>03:00 and 15:00 UTC, 4-hour timeout, one execution per source.</small></div><div class="tag">orchestration</div></div>
-    <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &times;4 &mdash; exact index, cost guard, freshness control, feedback<small>Every guard rail in the system is a conditional write on one of these.</small></div><div class="tag">state</div></div>
+    <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &mdash; exact index, cost guard, freshness control, feedback<small>Four in the target split; six live while the legacy stack still serves.</small></div><div class="tag">state</div></div>
     <div class="stage term lit"><div class="n">API</div><div class="l">API Gateway REST + Lambda<small>IP allowlist by resource policy. Python exporters, TypeScript query handler.</small></div><div class="tag">serving</div></div>
   </div>
   <script type="application/x-notes">
   <p>Don't read the list. Pick the three that carry the argument.</p>
   <p><strong>S3 Vectors</strong> is the cost decision. It's the cheap, slow-ish vector store; the alternative, OpenSearch Serverless, is materially more expensive and always-on. For an internal tool answering a capped number of questions a day, paying for an idle cluster made no sense.</p>
   <p><strong>The Knowledge Base is the "library" we chose not to write.</strong> Parsing, chunking, embedding and retrieval are all managed. That's why there's no LangChain here &mdash; an orchestration framework on top of a managed retrieval service would duplicate it.</p>
-  <p><strong>Four DynamoDB tables sound like a lot until you notice what they are:</strong> every safety property in this system &mdash; the daily cap, the kill switch, the freshness watermark, the source lease &mdash; is a conditional write. That's the pattern: make the guarantee atomic, or don't claim it.</p>
+  <p><strong>Four DynamoDB tables in the target split sound like a lot until you notice what they are:</strong> the daily cap, the kill switch and the source lease are conditional writes; the freshness watermark and the exact index are strongly consistent reads. That's the pattern: make the guarantee atomic, or don't claim it. (Six tables are live right now, because the legacy stack still serves until cutover.)</p>
   </script>
 </section>
 
@@ -584,11 +614,11 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <table class="v">
     <tr><th>Limit</th><th>Consequence</th></tr>
     <tr><td>1 ingestion job per KB<br><span class="cite">concurrent, not adjustable</span></td><td class="n">This is <em>why</em> the source lease exists. Not a precaution &mdash; a hard service quota that two overlapping runs would hit.</td></tr>
-    <tr><td>1&nbsp;KB metadata / 35 keys<br><span class="cite">per vector, via Bedrock KB</span></td><td class="n">Tighter than raw S3 Vectors (2&nbsp;KB / 50), and it throws at <em>ingestion</em>. Titles and URLs are the fields that grow.</td></tr>
+    <tr><td>1&nbsp;KB metadata / 35 keys<br><span class="cite">per vector, via Bedrock KB</span></td><td class="n">Raw S3 Vectors allows 40&nbsp;KB total / 50 keys, so this is a <strong>40&times;</strong> tightening &mdash; and it throws at <em>ingestion</em>. Titles and URLs are the fields that grow.</td></tr>
     <tr><td>50 text units of grounding source<br><span class="cite">eu-west-1; 100 in us-east-1</span></td><td class="n">Region-split, and the prose page never says so. Caps how much evidence the guardrail can see &mdash; roughly 50,000 characters.</td></tr>
-    <tr><td>No reranker in eu-west-1</td><td class="n">One of the highest-value accuracy upgrades, unavailable in Ireland. Accepted handicap.</td></tr>
+    <tr><td>No reranker in eu-west-1<br><span class="cite">Frankfurt has both</span></td><td class="n">One of the highest-value accuracy upgrades, unavailable in Ireland &mdash; though <em>available in eu-central-1</em>. Residency did not cost us this; choosing Ireland specifically did.</td></tr>
     <tr><td>Semantic search only</td><td class="n">Hybrid keyword+vector needs OpenSearch. Exact strings are handled by a separate deterministic lane instead.</td></tr>
-    <tr><td>API Gateway 29s, edge-optimized</td><td class="n">Not raisable. Lambda is set to 25s so <em>we</em> time out first and return a typed error with a trace id.</td></tr>
+    <tr><td>API Gateway 29s<br><span class="cite">edge-optimized: the default we inherited</span></td><td class="n">Not raisable on this endpoint type. Lambda is 25s so <em>we</em> time out first and return a typed error with a trace id. Honest caveat: a <em>regional</em> REST API can be raised &mdash; this row is chosen-then-forced, not forced.</td></tr>
   </table>
   <script type="application/x-notes">
   <p><strong>This is the most useful slide in the deck for an engineering audience</strong>, because every row is a decision that looks arbitrary until you know the constraint behind it.</p>
@@ -617,9 +647,9 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 
 <section class="slide" data-sect="Appendix · AWS" data-appendix="1">
   <div class="kicker">Deployment</div>
-  <h2 style="margin-bottom:.5em">Two stacks, one region, no console.</h2>
+  <h2 style="margin-bottom:.5em">Three stacks, one region, no console.</h2>
   <ul class="points" style="max-width:46ch">
-    <li><strong>CDK, two stacks</strong> &mdash; ingestion and retrieval deploy independently. A retrieval fix doesn't touch the sync workflow.</li>
+    <li><strong>CDK.</strong> Ingestion and retrieval deploy independently &mdash; a retrieval fix doesn't touch the sync workflow. The legacy stack still serves until cutover, so it is three today and two after.</li>
     <li><strong>A checked-in production config</strong> that refuses placeholders, the wrong account, or a source scope it doesn't recognise &mdash; <em>before</em> CDK runs.</li>
     <li><strong>GitLab CI only.</strong> Raw <span class="mono">cdk deploy</span> against production fails at the app entry point.</li>
     <li><strong>Alarms to one SNS topic</strong>, one named operator. No SLA &mdash; it's an internal trial and says so.</li>
@@ -710,7 +740,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     { n: ['person', 'ui', 'api', 'router'], w: [7, 8, 9], b: ['query'], cap: ['4 &middot; A question arrives',
         'Through Backstage, into an IP-allowlisted API, to the Router &mdash; which reads the question and decides which of the four lanes it takes.'] },
     { n: ['router', 'ddb'], w: [10], b: ['query'], cap: ['5 &middot; Gates first, before any paid work',
-        'Is the corpus fresh enough? Is there daily allowance left? Both are conditional writes on the same table, and both fail closed.'] },
+        'Is the corpus fresh enough? Is there daily allowance left? A strongly consistent READ of the watermark, then a conditional WRITE on the cost table - different tables, both fail closed.'] },
     { n: ['router', 'kb', 'jira'], w: [11, 12], b: ['query'], cap: ['6 &middot; Retrieve',
         'Passages come back from the Knowledge Base. A question naming a Jira ticket also fetches it live &mdash; time-boxed, and never indexed.'] },
     { n: ['policy', 'answer'], w: [13, 14], b: ['query'], cap: ['7 &middot; Ground it, or refuse',
@@ -725,11 +755,11 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     spine:      ['S3 evidence spine', 'The replayable record: raw files, normalised text, metadata sidecars, manifests. Everything downstream can be rebuilt from it.'],
     kb:         ['Bedrock Knowledge Base', 'Owns parsing, chunking (512 tokens / 20% overlap) and embedding with Titan Text Embeddings V2. The managed retrieval core - the reason there is no orchestration framework in this codebase.'],
     vectors:    ['S3 Vectors', 'The cheap durable vector store. Semantic search only - no hybrid keyword+vector - and 1 KB of metadata per vector, which throws at ingestion if exceeded.'],
-    ddb:        ['DynamoDB', 'Four tables, and every safety property in the system lives here as a CONDITIONAL WRITE: the source lease, the freshness watermark, the daily cap with its kill switch, and the exact-match index. A guarantee that is not atomic is not a guarantee.'],
+    ddb:        ['DynamoDB', 'Four tables in the target split - source lease, freshness watermark, daily cap with its kill switch, exact-match index - and every safety property in the system lives here. The lease and the cap are CONDITIONAL WRITES; the watermark and the exact index are STRONGLY CONSISTENT READS, because a stale replica could admit a query the pause was meant to stop, or cite a document just withdrawn. A guarantee that is not atomic is not a guarantee. Six tables are live today: the legacy stack still serves until cutover.'],
     person:     ['A colleague', 'No per-user identity in the trial - access is by IP allowlist and the Backstage host. An accepted, recorded risk.'],
     ui:         ['Backstage plugin', 'Ships as a self-contained tarball. There is also a standalone SPA and a stdlib-only console served from the API itself.'],
     api:        ['API Gateway', 'REST, edge-optimized, IP-allowlisted by resource policy. Its 29-second integration timeout cannot be raised, which is why the Lambda is set to 25 - we time out first and return a trace id.'],
-    router:     ['Router', 'Picks the lane: EXACT for identifiers (no model, no cost), SIMPLE for most questions, AGENTIC for multi-part ones, LIVE for anything naming a Jira issue.'],
+    router:     ['Router', 'Two lanes, chosen by a regex scan for identifiers - no model makes this decision. A ticket key, error code, feature flag or route takes EXACT (deterministic lookup, no generative model, plus a live Jira overlay); everything else takes AGENTIC, which is the default rather than the exception. Mis-routing fails toward doing MORE: an unrecognised identifier simply becomes an ordinary question.'],
     policy:     ['Answer policy', 'Refuses on no passages, no resolvable citation, or an answer unsupported by its evidence - checked by Bedrock Guardrails contextual grounding, configured to block rather than warn.'],
     answer:     ['The answer', 'Every citation resolved to a real retrieved passage before the response leaves the system, so a citation pointing at nothing is a detectable bug rather than a hope.'],
     jira:       ['Jira', 'Fetched at query time, deliberately never indexed - a ticket can change four times in a morning, and a twelve-hour-stale index would confidently call a resolved incident open.'],

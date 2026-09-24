@@ -7,10 +7,16 @@ stays inside the **managed-KB / S3 Vectors** constraints (ADR-0017). This is a r
 commitment; items graduate to `docs/plans/` when picked up.
 
 > **Key scoping correction (2026, from a best-practices review):** because ours is a *customer-managed*
-> KB (not the fully-managed one), **native query reformulation/decomposition and hierarchical
-> (parent-child) chunking ARE available to us.** Only **two** levers are genuinely blocked: **hybrid
-> search** (blocked by the S3 Vectors store) and the **managed reranker** (not in eu-west-1). Earlier
-> docs over-stated the constraints - see the flags below.
+> KB (not the fully-managed one), **native query reformulation/decomposition is available to us.**
+> Two levers are blocked outright: **hybrid search** (the S3 Vectors store) and the **managed
+> reranker** (not in eu-west-1). Earlier docs over-stated the constraints - see the flags below.
+>
+> **Amended 2026-09-24.** This paragraph also listed **hierarchical (parent-child) chunking** as
+> available, which contradicts R4 below - struck the same day because AWS states it *"is not
+> recommended when using S3 vector bucket as your vector store"*. Both readings are literally true
+> and that is exactly the problem: it is **technically available and explicitly advised against**,
+> so listing it as an unlocked lever invited someone to pick it up. Availability is not the test;
+> whether AWS recommends it on the store we actually use is.
 
 ## Top 3 - small effort, fully S3-Vectors-compatible, close the known gaps
 
