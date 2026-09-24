@@ -1,9 +1,14 @@
 # Deploying the RAG system (`cdk deploy`)
 
-> **Human-operated deployment guide:** [manual-cdk-deployment.md](manual-cdk-deployment.md)
-> separates the safe local development path from the protected production path, includes a
-> copyable checklist, and records the principal-engineer review. Read it before using CDK in a new
-> AWS account.
+> **Deploying to a new AWS account by hand, with no agent?** Start with
+> [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+> `docs/deploy-to-a-new-aws-account.md`). It is the linear, plain-language walkthrough: one command
+> per step, what a good result looks like, and what to do when it fails.
+>
+> **Human-operated deployment guide:** [manual-cdk-deployment.md](manual-cdk-deployment.md) (repo
+> path: `docs/manual-cdk-deployment.md`) separates the safe local development path from the
+> protected production path, includes a copyable checklist, and records the principal-engineer
+> review. Read it before using CDK in a new AWS account.
 
 `infra/` now synthesizes **three** stacks (`cdk list`):
 

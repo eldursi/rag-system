@@ -1,0 +1,359 @@
+# Deploying to a new AWS account, by hand
+
+This guide is for one job: **you have a fresh AWS account and you want this system running in it,
+and you are doing every step yourself.** No agent, no CI, no prior knowledge of this repo assumed.
+
+Every command here is meant to be copied and pasted. After each one there is a line telling you
+what a good result looks like, so you never have to guess whether it worked.
+
+Read this one first. [manual-cdk-deployment.md](manual-cdk-deployment.md) is the same procedure
+written for someone who already knows the repo, and [DEPLOY.md](DEPLOY.md) is the full reference.
+
+---
+
+## Read this before anything else
+
+**You cannot do a production deploy from your laptop, and that is on purpose.**
+
+The repo refuses it, by two separate gates, whichever way you come at it:
+
+- `cdk deploy --context env=prod` stops with
+  `CDK production context is GitLab CI only; use the protected deployment:production job`
+- `npm run deploy:production` stops with `production deploy is GitLab CI only`
+
+Production needs a reviewed config file, an account check, and a recorded approval — things a laptop
+cannot provide. That path is described in
+[manual-cdk-deployment.md](manual-cdk-deployment.md) under "Human-approved production deployment"
+and it needs GitLab set up first.
+
+**What this guide gives you is a full, working, real deployment in a development account.** Same
+two stacks, same code, same AWS services, real answers from real documents. It is how you prove the
+system in a new account. It is not the production path, and you should not put company data in it.
+
+So: use a throwaway or sandbox AWS account for this. Somewhere you would not mind deleting entirely.
+
+---
+
+## What you are about to build
+
+Two groups of AWS resources ("stacks"):
+
+| Stack | What it holds |
+|---|---|
+| `RagIngestionStack` | The document store, the thing that reads documents and turns them into something searchable, and the schedule that keeps it up to date |
+| `RagRetrievalStack` | The `/query` web endpoint people ask questions through, plus the cost guard, the audit trail, and a small web console for testing |
+
+The second one needs the first, so they are always deployed together, in that order. AWS works
+that out for you as long as you name both.
+
+Everything lands in **eu-west-1 (Ireland)**. The code refuses any other region.
+
+---
+
+## Before you start: the five things you need
+
+Get these in hand before you type anything. Four of the five cannot be created by the deploy.
+
+1. **The AWS account ID** — the 12-digit number of the account you are deploying into. You will
+   check it twice.
+2. **A way to log in from your terminal** — an AWS SSO profile, or exported access keys. If
+   `aws sts get-caller-identity` works, you have this.
+3. **Bedrock model access, switched on in that account** — this is a manual click in the AWS
+   console and it is the most common reason a first deploy fails. Step 3 below covers it.
+4. **Your own public IP address** — the `/query` endpoint is locked to a list of allowed addresses
+   and starts closed. The helper script finds your IP for you, so you don't need to look it up.
+5. **Node.js and Python 3 installed** on your machine, and `git`.
+
+You do **not** need GitLab, Confluence, or any company credentials for this guide. The deploy seeds
+a small sample set of documents so you get a working system with nothing to connect.
+
+---
+
+## Part 1 — Prepare the account (you do this once)
+
+### Step 1: Point your terminal at the right account
+
+```bash
+export AWS_PROFILE=<your-sso-profile>
+export AWS_REGION=eu-west-1
+export AWS_DEFAULT_REGION=eu-west-1
+
+aws sts get-caller-identity
+```
+
+**Worked when:** you see a JSON blob with `"Account": "123456789012"`.
+
+**Now stop and read that number.** Is it the account you meant? This is the single most expensive
+mistake available to you, and it is very easy to make when you have more than one AWS profile. Do
+not continue until the number matches.
+
+**If it fails** with "Unable to locate credentials" or an expired-token error: log in again
+(`aws sso login --profile <your-sso-profile>`), then re-run.
+
+---
+
+### Step 2: Install the project and check it's healthy
+
+From the repository root:
+
+```bash
+npm ci
+npm run check
+```
+
+`npm run check` compiles the code, lints it, runs the tests, and builds the AWS templates without
+touching AWS. It takes a few minutes.
+
+**Worked when:** it finishes with no red output and returns you to the prompt.
+
+**If it fails:** stop. A failing check means the code is broken before AWS is even involved, and
+deploying it will not go better. Nothing has been created yet, so there is nothing to clean up.
+
+Optionally, also run the Python side:
+
+```bash
+cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
+```
+
+---
+
+### Step 3: Turn on Bedrock model access
+
+**This is a manual step in the AWS console and there is no way around it.** AWS requires a human to
+request access to each model, per account, per region.
+
+1. Sign in to the AWS console **as the same account you checked in Step 1**.
+2. Switch the region selector (top right) to **Europe (Ireland) eu-west-1**.
+3. Go to **Amazon Bedrock** → **Model access** (left sidebar).
+4. Enable access to the **Anthropic Claude** models and **Amazon Titan Text Embeddings V2**.
+5. Access is usually granted in a minute or two. Refresh until it says granted.
+
+Then confirm from the terminal that the account can actually see a model:
+
+```bash
+aws bedrock list-inference-profiles --region eu-west-1 \
+  --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude')].[inferenceProfileId,inferenceProfileArn]" \
+  --output table
+```
+
+**Worked when:** you get a table with at least one row starting `eu.anthropic.claude-...`.
+
+**If the table is empty:** model access is not granted yet. Go back to the console and check. Do
+not continue — the deploy will succeed and then the system will fail to answer anything, which is a
+much more confusing problem to debug.
+
+---
+
+### Step 4: Prepare the account for CDK ("bootstrap")
+
+CDK needs a small staging area in the account before it can deploy anything. This is a one-time
+setup per account and region.
+
+```bash
+npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+```
+
+Replace `<ACCOUNT_ID>` with the 12-digit number from Step 1.
+
+**Worked when:** you see `✅  Environment aws://<ACCOUNT_ID>/eu-west-1 bootstrapped`.
+
+**If it fails** with a permissions error: your login does not have enough rights in this account.
+Bootstrapping creates IAM roles, so it needs administrator-level access. This is an account setup
+problem, not a repo problem.
+
+---
+
+## Part 2 — Deploy
+
+There is a helper script for exactly this situation. **Use it.** It exists because two settings
+have to be passed on every single deploy, and forgetting either one quietly breaks the system:
+
+- forget the model setting and the endpoint returns errors at first use;
+- forget the address setting and the endpoint locks everyone out, including you.
+
+The script reads the model setting live from AWS (so you never type it wrong) and detects your
+public IP automatically.
+
+### Step 5: Look before you leap
+
+```bash
+./scripts/deploy-dev.sh
+```
+
+With no arguments this **only previews** the changes. It creates nothing. This is deliberate.
+
+**Worked when:** it prints your region, a model ARN, your IP with `/32` on the end, and then a long
+list of resources it would create.
+
+**Read that list before continuing.** Stop and investigate if you see:
+
+- an account or region that is not the one you intended;
+- a stack named `RagStack`, `RagDocsStack`, or `RagWebStack` — this guide deploys exactly two
+  stacks, `RagIngestionStack` and `RagRetrievalStack`, and nothing else;
+- anything being **replaced** or **destroyed** (on a first deploy in a new account there is nothing
+  to replace, so this would mean you are not in the empty account you think you are).
+
+**If it fails** with "could not read the ... inference-profile ARN": go back to Step 3, model access
+is not on.
+
+**If it fails** with "could not auto-detect your public IP": you are behind something blocking the
+lookup. Find your IP another way and pass it in:
+`ALLOWED_CIDRS=<your.ip.address>/32 ./scripts/deploy-dev.sh`
+
+---
+
+### Step 6: Actually deploy
+
+```bash
+./scripts/deploy-dev.sh --deploy
+```
+
+This takes roughly **15–30 minutes**, mostly waiting on AWS. It will pause and ask you to confirm
+security-related changes — read them, then approve.
+
+**Worked when:** both stacks report `CREATE_COMPLETE` and you see an `Outputs:` section at the end
+containing a `QueryApiEndpoint` URL.
+
+**If it fails part way:** AWS rolls the failed stack back on its own. Read the first error in the
+output — not the last, the first; the rest are usually knock-on effects. Fix that, then re-run the
+same command. Re-running is safe.
+
+---
+
+## Part 3 — Prove it actually works
+
+A green deploy means AWS created the resources. It does **not** mean the system can answer a
+question. Check that separately.
+
+### Step 7: Find your endpoint
+
+```bash
+aws cloudformation describe-stacks --region eu-west-1 \
+  --stack-name RagRetrievalStack \
+  --query "Stacks[0].Outputs[?starts_with(OutputKey, 'QueryApiEndpoint')].OutputValue | [0]" \
+  --output text
+```
+
+**Worked when:** you get a URL like
+`https://abc123xyz.execute-api.eu-west-1.amazonaws.com/prod/`.
+
+### Step 8: Run the smoke test
+
+```bash
+RAG_BASE_URL="<the URL from Step 7>" npm run smoke
+```
+
+**Worked when:** it reports passes and exits cleanly.
+
+**If you get 403:** your IP is not on the allow list. Your home IP may have changed since Step 6,
+or you are on a different network or a VPN. Re-run `./scripts/deploy-dev.sh --deploy` from the
+machine you will actually use.
+
+**If you get 502:** the model setting is missing or wrong. This is what Step 3 prevents.
+
+**If you get 429:** you have hit the daily query cap (see "What it costs" below). Expected
+behaviour, not a fault.
+
+### Step 9: Ask it a real question
+
+Open the `QueryApiEndpoint` URL in a browser **from the same network** you deployed from. There is a
+small query console there. Ask it something answerable from the sample documents.
+
+**Worked when:** you get an answer with citations pointing at sample documents.
+
+Also try something the sample documents cannot possibly answer. **Worked when:** it refuses and
+says so, rather than making something up. That refusal is a feature — it is the main safety
+property of the system, and seeing it work is part of proving the deploy.
+
+---
+
+## Part 4 — When something goes wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `Unable to resolve AWS account` | No usable credentials | Re-run Step 1; log in again |
+| `Environment ... has not been bootstrapped` | Step 4 was skipped or ran against another account | Re-run Step 4 with the right account ID |
+| Deploy fails on a Bedrock resource | Model access not granted | Step 3, then re-run the deploy |
+| Deploy succeeds, `/query` returns 502 | Model setting missing | Always deploy via `./scripts/deploy-dev.sh`, never bare `cdk deploy` |
+| `/query` returns 403 from your own machine | Your IP is not allowed, or it changed | Re-run the deploy from the machine you will use |
+| `/query` returns 429 | Daily agentic-query cap reached | Expected. Wait for the next UTC day, or raise the cap deliberately |
+| Answers say the data is stale or refuse everything | The freshness guard has tripped | Correct — it fails closed rather than serving old data. See `docs/RUNBOOK.md` |
+| A deploy would replace a data-bearing resource | You are not in the account you think you are | **Stop.** Re-check Step 1 |
+
+**The general rule: stop rather than press on.** An AWS account is easy to create things in and
+painful to clean up. If the account, the region, the stack list, or the diff is not what you
+expected, the cheapest moment to stop is before you type `--deploy`.
+
+---
+
+## What it costs, and how to stop it costing
+
+This deploys real, billable AWS resources. Three guards are built in:
+
+1. **A daily spend budget** — 50 USD/day, scoped to this project's resources.
+2. **A daily query cap** — 10 *agentic* queries (the expensive lane) per UTC day by default, then
+   that lane returns 429. Cheap exact-match lookups keep working; only the costly path is capped.
+3. **A kill switch** — trips automatically if the budget alarm fires and stops the system answering.
+
+**One important catch on the budget.** It only works once you activate the `project` cost-allocation
+tag in the AWS Billing console (**Billing → Cost allocation tags → User-defined**). Until you do,
+the budget matches no spend and **silently protects nothing**. Activation is not retroactive and can
+take up to 24 hours to take effect. Do this after your first deploy, once tagged resources exist.
+
+The other two guards work immediately and do not depend on the tag.
+
+### Turning it off when you're done
+
+```bash
+npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+```
+
+In a development deploy the data-holding resources are set to be removed and the corpus bucket is
+set to empty itself, so this genuinely tears it down.
+
+Afterwards, glance at S3 and CloudFormation in the console to confirm nothing is left behind. If a
+stack is stuck in `DELETE_FAILED`, the reason is named in its Events tab — usually one resource that
+still has contents.
+
+Never run `cdk destroy` against anything holding real data. `RETAIN` is not a backup.
+
+---
+
+## What this guide deliberately does not do
+
+- **It does not connect GitLab, Confluence, or Jira.** It uses a small built-in sample document set
+  so you get a working system with nothing to configure. Connecting real sources needs source-owner
+  approval first — see `docs/13_connecting_data_sources.md`.
+- **It does not deploy production.** See the top of this page.
+- **It does not turn on scheduled ingestion against real sources.** Don't, until you have approval
+  and real credentials in Secrets Manager.
+- **It does not deploy the legacy `RagStack`.** Name only the two target stacks. Never use `--all`
+  in a new account.
+- **It does not make the system ready for real users.** A green deploy is not a launch decision.
+  The launch checks are listed under "Required post-deployment proof" in
+  [manual-cdk-deployment.md](manual-cdk-deployment.md).
+
+---
+
+## One-page summary
+
+```bash
+# once per account
+export AWS_PROFILE=<profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
+aws sts get-caller-identity          # CHECK THE ACCOUNT NUMBER
+npm ci && npm run check
+# → console: Bedrock → Model access → enable Claude + Titan Embeddings V2, in eu-west-1
+npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+
+# every deploy
+./scripts/deploy-dev.sh              # preview only, read it
+./scripts/deploy-dev.sh --deploy     # ~15-30 min
+
+# prove it
+aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
+  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text
+RAG_BASE_URL="<that url>" npm run smoke
+
+# tear down
+npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+```

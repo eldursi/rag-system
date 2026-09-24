@@ -8,6 +8,11 @@ Read [DEPLOY.md](DEPLOY.md) for the complete reference and repository file
 `deployment/README.md` for the checked-in production configuration contract. This guide tells you
 which path is safe to follow.
 
+If this is your first hand-run deployment into a new AWS account, read
+[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+`docs/deploy-to-a-new-aws-account.md`) first — it is the same procedure written step by step, with
+no assumed knowledge of this repository. Come back here for the production path and the review.
+
 ## Choose the correct path first
 
 | Your goal | Allowed path | Do not do |
@@ -64,7 +69,7 @@ aws sts get-caller-identity
 npm ci
 npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 npm run check
-cd ingestion && python -m unittest discover -s tests -t . && cd ..
+cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 ```
 
 In the AWS console, enable the required Bedrock model access in `eu-west-1`, then obtain the
