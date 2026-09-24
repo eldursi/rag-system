@@ -37,7 +37,13 @@ not a person's):
 ```bash
 GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string '{"token":"glpat-xxxx"}'
+# Read it silently into a umask-077 file: a token passed as an argument lands in shell
+# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
+umask 077
+read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
+printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+rm -P gl.json
 ```
 Scope: **`read_repository`** only. Rotating the token = another `put-secret-value` (no redeploy).
 
@@ -92,8 +98,13 @@ npx cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
 ```bash
 CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" \
-  --secret-string '{"email":"svc@your.co","token":"<atlassian-api-token>"}'
+# Read it silently into a umask-077 file: a token passed as an argument lands in shell
+# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
+umask 077
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
+printf '{"email":"svc@your.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string file://cf.json
+rm -P cf.json
 ```
 Create the API token at `id.atlassian.com/manage-profile/security/api-tokens`. Use a **service
 account** with read access to exactly the approved spaces.

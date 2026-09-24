@@ -172,6 +172,37 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
   });
 });
 
+describe('no document hands a live secret to the command line', () => {
+  // `--secret-string '{"token":"glpat-..."}'` writes the token into shell history permanently and
+  // exposes it in `ps` to every other user on the box while the call runs. docs/17 showed exactly
+  // that, on the line AFTER telling the reader never to echo a token - and while
+  // manual-cdk-deployment.md:53 states the rule it broke: never put a token in shell history.
+  //
+  // Narrow on purpose. It checks the flag's ARGUMENT, not the presence of a token-shaped string:
+  // the same page documents `{"token":"glpat-xxxx"}` in a table describing the JSON SHAPE, which
+  // is correct and must not trip this. Only `--secret-string` followed by something other than
+  // `file://` is a person being told to type a secret.
+  it('passes --secret-string a file:// reference, never an inline value', () => {
+    const offenders: string[] = [];
+    for (const doc of DOCS) {
+      for (const line of read(doc).split('\n')) {
+        // Blockquote prose quotes the bad pattern to warn about it - that is the warning, not
+        // an instruction. Only command lines count.
+        if (line.trimStart().startsWith('>')) continue;
+        const m = line.match(/--secret-string\s+(\S+)/);
+        if (!m) continue;
+        if (m[1]!.startsWith('file://') || m[1]!.startsWith('"file://')) continue;
+        offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
+      }
+    }
+    expect(
+      offenders,
+      'Read the token with `read -rs` into a umask-077 file and pass file://<path>, so it never ' +
+        'reaches shell history or the process table.',
+    ).toEqual([]);
+  });
+});
+
 describe('the metadata cap the documents budget against is the binding one', () => {
   // Two real caps at different scopes. The raw S3 Vectors service allows 2 KB filterable / 50 keys;
   // a Bedrock Knowledge Base ON S3 Vectors binds tighter at 1 KB total / 35 keys, and an over-limit

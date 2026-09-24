@@ -166,12 +166,21 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
   --context confluenceSpaces=ENG,OPS
 
 # 2) put the real read_repository PAT into the GitLab secret (find its ARN in the console or list-secrets)
+# Read it silently into a umask-077 file: a token passed as an argument lands in shell
+# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
+umask 077
+read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
+printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
 aws secretsmanager put-secret-value --region eu-west-1 \
-  --secret-id <RagIngestionStack GitlabToken secret ARN> --secret-string '{"token":"glpat-xxxxxxxx"}'
+  --secret-id <RagIngestionStack GitlabToken secret ARN> --secret-string file://gl.json
+rm -P gl.json
 
 # 3) (if using Confluence) put the Cloud creds into the Confluence secret
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
+printf '{"email":"you@co.com","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
 aws secretsmanager put-secret-value --region eu-west-1 \
-  --secret-id <RagIngestionStack ConfluenceToken secret ARN> --secret-string '{"email":"you@co.com","token":"xxxx"}'
+  --secret-id <RagIngestionStack ConfluenceToken secret ARN> --secret-string file://cf.json
+rm -P cf.json
 ```
 - With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.

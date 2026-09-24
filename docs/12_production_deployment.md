@@ -58,13 +58,20 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
 ```bash
 GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" \
-  --secret-string '{"token":"glpat-xxxxxxxx"}'          # read_repository scope only
+# Read it silently into a umask-077 file: a token passed as an argument lands in shell
+# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
+umask 077
+read -rs -p 'GitLab token (read_repository, input hidden): ' TOKEN && echo
+printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+rm -P gl.json
 
 CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" \
-  --secret-string '{"email":"svc@your.co","token":"<atlassian-api-token>"}'
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
+printf '{"email":"svc@your.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string file://cf.json
+rm -P cf.json
 ```
 Use a **service account** for both (not a person's PAT) so ingestion survives staff changes. See
 `docs/13_connecting_data_sources.md` for scopes, adding repos/spaces, and the GitLab webhook.

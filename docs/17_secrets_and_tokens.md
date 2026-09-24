@@ -66,15 +66,34 @@ The CDK creates these **empty**; populate them **after** deploy. **Never echo a 
 | **`GitlabToken`** | `{"token":"glpat-xxxx"}` | GitLab → Settings → Access Tokens (a **service account's**) | **`read_repository`** only |
 | **`ConfluenceToken`** | `{"email":"svc@you.co","token":"xxxx"}` | `id.atlassian.com/manage-profile/security/api-tokens` (service account) | read the approved spaces |
 
+> ⚠️ **Do not pass the token as a command-line argument.** `--secret-string '{"token":"glpat-..."}'`
+> writes the live token into your shell history permanently, and exposes it in the process table
+> (`ps aux`) to every other user on the machine for as long as the call runs. That is worse than
+> echoing it, and it contradicts the rule in `manual-cdk-deployment.md`: never put a token in shell
+> history. This page used to show exactly that, on the line after telling you not to echo one.
+>
+> Read it silently and hand the CLI a file instead. `read -rs` does not echo, `printf` is a shell
+> builtin so nothing forks with the token in its arguments, and `umask 077` makes the file
+> unreadable to anyone else before it exists.
+
 Populate (find the ARN via the console or `list-secrets`):
 ```bash
 GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string '{"token":"glpat-xxxx"}'
+
+umask 077                                  # the file below is readable only by you
+read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
+printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+rm -P gl.json                              # BSD/macOS overwrite-then-unlink; use `shred -u` on Linux
 
 CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
-aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string '{"email":"svc@you.co","token":"xxxx"}'
+
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
+printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
+aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string file://cf.json
+rm -P cf.json
 ```
 Rotating a token = another `put-secret-value` (no redeploy).
 
