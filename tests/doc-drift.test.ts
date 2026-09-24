@@ -159,6 +159,7 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
     for (const doc of DOCS) {
       for (const line of read(doc).split('\n')) {
         if (!line.includes('--require-approval never')) continue;
+        if (line.trimStart().startsWith('>')) continue; // prose explaining WHY, not an instruction
         if (/RagDocsStack|RagWebStack/.test(line)) continue; // no IAM surface
         if (/\bstage:|\bscript:/.test(line)) continue; // a CI pipeline definition, not a human
         offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
@@ -199,6 +200,37 @@ describe('no document hands a live secret to the command line', () => {
       offenders,
       'Read the token with `read -rs` into a umask-077 file and pass file://<path>, so it never ' +
         'reaches shell history or the process table.',
+    ).toEqual([]);
+  });
+});
+
+describe('no document shows the production gate being defeated', () => {
+  // `scripts/deploy-production.ts` refuses to run unless process.env.GITLAB_CI === 'true'. That
+  // gate is what makes the rest of the path safe: the deploy runs `cdk deploy --require-approval
+  // never` *because* GitLab's protected manual job is the approval gate. Prefix the command with
+  // GITLAB_CI=true on a laptop and you get a production deploy with approval prompts disabled and
+  // nothing approving it.
+  //
+  // deployment/README.md - the production contract itself - showed exactly that as a copy-pasteable
+  // line, three paragraphs above its own sentence saying `deploy` is blocked outside GitLab CI.
+  //
+  // Prose ABOUT the variable is fine and deliberate: docs/deploy-to-a-new-aws-account.md explains
+  // that the gate is a guard against accident rather than a lock, which readers need to know. Only
+  // an assignment used as a command prefix is the problem.
+  it('never prefixes a deploy command with GITLAB_CI=true', () => {
+    const offenders: string[] = [];
+    for (const doc of DOCS) {
+      for (const line of read(doc).split('\n')) {
+        if (!/GITLAB_CI\s*=\s*["']?true/.test(line)) continue;
+        if (line.trimStart().startsWith('>')) continue; // a warning quoting the pattern
+        if (!/\b(npm run deploy|deploy:production|cdk deploy|tsx scripts\/deploy)/.test(line)) continue;
+        offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
+      }
+    }
+    expect(
+      offenders,
+      'Setting GITLAB_CI yourself defeats the only approval gate, while the deploy still runs with ' +
+        '--require-approval never. Show the command as the GitLab job runs it instead.',
     ).toEqual([]);
   });
 });
