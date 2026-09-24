@@ -1,6 +1,13 @@
 # Implementation plan: bounding the sidecar against the 1 KB metadata cap
 
-**Status:** proposal, not yet built.
+**Status: option A BUILT (2026-09-24, [D-44](../decision-log.md#d-44)); option B still open.**
+`repo` and `path` no longer reach the sidecar. Measured result: envelope 597 → 491, the realistic
+enterprise document 969 → **717 (95% → 70%)**, and the deeper path that exceeded the cap 1045 →
+**755**. `path` is now charged once rather than twice. The numbers in §1 below are the *pre-fix*
+measurements, kept because they are the reason the change was made; the post-fix figures are pinned
+in `ingestion/tests/test_sidecar_size_budget.py`. **Option B (skip-and-report) remains unbuilt and
+is still the only real bound** — a long enough path still tips over, and the blast radius when it
+does is unchanged.
 **Scope:** IN — what the GitLab exporter does when a document's sidecar would exceed the Bedrock-KB
 metadata cap. OUT — the Confluence and attachment sidecars (same builder family, same fix shape,
 but they are behind `captureAttachments: false` and the unexercised Confluence path); OUT — any
@@ -104,7 +111,7 @@ incomplete/unwritten report, and let the existing gate withhold the watermark.
 
 I wrote "A only if measured", then measured it, and it changes the answer.
 
-**A first — specifically, drop `repo` and `path`.** They are 252 bytes of data already present
+**A first — specifically, drop `repo` and `path`. ✅ Done 2026-09-24 (D-44).** They are 252 bytes of data already present
 inside `url`, read by nothing, and removing them takes the realistic case from 94% to 69%. No
 document is omitted, no citation changes, nothing needs reconstructing. That is the cheapest 25
 points of headroom available and it should not wait on a design discussion.

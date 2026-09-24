@@ -178,12 +178,30 @@ def build_sidecar(doc: SourceDoc) -> str:
 
     Freshness metadata (slice 5): ``deprecated`` (always present, for retrieval de-emphasis) and
     ``modified_at`` (best-effort epoch, for recency filtering + slice 6's in-context dates).
+
+    **``repo`` and ``path`` are deliberately absent (D-44).** A Bedrock KB on S3 Vectors caps custom
+    metadata at 1 KB / 35 keys per vector and fails the INGESTION JOB - for the whole source, not
+    the one document - when a vector exceeds it (D-25 as amended). A realistic enterprise document
+    reached 95% of that cap and one more directory level went over, so a single deep file path could
+    withhold the watermark and close answering after 28 hours.
+
+    Those two fields were the cheapest 250 bytes available, because they were not merely unread but
+    DUPLICATED: ``url`` is ``{web_url}/-/blob/{ref}/{path}`` and ``web_url`` embeds the repo, so both
+    values are still present in a field that IS consumed. Nothing reads them - the serving path
+    reads ``title``, ``url`` and ``modified_at``, plus ``deprecated`` as the retrieval filter key
+    (``src/adapters/bedrock/s3-vectors-retrieval.ts``).
+
+    ``commit`` and ``source`` are KEPT on purpose. ``commit`` is genuine provenance the url may not
+    carry (the url uses ``ref``, which can be a branch name rather than the SHA the content was read
+    at), and ``source`` is the natural key for a future filter-by-source. Together they are only
+    ~154 bytes; see ``docs/plans/sidecar-metadata-cap-plan.md``.
+
+    Note the DynamoDB exact-lookup index still stores ``repo`` and ``path`` in full
+    (``aws_adapters.py``) - it is a different store with no such cap.
     """
     meta, _body = parse_front_matter(doc.content)
     attributes = {
         "source": "gitlab",
-        "repo": doc.repo,
-        "path": doc.path,
         "commit": doc.commit_sha,
         "url": doc.url,
         "title": doc.title,

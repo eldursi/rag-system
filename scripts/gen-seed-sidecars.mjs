@@ -78,13 +78,22 @@ export function serializeSidecar(attrs) {
   return JSON.stringify(sortDeep({ metadataAttributes: typed }));
 }
 
-/** The sidecar attributes for one sample document. Pure: no filesystem writes. */
+/**
+ * The sidecar attributes for one sample document. Pure: no filesystem writes.
+ *
+ * This is a SECOND implementation of a shape `ingestion/gitlab_export/content.py::build_sidecar`
+ * also owns, and the two have drifted before: when D-44 dropped `repo` and `path` from the Python
+ * builder, regenerating the seed corpus here silently reproduced the OLD shape, because nothing
+ * compared them. `ingestion/tests/test_sidecar_size_budget.py` now asserts the seeded key set
+ * equals what the real builder emits, so the next divergence fails instead of shipping.
+ *
+ * `repo` and `path` are absent by D-44: both are already inside `url`, nothing reads them, and the
+ * 1 KB per-vector cap fails the whole ingestion job rather than one document.
+ */
 export function sidecarAttributes(relPath, md) {
   const fm = parseFrontMatter(md);
   return {
     source: 'gitlab',
-    repo: REPO,
-    path: relPath,
     commit: SEED_COMMIT,
     url: `https://gitlab.example.com/${REPO}/-/blob/main/${relPath}`,
     title: fm.title ?? relPath.replace(/\.md$/, '').split('/').pop(),

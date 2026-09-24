@@ -43,6 +43,47 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-44"></a>
+### D-44 🟢 `repo` and `path` leave the sidecar — 252 bytes that were already inside `url` *(2026-09-24)*
+A Bedrock KB **on** S3 Vectors caps custom metadata at **1 KB / 35 keys per vector**
+([D-25](#d-25) as amended), and an over-cap vector fails the **ingestion job** — for the whole
+source, not the one document. Measured against the real builder, a realistic enterprise document
+(subgrouped repo, documentation tree, descriptive title) sat at **969 of 1024 bytes (95%)**, and one
+more directory level went **over at 1045**. Nothing bounded it. The failure is invisible to the
+existing safeguard: F3 reports documents the exporter could not *read*, whereas an oversized sidecar
+writes to S3 successfully and is rejected later at `StartIngestionJob` — so the watermark is
+withheld and the 28-hour freshness gate closes answering. **One badly-named file could stop the
+service.**
+
+`build_sidecar` no longer writes `repo` or `path`. They were not merely unread but **duplicated**:
+`url` is `{web_url}/-/blob/{ref}/{path}` and `web_url` embeds the repo, so both values remain in a
+field the serving path *does* consume. Nothing reads them — retrieval reads `title`, `url` and
+`modified_at`, plus `deprecated` as the filter key
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`). Measured result: envelope **597 → 491**, the
+realistic document **969 → 717 (95% → 70%)**, and the path that used to exceed the cap **1045 →
+755**. Structurally, `path` is now charged **once** rather than twice, so deepening a path costs
+half what it did.
+
+**`commit` and `source` are kept deliberately.** `commit` is provenance the url may not carry — the
+url uses `ref`, which can be a branch name rather than the SHA the content was read at — and
+`source` is the obvious key for a future filter-by-source. Together ~154 bytes; taking them is a
+separate decision on its own merits, not part of this one.
+
+**Scope and honesty.** This is headroom, not a bound: a long enough path still tips over, and the
+behaviour when it does is unchanged. Option B in
+[`plans/sidecar-metadata-cap-plan.md`](plans/sidecar-metadata-cap-plan.md) (skip the document and
+report it, the F3 shape) remains the real bound and still wants an ADR, because it quietly shrinks
+an ADR-0010-approved corpus. Below the ADR bar as a `D-#` because nothing is omitted, no citation
+changes and no consumer is touched. The DynamoDB exact-lookup index still stores `repo` and `path`
+in full (`aws_adapters.py`) — different store, no such cap.
+
+**One thing this surfaced.** `scripts/gen-seed-sidecars.mjs` reimplements the sidecar shape in
+JavaScript, and regenerating the seed corpus after the Python change silently reproduced the **old**
+shape — nothing compared the two. `ingestion/tests/test_sidecar_size_budget.py` now asserts the
+seeded key set equals what the real `build_sidecar` emits, which is the cross-language guard the
+pair never had. Mutation-checked both ways: re-adding `repo` to the Python builder fails four tests,
+and drifting the JS generator fails the seed guard by name.
+
 <a id="d-43"></a>
 ### D-43 🟢 The eval harness sends the serving path's retrieval parameters, from a contract both sides read *(2026-09-24)*
 `eval/run_eval.py` called `Retrieve` with **no `retrievalConfiguration`**. That was correct when it
