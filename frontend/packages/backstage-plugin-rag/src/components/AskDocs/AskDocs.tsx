@@ -52,6 +52,10 @@ export function AskDocs(): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      // An IME uses Enter to CONFIRM a candidate; that keydown is indistinguishable from a submit
+      // without this check. A CJK user picking the first word of their question would otherwise
+      // fire the query half-typed, and each fresh attempt consumes a daily-cap unit.
+      if ((event.nativeEvent as KeyboardEventInit).isComposing) return;
       const isSubmitCombo =
         event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey);
       if (isSubmitCombo) {
@@ -75,7 +79,10 @@ export function AskDocs(): React.JSX.Element {
           minRows={3}
           variant="outlined"
           fullWidth
-          disabled={loading}
+          // `readOnly`, not `disabled`: a disabled field cannot hold focus, so submitting used to
+          // drop focus to <body> for up to 35 seconds, with no way to re-read or copy the question
+          // and nothing for a screen reader to return to. Matches the standalone leg.
+          InputProps={{ readOnly: loading }}
         />
         <div className={classes.actions}>
           <Button type="submit" color="primary" variant="contained" disabled={loading || !text.trim()}>

@@ -47,6 +47,12 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      // An IME (Japanese, Chinese, Korean) uses Enter to CONFIRM a candidate, and that keydown
+      // reaches us looking exactly like a submit. Without this guard a CJK user picking the first
+      // word of their question fires the query with a half-typed sentence - and, because every
+      // fresh attempt consumes a daily-cap unit, pays for it. `isComposing` is the platform's own
+      // signal for "this keystroke belongs to the input method, not to you".
+      if (event.nativeEvent.isComposing) return;
       const isCmdEnter = (event.metaKey || event.ctrlKey) && event.key === 'Enter';
       const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey;
       if (isCmdEnter || isPlainEnter) {
@@ -65,6 +71,13 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
         <label className="rag-chat__label" htmlFor={inputId}>
           Ask a question
         </label>
+          {/*
+            `readOnly`, not `disabled`, while a request is in flight. A disabled element cannot hold
+            focus, so pressing Enter used to disable the very element the user was focused on and
+            drop focus to <body> for up to 35 seconds - no way to re-read or copy their own
+            question, and nothing for a screen reader to return to. `readOnly` blocks edits, keeps
+            focus and selection, and leaves the field in the tab order.
+          */}
         <textarea
           id={inputId}
           className="rag-chat__input"
@@ -73,7 +86,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
           onKeyDown={handleKeyDown}
           placeholder="Ask about internal docs..."
           rows={3}
-          disabled={loading}
+          readOnly={loading}
         />
         <div className="rag-chat__actions">
           <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>

@@ -63,9 +63,10 @@ export function CitationCard({ index, citation }: CitationCardProps): React.JSX.
     <Card variant="outlined" className={classes.card}>
       <CardContent>
         <Typography variant="subtitle2" component="div">
-          <span className={classes.index} aria-hidden="true">
-            [{index}]
-          </span>
+          {/* NOT aria-hidden. The answer refers to its sources as [1], [2]; hiding the number
+              left a screen-reader user with an unnumbered list of titles and no way to map a
+              claim to its source. The standalone leg announces it - the two legs disagreed. */}
+          <span className={classes.index}>[{index}]</span>
           {clickable ? (
             <Link href={citation.sourceUri} target="_blank" rel="noopener noreferrer">
               {label}

@@ -237,3 +237,70 @@ describe('<RagChat> when a request does not come back', () => {
     expect(signals[0]?.aborted).toBe(true);
   });
 });
+
+// Three defects a linter would have caught, if the frontend had one. Each test fails against the
+// code as it was, and each pins a property a user can feel rather than an implementation detail.
+describe('RagChat: input handling a keyboard or screen-reader user depends on', () => {
+  it('does not submit when Enter confirms an IME candidate', async () => {
+    const { client, calls } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    const input = screen.getByLabelText('Ask a question');
+
+    await userEvent.type(input, 'ログイン');
+    // The IME's own Enter. Indistinguishable from a submit without `isComposing`, so a CJK user
+    // choosing the first candidate of their question used to fire the query half-typed - and pay
+    // a daily-cap unit for it.
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    // Flush microtasks first. `ask()` reaches fetch asynchronously, so asserting the absence of a
+    // call synchronously here passes whether or not the guard exists - which is exactly what the
+    // first version of this test did, and the mutation run caught it.
+    await act(async () => { await Promise.resolve(); });
+    expect(calls, 'an IME confirmation is not a question').toHaveLength(0);
+
+    // The same key, once composition has ended, must still submit - so the guard cannot be
+    // "fixed" by simply never submitting on Enter.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it('keeps the question focused and readable while the request is in flight', async () => {
+    let release: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    const { client } = makeClient(() => pending as unknown as Response);
+    render(<RagChat client={client} />);
+    const input = screen.getByLabelText('Ask a question') as HTMLTextAreaElement;
+
+    await userEvent.type(input, 'how do I roll back a deploy?');
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    // `disabled` would have dropped focus to <body> for up to 35 seconds: no way to re-read or
+    // copy your own question, and nothing for a screen reader to return to.
+    await waitFor(() => expect(input.readOnly).toBe(true));
+    expect(input.disabled, 'a disabled field cannot hold focus').toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('how do I roll back a deploy?');
+
+    await act(async () => { release(jsonResponse(200, groundedAnswer)); });
+  });
+
+  it('numbers each citation for a screen reader without adding a dead tab stop', async () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    const input = screen.getByLabelText('Ask a question');
+    await userEvent.type(input, 'why is the sky blue?');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText(/Rayleigh scattering/);
+
+    // The marker used to be a <button> with no onClick, so every answer added N focusable stops
+    // that did nothing when activated. The only buttons here are the ones that act.
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.className, 'the citation marker must not be a button').not.toContain('citation-marker');
+    }
+    // Still announced, though: the answer cites sources as [1], so hiding the number would leave
+    // a screen-reader user unable to map a claim to its source.
+    const marker = document.querySelector('.rag-chat__citation-marker');
+    expect(marker, 'the number is still rendered').not.toBeNull();
+    expect(marker?.getAttribute('aria-hidden'), 'not interactive is not the same as not readable').toBeNull();
+    expect(marker?.textContent?.trim()).toBe('1');
+  });
+});

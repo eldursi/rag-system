@@ -41,10 +41,18 @@ function formatFreshness(modifiedAt: number | undefined): string | null {
 }
 
 /**
- * A single numbered citation source card. The numbered marker is a real
- * focusable `<button>` (not a hover-only affordance) so keyboard and
- * screen-reader users can reach every citation. The source link is only
- * rendered as a clickable `<a>` when `sourceUri` is an http(s) URL.
+ * A single numbered citation source card.
+ *
+ * The number is a `<span>`, deliberately. It used to be a `<button>` with no `onClick` and a
+ * docstring claiming it existed "so keyboard and screen-reader users can reach every citation" -
+ * it reached nothing. Every answer added N focusable stops that did nothing when activated, and
+ * a screen reader announced N buttons with no action. There is no behaviour behind the marker;
+ * the LINK is the control.
+ *
+ * It is still announced, not `aria-hidden`: the answer text refers to sources as [1], [2], so a
+ * screen-reader user needs the number to map a claim to its source. Not interactive is not the
+ * same as not readable. The source link is only rendered as a clickable `<a>` when `sourceUri`
+ * is an http(s) URL.
  */
 export function CitationCard({ index, citation }: CitationCardProps): React.JSX.Element {
   const clickable = isHttpUrl(citation.sourceUri);
@@ -54,13 +62,7 @@ export function CitationCard({ index, citation }: CitationCardProps): React.JSX.
 
   return (
     <li className="rag-chat__citation">
-      <button
-        type="button"
-        className="rag-chat__citation-marker"
-        aria-label={`Citation ${index}: ${label}`}
-      >
-        {index}
-      </button>
+      <span className="rag-chat__citation-marker">{index}</span>
       <div className="rag-chat__citation-body">
         {clickable ? (
           <a
