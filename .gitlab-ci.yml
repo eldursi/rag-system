@@ -60,6 +60,11 @@ frontend:
     # checkout: this required job could never have passed, and looked green locally only because
     # a developer tree carries a stale build. Verified by reproducing it in a pristine worktree.
     - npm run build
+    # Lint has no build dependency, but it runs here so a failure reads in the same job as the
+    # other frontend gates. `--max-warnings 0` is load-bearing: react-hooks/exhaustive-deps is
+    # warning-level in the recommended set, so without it the rule that motivated this config
+    # could never fail a pipeline.
+    - npm run lint
     - npm run typecheck
     - npm run test
 

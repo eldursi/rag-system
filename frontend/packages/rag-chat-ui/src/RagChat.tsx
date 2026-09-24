@@ -24,6 +24,11 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
   const clientIdentity = 'client' in props ? props.client : props.apiBaseUrl;
   const client = useMemo<RagClient>(
     () => resolveClient(props),
+    // Deliberately narrower than `props`. `resolveClient` only reads the client (or the base URL
+    // it builds one from), so keying on that identity rebuilds the client exactly when it changes
+    // - where depending on `props` would rebuild it on every render that passes a fresh object
+    // literal, discarding the in-flight request's client each time. Verified load-bearing: the
+    // rule does fire without this line, now that a linter actually runs here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clientIdentity]
   );

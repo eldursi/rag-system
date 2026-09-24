@@ -12,15 +12,20 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "backstage:install": "cd packages/backstage-plugin-rag && npm ci --legacy-peer-deps --no-workspaces",
     "backstage:check": "npm run build -w @rag/chat-core && (cd packages/backstage-plugin-rag && npm run typecheck && npm run pack:check) && npm run backstage:portability",
-    "backstage:portability": "node scripts/verify-plugin-portability.mjs"
+    "backstage:install": "cd packages/backstage-plugin-rag && npm ci --legacy-peer-deps --no-workspaces",
+    "backstage:portability": "node scripts/verify-plugin-portability.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "eslint . --max-warnings 0",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^5.2.0",
     "typescript": "^5.5.4",
+    "typescript-eslint": "^8.70.1",
     "vitest": "^2.1.9"
   }
 }

@@ -103,8 +103,15 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
         <form onSubmit={handleDialogSubmit}>
           <DialogTitle>Report a problem</DialogTitle>
           <DialogContent>
-            <TextField
-              autoFocus
+            {/*
+              `autoFocus` is CORRECT here and the rule cannot model why. This is a modal dialog,
+              and the WAI-ARIA authoring practices say focus moves into a dialog when it opens -
+              without it a keyboard user lands on a dialog they must then hunt for. The rule is a
+              blunt heuristic aimed at autofocus on ordinary page loads, which is a different
+              thing. Scoped to this line rather than switched off for the workspace.
+            */}
+            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+            <TextField autoFocus
               fullWidth
               multiline
               minRows={3}
