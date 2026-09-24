@@ -22,6 +22,19 @@ a RAG pipeline) and **slide 7** (the nightly ingestion workflow). Step them with
 swaps the caption underneath. Going *backwards* into an animated slide lands on it fully revealed,
 so you never replay it by accident when you step back to re-answer a question.
 
+## The AWS appendix (slides 15-20)
+
+Six slides after the close, deliberately **outside** the 20-minute budget: the service map, the
+limits that shaped the design, how each safety guarantee is actually made atomic, deployment, and
+a closing point about region choice. The progress bar stays full through them and the position
+readout switches to `appendix 3/6`, so a glance down mid-appendix never reads as running behind.
+
+Use them for an engineering follow-up, an architecture review, or a Q&A that goes deeper than the
+main talk allows. **Skip them in the 20 minutes.**
+
+The densest one is "Forced, not chosen" — every row is a decision that looks arbitrary until you
+know the AWS constraint behind it. If you only use one appendix slide, use that one.
+
 ## Presenting it
 
 The notes are written as things to *say*, not as a summary of the slide — the slides deliberately

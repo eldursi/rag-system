@@ -446,6 +446,103 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   </script>
 </section>
 
+<!-- ===================== APPENDIX: the AWS setup ===================== -->
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">Appendix &middot; not part of the 20 minutes</div>
+  <h2>The AWS setup.</h2>
+  <p class="sub" style="max-width:44ch">Everything from here is for the technical follow-up &mdash; a deeper pass over what actually runs, and the service limits that shaped it.</p>
+  <script type="application/x-notes">
+  <p><strong>Skip this in the main talk.</strong> These slides exist for the engineering follow-up, an architecture review, or a Q&amp;A that goes deeper than twenty minutes allows.</p>
+  <p>If you do use them, the honest framing is: <em>"almost every interesting decision here was forced by a service limit, not chosen."</em> That's the through-line.</p>
+  </script>
+</section>
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">One region &middot; eu-west-1 &middot; two stacks</div>
+  <div class="pipe" style="gap:.4em">
+    <div class="stage lit"><div class="n">S3</div><div class="l">Corpus bucket + S3 Vectors bucket &amp; index<small>Raw exported documents, and the vectors themselves. Cheapest durable vector store AWS offers.</small></div><div class="tag">storage</div></div>
+    <div class="stage lit"><div class="n">BR</div><div class="l">Bedrock Knowledge Base &mdash; Titan Text Embeddings V2, 1024 dims<small>Owns parsing, chunking (512 tokens / 20% overlap), embedding and retrieval.</small></div><div class="tag">managed</div></div>
+    <div class="stage lit"><div class="n">BR</div><div class="l">RetrieveAndGenerate + an <span class="mono">eu.</span> Claude inference profile<small>One metered call: retrieve and answer. The guardrail is attached to it.</small></div><div class="tag">managed</div></div>
+    <div class="stage gate lit"><div class="n">BR</div><div class="l">Guardrails &mdash; contextual grounding, BLOCK-only<small>Threshold 0.7, provisional until the eval harness calibrates it.</small></div><div class="tag">gate</div></div>
+    <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the nightly sync<small>03:00 UTC, 4-hour timeout, one execution per source.</small></div><div class="tag">orchestration</div></div>
+    <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &times;4 &mdash; exact index, cost guard, freshness control, feedback<small>Every guard rail in the system is a conditional write on one of these.</small></div><div class="tag">state</div></div>
+    <div class="stage term lit"><div class="n">API</div><div class="l">API Gateway REST + Lambda<small>IP allowlist by resource policy. Python exporters, TypeScript query handler.</small></div><div class="tag">serving</div></div>
+  </div>
+  <script type="application/x-notes">
+  <p>Don't read the list. Pick the three that carry the argument.</p>
+  <p><strong>S3 Vectors</strong> is the cost decision. It's the cheap, slow-ish vector store; the alternative, OpenSearch Serverless, is materially more expensive and always-on. For an internal tool answering a capped number of questions a day, paying for an idle cluster made no sense.</p>
+  <p><strong>The Knowledge Base is the "library" we chose not to write.</strong> Parsing, chunking, embedding and retrieval are all managed. That's why there's no LangChain here &mdash; an orchestration framework on top of a managed retrieval service would duplicate it.</p>
+  <p><strong>Four DynamoDB tables sound like a lot until you notice what they are:</strong> every safety property in this system &mdash; the daily cap, the kill switch, the freshness watermark, the source lease &mdash; is a conditional write. That's the pattern: make the guarantee atomic, or don't claim it.</p>
+  </script>
+</section>
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">The limits that shaped the design</div>
+  <h2 style="margin-bottom:.4em">Forced, not chosen.</h2>
+  <table class="v">
+    <tr><th>Limit</th><th>Consequence</th></tr>
+    <tr><td>1 ingestion job per KB<br><span class="cite">concurrent, not adjustable</span></td><td class="n">This is <em>why</em> the source lease exists. Not a precaution &mdash; a hard service quota that a second nightly run would hit.</td></tr>
+    <tr><td>1&nbsp;KB metadata / 35 keys<br><span class="cite">per vector, via Bedrock KB</span></td><td class="n">Tighter than raw S3 Vectors (2&nbsp;KB / 50), and it throws at <em>ingestion</em>. Titles and URLs are the fields that grow.</td></tr>
+    <tr><td>50 text units of grounding source<br><span class="cite">eu-west-1; 100 in us-east-1</span></td><td class="n">Region-split, and the prose page never says so. Caps how much evidence the guardrail can see &mdash; roughly 50,000 characters.</td></tr>
+    <tr><td>No reranker in eu-west-1</td><td class="n">One of the highest-value accuracy upgrades, unavailable in Ireland. Accepted handicap.</td></tr>
+    <tr><td>Semantic search only</td><td class="n">Hybrid keyword+vector needs OpenSearch. Exact strings are handled by a separate deterministic lane instead.</td></tr>
+    <tr><td>API Gateway 29s, edge-optimized</td><td class="n">Not raisable. Lambda is set to 25s so <em>we</em> time out first and return a typed error with a trace id.</td></tr>
+  </table>
+  <script type="application/x-notes">
+  <p><strong>This is the most useful slide in the deck for an engineering audience</strong>, because every row is a decision that looks arbitrary until you know the constraint behind it.</p>
+  <p>Lead with the first row: "people ask why there's a distributed lease in a system with one nightly job. It's because AWS allows exactly one ingestion job per knowledge base, and a retry that overlapped the previous run would fail against that quota."</p>
+  <p>The third row is the one to be candid about: <strong>we had it wrong.</strong> The user guide states 100,000 characters; the quota table splits it by region and Ireland gets half. We were clamping to a limit the region does not offer. It's a good example of why "the docs said so" isn't verification.</p>
+  <p>The last row is a nice illustration of designing for the failure: if the gateway times out first, the user gets an uncorrelatable 504. If we time out first, they get an error with a trace id that appears in the audit log.</p>
+  </script>
+</section>
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">How a guarantee is actually made</div>
+  <h2 style="margin-bottom:.5em">Atomic, or not claimed.</h2>
+  <div class="cards">
+    <div class="card g"><h5>DAILY CAP</h5><p>Kill-switch check and counter increment in <strong>one</strong> DynamoDB transaction. Two simultaneous questions at the cap cannot both pass.</p></div>
+    <div class="card w"><h5>SOURCE LEASE</h5><p>A conditional write that succeeds only if no live lease exists. The loser exports nothing and exits.</p></div>
+    <div class="card v"><h5>FRESHNESS</h5><p>Strongly consistent read of the watermark before every lane. An unknown or unreadable value pauses answering.</p></div>
+    <div class="card"><h5>EXACT LOOKUP</h5><p>Strongly consistent too &mdash; a stale replica could otherwise cite a document that was just withdrawn.</p></div>
+  </div>
+  <script type="application/x-notes">
+  <p>The theme: <strong>a safety property that isn't atomic isn't a property, it's a hope.</strong></p>
+  <p>The cap is the clearest example. Checking the kill switch and then incrementing a counter as two operations leaves a window where two requests both read "under the cap" and both proceed. As one transaction, that window doesn't exist.</p>
+  <p>On strongly consistent reads: DynamoDB defaults to eventually consistent, which is cheaper and faster. Both of these opted out deliberately. For the exact lane the reasoning is sharp &mdash; a document withdrawn for a good reason could still be cited from a stale replica, which is exactly the scenario the urgent-pause control exists for.</p>
+  <p>If asked about cost: strongly consistent reads cost double. On this query volume that is pennies, and it buys a guarantee.</p>
+  </script>
+</section>
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">Deployment</div>
+  <h2 style="margin-bottom:.5em">Two stacks, one region, no console.</h2>
+  <ul class="points" style="max-width:46ch">
+    <li><strong>CDK, two stacks</strong> &mdash; ingestion and retrieval deploy independently. A retrieval fix doesn't touch the sync workflow.</li>
+    <li><strong>A checked-in production config</strong> that refuses placeholders, the wrong account, or a source scope it doesn't recognise &mdash; <em>before</em> CDK runs.</li>
+    <li><strong>GitLab CI only.</strong> Raw <span class="mono">cdk deploy</span> against production fails at the app entry point.</li>
+    <li><strong>Alarms to one SNS topic</strong>, one named operator. No SLA &mdash; it's an internal trial and says so.</li>
+  </ul>
+  <script type="application/x-notes">
+  <p>The split matters operationally: the retrieval stack is the one that changes often, and it can be deployed without going anywhere near the nightly sync.</p>
+  <p><strong>The config gate is worth dwelling on.</strong> It validates the deployment inputs before CDK is invoked at all &mdash; account id, region, the model ARN's shape, the source scope. The reason is that a CDK failure halfway through leaves you reasoning about partially-applied infrastructure; a config failure leaves you with nothing changed.</p>
+  <p>"No console" is a real constraint, not a preference. Anything created by hand is invisible to the next deploy and will be silently reverted or duplicated.</p>
+  <p>Be straight about the last point: one alert recipient and no SLA is appropriate for an internal trial and inappropriate for anything anyone depends on. If this becomes load-bearing, that changes first.</p>
+  </script>
+</section>
+
+<section class="slide" data-sect="Appendix · AWS" data-appendix="1">
+  <div class="kicker">If you remember one thing from the appendix</div>
+  <h1 style="font-size:clamp(1.8rem,4vw,3.2rem)">The region chose<br>the architecture.</h1>
+  <p class="sub" style="max-width:42ch">No reranker, no hybrid search, half the grounding budget. Picking eu-west-1 was a data-residency decision that quietly set the accuracy ceiling.</p>
+  <script type="application/x-notes">
+  <p>This is the honest summary, and it's the thing most worth saying to an audience that builds on AWS.</p>
+  <p><strong>Region availability is an architecture decision, and it usually gets made before anyone realises it is one.</strong> "We'll run in Ireland for data residency" sounds like an operations choice. It removed reranking, removed hybrid search, and halved the grounding-source budget.</p>
+  <p>None of those were wrong calls &mdash; residency was a real requirement. But they were made implicitly, and the cost only became visible much later.</p>
+  <p>If someone asks what you'd do differently: check feature-by-region tables at design time, not at implementation time. And re-check them, because they move.</p>
+  </script>
+</section>
+
 </div>
 
 <div id="bar"></div>
@@ -513,13 +610,25 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
       if (cap) cap.innerHTML = '<span class="step">' + c[0] + '</span>' + c[1];
     }
 
-    document.getElementById('bar').style.width = ((cur + 1) / slides.length * 100) + '%';
-    document.getElementById('pos').innerHTML = '<b>' + (cur + 1) + '</b>/' + slides.length;
+    // The appendix is NOT part of the 20 minutes, so it must not shrink the progress bar - a
+    // presenter glancing down at 70% through the closing slide would read it as running behind.
+    // Main line fills the bar; the appendix holds it full and says where you are separately.
+    var isApp = s.hasAttribute('data-appendix');
+    var mainTotal = slides.filter(function (x) { return !x.hasAttribute('data-appendix'); }).length;
+    if (isApp) {
+      var appIndex = slides.slice(0, cur + 1).filter(function (x) { return x.hasAttribute('data-appendix'); }).length;
+      var appTotal = slides.length - mainTotal;
+      document.getElementById('bar').style.width = '100%';
+      document.getElementById('pos').innerHTML = 'appendix <b>' + appIndex + '</b>/' + appTotal;
+    } else {
+      document.getElementById('bar').style.width = ((cur + 1) / mainTotal * 100) + '%';
+      document.getElementById('pos').innerHTML = '<b>' + (cur + 1) + '</b>/' + mainTotal;
+    }
     document.getElementById('sect').textContent = s.getAttribute('data-sect') || '';
 
     var raw = s.querySelector('script[type="application/x-notes"]');
     document.getElementById('notebody').innerHTML = raw ? raw.textContent : '<p class="dim">No notes.</p>';
-    document.getElementById('budget').textContent = s.getAttribute('data-budget') || '';
+    document.getElementById('budget').textContent = s.getAttribute('data-budget') || 'appendix';
   }
 
   function go(d) {
