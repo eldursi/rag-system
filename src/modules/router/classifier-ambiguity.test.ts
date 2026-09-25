@@ -108,6 +108,26 @@ describe('the parts that are unambiguous still work', () => {
     ).toEqual([]);
   });
 
+  // The eval harness's `exact-identifier` category has three cases, and only ONE exercises the
+  // exact lane. Verified by routing each golden question through `classify`:
+  //   e1  "what service serves /api/payments?"        -> exact, route IS indexed     - real
+  //   e2  "what does error code AUTH-4031 mean?"      -> exact, no row, falls back   - partial
+  //   e3  "what is the feature flag new_checkout_v2?" -> AGENTIC, zero identifiers   - not at all
+  //
+  // e3 is the sharper case and was unrecorded. It is not an exact lookup that misses; it never
+  // reaches the exact lane, so a question labelled `exact-identifier` is scored purely on semantic
+  // retrieval. That makes the category's accuracy number largely a measurement of something else -
+  // the same class of defect as D-43, where the harness scored a different system than users hit.
+  //
+  // Curating the golden set is E1, an owner task parked by ADR-0002, so this is flagged rather than
+  // re-labelled. Pinned here so that "fixing" the classifier to accept bare snake_case flags turns
+  // this red and the golden set is revisited in the same change.
+  it('golden case e3 never reaches the exact lane, despite its exact-identifier label', () => {
+    const c = classify(q('what is the feature flag new_checkout_v2?'));
+    expect(c.tier).toBe('agentic');
+    expect(c.identifiers).toEqual([]);
+  });
+
   it('a feature flag needs the _flag suffix, so a bare name does not match', () => {
     // The seeded corpus declares feature-flag:new_checkout_v2, which this pattern does NOT match -
     // it requires a trailing `_flag`. Pinned because it is the same class of gap as the error code:
