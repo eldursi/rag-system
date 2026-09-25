@@ -40,6 +40,11 @@ describe('an error code is indistinguishable from a Jira key (documented v1 limi
     // pass is earned by the semantic fallback, so that category's accuracy is not purely a measure
     // of the exact lane. Curating the golden set is E1, an owner task - flagged, not silently
     // re-labelled here.
+    // Front-matter declarations. Note SRE-101 is DECLARED but owns no exact row: its document
+    // (`incident-response-legacy.md`) is `status: deprecated`, and a deprecated doc may not own an
+    // Exact Match row - same deprecation policy as search (`content.py::may_own_exact_row`, guarded
+    // by three tests in test_manifest.py / test_sync.py). So the corpus's *findable* jira keys are
+    // SRE-204 and PEOPLE-42.
     const declared = ['SRE-101', 'SRE-204', 'PEOPLE-42'];
     expect(declared).not.toContain('AUTH-4031');
   });
