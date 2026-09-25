@@ -197,7 +197,13 @@ aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNN
 If an execution is running, wait for it. Invoking an export Lambda **directly** (console test, DLQ
 redrive) also takes the lease, but releases it when it finishes, so it will not strand the source.
 If a crashed run has left a lease behind, it expires on its own after the workflow timeout; inspect
-it rather than deleting it blindly:
+it rather than deleting it blindly. **The item does not disappear at expiry** — expiry is a
+condition-expression comparison (`attribute_not_exists(pk) OR leaseExpiresAt <= :now`), not a
+DynamoDB TTL, so a stale lock still shows an `owner` and an `acquiredAt` and looks live. **Compare
+`leaseExpiresAt` to now:** a timestamp in the past means the next run will simply take it and no
+action is needed; only a future timestamp means the source is genuinely held. That is also why the
+lease is safe rather than lucky — it is set to outlive the exporter's own timeout, so an expired
+owner cannot still be writing when ownership transfers (`ingestion/common/lease.py`).
 
 ```bash
 aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
