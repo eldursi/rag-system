@@ -5,8 +5,14 @@
 //
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
 // The caller's IP must be in the API's allowlist (ADR-0009) or every request 403s.
-// Exits non-zero on the first failed assertion so it can gate a deploy (like project-agent's ST-0,
-// but rag-system's own contract - grounded/refusal/response-v2, not project-agent's endpoints).
+// Exits non-zero when ANY check fails, so it can gate a deploy (like project-agent's ST-0, but
+// rag-system's own contract - grounded/refusal/response-v2, not project-agent's endpoints).
+// It does NOT stop at the first failure: every check runs, and the summary line reports the count -
+// `SMOKE FAILED (3 check(s))`. That is deliberate. This runs straight after `cdk deploy`, where the
+// realistic faults arrive together (a forgotten `modelArn` 502s every lane; a missing
+// `allowedCidrs` 403s every lane), and learning all of them in one run beats fixing one, waiting
+// for another deploy, and discovering the next. So a count of 1 means exactly one check failed -
+// not that the run stopped early with more behind it.
 
 // Validate the RAW value, not the normalised one. This guard used to test `base` after
 // `.replace(/\/?$/, '/')` - and that expression turns '' into '/', which is TRUTHY, so the guard
