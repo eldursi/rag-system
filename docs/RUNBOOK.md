@@ -125,6 +125,17 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
 - Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**,
   retained **30 days** (`RetentionDays.ONE_MONTH`). Correlate a user report by `traceId`.
 
+  **The two paths differ on audit failure, and it matters when a record is missing.** An *answered*
+  request fails **closed**: if the audit write fails, `handler.ts` returns the audit error instead of
+  the answer, so a delivered answer always has a record (ADR-0009). An *edge-rejected* request —
+  disallowed origin, wrong content-type, malformed body — is **best-effort**: `lambda-handler.ts`
+  swallows an audit failure deliberately, so that a flood of malformed requests cannot amplify an
+  audit-backend problem into a 500 outage. So **absence of a record for a rejected request does not
+  prove the request never arrived.** Absence of a record for an answer would be a real defect.
+
+  Note also that an **IP-allowlist** denial is refused by API Gateway's resource policy before any
+  Lambda runs, so it produces no audit record at all — look in API Gateway execution logs, not here.
+
   **Diagnosing a 👎 report.** The record carries `sourceIp`, `queryText`, `tier`, `outcome`,
   `status`, `traceId`, the `degraded`/`degradationKind` flags, `errorDetail` (the AWS message or
   pause reason the response deliberately withholds), and — for an answer — `citedUris` and
