@@ -14,6 +14,9 @@
 // changing it is a decision someone makes on purpose, with the reason for the current behaviour in
 // front of them.
 import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { repoPath } from '../../../tests/support/live-docs.js';
 import { classify, detectIdentifiers } from './classifier.js';
 import type { Query } from '../../core/entities/entities.js';
 
@@ -60,6 +63,44 @@ describe('the parts that are unambiguous still work', () => {
     expect(classify(q('what is SRE-204?')).identifiers).toEqual([
       { kind: 'jira-key', value: 'SRE-204' },
     ]);
+  });
+
+  // Stronger than the example below, and the reason it matters: the shipped corpus contains NO
+  // detectable feature flag at all. `feature-flags.md` declares `new_checkout_v2` and
+  // `ledger_async_post`, and both are named the way real flags usually are - no `_flag` suffix - so
+  // the pattern matches neither. A dev deploy therefore cannot demonstrate the feature-flag
+  // identifier path with the corpus it ships, even though docs and the deck list it as one of the
+  // four identifier kinds.
+  //
+  // Derived from the corpus rather than hardcoded: add a properly-named flag to the sample corpus
+  // and this goes red, which is the moment to decide whether the pattern or the corpus is wrong.
+  it('the seeded corpus declares no feature flag this classifier can detect', () => {
+    const corpus = repoPath('sample-corpus');
+    const declared = new Set<string>();
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.md')) {
+          // snake_case tokens are how this corpus writes flag names.
+          for (const [, name] of readFileSync(full, 'utf8').matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g)) {
+            declared.add(name);
+          }
+        }
+      }
+    };
+    walk(corpus);
+
+    expect(declared.size, 'no snake_case tokens found - the corpus changed shape').toBeGreaterThan(2);
+    expect(declared.has('new_checkout_v2')).toBe(true);
+    expect(declared.has('ledger_async_post')).toBe(true);
+
+    const detectable = [...declared].filter((n) => detectIdentifiers(n).some((i) => i.kind === 'feature-flag'));
+    expect(
+      detectable,
+      'a flag in the seeded corpus is now detectable - decide whether the pattern or the corpus ' +
+        'was wrong, and update the v1-limit note in this file',
+    ).toEqual([]);
   });
 
   it('a feature flag needs the _flag suffix, so a bare name does not match', () => {
