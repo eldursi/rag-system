@@ -38,12 +38,17 @@ Ground every code or doc change in local command output, an ADR/internal source,
 For code changes, run the narrow relevant test first, then the full checkpoint when practical:
 
 ```bash
-npm run check
+npm run check   # tsc, eslint, vitest, eval gate, cdk synth - runs NO Python
 cd ingestion && python3 -m unittest discover -s tests -t .
+cd eval && python3 -m unittest discover -s tests -t .
 ```
+
+All three. `npm run check` runs no Python, so on its own it leaves the cross-language sidecar guard
+(D-44) and the Python half of the retrieval-parameters contract (D-43) silent - which is why
+`.gitlab-ci.yml` runs them as the separate `ingestion` and `eval-harness` jobs.
 
 For docs-only changes, run:
 
 ```bash
-.venv-docs/bin/mkdocs build --clean --strict
+python3 -m mkdocs build --clean --strict   # .venv-docs was removed; install requirements-docs.txt
 ```

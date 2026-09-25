@@ -146,7 +146,7 @@ needs the RAG IP allowlist. **Installed from its own lockfile — it is not a me
 | `mkdocs-material` | `>=9.5,<10` | Theme; supplies the mermaid fence integration and the palette/nav features in `mkdocs.yml` |
 | `pymdown-extensions` | `>=10,<11` | `pymdownx.superfences` custom mermaid fence |
 
-Installed into `.venv-docs/` (gitignored). Note `mkdocs.yml` sets `theme.font: false` and vendors
+Install with `python3 -m pip install -r requirements-docs.txt`, which is what CI's `documentation` job does. (A checked-in `.venv-docs/` used to hold these; it carried a dangling interpreter symlink and was **removed rather than repaired** - recreate a venv only if you want isolation.) Note `mkdocs.yml` sets `theme.font: false` and vendors
 fonts + mermaid locally so the site renders offline.
 
 ## Python — ingestion Lambdas (`ingestion/requirements.txt`)
