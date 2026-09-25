@@ -248,7 +248,21 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   non-filterable keys (or anything forcing KB replacement) fails with `409 AlreadyExists` on the fixed
   KB name. Procedure: delete the index (`aws s3vectors delete-index --vector-bucket-name <B>
   --index-name <I>` - not `delete-vectors`, which needs an explicit `--keys` list), then
-  `cdk destroy RagIngestionStack` and deploy fresh. Safe in dev; needs a maintenance window in prod.
+  `cdk destroy RagIngestionStack` and deploy fresh. Safe in dev.
+- **In production that procedure does not work as written, and the reason is the protections working
+  correctly.** `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
+  **refused outright** until protection is disabled. Every stateful resource also carries
+  `RemovalPolicy.RETAIN`, so a destroy — or a replacement — **orphans** them rather than deleting
+  them, including the knowledge base, the one resource with a **fixed name** (`rag-s3v-kb`). A
+  retained KB under that fixed name is precisely what `409 AlreadyExists` collides with, so "deploy
+  fresh" hits the same error the procedure exists to escape. The corpus bucket, vector bucket and
+  index use CloudFormation-generated names and do not collide.
+  **Production sequence:** pause answering (urgent withdrawal, above) → disable termination
+  protection on the stack → delete the vector index as above → `cdk destroy` → **manually delete the
+  orphaned knowledge base** (`aws bedrock-agent delete-knowledge-base --knowledge-base-id <id>`),
+  plus any other retained resource whose name the fresh deploy needs → deploy → run one full sync →
+  verify before resume. Retained data is kept *on purpose*; deleting it is a deliberate act needing
+  its own evidence, not a step to rush. This is a maintenance window **and** a manual cleanup.
 - **A custom generation prompt template breaks citations** (D-23): leave `GENERATION_PROMPT_TEMPLATE`
   unset/`off`. A custom template makes RetrieveAndGenerate drop `retrievedReferences` → every answer refuses.
 - **Upgrading an existing deployment migrates exact-index rows on the next sync** (D-29). The reader
