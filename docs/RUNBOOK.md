@@ -59,6 +59,16 @@ aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitc
 While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The daily
 Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is required to resume.
 
+> **Engage it by hand rather than waiting for the automatic path.** The command above always works —
+> it is a conditional write this stack owns. The Budgets auto-engage does not, until the `project`
+> cost-allocation tag has been **activated** in Billing: the budget filters on
+> `user:project$rag-system`, and before activation that filter matches **no spend**, so the alarm
+> never fires and the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
+> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 24 h, and it cannot be done
+> before the first deploy — the tag key only appears once a tagged resource exists. Operational
+> readiness step 3 below is what proves the automatic path is live; **until that drill has passed,
+> treat the automatic breaker as absent and stop spend with the command above.**
+
 ## Urgent withdrawal / stale-source pause (blocks every answer lane)
 
 This is separate from the cost kill-switch: it blocks Exact Match as well as generated answers when
