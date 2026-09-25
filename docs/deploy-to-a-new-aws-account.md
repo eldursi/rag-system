@@ -142,11 +142,16 @@ touching AWS. It takes a few minutes.
 **If it fails:** stop. A failing check means the code is broken before AWS is even involved, and
 deploying it will not go better. Nothing has been created yet, so there is nothing to clean up.
 
-Optionally, also run the Python side:
+Then run the two Python suites. **These are not optional and `npm run check` does not include
+them** — it runs no Python at all, so on its own it leaves the cross-language sidecar check and the
+Python half of the retrieval-parameters contract untested:
 
 ```bash
 cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
+cd eval       && python3 -m unittest discover -s tests -t . && cd ..
 ```
+
+**Worked when:** both print `OK`.
 
 ---
 
@@ -364,7 +369,12 @@ tag in the AWS Billing console (**Billing → Cost allocation tags → User-defi
 the budget matches no spend and **silently protects nothing**. Activation is not retroactive and can
 take up to 24 hours to take effect. Do this after your first deploy, once tagged resources exist.
 
-The other two guards work immediately and do not depend on the tag.
+**The query cap works immediately and does not depend on the tag.** The kill switch is two things
+and only one of them does: engaging it **by hand** always works (it is a conditional write on this
+project's own DynamoDB table), but the **automatic** trip described in guard 3 comes from the budget
+alarm — so until the tag is active, nothing will trip it for you. Until then, treat the kill switch
+as a manual control. The command is in `RUNBOOK.md` under *Emergency stop*; it is one
+`aws dynamodb put-item` and it takes effect on the next query.
 
 ### Turning it off when you're done
 
