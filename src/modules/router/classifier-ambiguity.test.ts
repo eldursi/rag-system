@@ -119,6 +119,12 @@ describe('the parts that are unambiguous still work', () => {
   // retrieval. That makes the category's accuracy number largely a measurement of something else -
   // the same class of defect as D-43, where the harness scored a different system than users hit.
   //
+  // And it is invisible, because e3 most likely PASSES. The three exact-identifier cases carry no
+  // `expectAnswerContains` - they are scored on citing `expectSource` alone - and e3's expected
+  // source is `services/checkout-api.md`, which both declares and discusses `new_checkout_v2`.
+  // Semantic retrieval will find it. A miscategorised case that FAILS gets investigated; one that
+  // passes for the wrong reason just quietly inflates the number it was supposed to measure.
+  //
   // Curating the golden set is E1, an owner task parked by ADR-0002, so this is flagged rather than
   // re-labelled. Pinned here so that "fixing" the classifier to accept bare snake_case flags turns
   // this red and the golden set is revisited in the same change.
