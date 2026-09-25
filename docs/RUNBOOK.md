@@ -37,6 +37,13 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke
 ```
 - `modelArn` + `allowedCidrs` are **context params re-supplied every deploy** (not persisted in code).
+  **Omitting either still deploys cleanly — you find out from users.** Without `allowedCidrs` the
+  policy falls back to `DEFAULT_ALLOWED_CIDRS` (`203.0.113.0/24`, TEST-NET-3, routed by nobody), so
+  **everyone is locked out** — the fail-safe direction, and deliberately so: never "fix" that default
+  to something permissive. Without `modelArn` the query Lambda fails fast at cold start with
+  `missing required env var: MODEL_ARN`, so **every `/query` 502s**. Neither shows up in
+  `cdk diff` or the deploy output; the smoke test on the line below is what catches both, which is
+  why it is part of the deploy block and not an optional extra.
 - Generation currently runs on **Claude Sonnet 4.5** (`eu.anthropic.claude-sonnet-4-5-...`) because
   **Haiku 4.5 model access is not yet enabled**. To move to the cheaper Haiku: enable it in Bedrock →
   Model access (eu-west-1), then redeploy `RagRetrievalStack` with the Haiku profile ARN.
