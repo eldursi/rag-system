@@ -8,10 +8,20 @@
 //
 // These tests assert what an OPERATOR sees, since that is the script's entire product: a verdict,
 // and - when the verdict is a failure - whether it is their deployment or their daily budget.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+
+// Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
+// subprocess. The first one also pays interpreter start-up, so it is the one that tips over: on
+// 2026-09-26 it failed at 5108 ms with `Test timed out in 5000ms` under CPU contention, while the
+// other spawn tests in the same file finished in 375-1512 ms and the whole file passed in isolation.
+// A required check that fails randomly teaches people to re-run instead of investigate, so the
+// budget is raised here rather than left to luck. Scoped to this file deliberately: a global raise
+// would hide slowness in the ~450 tests that legitimately run in milliseconds.
+vi.setConfig({ testTimeout: 30_000 });
+
 
 const SCRIPT = fileURLToPath(new URL('../scripts/smoke.mjs', import.meta.url));
 

@@ -15,11 +15,22 @@
 // The second one compounds: the golden set is 9 cases and the daily agentic cap defaults to 10,
 // so a run can exhaust the budget partway and then score its own budget exhaustion as a quality
 // drop. These tests assert the runner refuses to publish a rate it cannot stand behind.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+
+// Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
+// subprocess. The first one also pays interpreter start-up, so it is the one that tips over: its
+// equivalent case in this file already measures 4217 ms against that 5000 ms ceiling, so it needs
+// only a slightly slower machine to fail - no contention required. Its sibling
+// tests/smoke-script.test.ts did exactly that on 2026-09-26, at 5108 ms.
+// A required check that fails randomly teaches people to re-run instead of investigate, so the
+// budget is raised here rather than left to luck. Scoped to this file deliberately: a global raise
+// would hide slowness in the ~450 tests that legitimately run in milliseconds.
+vi.setConfig({ testTimeout: 30_000 });
+
 
 const SCRIPT = fileURLToPath(new URL('../eval/run_live_eval.mjs', import.meta.url));
 const GOLDEN = JSON.parse(
