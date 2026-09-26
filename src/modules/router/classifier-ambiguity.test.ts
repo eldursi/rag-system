@@ -82,19 +82,13 @@ describe('the parts that are unambiguous still work', () => {
   it('the seeded corpus declares no feature flag this classifier can detect', () => {
     const corpus = repoPath('sample-corpus');
     const declared = new Set<string>();
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (entry.name.endsWith('.md')) {
-          // snake_case tokens are how this corpus writes flag names.
-          for (const [, name] of readFileSync(full, 'utf8').matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g)) {
-            declared.add(name);
-          }
-        }
+    for (const rel of readdirSync(corpus, { recursive: true, encoding: 'utf8' })) {
+      if (!rel.endsWith('.md')) continue;
+      // snake_case tokens are how this corpus writes flag names.
+      for (const [, name] of readFileSync(join(corpus, rel), 'utf8').matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g)) {
+        declared.add(name);
       }
-    };
-    walk(corpus);
+    }
 
     expect(declared.size, 'no snake_case tokens found - the corpus changed shape').toBeGreaterThan(2);
     expect(declared.has('new_checkout_v2')).toBe(true);
