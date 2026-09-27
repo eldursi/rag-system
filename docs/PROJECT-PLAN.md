@@ -17,7 +17,7 @@ locally, never exercised against a live account. Nothing on this board is waitin
 | | |
 |---|---|
 | Branch | `fix/final-review-findings`, **217 commits ahead of `origin/main`, not merged, no PR open** (counted 2026-09-27 — this one goes stale on the next commit, so re-read it with `git rev-list --count origin/main..HEAD` rather than trusting the figure) |
-| Local green | `npm run check` — 60 test files, 477 passed / 1 todo · ingestion 189 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
+| Local green | **All five surfaces re-run together 2026-09-28, all green:** `npm run check` 60 files / 477 passed / 1 todo · ingestion **189** · eval **25** · strict MkDocs · frontend ci+build+lint+typecheck+test (4+2 files). The frontend has its own lockfile and is **not** covered by `npm run check` — run it from `frontend/`. Read the test COUNT, not just the exit code: a truncated `node_modules` made `npm run check` exit 1 with *no tests run* on 2026-09-27 (`npm ci` fixes it). |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
 | Board | 141 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (178 tasks) |
 
