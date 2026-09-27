@@ -64,7 +64,9 @@ Establish P0b's executing GitLab validation next, then follow the plan's solo-en
 
 For application changes: narrow relevant tests first, then `npm run check` at the repository root and `python3 -m unittest discover -s tests -t .` from `ingestion/`. For affected frontend work, follow the package-specific build/typecheck/test scripts; Backstage has a separate install and a local dependency on the built shared chat package. A real destination Backstage host is still required for integration proof.
 
-For documentation changes, use the declared `requirements-docs.txt` and run `mkdocs build --clean --strict`. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
+For documentation changes, use the declared `requirements-docs.txt` and run `mkdocs build --clean --strict`.
+
+**Do not read that split as a choice.** Most slices touch both, and a slice that edits any document is a documentation change however it started: `npm run check` runs no docs build, and the docs build is the only thing that checks a documentation LINK. On 2026-09-27 a board row citing an ADR filename that did not exist passed `npm run check` and both Python suites and left CI red for nine commits, because nothing local looks at links. CLAUDE.md's green checkpoint therefore names **four** gates unconditionally - `npm run check`, both Python suites, and `mkdocs build --strict` - and that is the definition to use here. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
 
 ```sh
 python3 -m venv /tmp/rag-handoff-docs-venv
@@ -80,7 +82,7 @@ No AWS deployment, source implementation or commit was performed by the planning
 
 > The prompt below asks the next model to implement the plan "one slice per session, starting with
 > P0". That is no longer the state. A more accurate instruction: read `docs/PROJECT-PLAN.md` for
-> status, `docs/decision-log.md` D-26 to D-35 for the contracts, and
+> status, `docs/decision-log.md` D-26 to **D-44** for the contracts (D-44 is the highest; this line said D-35), and
 > `docs/plans/post-review-remediation-plan.md` for what is still open. Do not treat local green as
 > evidence - D-35 records two gates that were themselves broken.
 
