@@ -213,6 +213,14 @@ lease is safe rather than lucky — it is set to outlive the exporter's own time
 owner cannot still be writing when ownership transfers (`ingestion/common/lease.py`).
 
 ```bash
+# Derived here too: this section is an entry point in its own right ("read before any manual
+# ingestion"), and FRESHNESS_TABLE is otherwise only set by the urgent-withdrawal procedure four
+# sections above - so an operator who starts here would pass an EMPTY --table-name and get an AWS
+# validation error while trying to find out whether a sync is safe to start. Reuses an existing
+# value if you already have one, exactly as $SM is derived inline above.
+FRESHNESS_TABLE="${FRESHNESS_TABLE:-$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+  --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)}"
+
 aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
   --key '{"pk":{"S":"lock#gitlab"}}' --consistent-read
 ```
@@ -228,6 +236,12 @@ To re-export **and** re-index (the normal "refresh from source" action), start t
 it takes the source leases and records watermarks properly:
 
 ```bash
+# Derived here too - this is the normal "refresh from source" action and a section an operator jumps
+# straight to, but $SM is otherwise only set by the concurrent-sync check above. Without it this
+# starts nothing and reports an invalid ARN.
+SM="${SM:-$(aws stepfunctions list-state-machines \
+  --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)}"
+
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
