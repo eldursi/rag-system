@@ -520,7 +520,10 @@ office machine.
 - **Acceptance:** owner decision recorded. (No-go likely reopens ADR-0017 risk 3, multi-hop.)
 
 ### 4.3 - Flip + soak + delete · `TODO`
-- **Task:** on go, flip the client endpoint (one-step reversible - rollback = flip back); `RagStack`
+- **Task:** on go, flip the client endpoint (one-step reversible - rollback = flip back; the flip
+  point is `proxy.endpoints./rag.target` in the **Backstage host's** `app-config.yaml`, NOT this
+  repo - exact procedure and the `rag.apiBaseUrl` precedence trap are in
+  [RUNBOOK](RUNBOOK.md#rollback)); `RagStack`
   runs dark ~2 weeks; then deletion dry-run on dev copies, then destroy `RagStack` + delete
   `ManagedKbConstruct`, the custom-resource Lambda, the old adapter paths; update ADR-0017 + docs.
 - **Acceptance:** users on the S3 Vectors engine; the old engine is gone.

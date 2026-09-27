@@ -297,8 +297,17 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 ## Rollback
 - **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit (fast, ~30s - it's
   Lambda + API config). Or flip `RETRIEVAL_BACKEND`/`modelArn` context back.
-- **Cutover rollback (future):** the client endpoint switch is one-step reversible - point clients
-  back at the legacy `RagStack` `/query` (ADR-0017).
+- **Cutover rollback (future):** the client endpoint switch is one-step reversible (ADR-0017), but
+  the switch is **not in this repo** - it is the Backstage host's `app-config.yaml`, under
+  `proxy.endpoints` -> `/rag` -> `target`. The plugin reaches the API through Backstage's proxy
+  (resolved via `discoveryApi`, not a hardcoded path), so flipping that one target between the
+  legacy `RagStack` `/query` stage and the `RagRetrievalStack` one IS the flip, and flipping it back
+  IS the rollback. Reload the Backstage config afterwards. Example config:
+  `frontend/packages/backstage-plugin-rag/README.md`.
+- **Before concluding a flip did nothing, check `rag.apiBaseUrl`.** `useRagClient` resolves
+  `configuredBaseUrl ?? <proxy>`, so a set `rag.apiBaseUrl` **wins over the proxy target** and the
+  proxy edit has no effect. It is the second flip point, for a host that fronts the API some other
+  way - flip whichever one is actually in force, not both blindly.
 - **Corpus / ingestion state:** there is no one-step rollback for evidence. S3 objects, the exact
   index and the manifest are reconciled forward by the next sync, so recovery is "fix the source,
   then re-run the sync workflow", not "redeploy the previous revision". If corpus integrity is in
