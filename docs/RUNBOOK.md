@@ -57,7 +57,7 @@ The cost guard condition-checks a DynamoDB item `pk=killswitch, engaged=true` on
 ```bash
 COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
-# ENGAGE (stop all spend):
+# ENGAGE (stops agentic /query spend - NOT ingestion, see below):
 aws dynamodb put-item --table-name "$COST_TABLE" \
   --item '{"pk":{"S":"killswitch"},"engaged":{"BOOL":true},"engagedBy":{"S":"<you> - <reason>"}}'
 # RESET (resume):
@@ -65,6 +65,35 @@ aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitc
 ```
 While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The daily
 Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is required to resume.
+
+> **It does not stop ingestion, and ingestion is the expensive half.** The breaker is checked by the
+> cost guard on each agentic call, so it gates answering only. The sync workflow keeps running on its
+> schedule and keeps paying for embeddings and ingestion jobs. The urgent-withdrawal pause below does
+> not stop it either — that blocks every *answer* lane; the word "pause" appears nowhere in the sync
+> construct. So in a runaway-cost incident, engaging the kill switch alone leaves the larger spend
+> running until the next scheduled sync finishes.
+>
+> There is no single ingestion stop. Disable the two schedule rules, and stop an execution already in
+> flight:
+>
+> ```bash
+> # The sync fires twice daily (03:00 and 15:00 UTC), so BOTH rules must be disabled.
+> aws events list-rules --name-prefix RagIngestionStack \
+>   --query "Rules[?contains(Name,'SyncSchedule')].Name" --output text
+> # then, for each name returned:
+> aws events disable-rule --name "<rule-name>"
+>
+> # A run already in flight is not stopped by disabling its schedule:
+> SM=$(aws stepfunctions list-state-machines \
+>   --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)
+> aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+> aws stepfunctions stop-execution --execution-arn "<execution-arn>"
+> ```
+>
+> Stopping a run mid-flight leaves its source lease behind until the lease expires, and advances no
+> watermark — so answering closes by itself at the 28-hour gate. That is the intended failure
+> direction, but it means **re-enable the rules before that deadline** or you have traded a cost
+> incident for an availability one. Re-enable with `aws events enable-rule --name "<rule-name>"`.
 
 > **Engage it by hand rather than waiting for the automatic path.** The command above always works —
 > it is a conditional write this stack owns. The Budgets auto-engage does not, until the `project`
