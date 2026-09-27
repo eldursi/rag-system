@@ -113,5 +113,16 @@ export function main(args: string[]): void {
 // `npm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
 // every existing invocation working; a test importing the module matches nothing and runs nothing.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2));
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    // An operator meets this script mid-deploy, and every refusal above is a safety property: the
+    // CI-only gate, the account check, the review-artifact match, the placeholder rejection. Thrown
+    // uncaught, Node prints a source excerpt and six stack frames around the one line that says what
+    // to do - so the actionable part is the easiest part to miss, exactly when it matters most.
+    // main() still THROWS, which is what the tests assert against; only the CLI surface is quiet.
+    console.error(error instanceof Error ? error.message : String(error));
+    // exitCode, not exit(): exit() can truncate a pending stdout write (runCdk streams through it).
+    process.exitCode = 1;
+  }
 }
