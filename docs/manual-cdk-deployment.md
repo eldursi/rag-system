@@ -90,11 +90,18 @@ Production is run by GitLab CI, not by an AI agent and not by a laptop. The huma
    `deployment/production.json`: account ID, model profile ARN, approved GitLab/Confluence scope,
    CIDRs, Backstage origin, base URLs, daily cap, and operations email. Keep
    `captureAttachments` `false`.
-2. Validate the file locally; this performs no AWS action:
+2. Check the file locally; neither command performs an AWS action:
 
    ```bash
+   # shape only - schema, key set, CIDR/ARN formats. Exits 0 on the checked-in template.
    npm run deploy:validate -- --config deployment/production.json
+   # readiness - names every field still holding a placeholder, all in one pass.
+   npm run deploy:review -- --config deployment/production.json
    ```
+
+   Run both. `validate` passing does **not** mean the config is deployable: it is structural, and
+   it stays green while every destination fact is still `replace-me`. `review` is the one that
+   tells you what is missing, and it is what CI runs before the protected deploy job.
 
 3. Configure the real GitLab project/runner, protected branch, protected `production`
    environment, short-lived AWS identity, and protected `DEPLOYMENT_ENABLED=true` variable. The

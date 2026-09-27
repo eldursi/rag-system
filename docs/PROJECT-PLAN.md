@@ -71,16 +71,26 @@ EOF
    + `gitlabBaseUrl` **and** `confluenceSpaces` + `confluenceBaseUrl` are configured. The stacks
    themselves are happy with one source (`workflowActive` is an OR), so the gate is deliberately
    stricter than the infrastructure — whether to relax it to one source is an **owner call**, not a
-   loop decision, since it is a safety gate. Run `npm run deploy:validate -- --config
-   deployment/production.json` first: it is offline, and the gate now names **every** unconfigured
-   field in one pass (currently six) instead of one per CI run.
+   loop decision, since it is a safety gate. To see what is still missing, run **`npm run
+   deploy:review`** (not `deploy:validate`) `-- --config deployment/production.json`: it is offline
+   and names **every** unconfigured field in one pass (six today) instead of one per CI run.
+   `deploy:validate` checks the file's SHAPE and **exits 0 on the checked-in template** while
+   naming none of them - run it and the answer looks like "ready", which is the opposite of true.
+   Verified by running both, 2026-09-27.
 3. **No dev deploy can answer a question.** Seeding requires no projects; serving requires at least
    one; they are mutually exclusive, and every route out touches the 28-hour fail-closed rule or the
    seed gating. See the row in the hardening table — this is a decision, not a bug to fix.
 4. **The `RagDocsStack`/`RagWebStack` stack-set policy** — still an explicit/pinned choice nobody
    has made.
-5. **Set a git identity:** `git config --global user.email` (and `user.name`). Not urgent and **not**
-   a blocker on deploying — commits succeed today — but this branch's authorship is already split
+5. **Set a git identity:** `git config --global user.email` (and `user.name`). **This stopped being
+   cosmetic on 2026-09-27: git refused a commit outright** (`unable to auto-detect email address
+   (got 'hibaeldursi@Mac.(none)')`) because the hostname resolved with no domain. Work could not be
+   committed at all until an identity existed. Unblocked with a **repo-local** identity matching the
+   branch majority (`Hiba Eldursi <hibaeldursi@hibas-mbp.lan>`, 122 of 233 commits) - deliberately
+   local, not `--global`, and deliberately not a new address: `origin` is GitHub, so a commit email
+   is permanent public record and picking one is the owner's call, not the loop's. Override it with
+   `git config user.email <real address>` in this repo, or set a global one. It is **not** a blocker
+   on deploying, but this branch's authorship is already split
    because nothing pins it. Git falls back to auto-detecting from the hostname, and across these
    commits that produced **two different addresses**: `hibaeldursi@hibas-mbp.lan` (119) and
    `hibaeldursi@Hibas-MacBook-Pro.local` (98), because the machine's hostname changed mid-branch. It
