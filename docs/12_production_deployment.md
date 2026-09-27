@@ -17,6 +17,27 @@ account it was proven in. This is the production path; `DEPLOY.md` is the day-to
 | Confluence spaces to index | employee-readable, approved space keys (ADR-0010) |
 | Daily query cap | default 10 agentic queries per UTC day; change with `--context dailyCap=N` only after measured cost and fairness review |
 
+Write those into `deployment/production.json`, then **check them offline before anything touches
+AWS**:
+
+```bash
+npm run deploy:validate -- --config deployment/production.json
+```
+
+It parses the file and names **every** field still carrying a placeholder in one pass — the account
+id, the model ARN, the CIDRs, both text-source scopes and the ops email. There are six in the
+checked-in template. It reaches no network, so it costs nothing to run early and often.
+
+Two things it will tell you that are easy to get wrong:
+
+- **Both text sources are required.** `gitlabProjects` *and* `confluenceSpaces` must be configured;
+  GitLab alone does not pass, even though the stacks themselves run happily with one source. If you
+  genuinely intend a single-source launch, that is a decision to make deliberately (and to change in
+  `assertDeployableProductionConfig`), not something to discover from a failing pipeline.
+- **The real deploy is GitLab CI only.** `deploy-production.ts deploy` refuses outside CI, so every
+  placeholder you leave costs a pipeline run to discover. That is exactly what this command exists
+  to avoid.
+
 ## 1. Account prerequisites (one-time, not CloudFormation)
 ```bash
 export AWS_PROFILE=<prod-account profile>     # a DISTINCT profile/account from dev
