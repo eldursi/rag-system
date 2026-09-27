@@ -1,6 +1,6 @@
 # Current handoff — next agent
 
-**As of 2026-09-24, branch `fix/final-review-findings`: local implementation is green and
+**As of 2026-09-28, branch `fix/final-review-findings`: local implementation is green and
 pushed; no deployment is authorised by this handoff.** This document is the concise operational
 status for the next agent. It does not erase the historical dev-deployment records elsewhere in
 the repository; those records must be independently checked in the intended AWS account before
@@ -57,6 +57,30 @@ this is the current state, 202 commits ahead of `origin/main`:
   commits before anyone ran it. CLAUDE.md's green checkpoint names all four.
 - All six CI jobs reproduced locally from a clean `npm ci`, including the Backstage plugin's
   isolated `--no-workspaces` install.
+
+Re-run 2026-09-28 - **all five surfaces together**, exit codes read directly, and the test COUNT
+read as well as the exit code (see the trap below):
+
+- `npm run check`: **60 files, 477 passed, 1 todo**. Ingestion **189**. Eval **25**.
+  `mkdocs build --strict`: exit 0.
+- Frontend, which `npm run check` does **not** cover (own lockfile, run from `frontend/`):
+  `npm ci` + build + lint + typecheck + test all exit 0, 4+2 test files.
+
+### Four traps found the hard way since 2026-09-27 - read before trusting a green run
+
+1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
+   (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
+   `npm ci` fixes it. Read the count, not just the exit code - "no tests" and "all passed" both
+   avoid printing a failure.
+2. **`deploy:validate` is NOT the readiness check.** It exits 0 on the checked-in template while
+   every destination fact is still `replace-me`. **`deploy:review`** is the one that names all six
+   missing fields. The board used to recommend the wrong one.
+3. **Git may refuse to commit at all.** Auto-detection produced `hibaeldursi@Mac.(none)` and git
+   errored out. A **repo-local** identity is now set (not `--global`, and not a new address, since
+   `origin` is GitHub and a commit email is permanent public record). Owner may override.
+4. **Parsing tool output with a literal grep is unreliable.** Vitest puts ANSI colour codes between
+   `Tests` and the count, so a `Tests +[0-9]+ passed` guard reports failure on a green run. Strip
+   ANSI (`sed -e 's/\x1b\[[0-9;]*m//g'`) or read the exit code.
 
 ### What changed since the 2026-09-25 entry
 
