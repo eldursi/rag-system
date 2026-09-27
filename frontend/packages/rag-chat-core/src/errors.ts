@@ -34,6 +34,17 @@ export const RAG_ERROR_KIND = {
   timeout: 'timeout',
   /** The caller stopped it: a Stop press, an unmount, or a newer question superseding this one. */
   cancelled: 'cancelled',
+  /**
+   * A 403 with no backend error body: the API Gateway resource-policy IP allowlist (ADR-0009).
+   *
+   * That policy is enforced BEFORE the Lambda, so there is no `{error, kind}` to relay - which is
+   * why this belongs with the client-produced kinds. It matters because the allowlist is the only
+   * access control in the MVP, and the chat app is served from CloudFront rather than from behind
+   * the allowlist: a colleague on a home network loads the page perfectly and then cannot ask
+   * anything. A bodiless 403 from the Lambda's OWN origin check is impossible here - that one
+   * carries `request/disallowed-origin` and a message - so this cannot shadow it.
+   */
+  notAllowed: 'not_allowed',
 } as const;
 
 export type RagClientErrorKind = (typeof RAG_ERROR_KIND)[keyof typeof RAG_ERROR_KIND];
@@ -89,6 +100,12 @@ export function ragErrorMessage(error: RagError): string {
       );
     case RAG_ERROR_KIND.cancelled:
       return 'Request cancelled.';
+    // Purpose-written, because there is no backend sentence to relay and the real cause is
+    // something the reader can act on: get onto the office network or VPN. Without this it read
+    // "Request failed with status 403" under "Something went wrong", which sends a colleague to
+    // report a bug against a system that is working exactly as configured.
+    case RAG_ERROR_KIND.notAllowed:
+      return 'This service is only reachable from the office network or VPN. Connect to one and try again.';
     default:
       return error.error;
   }

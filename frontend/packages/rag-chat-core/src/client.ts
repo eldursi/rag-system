@@ -120,7 +120,11 @@ export class RagClient {
     try {
       body = await response.json();
     } catch (err) {
-      // An abort can land here too: the headers arrived, the body read did not finish.
+      // An abort can land here too: the headers arrived, the body read did not finish - so the abort
+      // check comes first and keeps its own copy.
+      if (response.status === 403 && !signal?.aborted) {
+        return { ok: false, status: response.status, error: toNotAllowedError() };
+      }
       return {
         ok: false,
         status: response.status,
@@ -269,7 +273,24 @@ function toRagError(body: unknown, status: number): RagError {
       traceId: typeof body.traceId === 'string' ? body.traceId : undefined,
     };
   }
+  // Reached only when the response carried no `{error}` to relay.
+  if (status === 403) return toNotAllowedError();
   return { error: `Request failed with status ${status}`, kind: 'unknown_error' };
+}
+
+/**
+ * The resource-policy IP allowlist 403 (ADR-0009), which API Gateway enforces BEFORE the Lambda.
+ *
+ * Needed in two places because such a response has no usable `{error}` in EITHER shape: API Gateway
+ * may answer with its own JSON (`{"Message": …}`, which parses but carries no `error`) or with a
+ * non-JSON body (which fails `response.json()` and used to surface as "Response body was not valid
+ * JSON" under "Something went wrong"). Both are the same fact for the reader.
+ *
+ * `error` holds the technical cause, as it does for network errors; the sentence a colleague reads
+ * comes from `ragErrorMessage`, which owns the copy for every client-produced kind.
+ */
+function toNotAllowedError(): RagError {
+  return { error: 'forbidden by the API IP allowlist', kind: RAG_ERROR_KIND.notAllowed };
 }
 
 function toNetworkError(err: unknown, fallbackMessage = 'Network error'): RagError {

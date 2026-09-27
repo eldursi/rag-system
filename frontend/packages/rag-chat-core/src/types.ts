@@ -115,6 +115,7 @@ export type RagErrorKind =
   | 'network_error'
   | 'timeout'
   | 'cancelled'
+  | 'not_allowed'
   | 'unknown_error';
 
 /**
@@ -125,7 +126,7 @@ export type RagErrorKind =
  * had a bare string. Exhaustive on purpose: a new kind is a compile error here, which forces the
  * decision about what a colleague should read rather than defaulting it to the generic arm.
  */
-export type RagErrorTone = 'budget' | 'paused' | 'broken' | 'stopped' | 'rejected';
+export type RagErrorTone = 'budget' | 'paused' | 'broken' | 'stopped' | 'rejected' | 'blocked';
 
 export function errorTone(kind: RagErrorKind): RagErrorTone {
   switch (kind) {
@@ -153,6 +154,11 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'timeout':
     case 'cancelled':
       return 'stopped';
+    // Nothing is broken and nothing is paused: this page cannot reach the API from where the reader
+    // is sitting. Its own category because the next move - change network - is not "try again
+    // later" and not "rephrase".
+    case 'not_allowed':
+      return 'blocked';
     // Everything else is ours to fix, and the user can only be told that it is being seen.
     case 'retrieval/backend-unavailable':
     case 'retrieval/timeout':
@@ -190,6 +196,8 @@ export function errorTitle(kind: RagErrorKind): string {
       return "Couldn't answer that";
     case 'stopped':
       return 'Request stopped';
+    case 'blocked':
+      return 'Not available on this network';
     case 'broken':
       return 'Something went wrong';
   }

@@ -40,6 +40,9 @@ function severityFor(tone: RagErrorTone): 'info' | 'warning' | 'error' {
       return 'info';
     case 'budget':
     case 'rejected':
+    // Not an error in this deployment's sense: the service is healthy and this network cannot reach
+    // it. A warning tells the reader to act without implying something is broken.
+    case 'blocked':
       return 'warning';
     case 'broken':
       return 'error';

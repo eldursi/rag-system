@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RagClient } from '../src/client.js';
+import { ragErrorMessage } from '../src/errors.js';
+import { errorTitle, errorTone } from '../src/types.js';
 import type { RagAnswer } from '../src/types.js';
 
 interface RecordedCall {
@@ -284,5 +286,81 @@ describe('RagClient.query response normalisation', () => {
   it('still rejects a body with no answer string', async () => {
     const result = await queryWith({ citations: [] });
     expect(result.ok).toBe(false);
+  });
+});
+
+// The IP allowlist (ADR-0009) is the MVP's ONLY access control, and the chat app is served from
+// CloudFront rather than from behind it - so a colleague on a home network loads the page fine and
+// then cannot ask anything. API Gateway enforces that 403 before the Lambda, so there is no
+// `{error, kind}` to relay, and it used to read "Request failed with status 403" (or, for a non-JSON
+// body, "Response body was not valid JSON") under the heading "Something went wrong". That sends
+// someone to report a bug against a system behaving exactly as configured.
+describe('a 403 from the IP allowlist tells the reader what to do about it', () => {
+  it('names the network as the cause when the body is API Gateway JSON with no error field', async () => {
+    const { fetchImpl } = fakeFetch(() =>
+      jsonResponse(403, { Message: 'User: anonymous is not authorized to perform: execute-api:Invoke' })
+    );
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(403);
+      expect(result.error.kind).toBe('not_allowed');
+      // The sentence a colleague actually reads.
+      expect(ragErrorMessage(result.error)).toContain('office network or VPN');
+      // And a heading that does not claim a fault.
+      expect(errorTitle(result.error.kind)).toBe('Not available on this network');
+      expect(errorTone(result.error.kind)).toBe('blocked');
+      // API Gateway's own wording must not reach the reader.
+      expect(ragErrorMessage(result.error)).not.toContain('execute-api');
+    }
+  });
+
+  it('says the same thing when the 403 body is not JSON at all', async () => {
+    // The other shape. This path used to return a JSON-parse error, which reads as a broken backend.
+    const { fetchImpl } = fakeFetch(() => new Response('<html>Forbidden</html>', { status: 403 }));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe('not_allowed');
+      expect(ragErrorMessage(result.error)).toContain('office network or VPN');
+      expect(ragErrorMessage(result.error)).not.toContain('valid JSON');
+    }
+  });
+
+  it("does NOT override a 403 the Lambda itself explained", async () => {
+    // `request/disallowed-origin` is a real backend 403 WITH a caller-safe sentence. Replacing it
+    // with network advice would be wrong: the network is fine, the page's origin is not allowlisted.
+    const body = { error: 'browser origin is not allowed', kind: 'request/disallowed-origin', traceId: 't-403' };
+    const { fetchImpl } = fakeFetch(() => jsonResponse(403, body));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe('request/disallowed-origin');
+      expect(ragErrorMessage(result.error)).toBe('browser origin is not allowed');
+    }
+  });
+
+  it('still reports a cancelled request as cancelled, not as a network restriction', async () => {
+    // The non-JSON branch is shared with aborts, so the abort must keep winning.
+    const controller = new AbortController();
+    const { fetchImpl } = fakeFetch(() => {
+      controller.abort();
+      return new Response('<html>Forbidden</html>', { status: 403 });
+    });
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello', { signal: controller.signal });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.kind).not.toBe('not_allowed');
   });
 });
