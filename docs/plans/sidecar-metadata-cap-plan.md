@@ -12,6 +12,22 @@ does is unchanged.
 metadata cap. OUT — the Confluence and attachment sidecars (same builder family, same fix shape,
 but they are behind `captureAttachments: false` and the unexercised Confluence path); OUT — any
 change to the cap itself, the chunking, or the retrieval filter.
+
+> **Scope correction (2026-09-27): "the unexercised Confluence path" is no longer true.** The
+> production deploy gate refuses until **both** `gitlabProjects` and `confluenceSpaces` are
+> configured (`assertDeployableProductionConfig`), so a production deploy exercises the Confluence
+> page builder on day one. That premise changed elsewhere and nothing re-examined this deferral.
+>
+> **Measured before acting, and the expectation was wrong.** Confluence carries eight keys to
+> GitLab's six, so it looked like the tighter case; it is the looser one — envelope **419** bytes
+> against GitLab's 491, a realistic page **653** against 717, because `space`/`page_id`/`version`
+> are short while GitLab spends 40 bytes on a commit SHA.
+>
+> So the **fix** stays out of scope (there is nothing to fix), but the **guard** no longer is:
+> `ingestion/tests/test_sidecar_size_budget.py` now pins the Confluence envelope and asserts a
+> realistic page and a long-titled one stay under the cap, mutation-checked by adding a plausible
+> `breadcrumb` field. Attachments remain genuinely out of scope — `captureAttachments` is `false`
+> in the production config and the gate enforces it, so that premise still holds.
 **Depends on / touches:** [D-25](../decision-log.md#d-25) as amended (the binding cap),
 [ADR-0010](../adr/0010-index-only-employee-readable-corpus.md) (indexing only approved content), the F3 completeness contract,
 `ingestion/gitlab_export/content.py`, `ingestion/gitlab_export/manifest.py`.
