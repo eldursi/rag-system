@@ -92,20 +92,22 @@ EOF
    `git config user.email <real address>` in this repo, or set a global one. It is **not** a blocker
    on deploying, but this branch's authorship is already split
    because nothing pins it. Git falls back to auto-detecting from the hostname, and across these
-   commits that produced **two different addresses**: `hibaeldursi@hibas-mbp.lan` (119) and
-   `hibaeldursi@Hibas-MacBook-Pro.local` (98), because the machine's hostname changed mid-branch. It
-   also failed outright once, when the hostname resolved with no domain and git refused the commit.
+   commits that produced **two different addresses** - `hibaeldursi@hibas-mbp.lan` and
+   `hibaeldursi@Hibas-MacBook-Pro.local` - because the machine's hostname changed mid-branch. (Counts
+   are deliberately not written here: they move with every commit. `git shortlog -sne origin/main..HEAD`
+   prints the current split.)
    So: `blame` and `shortlog` split one person in two, and any tooling that maps commits to a person
    sees half of them. Recorded here because it had lived only in session chat, which does not
    survive.
 
 ### Housekeeping — not blocking anything
 
-- **~1.2 GB of leftover agent worktrees** under `.claude/worktrees/` (four of them). Safe to prune:
-  every one's HEAD is an ancestor of this branch, so no commit is only there —
-  `git worktree remove .claude/worktrees/<name>` each, or leave them. Recorded because it had lived
-  only in session chat and is otherwise invisible until someone wonders why the iCloud folder is
-  large.
+- ~~**~1.2 GB of leftover agent worktrees** under `.claude/worktrees/`~~ — **DONE (2026-09-28).**
+  Removed all four; the directory is now 0 B. Checked before deleting, not after: each HEAD was an
+  ancestor of this branch (no commit lived only there) and each had zero uncommitted files. The
+  four `worktree-agent-*` **branches are retained**, so any of them can be recreated with
+  `git worktree add`. Worth reclaiming rather than ignoring because the folder was syncing to
+  iCloud.
 
 ### Blocked on an AWS account — in this order
 
