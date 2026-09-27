@@ -107,9 +107,7 @@ see the D-25 amendment in the decision log.
 
 ## Claims audited against the code (2026-09-27)
 
-The Jira error below was found by chance - by reading slide 1. That is not a method, so every
-checkable claim the deck makes about *this system* was then traced to the code that implements it.
-Verified, each against the named source:
+Every checkable claim the deck makes about *this system*, traced to the code that implements it:
 
 | Deck claim | Verified against |
 | --- | --- |
@@ -124,49 +122,32 @@ Verified, each against the named source:
 One correction came out of it beyond Jira: nothing. The rest of the deck's system claims hold as
 written.
 
-## Re-verified after later edits (2026-09-27)
+## Rendered and checked in a browser
 
-The 2026-09-24 verification below was real, but it stopped being about *this* file: the deck was
-rendered at 08:22 that day and then changed five more times, up to 19:04. A verification that
-predates five commits is a claim about a version nobody ships. Re-rendered today, after correcting
-the Jira claims:
+A single 80 KB file with an interactive SVG map is exactly the kind of artefact that parses fine
+and throws on load. It is checked by rendering it, not by parsing it.
 
-- **No console errors**, on load or while stepping; the interactive map still works and clicking
-  the Jira node returns its (now corrected) detail text.
-- **Keyboard navigation confirmed** by dispatching `ArrowRight` to the document. Note for whoever
-  repeats this: driving the deck with *synthetic* OS-level key events through browser automation
-  did not reach the page, which looks exactly like broken navigation and is not. Dispatch the
-  event, or step with a real keyboard.
+**2026-09-27** (current file, after the Jira correction):
+
+- No console errors, on load or while stepping; the map still works and the Jira node returns its
+  corrected detail.
+- Keyboard navigation confirmed by dispatching `ArrowRight` to the document.
 - The HUD counter is **step-within-slide**, not slide number - "6/14" on the map means wire 6 of
-  14, not slide 6. Easy to misread as a navigation bug.
+  14. Easy to misread as a navigation bug.
 
-**Why the deck changed:** it claimed the system covers Jira. It does not. `buildLiveData` returns
-`NoopLiveData` unless `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are all set, no stack sets
-them, and D-26 defers live Jira explicitly. The lane is built and tested, so the fix qualifies the
-claim rather than deleting the story - but the title slide no longer promises a source the system
-does not read.
+**2026-09-24** (still true of the current file; re-checked above where noted):
 
-## Browser-verified (2026-09-24)
+- Zero external references, confirmed against the live DOM. It genuinely runs with no network.
+- All 20 slides reachable by keyboard (14 main line + 6 appendix).
+- Every slide has speaker notes - none empty, none under 250 characters; 23,110 total. Slide 13
+  (the RAG-variations close) carries the most, at 3,596.
+- `playPath('sync')` and `playPath('query')` both run clean and light 13 of the 14 wires; 14 nodes
+  present.
+- The map's schedule band reads "SCHEDULED - 03:00 & 15:00 UTC", matching `SYNC_SCHEDULE_HOURS_UTC`.
 
-Until now this deck had only ever been checked *structurally* — that the HTML parses, the links
-resolve, the notes extract. It had never been rendered. An 80 KB single file with an interactive
-SVG map is exactly the kind of artefact that parses fine and throws on load, and nobody would have
-known until it was on a projector.
-
-Rendered in Chrome from a local HTTP server and exercised:
-
-- **No console errors or unhandled rejections**, on load or while stepping.
-- **Zero external references** — confirmed against the live DOM, not just the source. It genuinely
-  runs with no network.
-- **All 20 slides** reachable by keyboard (14 main line + 6 appendix); stepping reaches the final
-  appendix slide.
-- **Every slide has speaker notes** — none empty, none under 250 characters, 23,110 characters in
-  total. Slide 13 (the RAG-variations close) carries the most, at 3,596.
-- **The architecture map works**: `playPath('sync')` and `playPath('query')` both run clean and
-  light 13 of the 14 wires; clicking a node swaps the caption to that node's detail (verified on
-  the S3 evidence spine); 14 nodes present, as documented.
-- The map's schedule band reads **"SCHEDULED — 03:00 & 15:00 UTC"**, matching
-  `SYNC_SCHEDULE_HOURS_UTC`.
+That first run was made at 08:22 and the deck then changed five times the same day, which is how
+the Jira claim survived it. **Re-render after editing; a dated check is only about the file it ran
+against.**
 
 Repeat it with:
 

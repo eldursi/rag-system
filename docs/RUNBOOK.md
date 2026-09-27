@@ -334,33 +334,19 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | `FeedbackTable` | Raw verdicts carry a 30-day TTL by design (D-26 retains feedback one month), and `RETAIN` keeps them across a stack replacement. Nothing older than 30 days exists to restore. |
 
 - **WARNING - replacing a table silently DISENGAGES the latched control it holds.** Both safety
-  latches are stored as a single row, and both read "absent" as "not engaged":
+  latches are a single row, and both read "absent" as "not engaged":
 
   | Latch | Row | Absent means |
   | --- | --- | --- |
   | Urgent withdrawal pause | `FreshnessTable`, `pk='pause'` | answering allowed |
   | Cost kill switch | `CostTable`, `pk='killswitch'` | agentic spend allowed |
 
-  That default is *correct* - a fresh deploy has never written either row, and both fail CLOSED on
-  a malformed one (`dynamo-freshness-gate.ts`, `dynamo-cost-guard.ts`). It is precisely why their
-  absence after a REBUILD is dangerous rather than obvious: nothing errors. Rebuilding
-  `FreshnessTable` by re-syncing is the sharpest case, because the sync workflow writes only
-  completion records - you get fresh watermarks, no pause, and answering resumes while the
-  withdrawal is still in force. If you delete, replace or restore that table during a
-  withdrawal, **re-engage the pause first and confirm it reads back** before letting a sync run.
-
-  The likeliest trigger is not someone deleting it by hand. A CDK change that forces CloudFormation
-  to **replace** the table (a partition-key or other create-once property) leaves the old one
-  behind under `RETAIN` and gives you a fresh EMPTY one - which is precisely the scenario the
-  `FeedbackTable` comment already anticipates for verdicts. Answering would resume on the next
-  sync with no pause row and no error anywhere. So: before any deploy whose `cdk diff` shows a
-  **replacement** of `FreshnessTable` or `CostTable`, check whether that table's latch is engaged,
-  and re-engage it afterwards. Confirm it reads back - do not assume the write landed.
-
-  `CostTable` is the easier one to overlook, because its other contents genuinely are disposable
-  daily counters. The kill-switch row is not: it carries no TTL precisely so it stays engaged until
-  a human clears it, and losing it resumes agentic spend - the failure the budget backstop exists
-  to prevent.
+  That default is correct (a fresh deploy has never written either row, and both fail CLOSED on a
+  malformed one), which is exactly why absence after a REBUILD is dangerous: nothing errors. The
+  likely trigger is a `cdk diff` showing a **replacement**, not a manual delete - `RETAIN` keeps the
+  old table and hands you a fresh empty one. Re-syncing `FreshnessTable` is the sharpest case, since
+  the workflow writes only watermarks. **Before any deploy that replaces either table, check whether
+  its latch is engaged and re-engage it afterwards, confirming it reads back.**
 
 ## Known operational caveats (live-found)
 - **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
