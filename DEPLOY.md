@@ -1,5 +1,13 @@
 # Deploying the RAG system (`cdk deploy`)
 
+<!-- EDITORS: this file is symlinked into the docs site as docs/DEPLOY.md, so every relative link
+     here resolves from docs/, NOT from the repo root. `deploy-to-a-new-aws-account.md` is therefore
+     correct and `docs/deploy-to-a-new-aws-account.md` is NOT: prefixing it fails `mkdocs build
+     --strict`, which CI runs as the `documentation` job (verified 2026-09-27 by making the change and
+     watching it fail). The cost is that those links do not resolve when this file is read at the repo
+     root, e.g. on GitHub. That is a known consequence of the symlink, not a bug to fix - the
+     published site is the surface CI enforces. -->
+
 > **Deploying to a new AWS account by hand, with no agent?** Start with
 > [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
 > `docs/deploy-to-a-new-aws-account.md`). It is the linear, plain-language walkthrough: one command
