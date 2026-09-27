@@ -80,7 +80,7 @@ Behaviour, not just documentation:
 Verified and found clean, so a next agent need not repeat them: every documented `aws` command
 (service, operation, flags and JMESPath, offline); env vars set by infra against env vars read by
 code, both directions; every custom-metric alarm traced to a real publisher; the composed serving
-path end to end behind the real console; the presentation, in a browser; and a ponytail audit of all 31 commits since the last one — 446 non-doc lines, verdict **no cuts**; and all three cross-language contracts mutation-proved live from both sides; and 9 of the 16 fitness files fired by mutation, including the grounding BLOCK action, the guardrail version pin and the breaker's cross-account check (four candidates examined and each kept for a stated reason; the one genuine redundancy was removed in the previous audit).
+path end to end behind the real console; the presentation, in a browser; and a ponytail audit of all 31 commits since the last one — 446 non-doc lines, verdict **no cuts**; and all three cross-language contracts mutation-proved live from both sides; and **15 of the 16** fitness files fired by mutation (the 16th, `adapters`, is a hardcoded list rather than a rule - see the board row) (four candidates examined and each kept for a stated reason; the one genuine redundancy was removed in the previous audit).
 - `mkdocs build --clean --strict`: **passed** — the blocker below is resolved.
 
 > The previous handoff could not run the strict docs build: the checked-in `.venv-docs` carried a
