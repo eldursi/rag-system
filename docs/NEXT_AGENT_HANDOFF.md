@@ -44,6 +44,43 @@ Re-run 2026-09-25, exit codes checked directly (never through a pipe):
 - All six `validate` CI jobs re-run from a **pristine clone** (no `node_modules`, no `dist/`):
   every one exit 0, including the Backstage plugin's isolated install and its F6 portability check.
 - Frontend tests: **74 passed** across the two workspaces (53 + 21).
+
+Re-run 2026-09-27, exit codes checked directly. The 2026-09-25 entry above is kept as provenance;
+this is the current state, 202 commits ahead of `origin/main`:
+
+- `npm run check`: **59 files, 475 passed, 1 todo** (the 2026-09-25 entry recorded 58/464; the
+  difference is guards added since, less one redundant test removed in a self-audit — the exact
+  per-test attribution is in `docs/PROJECT-PLAN.md`, not reconstructed here).
+- Ingestion **186 passed**. Eval **25 passed**. Both re-run today.
+- `mkdocs build --strict`: exit 0, zero warnings. **This is now a fourth gate, not an optional
+  one** — it is the only thing that checks a documentation link, and a bad link had CI red for nine
+  commits before anyone ran it. CLAUDE.md's green checkpoint names all four.
+- All six CI jobs reproduced locally from a clean `npm ci`, including the Backstage plugin's
+  isolated `--no-workspaces` install.
+
+### What changed since the 2026-09-25 entry
+
+Behaviour, not just documentation:
+
+- **`npm run destroy` was removed.** It was a bare `cdk destroy` — no stack names — which targets
+  all five synthesised stacks including the legacy `RagStack` and the production pair. `bootstrap`
+  went the same way. Use the documented `npx cdk destroy RagIngestionStack RagRetrievalStack
+  --context env=dev`. Guarded in `tests/doc-unsafe-commands.test.ts`.
+- **The production deploy gate reports every unconfigured field at once** instead of the first one.
+  The template carries six; finding them one per CI run cost a pipeline each.
+- **A 403 from the IP allowlist now reads as a network problem, not a fault** — "Not available on
+  this network", rather than "Something went wrong / Request failed with status 403".
+- **The deploy CLI prints its refusals as one line** rather than a stack trace.
+- **`npm run smoke` takes `RAG_SMOKE_GROUNDED_Q`.** Its default question is answerable only by the
+  dev seed corpus, which a production deploy never contains, so the grounded checks would fail on a
+  real deployment for the wrong reason.
+- **The source-ownership lease grant has one definition** (`grantSourceLease`), not two copies that
+  had already drifted apart once.
+
+Verified and found clean, so a next agent need not repeat them: every documented `aws` command
+(service, operation, flags and JMESPath, offline); env vars set by infra against env vars read by
+code, both directions; every custom-metric alarm traced to a real publisher; the composed serving
+path end to end behind the real console; and the presentation, in a browser.
 - `mkdocs build --clean --strict`: **passed** — the blocker below is resolved.
 
 > The previous handoff could not run the strict docs build: the checked-in `.venv-docs` carried a
