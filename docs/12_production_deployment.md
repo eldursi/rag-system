@@ -24,9 +24,19 @@ AWS**:
 npm run deploy:validate -- --config deployment/production.json
 ```
 
-It parses the file and names **every** field still carrying a placeholder in one pass — the account
-id, the model ARN, the CIDRs, both text-source scopes and the ops email. There are six in the
-checked-in template. It reaches no network, so it costs nothing to run early and often.
+That checks the file's **shape** — schema version, the exact context-key set, CIDR and ARN formats.
+It reaches no network. Note it exits 0 on the checked-in template: structural validity is not
+readiness, and it says so.
+
+To see what is still unconfigured, run the review step locally:
+
+```bash
+npm run deploy:review -- --config deployment/production.json --review-output /tmp/review.json
+```
+
+It asserts readiness **before** it contacts AWS, so with the template it refuses immediately and
+names all six fields at once — account id, model ARN, CIDRs, both text-source scopes, ops email —
+writing no artifact. Once they are real it goes on to STS and the CDK diff, which do need AWS.
 
 Two things it will tell you that are easy to get wrong:
 
