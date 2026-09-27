@@ -62,6 +62,10 @@ aws dynamodb put-item --table-name "$COST_TABLE" \
   --item '{"pk":{"S":"killswitch"},"engaged":{"BOOL":true},"engagedBy":{"S":"<you> - <reason>"}}'
 # RESET (resume):
 aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitch"}}'
+# CHECK (is it engaged right now?) - no output at all means NOT engaged, which is also what a
+# replaced table looks like. --consistent-read because the guard reads it that way.
+aws dynamodb get-item --table-name "$COST_TABLE" \
+  --key '{"pk":{"S":"killswitch"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
 While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The daily
 Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is required to resume.
@@ -130,6 +134,22 @@ npm run freshness:control -- pause --table "$FRESHNESS_TABLE" --operator Hiba --
 npm run freshness:control -- resume --table "$FRESHNESS_TABLE" --operator Hiba \
   --s3-verified --exact-verified --semantic-verified \
   --verification-reference "<incident/evidence reference>"
+```
+
+**Read the latch directly** (works without an allowlisted machine, and is the check to run after
+any table replacement - see Rollback). Empty output means NOT paused:
+
+```bash
+# Derived here too: this is its own entry point - you may arrive from Rollback after a table
+# replacement rather than from the pause command above, and a separate fence starts with an empty
+# FRESHNESS_TABLE. That fails loudly (an AWS validation error, as the concurrent-sync section
+# notes), so the risk is a wasted minute, not a wrong answer. Self-deriving just makes the block
+# runnable on its own.
+FRESHNESS_TABLE="${FRESHNESS_TABLE:-$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+  --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)}"
+
+aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
+  --key '{"pk":{"S":"pause"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
 
 **Confirm it took effect.** While paused, `/query` returns **HTTP 503 `freshness/paused`** on every
