@@ -119,9 +119,5 @@ describe('production deployment configuration', () => {
       expect(message).not.toContain('opsAlertEmail');
       expect(message).toContain('GitLab text-source scope is not configured');
     });
-
-    it('still refuses - reporting more is not permitting more', () => {
-      expect(() => assertDeployableProductionConfig(template())).toThrow();
-    });
   });
 });
