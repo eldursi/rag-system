@@ -11,7 +11,7 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 
 This board promises an at-a-glance answer and did not give one. It does now.
 
-**The code is done; the proof is not.** 140 items are `CODE-COMPLETE` — built, committed, green
+**The code is done; the proof is not.** 141 items are `CODE-COMPLETE` — built, committed, green
 locally, never exercised against a live account. Nothing on this board is waiting on more code.
 
 | | |
@@ -19,7 +19,7 @@ locally, never exercised against a live account. Nothing on this board is waitin
 | Branch | `fix/final-review-findings`, **217 commits ahead of `origin/main`, not merged, no PR open** (counted 2026-09-27 — this one goes stale on the next commit, so re-read it with `git rev-list --count origin/main..HEAD` rather than trusting the figure) |
 | Local green | `npm run check` — 60 test files, 477 passed / 1 todo · ingestion 189 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
-| Board | 140 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (177 tasks) |
+| Board | 141 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (178 tasks) |
 
 <small>The Board row counts every status token that labels a task — a table row, a section
 heading, or a list bullet — excluding the status-key legend, prose mentions, and this row itself.
@@ -50,6 +50,21 @@ EOF
 
 1. **Bedrock model access** in eu-west-1: Claude Sonnet 4.5 + Titan Text Embeddings V2. A console
    toggle. **It gates the entire chain below** — do this one first (Epic 1.1).
+   <br>**Checked against AWS on 2026-09-27, and the plan holds with three things worth knowing.**
+   **(a)** The intended profile exists and eu-west-1 is a supported source Region:
+   `eu.anthropic.claude-haiku-4-5-20251001-v1:0`, routing to Frankfurt, Stockholm, Milan, Spain,
+   Ireland and Paris — which is exactly the EU-wide routing ADR-0015 accepted. Titan Text Embeddings
+   V2 is supported **In-Region** in eu-west-1, so the embedding half needs no profile.
+   **(b)** That profile is **required, not preferred**: AWS states the bare model ID is not supported
+   for on-demand throughput on `bedrock-runtime`, so a plain `anthropic.claude-haiku-4-5` will fail.
+   **(c)** If single-Region residency is ever required — ADR-0015 lists it as a Phase 0 question —
+   AWS now documents a route that did not exist when that was written: the `bedrock-mantle` endpoint
+   supports **In-Region** inference in eu-west-1 with the bare model ID. Noted for whoever answers
+   that question; it changes nothing today.
+   <br>**Timing worth a glance:** Haiku 4.5 is `Active` with EOL *no sooner than* 16 Oct 2026 and a
+   legacy period of at least six months — a floor, not a scheduled removal, but the switch from
+   Sonnet 4.5 is worth doing while that floor is comfortably ahead. Claude Sonnet 5 is now listed
+   In-Region in eu-west-1 if a newer model is preferred.
 2. **Real CIDRs + approved scopes for BOTH text sources**, each with its source owner's OK
    (ADR-0010) and real credentials (Epic 3.1). **GitLab alone will not pass the gate**, which this
    list previously implied: `assertDeployableProductionConfig` refuses until *both* `gitlabProjects`
@@ -215,6 +230,7 @@ on this board, are **proven locally only**.
 | **What the end-to-end run actually added (corrected)** | `CODE-COMPLETE` (2026-09-27) | **This row first claimed the composed serving path had never run as a whole. |
 | **The query console works — verified through the real UI Lambda** | `CODE-COMPLETE` (2026-09-27) | This is the tool the **~30-question cutover spot check** (4.2, ADR-0017) will be run in, and nobody had ever watched it run. |
 | **The 403 copy was unit-tested but never seen on screen** | `CODE-COMPLETE` (2026-09-27) | Closing the loop on the locked-out-colleague fix: the tests assert what `ragErrorMessage` *returns*, which is not the same as proving `RagChat` renders it. |
+| **Checked the top blocker's premise: the model plan holds** | `CODE-COMPLETE` (2026-09-27) | Blocker 1 says *enable Sonnet 4.5 + Titan V2 in eu-west-1*, and nothing had confirmed those are **available** there rather than merely unenabled — a different problem if false. They are. `eu.anthropic.claude-haiku-4-5-20251001-v1:0` exists with eu-west-1 as a supported **source** Region, routing only within the EU exactly as ADR-0015 accepted, and Titan Text Embeddings V2 is **In-Region**, so the embedding half needs no profile at all. **Two things the repo did not know:** the `eu.` profile is *required* — AWS says the bare model ID is unsupported for on-demand throughput on `bedrock-runtime`, so a plain model ID fails rather than degrades; and the `bedrock-mantle` endpoint now offers **In-Region** inference in eu-west-1 with the bare ID, which is a real answer to the Phase 0 residency question ADR-0015 left open and did not exist when it was written. **Timing:** Haiku 4.5 is `Active` with an EOL floor of 16 Oct 2026 plus ≥6 months legacy — a floor, not a removal date. Recorded on the blocker itself, where it will be read before the console toggle. |
 | **Two more AWS quotas checked — and a design worry raised then dismissed** | `CODE-COMPLETE` (2026-09-27) | **The lease's justification holds:** the General Reference gives **1 concurrent ingestion job per knowledge base** *and* **1 per data source**, neither adjustable, for standard `VECTOR` KBs — which is what the S3 Vectors engine is. Worth knowing: a **MANAGED** KB gets **50**, so the deck's flat *"1 per KB"* is true of the architecture it describes and would be wrong applied to the legacy engine. **The per-KB limit made me suspect a real bug** — two data sources on one KB means the sources cannot ingest concurrently *with each other*, and production mandates both. The workflow already handles it: branches are chained back-to-front, with the reason in the code — *"parallel StartIngestionJobs on one KB just churn ConflictExceptions"*. Concern dismissed by evidence, not assumption. **Grounding limits confirmed too:** source length is 100 text units in us-east-1 **and us-west-2**, 50 everywhere else including eu-west-1, not adjustable — the deck's *"50 here, 100 in us-east-1"* is right, merely silent about us-west-2. Query length 1 unit, response 5, both fixed. |
 | **The two AWS facts the architecture rests on, re-checked at the source** | `CODE-COMPLETE` (2026-09-27) | Both were fact-checked in July/September and quoted second-hand ever since; AWS limits move. **The binding metadata cap is unchanged** — `knowledge-base-setup.html` still reads *"you can attach up to 1 KB of custom metadata (including both filterable and non-filterable metadata) and 35 metadata keys per vector"* and *"the ingestion job will throw an exception"*, matching [D-25](decision-log.md#d-25)'s amendment word for word, along with its ≤10 non-filterable keys and the hierarchical-chunking warning. **No reranker in eu-west-1 still holds** — `rerank-supported.html` lists Amazon Rerank 1.0 in ap-northeast-1/ca-central-1/eu-central-1/us-west-2 and Cohere Rerank 3.5 in those plus us-east-1; eu-west-1 appears in neither, exactly as ADR-0015 records. So the accepted handicap is still an accepted handicap rather than a stale one. Noted without acting on it: **eu-central-1 has both** — a fact for whoever revisits residency, not a reason to touch invariant #1. |
 | **The deck's five citations checked against arXiv itself** | `CODE-COMPLETE` (2026-09-27) | The brief says *fact-check every claim against primary sources*, and the one class I had never checked was the external one — five arXiv IDs, exactly the thing that survives every internal gate while being transposed. **All five correct**, title, authors and the specific claim each is cited for: 2312.10997 Gao et al. really does propose Naive/Advanced/Modular; 2310.11511 is Asai's Self-RAG; 2401.15884 is Yan's Corrective RAG; 2501.09136 is Singh's agentic survey; 2501.00309 is Han's *RAG with Graphs*. **One claim was true but unverifiable where a reader would look:** Self-RAG's *ICLR 2024* is right — an **Oral**, per `iclr.cc/virtual/2024/oral/19736` — but arXiv has only a v1 from before acceptance whose comments read *"30 pages, 2 figures, 12 tables"* and name no venue, so checking the preprint alone suggests the claim is unsupported. The README now cites the conference page beside it. Memory agreed with all five beforehand; I checked anyway, which is the point. |
