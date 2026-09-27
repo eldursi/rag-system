@@ -330,15 +330,23 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | --- | --- |
   | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
   | `FreshnessTable` | Watermarks are rebuilt by a re-sync. **But see the warning below.** |
-  | `CostTable` | Daily counters under a TTL - self-corrects at the next reset. Losing it forfeits the day's spend record, not data. |
+  | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | Raw verdicts carry a 30-day TTL by design (D-26 retains feedback one month), and `RETAIN` keeps them across a stack replacement. Nothing older than 30 days exists to restore. |
 
-- **WARNING - rebuilding `FreshnessTable` does NOT rebuild a latched withdrawal pause.** The pause
-  and the watermarks share that table, but the sync workflow writes only completion records, so a
-  re-sync restores fresh watermarks and **silently resumes answering** while a withdrawal is still
-  in force. The gate fails closed on an *invalid* pause row and open on an *absent* one
-  (`dynamo-freshness-gate.ts` - correct, since a fresh deploy has never written it), which is
-  exactly why the absence is dangerous here. If you delete, replace or restore that table during a
+- **WARNING - replacing a table silently DISENGAGES the latched control it holds.** Both safety
+  latches are stored as a single row, and both read "absent" as "not engaged":
+
+  | Latch | Row | Absent means |
+  | --- | --- | --- |
+  | Urgent withdrawal pause | `FreshnessTable`, `pk='pause'` | answering allowed |
+  | Cost kill switch | `CostTable`, `pk='killswitch'` | agentic spend allowed |
+
+  That default is *correct* - a fresh deploy has never written either row, and both fail CLOSED on
+  a malformed one (`dynamo-freshness-gate.ts`, `dynamo-cost-guard.ts`). It is precisely why their
+  absence after a REBUILD is dangerous rather than obvious: nothing errors. Rebuilding
+  `FreshnessTable` by re-syncing is the sharpest case, because the sync workflow writes only
+  completion records - you get fresh watermarks, no pause, and answering resumes while the
+  withdrawal is still in force. If you delete, replace or restore that table during a
   withdrawal, **re-engage the pause first and confirm it reads back** before letting a sync run.
 
   The likeliest trigger is not someone deleting it by hand. A CDK change that forces CloudFormation
@@ -346,8 +354,13 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   behind under `RETAIN` and gives you a fresh EMPTY one - which is precisely the scenario the
   `FeedbackTable` comment already anticipates for verdicts. Answering would resume on the next
   sync with no pause row and no error anywhere. So: before any deploy whose `cdk diff` shows a
-  **replacement** of `FreshnessTable`, check whether a withdrawal is latched, and re-engage it
-  afterwards.
+  **replacement** of `FreshnessTable` or `CostTable`, check whether that table's latch is engaged,
+  and re-engage it afterwards. Confirm it reads back - do not assume the write landed.
+
+  `CostTable` is the easier one to overlook, because its other contents genuinely are disposable
+  daily counters. The kill-switch row is not: it carries no TTL precisely so it stays engaged until
+  a human clears it, and losing it resumes agentic spend - the failure the budget backstop exists
+  to prevent.
 
 ## Known operational caveats (live-found)
 - **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
