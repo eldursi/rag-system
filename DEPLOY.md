@@ -241,6 +241,15 @@ likely cannot answer this question"* - rather than leaving it to look like a bro
 - The text-only trial sets `captureAttachments=false` by default. Do not enable attachment capture
   or BDA extraction until the separate attachment gate is approved. That later opt-in requires
   both `--context captureAttachments=true` and `--context bdaProfileArn=<arn>`.
+  **Those two flags are the DEV opt-in. Production cannot express it at all**, by design, and
+  discovering that mid-deploy would be unpleasant — `infra/deployment-config.ts` locks it in four
+  places: the config type declares `captureAttachments: false` as a literal rather than a boolean;
+  `assertExactKeys` rejects `bdaProfileArn`/`bdaProjectArn` outright, so they cannot even appear in
+  `deployment/production.json`; `parseDeploymentConfig` throws *"captureAttachments must be false
+  for the text-only release"*; and `contextArguments` emits a hardcoded `captureAttachments=false`
+  regardless of the file. So enabling attachments in production is a **reviewed code change**, not
+  a configuration change — which is the intent, since the attachment gate is a separate approval
+  ([ADR-0010](adr/0010-index-only-employee-readable-corpus.md) adjacent).
 
 ## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
 `RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
