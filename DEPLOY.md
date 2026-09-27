@@ -219,7 +219,16 @@ contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejecti
 RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" npm run smoke
 ```
 The `RAG_BASE_URL` is the `RagRetrievalStack.QueryApiEndpoint` stack output. Requires the grounded question to be
-answerable from the current corpus (the default targets the sample corpus' incident-response runbook).
+answerable from the current corpus (the default targets the sample corpus' incident-response runbook) - **so on a
+real deployment, override it**, because the sample corpus is dev-only by construction and is never present in prod:
+```bash
+RAG_BASE_URL="…/prod/" \
+  RAG_SMOKE_GROUNDED_Q="<a question your indexed corpus answers>" \
+  RAG_SMOKE_OUT_OF_CORPUS_Q="<a question it certainly does not>" npm run smoke
+```
+Left unset against a real corpus, three checks fail (200 / not-refused / citations) for a document that was never
+indexed. The script now says so itself when the endpoint answers and refuses - *"the deploy works: the corpus most
+likely cannot answer this question"* - rather than leaving it to look like a broken deployment.
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com).
 - The text-only trial sets `captureAttachments=false` by default. Do not enable attachment capture
   or BDA extraction until the separate attachment gate is approved. That later opt-in requires

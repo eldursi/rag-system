@@ -60,9 +60,9 @@ async function withStub(
   }
 }
 
-function runSmoke(baseUrl: string | undefined): Promise<{ code: number; out: string }> {
+function runSmoke(baseUrl: string | undefined, extraEnv: Record<string, string> = {}): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const env = { ...process.env };
+    const env = { ...process.env, ...extraEnv };
     if (baseUrl === undefined) delete env.RAG_BASE_URL;
     else env.RAG_BASE_URL = baseUrl;
     execFile(process.execPath, [SCRIPT], { env, timeout: 60_000 }, (error, stdout, stderr) => {
@@ -145,5 +145,54 @@ describe('smoke script: a failure says whose fault it is', () => {
       expect(out).toContain('SKIP');
       expect(out).toContain('Checks skipped: 1');
     });
+  });
+});
+
+// The grounded question has to be answerable BY THE CORPUS UNDER TEST. The seed corpus is dev-only by
+// construction (seedSampleCorpus needs a DESTROY removal policy AND zero projects), so on a real
+// deployment the default question is about a document that is not there - and the script's job is to
+// say so rather than let it read as a broken deploy.
+describe('smoke script: a corpus mismatch is not a deploy failure', () => {
+  it('says the deploy works when the endpoint answered and chose to refuse', async () => {
+    await withStub(
+      // 200 with refused:true - the grounding gate declined, which means everything upstream worked.
+      { query: { status: 200, body: { refused: true, citations: [], lane: 'agentic', latencyMs: 90, traceId: 't-9' } } },
+      async (baseUrl) => {
+        const { code, out } = await runSmoke(baseUrl);
+
+        expect(code).not.toBe(0); // still a failure - the check did not pass
+        expect(out).toContain('the endpoint ANSWERED and chose to refuse');
+        expect(out).toContain('Not a deploy failure');
+        expect(out).toContain('RAG_SMOKE_GROUNDED_Q');
+      },
+    );
+  });
+
+  it('asks the question the operator supplied, and names both in the output', async () => {
+    const asked: string[] = [];
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'exact', latencyMs: 10, traceId: 't-2' } } },
+      async (baseUrl) => {
+        const { out } = await runSmoke(baseUrl, {
+          RAG_SMOKE_GROUNDED_Q: 'What is our VPN split-tunnel policy?',
+          RAG_SMOKE_OUT_OF_CORPUS_Q: 'How tall is Mount Kenya?',
+        });
+        asked.push(out);
+      },
+    );
+    // Self-describing run: a later reader of CI output can see what was actually asked.
+    expect(asked[0]).toContain('Grounded question:      What is our VPN split-tunnel policy?');
+    expect(asked[0]).toContain('Out-of-corpus question: How tall is Mount Kenya?');
+    // And the default must be gone, or the override did nothing.
+    expect(asked[0]).not.toContain('incident response process');
+  });
+
+  it('falls back to the dev-seed default when the override is blank, not to an empty question', async () => {
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'exact', latencyMs: 10, traceId: 't-3' } } },
+      async (baseUrl) => {
+        const { out } = await runSmoke(baseUrl, { RAG_SMOKE_GROUNDED_Q: '   ' });
+
+        expect(out).toContain('Grounded question:      What is the incident response process and who owns it?');
+      },
+    );
   });
 });

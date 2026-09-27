@@ -444,6 +444,8 @@ aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalS
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text
 RAG_BASE_URL="<that url>" npm run smoke   # costs 2 of the day's 10 agentic queries
 # Expect the grounded-answer checks to FAIL: nothing is indexed yet. Reachability is what this proves.
+# Once a real corpus IS indexed, set RAG_SMOKE_GROUNDED_Q to a question it answers - the default asks about
+# the dev sample corpus, which a production deploy never contains.
 
 # tear down (expect DELETE_FAILED the first time: empty the vector bucket, then re-run)
 npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev

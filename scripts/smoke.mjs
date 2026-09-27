@@ -44,10 +44,18 @@ const REQUEST_TIMEOUT_MS = 35_000;
 // you spent the budget" and an hour of misdirected debugging.
 let guardedAttempts = 0;
 
-// A question the seed corpus can answer, and one it cannot. Keep the grounded one aligned with
-// sample-corpus/ so the smoke test stays meaningful as the corpus evolves.
-const GROUNDED_Q = 'What is the incident response process and who owns it?';
-const OUT_OF_CORPUS_Q = 'What is the capital of France?';
+// A question the seed corpus can answer, and one it cannot. The defaults match sample-corpus/
+// (runbooks/incident-response.md), so they stay meaningful in dev as the corpus evolves.
+//
+// OVERRIDE THEM FOR A REAL DEPLOYMENT. The seed corpus is dev-only by construction: `seedSampleCorpus`
+// requires BOTH a DESTROY removal policy AND zero configured projects, and production has neither -
+// so a production deploy never contains incident-response.md. Left hard-coded, the first production
+// smoke run reports three FAILures (200 / not-refused / citations) for a question the real corpus was
+// never asked to answer. That was the one "the system is working and telling you something" case this
+// script did not name, which is exactly the misdirected-debugging hour the diagnose() table exists to
+// prevent.
+const GROUNDED_Q = process.env.RAG_SMOKE_GROUNDED_Q?.trim() || 'What is the incident response process and who owns it?';
+const OUT_OF_CORPUS_Q = process.env.RAG_SMOKE_OUT_OF_CORPUS_Q?.trim() || 'What is the capital of France?';
 
 let failures = 0;
 let skipped = 0;
@@ -93,6 +101,11 @@ function diagnose(status) {
 
 const runId = `smoke-${Date.now()}`;
 
+// Self-describing output: which questions this run actually used. Without it a FAIL on the grounded
+// check gives no hint that the question, not the deployment, may be the thing that is wrong.
+console.log(`Grounded question:      ${GROUNDED_Q}`);
+console.log(`Out-of-corpus question: ${OUT_OF_CORPUS_Q}\n`);
+
 // 1. UI console serves behind the allowlist.
 const ui = await fetch(base);
 check('GET / (query console) returns 200', ui.status === 200, `status=${ui.status}${diagnose(ui.status) ? ` - ${diagnose(ui.status)}` : ''}`);
@@ -101,7 +114,15 @@ check('GET / (query console) returns 200', ui.status === 200, `status=${ui.statu
 const grounded = await post(GROUNDED_Q, `${runId}-grounded`);
 check('grounded /query returns 200', grounded.status === 200,
   `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded.status) ? ` - ${diagnose(grounded.status)}` : ''}`);
-check('grounded answer is NOT refused', grounded.body.refused === false, `refused=${grounded.body.refused}`);
+// A refusal here is the system WORKING: it reached the model, applied the grounding gate and
+// declined. That is a corpus mismatch, not a broken deployment, and saying so is the difference
+// between changing one environment variable and redeploying in search of a fault that isn't there.
+const answeredAndRefused = grounded.status === 200 && grounded.body.refused === true;
+check('grounded answer is NOT refused', grounded.body.refused === false,
+  `refused=${grounded.body.refused}${answeredAndRefused
+    ? ' - the endpoint ANSWERED and chose to refuse, so the deploy works: the corpus most likely cannot answer this question.'
+      + ' Set RAG_SMOKE_GROUNDED_Q to something your corpus covers (the default suits the DEV seed corpus only). Not a deploy failure.'
+    : ''}`);
 check('grounded answer has >=1 citation', Array.isArray(grounded.body.citations) && grounded.body.citations.length >= 1,
   `citations=${grounded.body.citations?.length}`);
 check('response v2 envelope present (lane/latencyMs/traceId)',
