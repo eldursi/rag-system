@@ -98,7 +98,9 @@ demo that hangs.
 
 System facts are drawn from `docs/decision-log.md` and the ADRs. The RAG-variation citations on
 slide 13 are to primary papers: Gao et al. arXiv:2312.10997 (the Naive/Advanced/Modular taxonomy),
-Asai et al. arXiv:2310.11511 (Self-RAG, ICLR 2024), arXiv:2401.15884 (Corrective RAG),
+Asai et al. arXiv:2310.11511 (Self-RAG — an ICLR 2024 **Oral**, per
+[iclr.cc/virtual/2024/oral/19736](https://iclr.cc/virtual/2024/oral/19736); the arXiv record has only a v1
+from before acceptance and names no venue, so check the conference site rather than the preprint), arXiv:2401.15884 (Corrective RAG),
 arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not recommended on an S3
 vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
 see the D-25 amendment in the decision log.
