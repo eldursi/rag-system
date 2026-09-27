@@ -11,21 +11,24 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 
 This board promises an at-a-glance answer and did not give one. It does now.
 
-**The code is done; the proof is not.** 41 items are `CODE-COMPLETE` — built, committed, green
+**The code is done; the proof is not.** 101 items are `CODE-COMPLETE` — built, committed, green
 locally, never exercised against a live account. Nothing on this board is waiting on more code.
 
 | | |
 |---|---|
-| Branch | `fix/final-review-findings`, **121 commits ahead of `origin/main`, not merged, no PR open** |
-| Local green | `npm run check` — 57 test files, 457 passed / 1 todo · ingestion 186 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
+| Branch | `fix/final-review-findings`, **175 commits ahead of `origin/main`, not merged, no PR open** |
+| Local green | `npm run check` — 58 test files, 466 passed / 1 todo · ingestion 186 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
-| Board | 41 `CODE-COMPLETE` · 7 `IN PROGRESS` · 7 `DONE` · 7 `TODO` · 3 `BLOCKED` · 2 `PARKED` (67 tasks) |
+| Board | 101 `CODE-COMPLETE` · 10 `IN PROGRESS` · 8 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (137 tasks) |
 
-<small>The Board row counts every status token that labels a task — column 2 of a table row, a
-section heading, or a list bullet — excluding the status-key legend and this row itself. It is
-hand-maintained and had drifted badly: it read `33 · 11 · 11 · 10 · 8 · 5`, a total of 78 against an
-actual 67, understating `CODE-COMPLETE` by eight and overstating every other column. Recount on that
-definition rather than nudging it by hand.</small>
+<small>The Board row counts every status token that labels a task — a table row, a section
+heading, or a list bullet — excluding the status-key legend, prose mentions, and this row itself.
+**The rule used to say "column 2 of a table row", which undercounts its own board by 15:** the epics
+table and the docs/10 hardening table both put the status in a later column. Where a row carries
+several tokens, the first is the task's own state. It is hand-maintained and drifts fast — it read
+`41 · 7 · 7 · 7 · 3 · 2` (67) against an actual `101 · 10 · 8 · 8 · 6 · 4` (137), because this
+review session added ~90 finding rows without touching the summary. Recount on the definition above
+rather than nudging it by hand.</small>
 
 ### Blocked on the owner — four things, none automatable
 
