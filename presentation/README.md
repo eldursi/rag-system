@@ -105,6 +105,23 @@ arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not rec
 vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
 see the D-25 amendment in the decision log.
 
+## Checked against how RAG is usually presented (2026-09-28)
+
+The brief asked for this before building; it was never recorded, so it was done afterwards instead
+and is written down as what it actually changed - not as a checkbox.
+
+The canonical structure for a RAG talk (hallucination problem -> core idea -> pipeline -> real use
+-> failure modes -> practices -> demo) is already what slides 2, 3, 4/6, 7-10, 11 and 12 do, so
+nothing was restructured. One thing was missing: **Barnett et al., *Seven Failure Points When
+Engineering a Retrieval Augmented Generation System*** (arXiv:2401.05856, 2024) - a primary source
+about engineering RAG in production, which is this deck's actual subject. Its two stated
+conclusions bear directly on the weakest-looking slide: validation of a RAG system is *only
+feasible during operation*, and robustness *evolves* rather than being designed in up front.
+
+Slide 12 admits "no formal accuracy gate yet", which is the decision this audience is most likely
+to push on. That admission now carries a citation in the speaker notes, framed as a reason rather
+than an excuse - the gate is still owed. No slide text changed.
+
 ## Claims audited against the code (2026-09-27)
 
 Every checkable claim the deck makes about *this system*, traced to the code that implements it:
