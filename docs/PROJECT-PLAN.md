@@ -11,15 +11,15 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 
 This board promises an at-a-glance answer and did not give one. It does now.
 
-**The code is done; the proof is not.** 134 items are `CODE-COMPLETE` — built, committed, green
+**The code is done; the proof is not.** 135 items are `CODE-COMPLETE` — built, committed, green
 locally, never exercised against a live account. Nothing on this board is waiting on more code.
 
 | | |
 |---|---|
-| Branch | `fix/final-review-findings`, **194 commits ahead of `origin/main`, not merged, no PR open** (counted 2026-09-27 — this one goes stale on the next commit, so re-read it with `git rev-list --count origin/main..HEAD` rather than trusting the figure) |
+| Branch | `fix/final-review-findings`, **217 commits ahead of `origin/main`, not merged, no PR open** (counted 2026-09-27 — this one goes stale on the next commit, so re-read it with `git rev-list --count origin/main..HEAD` rather than trusting the figure) |
 | Local green | `npm run check` — 60 test files, 477 passed / 1 todo · ingestion 189 · eval 25 · strict MkDocs · frontend green (separate workspace, **not** covered by `npm run check`) |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
-| Board | 134 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (171 tasks) |
+| Board | 135 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (172 tasks) |
 
 <small>The Board row counts every status token that labels a task — a table row, a section
 heading, or a list bullet — excluding the status-key legend, prose mentions, and this row itself.
@@ -46,7 +46,7 @@ EOF
 ```
 </small>
 
-### Blocked on the owner — four things, none automatable
+### Blocked on the owner — five things, none automatable
 
 1. **Bedrock model access** in eu-west-1: Claude Sonnet 4.5 + Titan Text Embeddings V2. A console
    toggle. **It gates the entire chain below** — do this one first (Epic 1.1).
@@ -64,6 +64,23 @@ EOF
    seed gating. See the row in the hardening table — this is a decision, not a bug to fix.
 4. **The `RagDocsStack`/`RagWebStack` stack-set policy** — still an explicit/pinned choice nobody
    has made.
+5. **Set a git identity:** `git config --global user.email` (and `user.name`). Not urgent and **not**
+   a blocker on deploying — commits succeed today — but this branch's authorship is already split
+   because nothing pins it. Git falls back to auto-detecting from the hostname, and across these
+   commits that produced **two different addresses**: `hibaeldursi@hibas-mbp.lan` (119) and
+   `hibaeldursi@Hibas-MacBook-Pro.local` (98), because the machine's hostname changed mid-branch. It
+   also failed outright once, when the hostname resolved with no domain and git refused the commit.
+   So: `blame` and `shortlog` split one person in two, and any tooling that maps commits to a person
+   sees half of them. Recorded here because it had lived only in session chat, which does not
+   survive.
+
+### Housekeeping — not blocking anything
+
+- **~1.2 GB of leftover agent worktrees** under `.claude/worktrees/` (four of them). Safe to prune:
+  every one's HEAD is an ancestor of this branch, so no commit is only there —
+  `git worktree remove .claude/worktrees/<name>` each, or leave them. Recorded because it had lived
+  only in session chat and is otherwise invisible until someone wonders why the iCloud folder is
+  large.
 
 ### Blocked on an AWS account — in this order
 
@@ -198,6 +215,7 @@ on this board, are **proven locally only**.
 | **What the end-to-end run actually added (corrected)** | `CODE-COMPLETE` (2026-09-27) | **This row first claimed the composed serving path had never run as a whole. |
 | **The query console works — verified through the real UI Lambda** | `CODE-COMPLETE` (2026-09-27) | This is the tool the **~30-question cutover spot check** (4.2, ADR-0017) will be run in, and nobody had ever watched it run. |
 | **The 403 copy was unit-tested but never seen on screen** | `CODE-COMPLETE` (2026-09-27) | Closing the loop on the locked-out-colleague fix: the tests assert what `ragErrorMessage` *returns*, which is not the same as proving `RagChat` renders it. |
+| **Two things I reported every tick were written down nowhere** | `CODE-COMPLETE` (2026-09-27) | Reading the board now that it is 62 KB rather than 193 KB, its *"four things"* did not match the five I have been closing every report with. **The git identity was recorded nowhere** — and my claim about it was overstated: commits do *not* fail today, git auto-detects from the hostname. The real cost is attribution, measured: this branch's 217 commits carry **two** author addresses (119 `@hibas-mbp.lan`, 98 `@Hibas-MacBook-Pro.local`) because the hostname changed mid-branch, plus one outright failure when it resolved with no domain. **The 1.2 GB of leftover worktrees** were likewise unrecorded; prune-safety re-verified before writing it down (all four HEADs are ancestors of this branch). **Two of my four suspicions were wrong:** the PR state *is* on the board and the cost tag *is* in DEPLOY/RUNBOOK/CLAUDE/ADR-0018 — my `grep -E "PR\b"` simply failed. Lesson worth keeping: **a finding that only ever appears in chat has not been recorded.** |
 | **Finished the split: the whole review's detail now lives in the log** | `CODE-COMPLETE` (2026-09-27) | Last tick I moved only my own 66 rows and left the rest as *"not mine to restructure"* — then checked, and **142 of the 143 commits that wrote them carry the same co-author trailer**, so they are one review's evidence, not a predecessor's record. Moved the remaining 68 on the same terms: board **193 KB → 62 KB**, evidence share 77% → 55%, 134/134 titles intact, recount unchanged, `npm run check` exit 0. |
 | **Split out the 44% of this file that was mine** | `CODE-COMPLETE` (2026-09-27) | 66 rows I wrote on 2026-09-25..27 averaged **1,280 chars** against CLAUDE.md's *"a one-line dated result"*, and were 44% of a 193 KB board whose job is answering *"where are we?"* at a glance. Detail moved verbatim to [`review-log.md`](review-log.md); each row keeps its title, status and first sentence. Board 193 KB → **124 KB**, titles 66/66 intact, summary recount unchanged. Older rows left alone — those are not mine to restructure. |
 | **Applied the list-vs-rule lens to context keys; found the attachment lock undocumented** | `CODE-COMPLETE` (2026-09-27) | Same pattern as the port list: `assertExactKeys` is a hand-maintained whitelist of deploy-time context keys, so I derived the other side — every `tryGetContext` call across `infra/`. |
