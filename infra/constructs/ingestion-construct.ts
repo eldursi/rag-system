@@ -26,9 +26,17 @@ export interface IngestionConstructProps {
   readonly dataSourceId: string;
   readonly gitlabTokenSecret: ISecret;
   readonly gitlabBaseUrl: string;
-  // ADR-0010: the employee-readable, org-wide-approved projects/paths. Empty projects is rejected
-  // at Lambda cold start (closed by default).
+  // ADR-0010: the employee-readable, org-wide-approved projects. Empty projects is rejected
+  // at Lambda cold start (closed by default). ADR-0010's control is PROJECT-level plus upstream
+  // ("restricted spaces/repos/prefixes are made employee-readable upstream or excluded") - the
+  // path allowlist below is a convenience narrowing, NOT the access control.
   readonly allowedProjects: readonly string[];
+  // Optional narrowing to certain paths inside an already-approved project; empty (the only value
+  // any caller passes today) means every .md in it. Wired end-to-end when set - env
+  // ALLOWED_PATH_PREFIXES -> gitlab_client._allowed_path, segment-boundary matched so "docs" admits
+  // "docs/x.md" but not "docs-private/". NOT reachable from a production deploy: the deploy config
+  // validates an EXACT context-key list (`assertExactKeys` in deployment-config.ts) that does not
+  // include it, so narrowing by path means editing this stack, not passing --context.
   readonly allowedPathPrefixes?: readonly string[];
   // Nightly by default (03:00 UTC). The MVP deliverable is nightly (on-merge webhook is a follow).
   readonly schedule?: Schedule;
