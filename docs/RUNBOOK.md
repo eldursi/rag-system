@@ -52,6 +52,13 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 From an **allowlisted** machine: `RAG_BASE_URL=".../prod/" npm run smoke`. Asserts UI 200, grounded
 cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
 
+**The gate itself was fault-injected on 2026-09-27**, before any deploy existed to test it against -
+because a verification tool nobody has seen fail is not known to work. Pointed at a local server
+returning a fixed status: `403` -> exit 1, *"your IP is not in the API allowlist (ADR-0009) - not a
+deploy failure"*; `502` -> exit 1, *"a backend failure - check the query Lambda logs and the
+traceId"*; no `RAG_BASE_URL` -> exit 2 with the variable named. So the two faults this page promises
+it catches, it does catch, and it tells them apart. Repeat it the same way if `smoke.mjs` changes.
+
 ## Emergency stop - kill-switch (blocks ALL agentic `/query` spend)
 The cost guard condition-checks a DynamoDB item `pk=killswitch, engaged=true` on every agentic call.
 ```bash
