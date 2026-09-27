@@ -12,13 +12,12 @@
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Duration } from 'aws-cdk-lib';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
-import { addPythonExportLambda } from './python-export-lambda.js';
+import { addPythonExportLambda, grantSourceLease } from './python-export-lambda.js';
 
 export interface IngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -111,29 +110,9 @@ export class IngestionConstruct extends Construct {
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
-    // The source-ownership lease (F4). Scoped to the `lock#*` partition keys, NOT the whole
-    // control table: that table also holds the urgent-withdrawal `pause` item and the `source#*`
-    // watermarks, which only the sync workflow may write. A blanket grantReadWriteData would let
-    // an exporter bug clear an operator's withdrawal pause or forge a verified watermark.
+    // The source-ownership lease (F4) - one shared definition, see grantSourceLease.
     if (props.controlTable) {
-      this.fn.addToRolePolicy(
-        new PolicyStatement({
-          actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
-          resources: [props.controlTable.tableArn],
-          conditions: {
-            // This exporter's OWN lease key, not `lock#*`. Both exporters previously carried the
-            // identical wildcard, so either could take, forge or delete the OTHER source's lease -
-            // defeating across sources the very mutual exclusion the lease provides within one.
-            // The source is known at synth time, so an exact match costs nothing and grants less.
-            'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#gitlab`] },
-            // ForAllValues evaluates TRUE when the request carries no values for the key at all,
-            // which AWS explicitly warns about on an Allow. The three actions granted here always
-            // populate LeadingKeys, so this is closed today - this makes it closed by construction
-            // if a key-less operation (Scan, PartiQL) is ever added to the action list.
-            Null: { 'dynamodb:LeadingKeys': 'false' },
-          },
-        }),
-      );
+      grantSourceLease(this.fn, props.controlTable, 'gitlab');
     }
 
   }

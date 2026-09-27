@@ -38,6 +38,7 @@ import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
@@ -125,4 +126,39 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   }
 
   return { fn, dlq };
+}
+
+
+// grantSourceLease: the source-ownership lease (F4). Deliberately NOT part of
+// addPythonExportLambda above - only the two TEXT exporters take a lease (attachment-extract does
+// not), and that helper owns only what all three share. But this statement was duplicated verbatim
+// in both text exporters, differing in a single token, and it has already drifted once: both copies
+// carried an identical `lock#*` wildcard, so either exporter could take, forge or delete the OTHER
+// source's lease - defeating across sources the mutual exclusion the lease provides within one.
+// That fix had to land in two places. One definition now, and the `source` union makes a mistyped
+// key a compile error rather than a grant on a lease row nobody holds.
+//
+// Scoped to this exporter's OWN `lock#<source>` key, NOT the whole control table: that table also
+// holds the urgent-withdrawal `pause` item and the `source#*` watermarks, which only the sync
+// workflow may write. A blanket grantReadWriteData would let an exporter bug clear an operator's
+// withdrawal pause or forge a verified watermark.
+export function grantSourceLease(
+  fn: LambdaFunction,
+  controlTable: ITable,
+  source: 'gitlab' | 'confluence',
+): void {
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+      resources: [controlTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#${source}`] },
+        // ForAllValues evaluates TRUE when the request carries no values for the key at all, which
+        // AWS explicitly warns about on an Allow. The three actions granted here always populate
+        // LeadingKeys, so this is closed today - this makes it closed by construction if a key-less
+        // operation (Scan, PartiQL) is ever added to the action list.
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
+    }),
+  );
 }
