@@ -322,6 +322,24 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   doubt, engage the urgent-withdrawal pause first (it blocks every answer lane, above), then
   investigate - answering stays closed until you explicitly resume. `RETAIN` on a table is not a
   backup; demonstrate the snapshot/rebuild procedure you actually intend to rely on.
+- **What each table's recovery actually is** (the answer to the line above, traced to the code, so
+  nobody has to guess mid-incident). None of the four carries point-in-time recovery, and for three
+  of them that is correct rather than an omission:
+
+  | Table | If you lost it |
+  | --- | --- |
+  | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
+  | `FreshnessTable` | Watermarks are rebuilt by a re-sync. **But see the warning below.** |
+  | `CostTable` | Daily counters under a TTL - self-corrects at the next reset. Losing it forfeits the day's spend record, not data. |
+  | `FeedbackTable` | Raw verdicts carry a 30-day TTL by design (D-26 retains feedback one month), and `RETAIN` keeps them across a stack replacement. Nothing older than 30 days exists to restore. |
+
+- **WARNING - rebuilding `FreshnessTable` does NOT rebuild a latched withdrawal pause.** The pause
+  and the watermarks share that table, but the sync workflow writes only completion records, so a
+  re-sync restores fresh watermarks and **silently resumes answering** while a withdrawal is still
+  in force. The gate fails closed on an *invalid* pause row and open on an *absent* one
+  (`dynamo-freshness-gate.ts` - correct, since a fresh deploy has never written it), which is
+  exactly why the absence is dangerous here. If you delete, replace or restore that table during a
+  withdrawal, **re-engage the pause first and confirm it reads back** before letting a sync run.
 
 ## Known operational caveats (live-found)
 - **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
