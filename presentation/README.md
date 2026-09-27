@@ -69,6 +69,31 @@ animation) and take the map's steps 5-8 at pace. **Do not** cut slide 13's right
 it is the answer to "so what next", and it is the only forward-looking thing on a slide face.
 Do not cut slide 9 (refusal) or 10 (the two gates) — they are the argument.
 
+## Before you present — the demo is live
+
+Slide 11 is the only part of this deck that needs something outside the file: a reachable `/query`
+endpoint, with the machine you are presenting from inside the IP allowlist (ADR-0009). The notes
+tell you not to debug it live, which only works if you checked beforehand. Do it the morning of,
+not five minutes before:
+
+```bash
+RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" \
+  RAG_SMOKE_GROUNDED_Q="<a question the indexed corpus answers>" npm run smoke
+```
+
+The grounded question **must match the corpus that is actually indexed**. The default asks about
+the dev sample corpus, which a production deploy never contains.
+
+**Mind the budget while you check.** Every smoke run consumes guarded attempts against the org-wide
+daily cap, which defaults to **ten** — the script prints what it spent. Run it three or four times
+to reassure yourself and the demo fails on stage with *"The daily query allowance for this service
+has been used up"*, which looks exactly like a broken system and is not one. Check once, early.
+
+If the endpoint is not reachable at all, present slide 11 as a walkthrough: the architecture map on
+slide 6 will play the same question path (`Play a question`) without a backend. Say plainly that you
+are showing the path rather than a live call — this audience will respect that far more than a
+demo that hangs.
+
 ## Sources
 
 System facts are drawn from `docs/decision-log.md` and the ADRs. The RAG-variation citations on
