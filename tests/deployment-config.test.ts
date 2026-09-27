@@ -70,5 +70,58 @@ describe('production deployment configuration', () => {
   it('requires a real ops recipient before a production review can reach AWS', () => {
     const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, opsAlertEmail: 'replace-me@example.invalid' } });
     expect(() => assertDeployableProductionConfig(config)).toThrow('opsAlertEmail');
+    // One problem keeps its bare message - no list preamble to read past.
+    expect(() => assertDeployableProductionConfig(config)).not.toThrow('fields still need');
+  });
+
+  // The gate used to throw on the FIRST placeholder. The only command that reaches production is
+  // GitLab-CI-only, so that cost one pipeline run per field name - six to learn a list the function
+  // already had on its first call.
+  describe('an unconfigured production config names every missing field at once', () => {
+    const templateContext = {
+      modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me',
+      allowedCidrs: ['203.0.113.0/24'],
+      gitlabProjects: [],
+      gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me',
+      confluenceSpaces: [],
+      confluenceBaseUrl: 'https://example.atlassian.net',
+      opsAlertEmail: 'replace-me@example.invalid',
+    };
+    const template = () =>
+      parseDeploymentConfig({ ...valid, expectedAccountId: '000000000000', context: { ...valid.context, ...templateContext } });
+
+    it('reports all six, so one CI run tells the operator the whole list', () => {
+      let message = '';
+      try { assertDeployableProductionConfig(template()); } catch (error) { message = (error as Error).message; }
+
+      expect(message).toContain('6 fields still need destination facts');
+      // Every field, each keeping the exact wording it had when it threw alone.
+      expect(message).toContain('expectedAccountId is still the destination-account placeholder');
+      expect(message).toContain('context.modelArn is still a placeholder');
+      expect(message).toContain('context.allowedCidrs still contains the closed placeholder CIDR');
+      expect(message).toContain('GitLab text-source scope is not configured');
+      expect(message).toContain('Confluence text-source scope is not configured');
+      expect(message).toContain('context.opsAlertEmail is still a placeholder');
+    });
+
+    it('counts down as fields are filled in, so the list is derived and not a fixed string', () => {
+      const partly = parseDeploymentConfig({
+        ...valid,
+        expectedAccountId: valid.expectedAccountId, // real account supplied
+        context: { ...valid.context, ...templateContext, modelArn: valid.context.modelArn, opsAlertEmail: 'ops@example.com' },
+      });
+      let message = '';
+      try { assertDeployableProductionConfig(partly); } catch (error) { message = (error as Error).message; }
+
+      expect(message).toContain('3 fields still need destination facts');
+      expect(message).not.toContain('expectedAccountId');
+      expect(message).not.toContain('context.modelArn');
+      expect(message).not.toContain('opsAlertEmail');
+      expect(message).toContain('GitLab text-source scope is not configured');
+    });
+
+    it('still refuses - reporting more is not permitting more', () => {
+      expect(() => assertDeployableProductionConfig(template())).toThrow();
+    });
   });
 });

@@ -159,18 +159,34 @@ export function readDeploymentConfig(path: string): { config: DeploymentConfig; 
 // Structural validation deliberately permits this checked-in template. The commands that can reach
 // AWS call this separately, so placeholder data can never become a target by accident.
 export function assertDeployableProductionConfig(config: DeploymentConfig): void {
-  if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) throw new Error('expectedAccountId is still the destination-account placeholder');
-  if (config.context.modelArn.includes('replace-me')) throw new Error('context.modelArn is still a placeholder');
-  if (config.context.allowedCidrs.includes(PLACEHOLDER_CIDR)) throw new Error('context.allowedCidrs still contains the closed placeholder CIDR');
+  // Reports EVERY unconfigured field at once, not the first one.
+  //
+  // This used to throw on the first placeholder it found. The checked-in template carries six, and
+  // the only command that reaches production is GitLab-CI-only (`deploy-production.ts deploy`), so
+  // finding them one at a time cost one CI pipeline run per field name - six round-trips to learn a
+  // list this function already had in hand on the first call. The refusal itself is unchanged: any
+  // single problem still fails the gate, and each message keeps its exact original wording.
+  const problems: string[] = [];
+  if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) problems.push('expectedAccountId is still the destination-account placeholder');
+  if (config.context.modelArn.includes('replace-me')) problems.push('context.modelArn is still a placeholder');
+  if (config.context.allowedCidrs.includes(PLACEHOLDER_CIDR)) problems.push('context.allowedCidrs still contains the closed placeholder CIDR');
   if (config.context.gitlabProjects.length === 0 || config.context.gitlabBaseUrl.includes('example.invalid')) {
-    throw new Error('GitLab text-source scope is not configured');
+    problems.push('GitLab text-source scope is not configured');
   }
   if (config.context.confluenceSpaces.length === 0 || config.context.confluenceBaseUrl.includes('example.atlassian.net')) {
-    throw new Error('Confluence text-source scope is not configured');
+    problems.push('Confluence text-source scope is not configured');
   }
   if (config.context.opsAlertEmail.endsWith('.invalid') || config.context.opsAlertEmail.includes('replace-me')) {
-    throw new Error('context.opsAlertEmail is still a placeholder');
+    problems.push('context.opsAlertEmail is still a placeholder');
   }
+  if (problems.length === 0) return;
+  // Single problem keeps its bare message - the common case once the config is nearly ready, and
+  // what the existing tests read. Several get a counted list, so one CI run names all of them.
+  if (problems.length === 1) throw new Error(problems[0]);
+  throw new Error(
+    `deployment configuration is not ready for production - ${problems.length} fields still need destination facts:\n` +
+      problems.map((p) => `  - ${p}`).join('\n'),
+  );
 }
 
 export function assertExpectedAccount(config: DeploymentConfig, actualAccountId: string): void {
