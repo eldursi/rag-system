@@ -35,6 +35,8 @@ import json
 import pathlib
 import unittest
 
+from confluence_export.content import build_page_sidecar
+from confluence_export.models import ConfluencePage
 from gitlab_export.content import build_sidecar
 from gitlab_export.models import SourceDoc
 
@@ -186,3 +188,58 @@ class SeededCorpusMatchesTheRealBuilder(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _page(**kw) -> ConfluencePage:
+    base = dict(space="", page_id="", title="", version=1, url="", body_html="", updated_at=None, deprecated=False)
+    base.update(kw)
+    return ConfluencePage(**base)
+
+
+class ConfluenceSidecarHasTheSameBudget(unittest.TestCase):
+    """The cap is a property of the KNOWLEDGE BASE, not of the GitLab exporter.
+
+    D-44 shrank the GitLab sidecar and this file pinned the result, but the Confluence builder was
+    explicitly out of scope (`docs/plans/sidecar-metadata-cap-plan.md`) on the reasoning that the
+    Confluence path was unexercised. That reasoning no longer holds: the production deploy gate
+    refuses until BOTH `gitlabProjects` and `confluenceSpaces` are configured, so a production
+    deploy exercises this builder on day one.
+
+    The consequence of exceeding the cap is not a dropped field. AWS: "If the metadata exceeds
+    these limits, the ingestion job will throw an exception" - so one page fails the whole job, no
+    watermark is written, and answering closes at the 28-hour gate.
+
+    Measured, not assumed: the Confluence envelope is SMALLER than GitLab's (419 vs 491) despite
+    carrying two more keys, because `space`/`page_id`/`version` are short while GitLab spends 40
+    bytes on a commit SHA. So this is a guard against regression, not a fix for a present overflow.
+    """
+
+    def test_envelope_leaves_most_of_the_budget_for_content(self) -> None:
+        overhead = len(build_page_sidecar(_page()).encode())
+        self.assertLess(overhead, CAP_BYTES // 2, "confluence envelope grew past half the cap")
+        self.assertEqual(overhead, 419, "confluence envelope moved; the headroom below is stale")
+
+    def test_a_realistic_page_stays_well_under_the_cap(self) -> None:
+        size = len(build_page_sidecar(_page(
+            space="ENGINEERING",
+            page_id="123456789",
+            version=42,
+            url="https://company.atlassian.net/wiki/spaces/ENGINEERING/pages/123456789/Incident+Response+Runbook",
+            title="Incident Response Runbook",
+            updated_at="2026-09-01T10:00:00.000Z",
+        )).encode())
+        self.assertLess(size, int(CAP_BYTES * 0.8), "confluence headroom regressed toward the cliff")
+
+    def test_a_long_title_and_deep_space_still_fit(self) -> None:
+        # Long titles are the realistic way a Confluence page approaches the cap: the title is
+        # charged twice, once on its own and once inside the page URL.
+        size = len(build_page_sidecar(_page(
+            space="PLATFORM-ENGINEERING",
+            page_id="987654321012",
+            version=137,
+            url="https://company.atlassian.net/wiki/spaces/PLATFORM-ENGINEERING/pages/987654321012/"
+                "Payments+Platform+Incident+Response+and+Escalation+Runbook+for+Tier+One+Services",
+            title="Payments Platform Incident Response and Escalation Runbook for Tier One Services",
+            updated_at="2026-09-01T10:00:00.000Z",
+        )).encode())
+        self.assertLess(size, CAP_BYTES, "a long-titled Confluence page would fail the ingestion job")

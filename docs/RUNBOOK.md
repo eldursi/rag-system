@@ -307,6 +307,18 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   backup; demonstrate the snapshot/rebuild procedure you actually intend to rely on.
 
 ## Known operational caveats (live-found)
+- **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
+  cap is **1 KB of custom metadata / 35 keys per vector** ([D-25](decision-log.md#d-25) as amended),
+  and AWS is explicit: *"If the metadata exceeds these limits, the ingestion job will throw an
+  exception."* So the symptom is the `KbDocumentIngestionFailures` alarm and a failed job; the cause
+  can be a single page or file whose **URL and title** are long. Because a failed job records no
+  watermark, answering then closes by itself at the 28-hour gate - the failure is fail-closed, but
+  the diagnosis is not obvious from the alarm. Current measured headroom, pinned in
+  `ingestion/tests/test_sidecar_size_budget.py`: GitLab envelope **491** bytes and a realistic
+  document **717**; Confluence envelope **419** and a realistic page **653**. **Fix it upstream** -
+  shorten the title or path, or drop that document from the approved scope - because there is no
+  runtime skip today: option B (skip-and-report) in `plans/sidecar-metadata-cap-plan.md` is unbuilt
+  and needs an ADR, since silently omitting an approved document is an ADR-0010 choice.
 - **Create-once KB/index params need destroy+recreate** (D-22): changing the S3 Vectors index's
   non-filterable keys (or anything forcing KB replacement) fails with `409 AlreadyExists` on the fixed
   KB name. Procedure: delete the index (`aws s3vectors delete-index --vector-bucket-name <B>
