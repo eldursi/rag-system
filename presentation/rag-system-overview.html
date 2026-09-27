@@ -221,7 +221,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <div class="title-wrap">
     <div class="kicker">Internal engineering · eu-west-1</div>
     <h1>Ask&nbsp;the docs.</h1>
-    <p class="sub">A retrieval system over our own GitLab, Confluence and Jira &mdash; built to refuse rather than guess.</p>
+    <p class="sub">A retrieval system over our own GitLab and Confluence &mdash; built to refuse rather than guess.</p>
     <div style="margin-top:3vh"><span class="badge">20 min</span><span class="badge">3 min demo</span><span class="badge">Press N for notes</span></div>
   </div>
   <script type="application/x-notes">
@@ -373,7 +373,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <div class="nd" id="n-router"  style="left:55%;top:76%"><div class="t">ROUTER</div><div class="s">picks the lane</div></div>
     <div class="nd" id="n-policy"  style="left:74%;top:76%"><div class="t">ANSWER POLICY</div><div class="s">ground or refuse</div></div>
     <div class="nd good" id="n-answer" style="left:91%;top:76%"><div class="t">ANSWER</div><div class="s">with citations</div></div>
-    <div class="nd" id="n-jira"    style="left:55%;top:94%"><div class="t">JIRA</div><div class="s">live, never indexed</div></div>
+    <div class="nd" id="n-jira"    style="left:55%;top:94%"><div class="t">JIRA</div><div class="s">optional &middot; never indexed</div></div>
   </div>
 
   <div id="mapcap"><span class="step">Press &rarr; to walk it &middot; click any box for detail</span>Two things happen here, and they happen at different times.</div>
@@ -420,7 +420,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <h2>The question picks the lane.</h2>
   <table class="v" style="margin-top:1vh">
     <tr><th>Lane</th><th>When</th><th>Why it exists</th></tr>
-    <tr><td style="color:var(--accent)">EXACT</td><td>The question names an identifier &mdash; ticket key, error code, feature flag, route</td><td class="n">Semantic search is weak on exact strings. Resolved deterministically from an index, with <strong>no generative model</strong>. A live Jira status is overlaid here, time-boxed, never indexed.</td></tr>
+    <tr><td style="color:var(--accent)">EXACT</td><td>The question names an identifier &mdash; ticket key, error code, feature flag, route</td><td class="n">Semantic search is weak on exact strings. Resolved deterministically from an index, with <strong>no generative model</strong>. A live Jira status can be overlaid here, time-boxed, never indexed &mdash; built, but OFF until Jira credentials are supplied.</td></tr>
     <tr><td style="color:var(--violet)">AGENTIC</td><td>Everything else</td><td class="n">Retrieve, then generate over the passages &mdash; one metered call. This is the default, not the exception.</td></tr>
   </table>
   <p class="sub" style="max-width:54ch;margin-top:1.4vh">Two lanes ship. <span class="mono">Tier</span> also declares <span class="mono">simple</span> and <span class="mono">live</span> &mdash; deliberately not routed yet, pending the evaluation that would show they earn their cost.</p>
@@ -429,7 +429,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p><strong>Be precise about cost, because someone will check.</strong> The exact lane skips the <em>generative</em> model, not all spend - it still runs a retrieve to enrich the hit, and the grounding check still runs. "No generative LLM" is true; "costs nothing" is not.</p>
   <p><strong>Say the second row out loud: AGENTIC is the DEFAULT.</strong> Anything without an identifier lands there. The classifier is two-way and its own comment says so, so implying most traffic takes a cheap path would be describing a system we have not built.</p>
   <p>If asked why <span class="mono">simple</span> and <span class="mono">live</span> are declared but not routed: adding a cheaper lane is only justified once a measurement shows it costs no accuracy, and that measurement is the thing we do not have. Same argument as everything else here.</p>
-  <p>Jira ties back to the decision two slides ago. Time-boxed at two seconds, so a slow Jira cannot hang the answer; if it does not respond we answer from indexed material and say so.</p>
+  <p>Jira ties back to the decision two slides ago. Time-boxed at two seconds, so a slow Jira cannot hang the answer; if it does not respond we answer from indexed material and say so. <strong>Say that it is built but not switched on.</strong> <code>buildLiveData</code> returns a no-op unless <code>JIRA_BASE_URL</code>/<code>JIRA_EMAIL</code>/<code>JIRA_API_TOKEN</code> are all present, no stack sets them, and D-26 defers live Jira. Describe it as designed-and-ready, never as something to demo.</p>
   </script>
 </section>
 
@@ -749,7 +749,7 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     { n: ['router', 'ddb'], w: [10], b: ['query'], cap: ['5 &middot; Gates first, before any paid work',
         'Is the corpus fresh enough? Is there daily allowance left? A strongly consistent READ of the watermark, then a conditional WRITE on the cost table - different tables, both fail closed.'] },
     { n: ['router', 'kb', 'jira'], w: [11, 12], b: ['query'], cap: ['6 &middot; Retrieve',
-        'Passages come back from the Knowledge Base. A question naming a Jira ticket also fetches it live &mdash; time-boxed, and never indexed.'] },
+        'Passages come back from the Knowledge Base. A question naming a Jira ticket can also fetch it live &mdash; time-boxed, never indexed, and off until configured.'] },
     { n: ['policy', 'answer'], w: [13, 14], b: ['query'], cap: ['7 &middot; Ground it, or refuse',
         'The answer is checked against its own evidence and every citation resolved to a real passage. Unsupported means refused &mdash; that is the whole point.'] },
   ];
@@ -766,10 +766,10 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     person:     ['A colleague', 'No per-user identity in the trial - access is by IP allowlist and the Backstage host. An accepted, recorded risk.'],
     ui:         ['Backstage plugin', 'Ships as a self-contained tarball. There is also a standalone SPA and a stdlib-only console served from the API itself.'],
     api:        ['API Gateway', 'REST, edge-optimized, IP-allowlisted by resource policy. Its 29-second integration timeout cannot be raised on THIS endpoint type - AWS allows an increase for regional and private REST APIs, traded against a lower account throttle quota, but not for edge-optimized. So 29s follows from a choice, not a hard ceiling. The Lambda is set to 25 so we time out first and return a trace id.'],
-    router:     ['Router', 'Two lanes, chosen by a regex scan for identifiers - no model makes this decision. A ticket key, error code, feature flag or route takes EXACT (deterministic lookup, no generative model, plus a live Jira overlay); everything else takes AGENTIC, which is the default rather than the exception. Mis-routing fails toward doing MORE: an unrecognised identifier simply becomes an ordinary question.'],
+    router:     ['Router', 'Two lanes, chosen by a regex scan for identifiers - no model makes this decision. A ticket key, error code, feature flag or route takes EXACT (deterministic lookup, no generative model, plus an optional live Jira overlay, off by default); everything else takes AGENTIC, which is the default rather than the exception. Mis-routing fails toward doing MORE: an unrecognised identifier simply becomes an ordinary question.'],
     policy:     ['Answer policy', 'Refuses on no passages, no resolvable citation, or an answer unsupported by its evidence - checked by Bedrock Guardrails contextual grounding, configured to block rather than warn.'],
     answer:     ['The answer', 'Every citation resolved to a real retrieved passage before the response leaves the system, so a citation pointing at nothing is a detectable bug rather than a hope.'],
-    jira:       ['Jira', 'Fetched at query time, deliberately never indexed - a ticket can change four times in a morning, and a twelve-hour-stale index would confidently call a resolved incident open.'],
+    jira:       ['Jira', 'Fetched at query time, deliberately never indexed - a ticket can change four times in a morning, and a twelve-hour-stale index would confidently call a resolved incident open. Built and tested, but it SHIPS DISABLED: compose returns a no-op unless Jira credentials are supplied, and D-26 defers live Jira.'],
   };
 
   function mapEl(id) { return document.getElementById(id); }

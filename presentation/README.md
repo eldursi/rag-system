@@ -105,6 +105,28 @@ arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not rec
 vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
 see the D-25 amendment in the decision log.
 
+## Re-verified after later edits (2026-09-27)
+
+The 2026-09-24 verification below was real, but it stopped being about *this* file: the deck was
+rendered at 08:22 that day and then changed five more times, up to 19:04. A verification that
+predates five commits is a claim about a version nobody ships. Re-rendered today, after correcting
+the Jira claims:
+
+- **No console errors**, on load or while stepping; the interactive map still works and clicking
+  the Jira node returns its (now corrected) detail text.
+- **Keyboard navigation confirmed** by dispatching `ArrowRight` to the document. Note for whoever
+  repeats this: driving the deck with *synthetic* OS-level key events through browser automation
+  did not reach the page, which looks exactly like broken navigation and is not. Dispatch the
+  event, or step with a real keyboard.
+- The HUD counter is **step-within-slide**, not slide number - "6/14" on the map means wire 6 of
+  14, not slide 6. Easy to misread as a navigation bug.
+
+**Why the deck changed:** it claimed the system covers Jira. It does not. `buildLiveData` returns
+`NoopLiveData` unless `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are all set, no stack sets
+them, and D-26 defers live Jira explicitly. The lane is built and tested, so the fix qualifies the
+claim rather than deleting the story - but the title slide no longer promises a source the system
+does not read.
+
 ## Browser-verified (2026-09-24)
 
 Until now this deck had only ever been checked *structurally* — that the HTML parses, the links
