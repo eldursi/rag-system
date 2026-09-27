@@ -80,6 +80,7 @@ nav:
       - Current Next-Agent Handoff: NEXT_AGENT_HANDOFF.md
       - Production Readiness Plan: 15_production_readiness.md
       - Project Plan (progress board): PROJECT-PLAN.md
+      - Review Log (full evidence): review-log.md
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
       - Features Today: plans/features-today.md

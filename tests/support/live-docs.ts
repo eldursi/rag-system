@@ -22,6 +22,10 @@ const HISTORICAL = [
   'docs/NEXT_AGENT_HANDOFF.md',
   'docs/plans/',
   'docs/PROJECT-PLAN.md',
+  // The long-form half of the board, split out on 2026-09-27. Same reason as the board itself:
+  // every row is a dated record of what was found, so it quotes the wording of the day - including
+  // a `nightly` the cadence change later made wrong. This file's own failure message names this fix.
+  'docs/review-log.md',
   '.fragments/',
   // Planning and ticket history: written before the change, read as a record of the plan.
   'docs/03_build_plan.md',
