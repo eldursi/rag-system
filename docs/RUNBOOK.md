@@ -341,6 +341,14 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   exactly why the absence is dangerous here. If you delete, replace or restore that table during a
   withdrawal, **re-engage the pause first and confirm it reads back** before letting a sync run.
 
+  The likeliest trigger is not someone deleting it by hand. A CDK change that forces CloudFormation
+  to **replace** the table (a partition-key or other create-once property) leaves the old one
+  behind under `RETAIN` and gives you a fresh EMPTY one - which is precisely the scenario the
+  `FeedbackTable` comment already anticipates for verdicts. Answering would resume on the next
+  sync with no pause row and no error anywhere. So: before any deploy whose `cdk diff` shows a
+  **replacement** of `FreshnessTable`, check whether a withdrawal is latched, and re-engage it
+  afterwards.
+
 ## Known operational caveats (live-found)
 - **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
   cap is **1 KB of custom metadata / 35 keys per vector** ([D-25](decision-log.md#d-25) as amended),
