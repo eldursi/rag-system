@@ -156,3 +156,34 @@ describe('no document tells a host to install the plugin from a registry', () =>
     ).toEqual([]);
   });
 });
+
+// The same hazard, one file over: `package.json` is a document people read with `npm run`.
+//
+// It shipped `"destroy": "cdk destroy"` — no stack names — while every document that tells anyone
+// to tear down writes `npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev`.
+// A bare `cdk destroy` considers every stack the app synthesises, which here is five, including the
+// legacy `RagStack` that still serves and the production pair. `npm run destroy` is also the
+// shortest and most guessable spelling in the repo, which is precisely the wrong property for the
+// one irreversible command. `"bootstrap": "cdk bootstrap"` had the same shape: every document pins
+// `aws://<ACCOUNT_ID>/eu-west-1`, while the alias acts on whatever credentials happen to be active.
+//
+// Both were referenced by no document, no CI job and no other script, so removing them costs a
+// reader nothing and sends them to the documented form.
+describe('no npm script offers a destructive CDK command without an explicit target', () => {
+  it('never runs cdk destroy or bootstrap without naming what it acts on', () => {
+    const scripts: Record<string, string> = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
+    const offenders = Object.entries(scripts)
+      .filter(([, body]) => /\bcdk\s+(destroy|bootstrap)\b/.test(body))
+      // A target is a named stack (Rag…), an aws:// bootstrap target, or an explicit --all the
+      // author opted into. Anything else acts on the whole app, or on ambient credentials.
+      .filter(([, body]) => !/(Rag[A-Za-z]*Stack|aws:\/\/|--all)/.test(body))
+      .map(([name, body]) => `${name}: ${body}`);
+
+    expect(
+      offenders,
+      'A bare `cdk destroy` targets every synthesised stack, and a bare `cdk bootstrap` targets ' +
+        'whatever account is currently authenticated. Name the stacks, or the aws:// target, as ' +
+        'every deploy document already does.',
+    ).toEqual([]);
+  });
+});
