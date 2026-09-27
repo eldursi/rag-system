@@ -158,6 +158,14 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
 - Ops alarms (API 5xx, Lambda errors/throttles/p95, DLQ-visible, sync ExecutionsFailed) → the shared
   **`OpsAlerts`** SNS topic (`RagIngestionStack`). Production configuration requires
   `opsAlertEmail`; AWS still requires the recipient to confirm the SNS email subscription.
+- **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. It is not a fault.** It is the
+  one alarm whose subject IS silence, so it sets `treatMissingData: BREACHING`: before the first
+  successful sync there is no watermark to see, and it goes to ALARM after ~18h
+  (`FRESHNESS_ALARM_WINDOW_HOURS` - derived from the schedule gap + run timeout + margin, D-40, not
+  a written-down number). That is deliberate: answering closes at 28h ([D-26](decision-log.md#d-26)),
+  so ~18h leaves roughly 10h of lead time. It clears itself on the first completed sync, and since
+  `opsAlarm` wires `addOkAction` too, the recovery mail arrives in the same channel. Investigating it
+  before any sync has completed is investigating the alarm working correctly.
 - Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**,
   retained **30 days** (`RetentionDays.ONE_MONTH`). Correlate a user report by `traceId`.
 

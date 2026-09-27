@@ -1,6 +1,9 @@
 // Shared ops-alarm helper (design Part 4: "alarms carried into CDK, not left to later"). Wires a
 // CloudWatch alarm to the ops-alerts SNS topic - separate from the cost/Budgets topic so their
-// subscriptions can differ. The topic ships with no subscriptions; the owner adds email/Slack.
+// subscriptions can differ. A production deployment REQUIRES `opsAlertEmail` (`deployment-config.ts`
+// validates it and rejects placeholders), which `RagIngestionStack` turns into an email subscription
+// - but AWS delivers nothing until the recipient CONFIRMS it, so a green deploy does not prove an
+// alarm reaches anyone. The P6b drill in the runbook is what proves it.
 import { Alarm, ComparisonOperator, TreatMissingData, type IMetric } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
