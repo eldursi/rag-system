@@ -20,6 +20,7 @@ import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { RagStack } from '../infra/app.js';
 import { parseOptionalUnitInterval, parseOptionalPositiveInteger } from '../infra/config.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 
@@ -69,6 +70,26 @@ describe('a grounding threshold of zero is refused, not merely discouraged', () 
   it('rejects 0, which would disable grounding while looking enabled', () => {
     expect(() => parseOptionalUnitInterval(0)).toThrow(/0, 1/);
     expect(() => parseOptionalUnitInterval('0')).toThrow();
+  });
+
+  // As with the breadth knob, the two cases above test the PARSER. Proven hollow on 2026-09-28 by
+  // stripping `parseOptionalUnitInterval` from the call site: all of them still passed. These two
+  // test the wiring, on both stacks that read the knob - the legacy `RagStack` still serves until
+  // ADR-0017's cutover, so it is not enough to guard the new one.
+  it('refuses a disabling threshold through RagRetrievalStack, not just through the parser', () => {
+    expect(() => {
+      const app = new App({
+        context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', groundingThreshold: '0' },
+      });
+      buildRetrievalStack(app, buildIngestionStack(app, false), false);
+    }).toThrow(/0, 1/);
+  });
+
+  it('refuses a disabling threshold through the legacy RagStack too', () => {
+    expect(() => {
+      const app = new App({ context: { groundingThreshold: '0' } });
+      new RagStack(app, 'ZeroThresholdLegacyStack', { env: { region: 'eu-west-1' } });
+    }).toThrow(/0, 1/);
   });
 
   it('still accepts the real range, including the provisional default and 1', () => {
