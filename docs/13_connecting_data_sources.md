@@ -9,6 +9,15 @@ redeploy, not a code change.
 > Every source is closed by default - an unset allowlist means that source simply doesn't run. Get the
 > owner's OK before adding a repo/space to the allowlist.
 
+> **A PRODUCTION deploy needs BOTH text sources, not one.** The stacks are happy with a single source
+> (`workflowActive` is an OR), so connecting only GitLab works fine in dev and reads as finished here.
+> `assertDeployableProductionConfig` is stricter: it checks GitLab and Confluence **independently**
+> (`infra/deployment-config.ts:173-178`) and refuses production while either scope is unconfigured -
+> so a correctly connected GitLab still fails with *"Confluence text-source scope is not configured"*.
+> Check with `npm run deploy:review -- --config deployment/production.json`, which lists every
+> unconfigured field at once; `deploy:validate` exits 0 here and will not tell you. Relaxing the gate
+> to one source is an **owner decision**, not a config tweak - it is a safety gate.
+
 ## How ingestion flows (so the config makes sense)
 Each source has an **exporter Lambda** that pulls content, writes clean Markdown + a typed
 `.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`), and the
