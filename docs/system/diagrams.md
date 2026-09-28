@@ -328,6 +328,7 @@ sequenceDiagram
     participant DX as DynamoDB exact index
     participant J as Jira
     participant DC as DynamoDB cost table
+    participant DF as DynamoDB freshness control
     participant B as Bedrock Knowledge Base
     participant G as Bedrock Guardrails
     participant A as CloudWatch audit log
@@ -344,6 +345,13 @@ sequenceDiagram
         else valid
             L->>R: routeWithMetadata
             R->>R: classify - identifiers found or not
+            R->>DF: authorizeAnswering - strongly consistent read of pause and every source watermark
+            alt paused, stale past 28h, or unreadable
+                R->>A: audit with the tier it would have taken
+                R-->>U: 503 freshness/paused or freshness/stale-or-unknown
+            else fresh
+                R->>R: admitted - this runs before any lane and before any paid work
+            end
             alt exact tier
                 R->>DX: lookup identifiers
                 DX-->>R: matches, a miss is an omission and a failure is fatal
