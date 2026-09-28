@@ -217,6 +217,30 @@ have to be passed on every single deploy, and forgetting either one quietly brea
 The script reads the model setting live from AWS (so you never type it wrong) and detects your
 public IP automatically.
 
+!!! warning "Three settings are decided forever at first deploy"
+    Most mistakes here are a redeploy away from fixed. These three are not. The vector index's
+    **dimension**, **distance metric** and **non-filterable key set** are create-once: changing any
+    of them replaces the index, which forces the Knowledge Base to be replaced, which then collides
+    with the fixed KB name `rag-s3v-kb` and fails with a 409 ([D-22](decision-log.md#d-22)). You do
+    not have to *set* any of them - the stack does - but it is worth one look before you commit,
+    because the recovery is a destroy-and-recreate rather than an edit.
+
+    Confirm the synthesized values are these (checked 2026-09-28):
+
+    ```bash
+    npx cdk synth RagIngestionStack --quiet >/dev/null && python3 -c "
+    import json,pathlib
+    r=json.loads(pathlib.Path('cdk.out/RagIngestionStack.template.json').read_text())['Resources']
+    print(next(v['Properties'] for v in r.values() if v['Type']=='AWS::S3Vectors::Index'))"
+    ```
+
+    `Dimension 1024` (Titan Text Embeddings V2), `DataType float32`, `DistanceMetric cosine`, and
+    `NonFilterableMetadataKeys` containing **`AMAZON_BEDROCK_TEXT`** and
+    **`AMAZON_BEDROCK_METADATA`**. Those last two are the ones that matter: the Bedrock KB writes
+    the chunk body and its own metadata into every vector, and if they are filterable they blow the
+    2 KB filterable budget - 8 of 10 seed documents failed to index before this was fixed.
+    `deprecated` is deliberately **absent** from that list, because retrieval filters on it.
+
 ### Step 5: Look before you leap
 
 ```bash
