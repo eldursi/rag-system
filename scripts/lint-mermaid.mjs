@@ -13,12 +13,8 @@
 // KNOW WHAT THIS DOES NOT DO: it checks ONE failure class. Any other Mermaid syntax error -
 // an unbalanced alt/end, a bad arrow, a misspelled diagram type - has exactly the same
 // batch-halting, build-passing, silently-raw-source consequence described above, and nothing
-// in `npm run check` catches it. Adding a real parser would mean pulling Mermaid (a browser
-// library) plus a DOM shim into the toolchain, which ADR-0014's test - a dependency must
-// remove more than it adds - does not obviously justify for this.
-//
-// So it is verified by hand instead, and here is the recipe, because it is quick and not
-// obvious: `mkdocs build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
+// in `npm run check` catches it. Verified by hand instead - the recipe, because it is quick and
+// not obvious: `mkdocs build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
 // any built docs page, then `await mermaid.parse(src)` each fenced block - it throws on
 // exactly the errors this script cannot see. All 23 blocks under `docs/` (excluding
 // review-evidence) parsed clean on 2026-09-28.
