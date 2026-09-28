@@ -159,6 +159,17 @@ Ingestion, infra and the frontend were swept the same way and needed no changes.
 Do not start them.** They are kept visible because a handoff that silently drops work is harder to
 trust than one that says what happened to it.
 
+- **The suite's one remaining `todo` is stale - it is already covered, by another file.**
+  `tests/fitness/max-agent-iteration.fitness.test.ts:36` holds
+  `it.todo('bedrock-agentic adapter builds its request via buildAgenticConfig - blocked by #7 gate')`.
+  No separate `bedrock-agentic` adapter was ever built: the agentic path was folded into
+  `bedrock-retrieval.ts`, which calls `buildAgenticConfig` (line 115). And the assertion the todo
+  describes already exists - `bedrock-retrieval.test.ts:104` drives the REAL adapter, inspects the
+  actual request (`client.inputs[0].agenticRetrieveConfiguration`) and asserts
+  `maxAgentIteration === 2` plus `MANAGED` with no model config, covering invariants #5 and #7.
+  So every run has reported `1 todo` since at least 2026-09-22, implying outstanding work that was
+  done by a different route. **Left in place deliberately: fitness tests are author-owned.** The
+  author can delete that line, and the count becomes `0 todo`. (Verified 2026-09-28.)
 - ~~The highest-value unresolved reliability change is a second scheduled sync with deliberate
   timing slack.~~ **Done.** The sync runs **twice daily, 03:00 and 15:00 UTC**
   (`SYNC_SCHEDULE_HOURS_UTC`). Worst case after one missed run is a 24 h watermark against the 28 h
