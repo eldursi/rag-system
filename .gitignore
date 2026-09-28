@@ -24,3 +24,14 @@ spikes/bakeoff/results.csv
 # never intentional content, and one under docs/ already broke a strict docs build locally.
 # Committing one would move that break into CI.
 * [0-9].*
+
+# Files the repo's OWN procedures tell you to create with LIVE credentials, so that a failure
+# mid-procedure cannot leave one stageable. `17_secrets_and_tokens.md` writes gl.json / cf.json
+# and removes them with `rm -P` - but only if the put-secret-value above them succeeded; an
+# expired SSO session stops the shell with the token still on disk. `.env` is referenced by
+# STEP0_CONSOLE_GATE.md as holding a real Confluence token. None has ever been committed; this
+# keeps it that way.
+.env
+.env.*
+gl.json
+cf.json

@@ -23,7 +23,12 @@
 // than the substring.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { LIVE_DOCS, readDoc } from './support/live-docs.js';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
   // `--require-approval never` applies IAM and security-group changes without showing them or
@@ -185,5 +190,36 @@ describe('no npm script offers a destructive CDK command without an explicit tar
         'whatever account is currently authenticated. Name the stacks, or the aws:// target, as ' +
         'every deploy document already does.',
     ).toEqual([]);
+  });
+});
+
+// A procedure that writes a live token to disk must not be able to leave it stageable.
+// `17_secrets_and_tokens.md` is careful - umask 077, hidden input, `unset TOKEN`, and `rm -P`
+// afterwards - but the `rm` only runs if the `put-secret-value` above it succeeded. An expired SSO
+// session stops the shell with the token still sitting in the working directory, untracked. If it
+// is also un-ignored, `git add -A` stages it.
+//
+// Derived rather than listed: the filenames come out of the document itself, so adding a new
+// temp-credential file to that procedure fails here until .gitignore covers it too.
+describe('every file the secrets procedure writes a token into is git-ignored', () => {
+  const doc = readDoc('docs/17_secrets_and_tokens.md');
+
+  /** Files the doc redirects a token-bearing printf into (`printf '{"token":…}' > gl.json`). */
+  function tokenFilesWrittenByTheDoc(): string[] {
+    const names = [...doc.matchAll(/printf\s+'[^']*token[^']*'[^>]*>\s*(\S+)/g)].map((m) => m[1]!);
+    // An empty result would make the assertion below vacuously true - the exact failure this
+    // guard exists to prevent, so it is asserted.
+    expect(names.length, 'no token-bearing redirect found - 17_secrets_and_tokens.md changed shape').toBeGreaterThan(0);
+    return [...new Set(names)];
+  }
+
+  it.each(tokenFilesWrittenByTheDoc())('%s is ignored by git', (file) => {
+    // `git check-ignore` exits 0 only when a rule actually matches the path.
+    const ignored = spawnSync('git', ['check-ignore', '-q', file], { cwd: REPO_ROOT }).status === 0;
+    expect(
+      ignored,
+      `${file} holds a live credential mid-procedure and is NOT in .gitignore, so a failed ` +
+        `put-secret-value leaves it stageable. Add it to .gitignore.`,
+    ).toBe(true);
   });
 });
