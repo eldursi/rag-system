@@ -271,7 +271,7 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 | `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; considered only when `captureAttachments=true` |
 | `dailyCap` | Retrieval / Rag | `10` | day-one org-wide agentic query cap per UTC day; raise only after measured token cost and fairness review (ADR-0007) |
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override (0–1) |
-| `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches) |
+| `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
 
 ## Workflow discipline (CLAUDE.md)
