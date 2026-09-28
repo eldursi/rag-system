@@ -104,7 +104,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 13. **`12_production_deployment.md`** - deploy the S3 Vectors engine to a **separate production account** (bootstrap, model access, `env=prod` RETAIN + termination protection, secrets, prod safeguards).
 14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token/webhook), **Confluence** (spaces/creds/multimodal), and the **Jira** live tier.
 15. **`14_rag_quality_roadmap.md`** - prioritized retrieval/answer-quality improvements (R1–R9) for the managed KB; R1 (deterministic refusal) is DONE.
-16. **`15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **Start here for "what's left to launch."**
+16. **`15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **It predates D-26 (2026-09-22) and carries its own warning saying so - for "what's left" TODAY, start at the [board](PROJECT-PLAN.md), which is authoritative for status.** This page is still the right read for the phasing and the definition of done.
 17. **`16_aws_architecture_review.md`** - scorecard vs AWS's canonical RAG best practices (Well-Architected GenAI Lens, Bedrock KB, SRA); where we're on-pattern vs the two real gaps.
 
 **Planning & status** (kept current as work lands):

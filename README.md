@@ -74,7 +74,9 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) - execution board (single source of truth for progress).
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/adr/`](docs/adr/) - the 18 architecture decision records (authoritative when they conflict with prose).
-- [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - "what's left to launch."
+- [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - the phased launch plan
+  (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
+  top: for *current* status read the board above, not this page.**
 - [`presentation/rag-system-overview.html`](presentation/rag-system-overview.html) - the 20-minute
   talk on what RAG is, how this system works, and the wider RAG landscape. Open it in any browser;
   no network, no build step. Press `N` for speaker notes, which carry the actual explanation - the
