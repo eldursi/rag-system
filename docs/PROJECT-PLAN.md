@@ -81,7 +81,14 @@ EOF
    one; they are mutually exclusive, and every route out touches the 28-hour fail-closed rule or the
    seed gating. See the row in the hardening table — this is a decision, not a bug to fix.
 4. **The `RagDocsStack`/`RagWebStack` stack-set policy** — still an explicit/pinned choice nobody
-   has made.
+   has made. **Checked 2026-09-28: it has no operational consequence today, so decide it at
+   leisure.** The two stacks are appended only when their pre-built asset directories exist
+   (`app.ts`), which sounds alarming - what `cdk synth` lists depends on whether you last ran
+   `mkdocs build`. But nothing deploys by wildcard: `deploy-dev.sh` hardcodes
+   `STACKS="RagIngestionStack RagRetrievalStack"`, `PRODUCTION_STACKS` is the same pair,
+   `deploy-web.sh` names `RagWebStack`, and a bare `cdk deploy` is refused by CDK itself once an
+   app has several stacks (DEPLOY.md). So the asset-dependence changes what you SEE from `synth`
+   and `list`, never what gets deployed.
 5. **Set a git identity:** `git config --global user.email` (and `user.name`). **This stopped being
    cosmetic on 2026-09-27: git refused a commit outright** (`unable to auto-detect email address
    (got 'hibaeldursi@Mac.(none)')`) because the hostname resolved with no domain. Work could not be
