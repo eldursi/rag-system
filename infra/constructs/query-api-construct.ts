@@ -51,7 +51,8 @@ export interface QueryApiConstructProps {
   // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
   readonly allowedCidrs: string[];
   readonly allowedOrigins?: readonly string[];
-  // Contextual-grounding GROUNDING threshold (0–1). Provisional 0.7; calibrate with the eval
+  // Contextual-grounding GROUNDING threshold, range (0, 1] - 0 is refused because it would block
+  // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
   // Cap the query Lambda's concurrent executions - bounds blast radius / downstream load / runaway
