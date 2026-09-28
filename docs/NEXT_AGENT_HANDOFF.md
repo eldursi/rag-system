@@ -61,12 +61,13 @@ this is the current state, 202 commits ahead of `origin/main`:
 Re-run 2026-09-28 - **all five surfaces together**, exit codes read directly, and the test COUNT
 read as well as the exit code (see the trap below):
 
-- `npm run check`: **60 files, 477 passed, 1 todo**. Ingestion **189**. Eval **25**.
-  `mkdocs build --strict`: exit 0.
+- `npm run check`: **63 files, 516 passed, 1 todo** (it read 60/477 earlier the same day; the
+  difference is guards added since — see the hardening table — not tests that appeared from
+  nowhere). Ingestion **189**. Eval **25**. `mkdocs build --strict`: exit 0.
 - Frontend, which `npm run check` does **not** cover (own lockfile, run from `frontend/`):
   `npm ci` + build + lint + typecheck + test all exit 0, 4+2 test files.
 
-### Four traps found the hard way since 2026-09-27 - read before trusting a green run
+### Six traps found the hard way since 2026-09-27 - read before trusting a green run
 
 1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
    (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
@@ -78,7 +79,15 @@ read as well as the exit code (see the trap below):
 3. **Git may refuse to commit at all.** Auto-detection produced `hibaeldursi@Mac.(none)` and git
    errored out. A **repo-local** identity is now set (not `--global`, and not a new address, since
    `origin` is GitHub and a commit email is permanent public record). Owner may override.
-4. **Parsing tool output with a literal grep is unreliable.** Vitest puts ANSI colour codes between
+4. **A validator can be thoroughly tested while its call site is tested not at all.** The most
+   productive check of 2026-09-28, and it found four: `enforceSSL`, the query Lambda's concurrency
+   cap, `resolveGenerationPromptTemplate`, and the production placeholder gate — where deleting one
+   line would have let a `replace-me` config reach a deploy with every test still green. The method
+   is one line: delete the CALL, not the function, and see whether anything fails. Two of the four
+   were guards I had written myself the day before, and both looked covered.
+5. **`vitest` passing is not `npm run check` passing.** Duplicate object keys sail through the test
+   run and fail `tsc`. Verify a new test with the full gate before believing it.
+6. **Parsing tool output with a literal grep is unreliable.** Vitest puts ANSI colour codes between
    `Tests` and the count, so a `Tests +[0-9]+ passed` guard reports failure on a green run. Strip
    ANSI (`sed -e 's/\x1b\[[0-9;]*m//g'`) or read the exit code.
 
