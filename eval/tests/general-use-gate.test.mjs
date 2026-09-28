@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REQUIRED_CATEGORIES, validateGeneralUseGate } from '../general-use-gate.mjs';
+import { readFileSync } from 'node:fs';
 
 function approvedRecord() {
   return {
@@ -133,4 +134,21 @@ test('refuses an unknown field rather than ignoring it', () => {
   const record = approvedRecord();
   record.extraEvidence = 'controlled-evidence://something';
   assert.throws(() => validateGeneralUseGate(record), /must contain exactly/);
+});
+
+// The checked-in example is a TEMPLATE, and `eval/README.md` states as a requirement that it must
+// fail: it exists to be copied and filled in, not to be a record. Every test above exercises the
+// validator against records built in this file, so none of them would notice if the shipped
+// example itself became valid - somebody filling in the `replace-me` placeholders while testing,
+// or flipping `status` to `approved`, would put a file in the repository that validates as an
+// approval for the launch gate ADR-0002 parks org-wide rollout behind, with this suite still green.
+test('the checked-in example template is rejected, as its README promises', () => {
+  const example = JSON.parse(
+    readFileSync(new URL('../general-use-gate.example.json', import.meta.url), 'utf8'),
+  );
+  assert.throws(
+    () => validateGeneralUseGate(example),
+    'eval/general-use-gate.example.json now VALIDATES. It is a placeholder template and must not: ' +
+      'either it was filled in and committed by mistake, or its status was flipped to approved.',
+  );
 });
