@@ -228,3 +228,14 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
     but `eslint.config.mjs` sets `rules: {}` for `**/*.ts` — the only enforced rule is the
     no-AWS-imports-in-core ban, and `frontend/**` is excluded from root lint entirely with no
     replacement lint script in `frontend/package.json`. The frontend has no linter wired up at all.
+
+13. **The UI renders indexed corpus content, and its XSS safety is a dependency default.**
+   `AnswerView` passes the model's answer - built from employee-authored documents - through
+   `react-markdown` (^10.1.0), which escapes raw HTML unless a plugin re-enables it. Checked
+   2026-09-28: no `rehype-raw`, no `dangerouslySetInnerHTML`, no `skipHtml` override anywhere in
+   `frontend/**/src`. Nothing enforces that, and nothing needs to while it stays true - but adding
+   `rehype-raw` to make answers render richer HTML would turn a malicious document in the corpus
+   into script in a colleague's browser. It is a one-line dependency change with a stored-XSS
+   consequence, so it belongs in review notes rather than in a test for something that has not
+   happened.
+
