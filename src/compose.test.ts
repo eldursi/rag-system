@@ -77,3 +77,29 @@ describe('composition root', () => {
     expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: '0' })).toThrow(/DAILY_CAP/);
   });
 });
+
+// D-23's validation is one call - `resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE)`
+// - and nothing exercised it through composition. Proven on 2026-09-28 by replacing that call with
+// the raw env var: all 504 tests still passed. The function itself is tested; its USE was not, and
+// the use is what stands between a template missing `$search_results$` and the failure D-23
+// records - every grounded query refusing, because RetrieveAndGenerate returns empty
+// retrievedReferences and an answer without a resolvable citation is refused.
+describe('the generation-prompt guard is wired, not merely exported', () => {
+  const S3V = {
+    ...FULL_ENV,
+    RETRIEVAL_BACKEND: 's3-vectors',
+    MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
+  } as NodeJS.ProcessEnv;
+
+  it('refuses a template without $search_results$ during composition', () => {
+    expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).toThrow(
+      /\$search_results\$/,
+    );
+  });
+
+  it("still accepts 'off' and a valid template, so the escape hatch keeps working", () => {
+    for (const value of ['off', 'use $search_results$ to answer']) {
+      expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
+    }
+  });
+});
