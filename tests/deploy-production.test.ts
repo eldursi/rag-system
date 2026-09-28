@@ -112,3 +112,30 @@ describe('deploy gate: option parsing', () => {
     expect(() => option(['deploy', '--config'], '--config')).toThrow(/--config requires a value/);
   });
 });
+
+// The placeholder gate is one line - `assertDeployableProductionConfig(config)` - and it sits ABOVE
+// the review/deploy branch, so that single call guards both paths. Which is also why deleting it
+// opens both at once, and why nothing noticing would be bad: every existing test here either calls
+// that function directly, or drives `main(['deploy'])` and is satisfied by the GitLab-CI refusal
+// that throws earlier. So the call site itself was unguarded - the same hollow shape found twice
+// this week in the grounding-threshold and retrieval-breadth guards.
+//
+// Drives the real entry point against the real checked-in template, which still carries
+// `replace-me` values. It cannot reach AWS: validation throws before `assertIdentity`.
+describe('deploy gate: the placeholder check is wired, not merely exported', () => {
+  for (const command of ['review', 'deploy'] as const) {
+    it(`refuses the checked-in template through main(['${command}'])`, () => {
+      const previous = process.env.GITLAB_CI;
+      process.env.GITLAB_CI = 'true'; // clear the CI gate so the placeholder check is what refuses
+      try {
+        const out = join(mkdtempSync(join(tmpdir(), 'deploy-gate-')), 'review.json');
+        const args = command === 'review'
+          ? ['review', '--config', CONFIG, '--review-output', out]
+          : ['deploy', '--config', CONFIG, '--review-input', out];
+        expect(() => main(args)).toThrow(/destination facts|placeholder/);
+      } finally {
+        if (previous === undefined) delete process.env.GITLAB_CI; else process.env.GITLAB_CI = previous;
+      }
+    });
+  }
+});
