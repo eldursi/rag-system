@@ -18,8 +18,8 @@ default. The legacy single `RagStack` is shown only where it is still load-beari
 > `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` — the only literal generation model ID in the repo,
 > resolved to an ARN by `scripts/deploy-dev.sh:35-40` — while the **intended** model is a Haiku-class
 > `eu.` inference profile, named only in code comments and never committed as a literal
-> (`infra/retrieval-stack.ts:26-29`, `infra/constructs/query-api-construct.ts:31-34`,
-> `src/adapters/bedrock/s3-vectors-retrieval.ts:165-166`). The swap is owner-gated on Haiku 4.5
+> (`infra/retrieval-stack.ts`, `infra/constructs/query-api-construct.ts`,
+> `src/adapters/bedrock/s3-vectors-retrieval.ts`). The swap is owner-gated on Haiku 4.5
 > model access. In the current target, `MODEL_ARN` is required configuration rather than an
 > inferred model choice; deployment cannot safely proceed without an owner-supplied ARN.
 

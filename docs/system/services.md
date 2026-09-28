@@ -160,7 +160,7 @@ are tracked in `NEXT_AGENT_HANDOFF.md`.
 ### 12. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
-| `OpsAlerts` | `infra/ingestion-stack.ts:53-55` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. |
+| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 13. Amazon SQS

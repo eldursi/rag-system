@@ -1,7 +1,14 @@
 # System Architecture
 
 > **Scope and method.** This page is a code-first architecture description: every claim below was
-> read out of a file in this repository and is cited as `path:LINE`. Where the prose docs and the
+> read out of a file in this repository and is cited by `path`.
+>
+> **Citations name the file, deliberately not the line.** They used to carry line numbers, and by
+> 2026-09-28 they had rotted: `OpsAlerts` was cited 10 lines from where it lives, the Docs/Web
+> stacks 25, `RETRIEVAL_BACKEND` 64 - and a reader had no way to tell a good citation from a stale
+> one. A wrong line is worse than no line, because it reads as precise. The rows name the symbol in
+> backticks; grep finds it in a second and keeps finding it after the next refactor. Do not add the
+> numbers back without something that keeps them honest. Where the prose docs and the
 > code disagree, the code is reported as the fact and the disagreement is listed in
 > [Known gaps or drift](#8-known-gaps-or-drift). Where nothing in the repo proves a claim, it is
 > marked **[unverified]**. Diagrams for everything here live in
@@ -19,22 +26,22 @@ An internal Retrieval-Augmented Generation service over approved GitLab Markdown
 text, and optional live Jira tickets, designed for AWS in `eu-west-1`. Attachment capture is an
 explicit later opt-in, not part of the default text-only setup. A colleague posts a natural-language question to a single `/query` HTTP
 endpoint and gets back a grounded answer with resolved citations, or an honest refusal when the
-corpus cannot support an answer (`README.md:3`, `src/modules/answering/answer-policy.ts:11`,
-`src/modules/answering/answer-policy.ts:59-97`). Refusing rather than guessing is the design intent,
+corpus cannot support an answer (`README.md:3`, `src/modules/answering/answer-policy.ts`,
+`src/modules/answering/answer-policy.ts`). Refusing rather than guessing is the design intent,
 and three mechanisms *reduce* that risk — the pre-flight citation check, contextual grounding and
 the answerability judge — but none of them **guarantees** it: the 0.7 grounding threshold is
 explicitly provisional and uncalibrated (`CLAUDE.md:78`,
-`infra/constructs/query-api-construct.ts:74-86`), and the answerability judge **fails open**, so a
-judge outage lets a faithful non-answer through (`src/modules/answering/answer-policy.ts:80-96`).
+`infra/constructs/query-api-construct.ts`), and the answerability judge **fails open**, so a
+judge outage lets a faithful non-answer through (`src/modules/answering/answer-policy.ts`).
 
 Chunking, embedding and vector storage are *managed* by Amazon Bedrock Knowledge Bases on both
 engines. **Generation is managed on one lane only** — the S3 Vectors `mode: 'answer'` lane, which
-delegates to `RetrieveAndGenerate` (`src/adapters/bedrock/s3-vectors-retrieval.ts:167-195`). The
+delegates to `RetrieveAndGenerate` (`src/adapters/bedrock/s3-vectors-retrieval.ts`). The
 exact tier issues a plain `Retrieve` with no generation
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:132-163`) and does its own evidence merging and
-synthesis in application code (`src/modules/router/router.ts:132-184`), and the grounding, refusal
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`) and does its own evidence merging and
+synthesis in application code (`src/modules/router/router.ts`), and the grounding, refusal
 and citation-construction policy is application-owned on *every* lane
-(`src/modules/answering/answer-policy.ts:17-97`). The repository owns acquisition, routing,
+(`src/modules/answering/answer-policy.ts`). The repository owns acquisition, routing,
 grounding policy, cost control, audit and the API edge, not a hand-built vector pipeline.
 
 ## 2. Architectural style
@@ -51,10 +58,10 @@ confined to `src/adapters/**` — `src/adapters/bedrock/`, `dynamo/`, `cloudwatc
 `no-restricted-imports` rule and the fitness test `tests/fitness/no-aws-in-core.fitness.test.ts`
 (`CLAUDE.md:39`).
 
-**b. A single composition root.** `src/compose.ts:64` `createProductionApp(env)` is the one place
+**b. A single composition root.** `src/compose.ts` `createProductionApp(env)` is the one place
 that names concrete adapters, reads configuration from environment variables, and returns
-`{ router, auditLog, feedback }` (`src/compose.ts:165`; the `ProductionApp` shape it returns is
-declared at `src/compose.ts:57-61`). `src/compose.ts:41`
+`{ router, auditLog, feedback }` (`src/compose.ts`; the `ProductionApp` shape it returns is
+declared at `src/compose.ts`). `src/compose.ts`
 `createFakeRouter()` builds the same object graph entirely on fakes, so the whole query path runs
 with zero AWS.
 
@@ -62,7 +69,7 @@ with zero AWS.
 `Promise<Result<T, SomeError>>`; errors are discriminated unions in `src/core/errors/errors.ts`.
 Nothing throws across a module boundary (`CLAUDE.md:41`). The serving layer maps the union
 exhaustively to HTTP status codes with an `assertNever` default arm, so adding an error kind is a
-compile error rather than a silent 500 (`src/modules/serving/handler.ts:56-81`).
+compile error rather than a silent 500 (`src/modules/serving/handler.ts`).
 
 **d. Two-stack *application* IaC with a one-way dependency.** `infra/ingestion-stack.ts` owns
 *evidence*; `infra/retrieval-stack.ts` owns *judgment*. Retrieval imports only the knowledge-base ID,
@@ -75,15 +82,15 @@ true once scoped, so read them as three different questions:
 | Number | Scope | Source |
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | `CLAUDE.md:5`, `infra/app.ts:55` |
-| **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only when their pre-built asset directories exist | §3.3, `infra/app.ts:211-212` |
+| **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | `CLAUDE.md:5`, `infra/app.ts` |
+| **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only when their pre-built asset directories exist | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission must fail closed
 when a configured source is paused, lacks a verified watermark, or is over 28 hours old.
 
 Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth time
-(`infra/app.ts:61-63`, `infra/ingestion-stack.ts:47-49`, `infra/retrieval-stack.ts:36-38`,
-`infra/config.ts:6`), and **the adapter rule** — an external-boundary port has one production
+(`infra/app.ts`, `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`,
+`infra/config.ts`), and **the adapter rule** — an external-boundary port has one production
 adapter plus one fake, and is only a "real seam" with two *production* adapters
 (`CLAUDE.md:40`). Today exactly one port clears that bar: `RetrievalPort`.
 
@@ -102,9 +109,9 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 | Adapters | `src/adapters/` | `bedrock/` (2 retrieval adapters, grounding, answerability), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `jira/` (live data + no-op), `serving/` (API Gateway edge + Lambda entry), `fake/` (nine fakes) |
 
 **Public surface.** Three exported entry points matter:
-`src/adapters/serving/entry.ts:13` (`handler` — the Lambda export, dispatching `/feedback` vs
-`/query` on `event.resource`), `src/compose.ts:64` (`createProductionApp`), and
-`src/compose.ts:41` (`createFakeRouter`). Everything else is internal to the layer.
+`src/adapters/serving/entry.ts` (`handler` — the Lambda export, dispatching `/feedback` vs
+`/query` on `event.resource`), `src/compose.ts` (`createProductionApp`), and
+`src/compose.ts` (`createFakeRouter`). Everything else is internal to the layer.
 
 **Dependencies.** Six AWS SDK v3 clients, all pinned `^3.1073.0`: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-bedrock-agent`, `client-cloudwatch-logs`, `client-dynamodb`,
@@ -122,14 +129,14 @@ Four packages, three of them exporters with an identical internal shape —
 composition root), `aws_adapters.py` (boto3):
 
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars, manifest, exact-index
-  rows, tombstones. `GitLabHttpSource` is `urllib`-only (`infra/constructs/ingestion-construct.ts:6-7`).
+  rows, tombstones. `GitLabHttpSource` is `urllib`-only (`infra/constructs/ingestion-construct.ts`).
 - `confluence_export/` — Confluence storage-format XHTML → clean text via the stdlib `HTMLParser`,
   pages to `confluence/`, binaries to `confluence-attachments/`
-  (`ingestion/confluence_export/content.py:25-27`).
+  (`ingestion/confluence_export/content.py`).
 - `attachment_extract/` — Bedrock Data Automation over captured binaries, extracted text written
   *inside* the indexed prefix at
   `confluence/<space>/attachments/<page_id>/<attachment_id>.md`
-  (`ingestion/attachment_extract/content.py:16-19`).
+  (`ingestion/attachment_extract/content.py`).
 - `common/` — the deduplicated primitives the three share: `hashing.py` (`content_sha`),
   `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`), `ports.py`
   (`KbSync`, `ObjectStore`, `NoopKbSync`).
@@ -140,30 +147,30 @@ CDK handler strings (e.g. `infra/constructs/attachment-extract-construct.ts` pas
 
 **Dependencies.** Deliberately none that need bundling: stdlib plus the Lambda runtime's `boto3`,
 so `Code.fromAsset` zips the source directly with no Docker step
-(`infra/constructs/ingestion-construct.ts:6-7`, `infra/constructs/python-export-lambda.ts:23-24`).
+(`infra/constructs/ingestion-construct.ts`, `infra/constructs/python-export-lambda.ts`).
 `boto3` is imported lazily inside the handler so unit tests stay boto3-free
-(`ingestion/gitlab_export/handler.py:37`).
+(`ingestion/gitlab_export/handler.py`).
 
 ### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `npx tsx infra/app.ts`)
 
-`infra/app.ts:192` `buildApp()` synthesizes **up to five** stacks — the two-stack application
+`infra/app.ts` `buildApp()` synthesizes **up to five** stacks — the two-stack application
 split of §2d, the legacy stack it is replacing, and two optional static-site stacks (see the
 stack-count table in §2d):
 
-1. `RagStack` (`infra/app.ts:55`) — the legacy single stack: Managed KB + its custom-resource
+1. `RagStack` (`infra/app.ts`) — the legacy single stack: Managed KB + its custom-resource
    provisioner, `/query`, cost, ingestion, Confluence, attachment extract.
-2. `RagIngestionStack` (`infra/ingestion-stack.ts:178`) — corpus bucket, exact table, S3 Vectors KB,
+2. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
    three exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
-3. `RagRetrievalStack` (`infra/retrieval-stack.ts:102`) — cost table, feedback table, audit log
+3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
-4. `RagDocsStack` and 5. `RagWebStack` (`infra/web-stack.ts:39,51`) — CloudFront + private S3 static
-   sites, added **only if** their pre-built asset directory exists (`infra/app.ts:211-212`), so a
+4. `RagDocsStack` and 5. `RagWebStack` (`infra/web-stack.ts,51`) — CloudFront + private S3 static
+   sites, added **only if** their pre-built asset directory exists (`infra/app.ts`), so a
    bare `cdk synth` in CI is unaffected.
 
 Twelve constructs in `infra/constructs/` plus two Lambdas in `infra/lambdas/` (the managed-KB custom
 resource and the Budgets circuit breaker) and the static query console in `infra/ui/`.
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
-`INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts:10-13`).
+`INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`).
 
 **Public surface.** `buildApp()`, `buildIngestionStack(app, isProd)`, `buildRetrievalStack(app,
 ingestion, isProd)`, `buildDocsStack`, `buildWebStack` — all exported so fitness tests can build
@@ -215,39 +222,39 @@ application-owned throughout. This repository owns everything on either side of 
 
 ### Stage 1 — Ingestion (ours, Python)
 
-Each exporter runs the same orchestrator shape (`ingestion/gitlab_export/sync.py:26`
+Each exporter runs the same orchestrator shape (`ingestion/gitlab_export/sync.py`
 `run_sync(gitlab, store, exact, kb)`): **enumerate → plan → execute → persist manifest → trigger
 sync**. Four invariants are encoded in it:
 
 - **I1, SHA-gated writes.** Text is normalized first (CRLF/trailing-whitespace canonicalization,
-  `ingestion/gitlab_export/content.py:26`), then hashed with `common/hashing.py` `content_sha`.
+  `ingestion/gitlab_export/content.py`), then hashed with `common/hashing.py` `content_sha`.
   Unchanged bytes are never rewritten, so the KB never re-embeds them
-  (`ingestion/gitlab_export/sync.py:41-43`).
+  (`ingestion/gitlab_export/sync.py`).
 - **Tombstones.** Documents that fall out of the source listing have their object *and* sidecar
-  deleted (`ingestion/gitlab_export/sync.py:56-60`), and the data source is configured
+  deleted (`ingestion/gitlab_export/sync.py`), and the data source is configured
   `dataDeletionPolicy: 'DELETE'` so the vectors follow
-  (`infra/constructs/s3-vectors-kb-construct.ts:160`).
+  (`infra/constructs/s3-vectors-kb-construct.ts`).
 - **Fail closed.** A listing error aborts before any tombstoning, so an API hiccup can never
-  mass-delete the corpus (`ingestion/gitlab_export/sync.py:32-34`,
-  `ingestion/confluence_export/sync.py:7-8`). A corrupt manifest also aborts
-  (`ingestion/confluence_export/sync.py:27-31`).
+  mass-delete the corpus (`ingestion/gitlab_export/sync.py`,
+  `ingestion/confluence_export/sync.py`). A corrupt manifest also aborts
+  (`ingestion/confluence_export/sync.py`).
 - **Unconditional sync trigger.** `kb.start_ingest()` runs every time, so an asynchronously failed
   ingestion job self-heals on the next run rather than leaving the index permanently stale
-  (`ingestion/gitlab_export/sync.py:74-75`).
+  (`ingestion/gitlab_export/sync.py`).
 
 Alongside the document body, each exporter writes a **metadata sidecar** at
-`<object-key>.metadata.json` (`ingestion/gitlab_export/content.py:114-116`) containing Bedrock's
-typed `metadataAttributes` envelope (`ingestion/common/metadata.py:12-33`). Two of its keys are
+`<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
+typed `metadataAttributes` envelope (`ingestion/common/metadata.py`). Two of its keys are
 load-bearing downstream: `deprecated` (emitted on *every* indexed doc, so a `notEquals` filter is
 safe) and `modified_at` (epoch seconds, the freshness signal). Serialization is sorted-key with
 fixed separators so identical metadata always produces identical bytes and never destabilizes the
-I1 hash (`ingestion/common/metadata.py:53-60`).
+I1 hash (`ingestion/common/metadata.py`).
 
 GitLab ingestion additionally writes **exact-lookup rows** to DynamoDB, keyed `kind#value`, from
-front-matter `identifiers:` declarations (`ingestion/gitlab_export/sync.py:51-55`,
-`infra/ingestion-stack.ts:67-71`).
+front-matter `identifiers:` declarations (`ingestion/gitlab_export/sync.py`,
+`infra/ingestion-stack.ts`).
 
-**Key layout of the S3 evidence spine** (`infra/config.ts:10-13` and the exporters' `content.py`):
+**Key layout of the S3 evidence spine** (`infra/config.ts` and the exporters' `content.py`):
 
 | Prefix | Contents | Indexed? |
 |---|---|---|
@@ -259,38 +266,38 @@ front-matter `identifiers:` declarations (`ingestion/gitlab_export/sync.py:51-55
 ### Stage 2 — Chunking (managed, configured by us)
 
 `FIXED_SIZE`, **512 max tokens, 20% overlap**, set on the KB data source
-(`infra/constructs/s3-vectors-kb-construct.ts:168-173`). This is a **one-way door**: chunking cannot
+(`infra/constructs/s3-vectors-kb-construct.ts`). This is a **one-way door**: chunking cannot
 be changed after data-source creation, so altering it means recreating the data source and
-re-ingesting (`infra/constructs/s3-vectors-kb-construct.ts:148-150`). There is no chunking code in
+re-ingesting (`infra/constructs/s3-vectors-kb-construct.ts`). There is no chunking code in
 this repository.
 
 ### Stage 3 — Embedding (managed, configured by us)
 
 **Amazon Titan Text Embeddings V2** — `amazon.titan-embed-text-v2:0`, **1024 dimensions**
-(`infra/constructs/s3-vectors-kb-construct.ts:26-27`). Bedrock invokes it under the KB service role,
+(`infra/constructs/s3-vectors-kb-construct.ts`). Bedrock invokes it under the KB service role,
 which is granted `bedrock:InvokeModel` scoped to exactly that model ARN
-(`infra/constructs/s3-vectors-kb-construct.ts:123-128`). No embedding code in this repository.
+(`infra/constructs/s3-vectors-kb-construct.ts`). No embedding code in this repository.
 
 ### Stage 4 — Vector store
 
 **Target engine:** Amazon S3 Vectors, provisioned natively (no custom-resource Lambda) — a
 `CfnVectorBucket` plus a `CfnIndex` of `float32` / dimension 1024 / `cosine`
-(`infra/constructs/s3-vectors-kb-construct.ts:71-82`), attached to a classic `VECTOR` Knowledge Base
+(`infra/constructs/s3-vectors-kb-construct.ts`), attached to a classic `VECTOR` Knowledge Base
 via `storageConfiguration.type = 'S3_VECTORS'`
-(`infra/constructs/s3-vectors-kb-construct.ts:130-144`).
+(`infra/constructs/s3-vectors-kb-construct.ts`).
 
 One production detail is worth repeating because it caused a real failure: S3 Vectors caps
 *filterable* metadata at **2048 bytes per vector**, and the KB itself writes `AMAZON_BEDROCK_TEXT`
 (the chunk body) and `AMAZON_BEDROCK_METADATA` into every vector. Both — plus `url`, `title`,
 `commit` — are declared `nonFilterableMetadataKeys`, or chunks are rejected outright (8 of 10 seed
-docs failed on the first ingestion) (`infra/constructs/s3-vectors-kb-construct.ts:29-45`).
+docs failed on the first ingestion) (`infra/constructs/s3-vectors-kb-construct.ts`).
 `nonFilterableMetadataKeys` is fixed at index creation: changing it **replaces the index**.
 
 One **data source per prefix**, because the classic S3 data source accepts at most one inclusion
-prefix (`infra/constructs/s3-vectors-kb-construct.ts:60-63,152-177`). The KB's per-document
+prefix (`infra/constructs/s3-vectors-kb-construct.ts,152-177`). The KB's per-document
 ingestion outcomes are delivered to CloudWatch Logs and a metric filter on
 `number_of_resources_failed` raises an alarm — this catches the "job COMPLETE but N documents
-silently failed to embed" class (`infra/constructs/s3-vectors-kb-construct.ts:179-220`).
+silently failed to embed" class (`infra/constructs/s3-vectors-kb-construct.ts`).
 
 **Legacy engine:** a Bedrock *Managed* Knowledge Base with a managed vector store, provisioned by a
 Lambda-backed custom resource in `infra/constructs/managed-kb-construct.ts` (invariant #9,
@@ -298,34 +305,34 @@ Lambda-backed custom resource in `infra/constructs/managed-kb-construct.ts` (inv
 
 ### Stage 5 — Retrieval
 
-Selected at composition time by `RETRIEVAL_BACKEND` (`src/compose.ts:104-129`), which is set by the
-CDK construct (`infra/constructs/query-api-construct.ts:116`).
+Selected at composition time by `RETRIEVAL_BACKEND` (`src/compose.ts`), which is set by the
+CDK construct (`infra/constructs/query-api-construct.ts`).
 
 | Lane | Concrete call | File |
 |---|---|---|
-| `mode: 'simple'` (S3 Vectors) | `RetrieveCommand`, no generation | `src/adapters/bedrock/s3-vectors-retrieval.ts:132-163` |
-| `mode: 'answer'` (S3 Vectors) | `RetrieveAndGenerateCommand` | `src/adapters/bedrock/s3-vectors-retrieval.ts:167-195` |
+| `mode: 'simple'` (S3 Vectors) | `RetrieveCommand`, no generation | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
+| `mode: 'answer'` (S3 Vectors) | `RetrieveAndGenerateCommand` | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
 | `mode: 'simple'` (legacy) | `Retrieve` | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | `mode: 'answer'` (legacy) | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | Exact identifiers | DynamoDB `BatchGetItem` on `kind#value` | `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 | Live tickets | Jira REST, time-boxed, read-only | `src/adapters/jira/jira-live-data.ts` |
 
 Both S3 Vectors lanes share one vector-search configuration
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:98-104`): top-k defaults to **12**
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:67`) and, unless disabled, a
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`): top-k defaults to **12**
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`) and, unless disabled, a
 `notEquals: { key: 'deprecated', value: true }` filter suppresses superseded documents. Optional
 native `QUERY_DECOMPOSITION` orchestration is available but **off by default**
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:182-186`).
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`).
 
-The router's exact tier is where the lanes combine. `src/modules/router/router.ts:132-184`
+The router's exact tier is where the lanes combine. `src/modules/router/router.ts`
 `routeExact`: hard-fail on an exact-lookup *backend* failure (an identifier query must never
 silently degrade to semantic search), then merge, in order, **live Jira evidence → exact evidence →
 supplementary `Retrieve` evidence** — live first, deliberately, because `synthesise()` takes
 `passages[0]`, so appending live last would leave the stale indexed doc answering
-(`src/modules/router/router.ts:143-153`). A *transient* supplementary-retrieve failure (timeout /
+(`src/modules/router/router.ts`). A *transient* supplementary-retrieve failure (timeout /
 backend-unavailable) fails soft but records `degradationKind` so the degradation reaches the audit
 log — a permanent or contract error is surfaced, never masked
-(`src/modules/router/router.ts:155-183`).
+(`src/modules/router/router.ts`).
 
 ### Stage 6 — Reranking
 
@@ -333,26 +340,26 @@ log — a permanent or contract error is surfaced, never masked
 as an accepted handicap of the chosen engine rather than a to-do (`CLAUDE.md:30`, `CLAUDE.md:73`).
 Retrieval on this engine is **semantic-only** — no hybrid/keyword arm either (`CLAUDE.md:30`,
 ADR-0015 accepted risk). No reranking code exists anywhere in `src/`. Query decomposition
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:182-186`) and prompt-level recency steering are the
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`) and prompt-level recency steering are the
 compensating levers.
 
 ### Stage 7 — Generation
 
 Managed, inside `RetrieveAndGenerate`. The model is a `MODEL_ARN` supplied by CDK context and never
 invented in code: missing it fails the Lambda at cold start rather than calling Bedrock with a
-fabricated ARN (`infra/retrieval-stack.ts:26-30`, `src/compose.ts:112`,
-`infra/constructs/query-api-construct.ts:31-35`). It is an `eu.` inference profile, which routes
+fabricated ARN (`infra/retrieval-stack.ts`, `src/compose.ts`,
+`infra/constructs/query-api-construct.ts`). It is an `eu.` inference profile, which routes
 across EU regions — hence the region-wildcarded foundation-model grant and the extra
 `bedrock:GetInferenceProfile` permission needed to resolve it
-(`infra/constructs/query-api-construct.ts:174-199`).
+(`infra/constructs/query-api-construct.ts`).
 
 **Which model, exactly — configuration versus historical evidence.** Historical dev evidence names
 `eu.anthropic.claude-sonnet-4-5-20250929-v1:0`, the only literal generation model ID anywhere in the
 repo, resolved to an ARN by the dev deploy helper (`scripts/deploy-dev.sh:35-40`). The **intended**
 model is a Haiku-class `eu.` inference profile, which appears only in code comments and is
-deliberately never committed as a literal (`infra/retrieval-stack.ts:26-29`,
-`infra/constructs/query-api-construct.ts:31-34`,
-`src/adapters/bedrock/s3-vectors-retrieval.ts:165-166`); the swap is owner-gated on Haiku 4.5 model
+deliberately never committed as a literal (`infra/retrieval-stack.ts`,
+`infra/constructs/query-api-construct.ts`,
+`src/adapters/bedrock/s3-vectors-retrieval.ts`); the swap is owner-gated on Haiku 4.5 model
 access. Read every "`eu.` Haiku" in the code as *intent*, not as current deployed state. In the
 current target `MODEL_ARN` is required configuration and must be supplied by the owner.
 
@@ -360,38 +367,38 @@ The generation prompt uses **Bedrock's own default template**. A custom `promptT
 live to return citations with empty `retrievedReferences`, which — because the app requires a
 citable reference per answer — would make every grounded query refuse. A custom template is still
 accepted (and validated for `$search_results$`) but is documented as currently citation-destroying
-(`src/adapters/bedrock/s3-vectors-retrieval.ts:69-86`).
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`).
 
 ### Stage 8 — Answer policy (the honesty gate)
 
-`src/modules/answering/answer-policy.ts:59` `AnswerPolicy.finalise(query, answerText, evidence)` is
+`src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise(query, answerText, evidence)` is
 the **single** gate every answer path funnels through — exact, simple, live and generated alike.
 Four checks, in order:
 
 1. **Citation resolution (C1).** Internal index-pointer `Citation`s resolve to caller-facing
    `ResponseCitation`s. Dangling refs are dropped, and duplicates are collapsed by *content* identity
    (`RetrieveAndGenerate` lists the same source under several response parts)
-   (`src/modules/answering/answer-policy.ts:17-41`).
+   (`src/modules/answering/answer-policy.ts`).
 2. **Pre-flight refusal.** Empty answer, zero passages, or zero resolvable citations → graceful
-   refusal *before* calling Guardrails (`src/modules/answering/answer-policy.ts:66-68`).
+   refusal *before* calling Guardrails (`src/modules/answering/answer-policy.ts`).
 3. **Grounding.** `GroundingPort.check(query, answerText, evidenceText)` →
    `GuardrailsGrounding` → Bedrock `ApplyGuardrail`. Contextual grounding requires **all three**
    inputs — omitting the query is rejected by the live API
-   (`src/modules/ports/grounding-port.ts`, `src/adapters/bedrock/guardrails-grounding.ts:15-19`).
+   (`src/modules/ports/grounding-port.ts`, `src/adapters/bedrock/guardrails-grounding.ts`).
    Any intervention is BLOCK-only and becomes a graceful refusal, never a block page
-   (`src/adapters/bedrock/guardrails-grounding.ts:10-12`). The guardrail itself is `CfnGuardrail`
+   (`src/adapters/bedrock/guardrails-grounding.ts`). The guardrail itself is `CfnGuardrail`
    with a single `GROUNDING` filter at threshold **0.7**, explicitly `action: 'BLOCK', enabled: true`
-   (`infra/constructs/query-api-construct.ts:76-90`).
+   (`infra/constructs/query-api-construct.ts`).
 4. **Answerability.** An optional narrow yes/no LLM judge that catches a *faithful non-answer* —
    a grounded "I couldn't find this in the docs" that grounding passes but which must refuse
    deterministically. Scoped to model-generated answers only (the exact tier must stay LLM-free) and
    **fails open**, so a judge outage never refuses good answers
-   (`src/modules/answering/answer-policy.ts:80-96`,
-   `src/adapters/bedrock/bedrock-answerability.ts:1-11`).
+   (`src/modules/answering/answer-policy.ts`,
+   `src/adapters/bedrock/bedrock-answerability.ts`).
 
 Refusal is a `200` with `refused: true` and the single message
-`"I couldn't find a grounded answer in the docs."` (`src/modules/answering/answer-policy.ts:11`,
-`src/modules/serving/handler.ts:115-116`).
+`"I couldn't find a grounded answer in the docs."` (`src/modules/answering/answer-policy.ts`,
+`src/modules/serving/handler.ts`).
 
 ## 5. Runtime topology — what runs where
 
@@ -400,21 +407,21 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 
 | Where | What | Evidence |
 |---|---|---|
-| **Browser** | Standalone Vite SPA on CloudFront (`RagWebStack`) | `infra/web-stack.ts:51-58` |
+| **Browser** | Standalone Vite SPA on CloudFront (`RagWebStack`) | `infra/web-stack.ts` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, precisely so it inherits the IP allowlist | `infra/constructs/query-api-construct.ts:260-276` |
+| **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, precisely so it inherits the IP allowlist | `infra/constructs/query-api-construct.ts` |
 | **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /`, stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
-| **API Gateway resource policy** | The MVP access control: Allow-then-Deny on `NotIpAddress aws:SourceIp` | `infra/constructs/query-api-construct.ts:204-220` |
+| **API Gateway resource policy** | The MVP access control: Allow-then-Deny on `NotIpAddress aws:SourceIp` | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, plus the optional attachment extractor; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
-| **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts:85-108` |
+| **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts:58-64`, `infra/constructs/static-site-construct.ts` |
+| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
-| **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts:53-55`, `infra/constructs/cost-control-construct.ts` |
+| **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Daily 50 USD ACTUAL-cost budget, **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile — Sonnet 4.5 deployed, Haiku 4.5 intended (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts:76-90` |
 | **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `npm run check`, `eval/run_eval.py`, `eval/run_live_eval.mjs` | `package.json:6-17` |
@@ -429,21 +436,21 @@ gate showing `cdk diff` (`CLAUDE.md:64-66`).
    (`frontend/packages/rag-chat-core/src/client.ts`).
 2. API Gateway evaluates the **resource policy**. A non-allowlisted source IP gets `403` before any
    Lambda runs. The Lambda deliberately does *not* re-implement IP filtering
-   (`src/adapters/serving/lambda-handler.ts:5-8`).
+   (`src/adapters/serving/lambda-handler.ts`).
 3. `entry.ts` dispatches on `event.resource` — `/feedback` to the feedback handler, everything else
-   to the query handler (`src/adapters/serving/entry.ts:13-14`).
+   to the query handler (`src/adapters/serving/entry.ts`).
 4. The edge adapter decodes (possibly base64) the body, parses defensively, rejects empty text,
    text over **4000 characters**, and a missing idempotency key — each as a `400`, each written
    best-effort to the audit log as `outcome: 'rejected'` so ADR-0009's "log every request" holds
    without letting audit pressure turn a 400 into a 500
-   (`src/adapters/serving/lambda-handler.ts:46,56-125`).
+   (`src/adapters/serving/lambda-handler.ts,56-125`).
 5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls
-   `router.routeWithMetadata` (`src/modules/serving/handler.ts:103-113`).
+   `router.routeWithMetadata` (`src/modules/serving/handler.ts`).
 6. `classify()` runs four regexes for Jira keys, feature flags, routes and service/repo pairs. Any
    hit → **exact** tier, `mode: 'simple'`. No hit → **agentic** tier, `mode: 'answer'`
-   (`src/modules/router/classifier.ts:10-36`).
+   (`src/modules/router/classifier.ts`).
 7. **Exact tier:** DynamoDB lookup (a miss is an omission, a *failure* is fatal) → fail-soft live
-   Jira overlay → supplementary `Retrieve` → merge (`src/modules/router/router.ts:132-184`).
+   Jira overlay → supplementary `Retrieve` → merge (`src/modules/router/router.ts`).
    **Agentic tier:** the cost guard runs **first** (`src/modules/router/router.ts`). Every fresh
    retrieval/generation execution performs a kill-switch check + counter increment in one
    `TransactWriteItems`, mapping `CancellationReasons` back to the precise block cause
@@ -454,14 +461,14 @@ gate showing `cdk diff` (`CLAUDE.md:64-66`).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
 9. The handler shapes **response v2** — `lane`, `latencyMs`, `traceId` on *every* response, plus
    `degraded` and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers
-   (`src/modules/serving/handler.ts:27-43,114-137`).
+   (`src/modules/serving/handler.ts,114-137`).
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
     `traceId`, and the `degraded` / `liveDegraded` fail-soft flags. **The answered path fails
     closed:** if the audit write fails, the caller gets the audit error, not the answer
-    (`src/modules/serving/handler.ts:139-162`).
+    (`src/modules/serving/handler.ts`).
 11. The user can `POST /feedback` with the `traceId` and an up/down verdict, stored in
     `FeedbackTable` for later harvesting into the eval golden set. It never touches retrieval, cost,
-    or the answer path (`infra/constructs/query-api-construct.ts:250-258`,
+    or the answer path (`infra/constructs/query-api-construct.ts`,
     `src/modules/ports/feedback-port.ts`).
 
 ### The ingestion path, end to end
@@ -472,7 +479,7 @@ derived from the execution name, so a state retry cannot start a duplicate paid 
 `GetIngestionJob` every 60 s → `COMPLETE` continues, `FAILED`/`STOPPED` publishes to `OpsAlerts` and
 fails the execution. A `ConflictException` (a job already running) is *caught* and attached to via
 `ListIngestionJobs` rather than failing the night
-(`infra/constructs/sync-workflow-construct.ts:111-193`).
+(`infra/constructs/sync-workflow-construct.ts`).
 
 **Exactly one sync owner - and exactly one writer per source.** Trigger ownership alone never
 provided mutual exclusion: two executions could both export before either called
@@ -482,8 +489,8 @@ the exporter's first write and held through indexing ([D-28](../decision-log.md#
 exporter is configured, the workflow owns
 `StartIngestionJob`: the exporters' own schedules are disabled and their in-Lambda trigger is turned
 off via `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
-(`infra/ingestion-stack.ts:102-138`, `ingestion/gitlab_export/handler.py:52-55`,
-`ingestion/common/ports.py:39-44`).
+(`infra/ingestion-stack.ts`, `ingestion/gitlab_export/handler.py`,
+`ingestion/common/ports.py`).
 
 ## 6. Key architectural decisions and rationale
 
@@ -504,7 +511,7 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    (`CLAUDE.md:33`). The gate is a ~30-question side-by-side spot check, not a measured comparison.
 3. **Two stacks, one-way dependency (ADR-0016).** Ingestion and retrieval become separately
    deployable, and the export surface is deliberately narrow — three values
-   (`infra/retrieval-stack.ts:100-109`). *Rationale:* the single `RagStack` packed ingestion,
+   (`infra/retrieval-stack.ts`). *Rationale:* the single `RagStack` packed ingestion,
    retrieval and serving too tightly (`docs/01_architecture.md:65`).
 4. **Honest seams over decorative ones (ADR-0012).** A fake never counts as a second adapter, so
    only `RetrievalPort` is a "real seam". `GenerationPort` was **deleted** once managed generation
@@ -537,23 +544,23 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    substitutes.
 8. **Index only employee-readable content (ADR-0010).** Every exporter is **closed by default**:
    no configured projects/spaces means the Lambda refuses at cold start
-   (`ingestion/gitlab_export/config.py:43`), the schedule stays off, and the seed corpus is used
+   (`ingestion/gitlab_export/config.py`), the schedule stays off, and the seed corpus is used
    instead. There is no document-level ACL and no `userContext` logic — deliberately.
 9. **Never invent an AWS fact.** Unproven claims stay marked `[VERIFY]` in the code itself, and
    missing configuration fails fast at cold start rather than being guessed
-   (`infra/retrieval-stack.ts:26-30`). This is why `MODEL_ARN`, `bdaProfileArn` and the CIDR list are
+   (`infra/retrieval-stack.ts`). This is why `MODEL_ARN`, `bdaProfileArn` and the CIDR list are
    all required-but-absent-by-default.
 10. **Safe-but-closed defaults.** `DEFAULT_ALLOWED_CIDRS` is the RFC 5737 TEST-NET range
-    (`infra/config.ts:8-9`) and every context parser validates and throws rather than coercing
-    (`infra/config.ts:15-69`) — including an explicit refusal of a global `/0` range
-    (`infra/config.ts:66-68`).
+    (`infra/config.ts`) and every context parser validates and throws rather than coercing
+    (`infra/config.ts`) — including an explicit refusal of a global `/0` range
+    (`infra/config.ts`).
 
 ## 7. Extension points and seams
 
 **Real seam (two production adapters).**
 `RetrievalPort` — `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine),
-chosen by the `RETRIEVAL_BACKEND` env var at `src/compose.ts:104-129`, set from the CDK prop
-`backend` at `infra/constructs/query-api-construct.ts:114-116`. A third engine means one new class
+chosen by the `RETRIEVAL_BACKEND` env var at `src/compose.ts`, set from the CDK prop
+`backend` at `infra/constructs/query-api-construct.ts`. A third engine means one new class
 in `src/adapters/bedrock/` and one new branch here — nothing in `modules/` or `core/` changes.
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
@@ -566,29 +573,29 @@ already ship a production *null* implementation for graceful degradation — `No
 `RETRIEVAL_BACKEND`, `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
 `QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`, `MAX_AGENT_ITERATION`,
 `FEEDBACK_TABLE_NAME`, and the `JIRA_*` trio that switches the live tier on
-(`src/compose.ts:174-180`, which reads the `JIRA_*` trio only). They are **not** uniformly surfaced
+(`src/compose.ts`, which reads the `JIRA_*` trio only). They are **not** uniformly surfaced
 as IaC — three tiers, worth knowing before you try to tune one:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE` (`infra/retrieval-stack.ts:43-49`); `MODEL_ARN` (`infra/retrieval-stack.ts:42`); `QUERY_DECOMPOSITION` (`infra/retrieval-stack.ts:91`) | A deploy with a context value — no code change |
-| Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts:116`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts:108`) | A code change in `infra/` |
-| Read by the app, set by nothing in `infra/` | `ANSWERABILITY_CHECK` (`src/compose.ts:147`), `MAX_AGENT_ITERATION` (`src/compose.ts:92`), the `JIRA_*` trio (`src/compose.ts:174-180`) | Only by editing the Lambda's environment directly, or by adding the wiring |
+| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE` (`infra/retrieval-stack.ts`); `MODEL_ARN` (`infra/retrieval-stack.ts`); `QUERY_DECOMPOSITION` (`infra/retrieval-stack.ts`) | A deploy with a context value — no code change |
+| Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
+| Read by the app, set by nothing in `infra/` | `ANSWERABILITY_CHECK` (`src/compose.ts`), `MAX_AGENT_ITERATION` (`src/compose.ts`), the `JIRA_*` trio (`src/compose.ts`) | Only by editing the Lambda's environment directly, or by adding the wiring |
 
 So the env *surface* is uniform and single-place, but only the first tier is tunable without a code
 change or a console edit.
 
 **CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` — adding a fourth source is a new
-Python package plus one array entry (`infra/ingestion-stack.ts:145-151`). `INDEXED_PREFIXES`
-(`infra/config.ts:13`) drives data-source creation, KB role grants and the seed path together.
+Python package plus one array entry (`infra/ingestion-stack.ts`). `INDEXED_PREFIXES`
+(`infra/config.ts`) drives data-source creation, KB role grants and the seed path together.
 `StaticSiteConstruct` is reused verbatim for both the docs site and the chat SPA.
 
 **Python seams.** Each exporter's `sync.py` is a pure orchestrator over `Protocol`s, so it runs
-unchanged against fakes or boto3 (`ingestion/gitlab_export/sync.py:2-3`). `ingestion/common/`
+unchanged against fakes or boto3 (`ingestion/gitlab_export/sync.py`). `ingestion/common/`
 holds everything genuinely shared — a new exporter reuses `content_sha`, `serialize_sidecar` and
 `KbSync` rather than re-deriving them.
 
-**Router seams.** `IDENTIFIER_PATTERNS` (`src/modules/router/classifier.ts:10-15`) is the
+**Router seams.** `IDENTIFIER_PATTERNS` (`src/modules/router/classifier.ts`) is the
 extension point for new deterministic identifier kinds. Adding a routing tier means adding a
 `Tier` arm and one private method on `Router` — `routeExact` and `routeAgentic` each own their path
 end to end.
@@ -604,7 +611,7 @@ below are retained for provenance; they are not the current handoff. In particul
 are now present, target Lambda runtimes/retention/CORS and the freshness workflow have been
 reconciled above, and items 2–6 have since been fixed. Two things this disclaimer previously listed
 as unresolved are now done: the **second sync schedule** landed
-(`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts:91`) and
+(`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`) and
 **source-age alarm coverage** is per-source
 (`SourceFreshnessAlarm-${branch.name}`, same file, line 239). What remains genuinely unresolved is
 **destination acceptance** and **evaluation** (ADR-0002, parked); see `NEXT_AGENT_HANDOFF.md`.
@@ -627,14 +634,14 @@ Do not use this historical list to override the current sections.
    `infra/app.ts` said the S3 Vectors engine was "not yet deployed" and that its first dev deploy
    was the open gate (it was deployed and live-verified 2026-07-28; the open gate is the cutover
    spot check). `infra/constructs/query-api-construct.ts` said the ADR-0016 split was "not
-   implemented here yet" while `infra/retrieval-stack.ts:88` instantiates that very construct.
+   implemented here yet" while `infra/retrieval-stack.ts` instantiates that very construct.
    `infra/ingestion-stack.ts` named the cross-stack surface as `knowledgeBaseId`, `dataSourceId` and
    the exact-lookup table; `buildRetrievalStack()` actually passes `knowledgeBaseId`, `exactTable`,
    `freshnessTable`, `freshnessSources` and `opsTopic`, and `dataSourceId` is ingestion-internal.
    The same file also still described the sync as pending when `SyncWorkflowConstruct` is wired at
-   `infra/ingestion-stack.ts:190`.
-4. ~~**`src/adapters/jira/jira-live-data.ts:6-7` says the live tier "is not yet wired into the
-   Router"**~~ **— fixed 2026-09-24.** `src/modules/router/router.ts:150` calls `liveOverlay()` on
+   `infra/ingestion-stack.ts`.
+4. ~~**`src/adapters/jira/jira-live-data.ts` says the live tier "is not yet wired into the
+   Router"**~~ **— fixed 2026-09-24.** `src/modules/router/router.ts` calls `liveOverlay()` on
    every classified query. The comment now states the real condition: wired, but active only when
    the Jira env vars are set, degrading to doc-only answers otherwise.
 5. ~~**`src/modules/ports/retrieval-port.ts` describes the seam's two adapters as "`Retrieve`
@@ -645,8 +652,8 @@ Do not use this historical list to override the current sections.
 6. ~~**"TWO stacks" vs "THREE" vs up to five.**~~ **— `CLAUDE.md` reconciled 2026-09-11,
    `infra/app.ts` fixed 2026-09-24.** ADR-0016/0017 describe a *two*-stack application
    split, `CLAUDE.md:5` carries the same reconciliation as §2d (three by default, up to five), and
-   `infra/app.ts:1` now says "THREE stacks by default … and up to FIVE" rather than a bare three;
-   `infra/app.ts:231-232` conditionally adds `RagDocsStack` and `RagWebStack` when their built
+   `infra/app.ts` now says "THREE stacks by default … and up to FIVE" rather than a bare three;
+   `infra/app.ts` conditionally adds `RagDocsStack` and `RagWebStack` when their built
    assets exist — the README's live-endpoints table (`README.md:14-15`) lists both as deployed.
    The three numbers answer three different questions and are reconciled in the table in §2d:
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
