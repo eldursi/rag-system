@@ -73,7 +73,7 @@ deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK
 | `tsx` | `^4.19.0` | 4.22.4 | Runs `infra/app.ts` directly as the CDK app |
 | `vitest` | `^2.1.0` | 2.1.9 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts` enforce region/no-AWS-in-core) |
 | `eslint` | `^9.13.0` | 9.39.4 | Flat-config lint |
-| `@eslint/js` | `^9.13.0` | 9.39.4 | ESLint's own JS config package |
+| `@eslint/js` | *(not declared)* | 9.39.4 | ESLint's own JS config package. **Transitive, via `eslint`** - no manifest in this repo declares it, so the range column would be fiction. |
 | `typescript-eslint` | `^8.10.0` | 8.61.1 | TS parser + plugin for the flat config |
 | `@types/node` | `^22.7.0` | 22.20.0 | `types: ["node"]` in `tsconfig.json` (node:net, node:fs, node:url, node:path are used in infra) |
 
@@ -129,7 +129,7 @@ needs the RAG IP allowlist. **Installed from its own lockfile — it is not a me
 |---|---|---|---|
 | `@backstage/core-components` | `^0.18.12` | 0.18.12 | Backstage page/header/table primitives |
 | `@backstage/core-plugin-api` | `^1.12.8` | 1.12.8 | Plugin/route/API registration |
-| `@backstage/theme` | `^0.7.3` | 0.7.3 | Backstage theming |
+| `@backstage/theme` | *(not declared)* | 0.7.3 | Backstage theming. **Transitive, via `@backstage/core-components`** - the plugin does not declare it, so its version is whatever core-components resolves. |
 | `@material-ui/core` | `^4.12.4` | 4.12.4 | Backstage v4-era MUI component set |
 | `@material-ui/icons` | `^4.11.3` | 4.11.3 | Icons |
 | `@material-ui/lab` | `4.0.0-alpha.61` (exact) | 4.0.0-alpha.61 | Lab components (Alert etc.) |
@@ -199,6 +199,9 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    workspace — a known source of "works in the package, breaks in the app" plugin/transform mismatches.
 6. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.12` and
    `@backstage/theme 0.7.3` are pre-1.0 (Backstage's convention: breaking changes in minor bumps),
+   and `@backstage/theme` is the sharper of the two because the plugin does **not** declare it - it
+   arrives through `core-components`, so a minor bump there can move it with nothing in this repo
+   pinning it,
    and both internal packages `@rag/chat-core` / `@rag/chat-ui` are `0.1.0`. The contract types for
    `/query` and `/feedback` live in a 0.x package consumed by two independent UIs.
 7. **Node version spread: build on 24, run on 20.** CI builds and tests on `node:24`, the frontend
