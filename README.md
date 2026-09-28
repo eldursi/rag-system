@@ -32,6 +32,7 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 | `ingestion/` | Python exporters (GitLab, Confluence, attachment extraction) |
 | `eval/` | Eval harness scaffold (golden set, scoring) |
 | `frontend/` | Headless chat core + standalone app + Backstage plugin |
+| `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
 | `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
 | `scripts/` | `deploy-dev.sh`, `deploy-web.sh`, `smoke.mjs`, seed sidecar gen |
@@ -62,6 +63,11 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/adr/`](docs/adr/) - the 18 architecture decision records (authoritative when they conflict with prose).
 - [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - "what's left to launch."
+- [`presentation/rag-system-overview.html`](presentation/rag-system-overview.html) - the 20-minute
+  talk on what RAG is, how this system works, and the wider RAG landscape. Open it in any browser;
+  no network, no build step. Press `N` for speaker notes, which carry the actual explanation - the
+  slides deliberately do not. [`presentation/README.md`](presentation/README.md) is the presenter's
+  guide and the record of what has been verified against the code.
 
 ## CI
 
