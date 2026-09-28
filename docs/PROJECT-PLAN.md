@@ -80,6 +80,15 @@ EOF
 3. **No dev deploy can answer a question.** Seeding requires no projects; serving requires at least
    one; they are mutually exclusive, and every route out touches the 28-hour fail-closed rule or the
    seed gating. See the row in the hardening table — this is a decision, not a bug to fix.
+   <br>**Traced to its root 2026-09-28, because there is an escape hatch that looks like a way out
+   and is not.** `seedSampleCorpus` is `??`-defaulted (`app.ts`), so it can be forced ON *while*
+   projects are configured — corpus and sources together, which appears to defeat the exclusion. It
+   does not: nothing writes a freshness **watermark** except a completed sync. The gate reads
+   `source#<name>` and treats a missing record exactly like a stale one (NaN timestamps, no jobId →
+   `blocked / stale-or-unknown`, `dynamo-freshness-gate.ts`), so that combination still answers 503.
+   The real constraint is therefore narrower than "seed vs serve": **a dev deploy cannot answer
+   until something writes a verified watermark, and only a real sync does** — which is why this
+   waits on blocker 2's credentials rather than on a config choice.
 4. **The `RagDocsStack`/`RagWebStack` stack-set policy** — still an explicit/pinned choice nobody
    has made. **Checked 2026-09-28: it has no operational consequence today, so decide it at
    leisure.** The two stacks are appended only when their pre-built asset directories exist
