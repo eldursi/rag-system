@@ -52,6 +52,19 @@ Internal, org-wide, **high-accuracy** RAG over internal docs (GitLab, Confluence
 13. **MVP corpus is employee-readable only.** Before enabling any source, require source-owner approval for org-wide retrieval. Do not add restricted content, source-permission mirroring, or `userContext` ACL logic unless ADR-0010 changes.
 14. **Verify AWS facts before dependent slices (ADR-0011).** The single-stack Managed KB proof is live-verified, and the S3 Vectors target is now **deployed & live-verified in dev (2026-07-28)** - KB lifecycle and native CDK/CloudFormation coverage proven. Still unproven before it replaces the current path: the Step Functions sync against real sources, selected Confluence configuration, pricing (first bill), and the ~30-question cutover spot check (ADR-0017). Keep unproven claims marked `[VERIFY]`.
 
+> **Which of these a test actually stops you breaking** (audited 2026-09-28, by looking for an
+> enforcer for each rather than assuming one). Enforced: **1** `region.fitness`, **2**
+> `no-aws-in-core.fitness` + lint, **3** `adapters.fitness` + `port-fake-coverage`, **5** and **7**
+> `max-agent-iteration.fitness`, **6** `query-api-iam.fitness`, **8** `wiring.fitness`, **10** the
+> ingestion suite (`sha` normalisation, real-change detection, never-re-extracted, tombstones),
+> **12** `query-api.fitness`. **4** has no rule-level guard and does not need one: only three
+> `throw`s exist in `src/core` + `src/modules`, two of which ARE the enforcement of invariant 5,
+> and the one time this invariant broke for real - a throw that skipped the audit write entirely -
+> is now covered three ways in `handler.test.ts`. **9** is unguarded, deliberately: it governs the
+> legacy Managed-KB path that ADR-0017's cutover deletes. **11**, **13** and **14** are process,
+> not shape, and no test can hold them.
+
+
 ## Working agreement
 - **Fact-check every change.** Each code/doc change must be grounded in one of: local command
   output, an ADR/internal source, official AWS/source documentation, or explicitly labeled
