@@ -75,7 +75,7 @@ stays green. Every job exit 0:
 
 None of these ran automatically. See the P0b row on the board: the pipeline has never executed.
 
-### Ten traps found the hard way since 2026-09-27 - read before trusting a green run
+### Eleven traps found the hard way since 2026-09-27 - read before trusting a green run
 
 1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
    (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
@@ -116,6 +116,19 @@ None of these ran automatically. See the P0b row on the board: the pipeline has 
    symlink when the next `npm ci` tries to repair it. `rm -rf node_modules && npm ci` fixes it. All
    four frontend steps were green on the very next clean install - nothing was wrong with the code.
    Never background an install while running one in the foreground.
+11. **The same `/@vite/env` error has a SECOND cause, and the fix for the first does not touch it.**
+   Trap 1 is the file being missing. On 2026-09-28 `npm run check` exited 1 with
+   `[vitest-worker]: Timeout calling "fetch" with "["/@vite/env","ssr"]"` and one timed-out test
+   (`deploy-script-cli`) while `node_modules/vite/dist/client/env.mjs` was **present**. The tell is
+   in the summary line vitest already prints: `Duration 404.12s (… collect 2405.22s …)`. Collection
+   alone took six times the wall clock across workers - this repository lives in **iCloud Drive**,
+   and the I/O starves the worker RPC until it gives up. Reinstalling does not fix it; the run just
+   has to be repeated on a quiet machine. **Read the `collect` figure before believing a red run**,
+   and treat a timed-out test in a file you did not touch as environmental until shown otherwise.
+
+   Moving the repository off iCloud Drive is the single highest-value environment change available
+   here. It is the root cause of every one of traps 1, 10 and 11, plus a batch of 40 stranded
+   vitest workers earlier in the same session. It needs the owner, so it is recorded, not done.
 
 ### What changed since the 2026-09-25 entry
 
