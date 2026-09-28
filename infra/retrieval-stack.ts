@@ -10,7 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalUnitInterval } from './config.js';
+import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -46,9 +46,10 @@ export class RetrievalStack extends Stack {
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
     // s3-vectors runtime toggles from CDK context (Codex Low - first-class IaC escape hatches):
     //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
-    const numberOfResultsCtx = this.node.tryGetContext('numberOfResults');
-    const numberOfResults =
-      numberOfResultsCtx != null && Number.isFinite(Number(numberOfResultsCtx)) ? Number(numberOfResultsCtx) : undefined;
+    const numberOfResults = parseOptionalPositiveInteger(
+      this.node.tryGetContext('numberOfResults'),
+      'numberOfResults',
+    );
     const suppressDeprecatedCtx = this.node.tryGetContext('suppressDeprecated');
     const suppressDeprecated = suppressDeprecatedCtx === undefined
       ? undefined

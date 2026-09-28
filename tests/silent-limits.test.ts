@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { parseOptionalUnitInterval } from '../infra/config.js';
+import { parseOptionalUnitInterval, parseOptionalPositiveInteger } from '../infra/config.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 
 function templates() {
@@ -80,5 +80,39 @@ describe('a grounding threshold of zero is refused, not merely discouraged', () 
 
   it('still rejects the out-of-range values it always did', () => {
     for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => parseOptionalUnitInterval(bad)).toThrow();
+  });
+});
+
+// `numberOfResults` is the same story as the threshold, in a different type. It was parsed with an
+// inline `Number.isFinite(...)` ternary while every sibling knob used a named, throwing parser -
+// so 0, -5 and 3.7 all passed through to the Bedrock request. A top-k of 0 retrieves nothing, so
+// AnswerPolicy refuses every query and the system reads as broken rather than misconfigured, which
+// is exactly how D-23 presented. The production path was already safe (`positiveInteger` in
+// deployment-config); this closes the CDK-context path behind it.
+describe('the retrieval breadth knob refuses values that would disable retrieval', () => {
+  it('rejects 0, negatives and fractions at deploy time rather than at query time', () => {
+    for (const bad of [0, -5, 3.7, '0']) {
+      expect(() => parseOptionalPositiveInteger(bad, 'numberOfResults'), `${bad} should be refused`).toThrow(
+        /positive integer/,
+      );
+    }
+  });
+
+  // The two above test the parser. This one tests the WIRING, which is the thing that was broken:
+  // the parser existing does not help if `retrieval-stack.ts` goes back to its inline ternary.
+  it('refuses a disabling breadth through the stack, not just through the parser', () => {
+    expect(() => {
+      const app = new App({
+        context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', numberOfResults: '0' },
+      });
+      buildRetrievalStack(app, buildIngestionStack(app, false), false);
+    }).toThrow(/positive integer/);
+  });
+
+  it('accepts real breadths and leaves unset alone, so the adapter default still applies', () => {
+    expect(parseOptionalPositiveInteger(20, 'numberOfResults')).toBe(20);
+    expect(parseOptionalPositiveInteger('12', 'numberOfResults')).toBe(12);
+    expect(parseOptionalPositiveInteger(undefined, 'numberOfResults')).toBeUndefined();
+    expect(parseOptionalPositiveInteger('', 'numberOfResults')).toBeUndefined();
   });
 });

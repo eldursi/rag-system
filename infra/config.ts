@@ -63,6 +63,20 @@ export function parseOptionalUnitInterval(value: unknown): number | undefined {
   return n;
 }
 
+// Optional twin of parsePositiveInteger, for context knobs that fall back to an ADAPTER default
+// rather than a config one - so "unset" must stay undefined instead of being materialised here.
+// `numberOfResults` used an inline `Number.isFinite(...)` ternary, which admitted 0, negatives and
+// fractions: 0 retrieves nothing, so every query refuses and the system reads as broken rather than
+// misconfigured. Same failure shape as D-23, from a different knob.
+export function parseOptionalPositiveInteger(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`${name} must be a positive integer (got ${JSON.stringify(value)})`);
+  }
+  return n;
+}
+
 export function parseCsv(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   const parts = Array.isArray(value) ? value : String(value).split(',');
