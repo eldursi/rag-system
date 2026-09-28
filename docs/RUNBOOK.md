@@ -29,8 +29,12 @@ npx cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN> --cont
 # any-change, NOT never: CDK then shows IAM and security-group changes and waits. This page gets
 # followed under pressure, which is exactly when a silent security change is worst - and it is the
 # flag every other deploy path in the repo uses for these two stacks (DEPLOY.md, deploy-dev.sh,
-# package.json, docs/12). `never` here is only correct for the static-site stacks, which have no
-# IAM surface.
+# package.json, docs/12). `never` is used only by `deploy-web.sh` for the static-site stacks - not
+# because they have no IAM (they each synthesize FOUR IAM/policy resources: an OAC bucket policy,
+# the BucketDeployment role + policy, and the auto-delete-objects role) but because none of it is
+# hand-written: it is CDK boilerplate that moves only when the construct or the CDK version does.
+# Checked against the synthesized templates 2026-09-28. Worth knowing rather than assuming zero:
+# a change to that bucket policy WOULD be applied without showing you.
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context modelArn=<eu. inference-profile ARN> --context allowedCidrs=<office/VPN CIDR>[,<CIDR>...]
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
