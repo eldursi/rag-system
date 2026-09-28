@@ -41,9 +41,21 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 
 ```bash
 npm ci
-npm run check   # tsc -> eslint -> vitest (unit + fitness) -> cdk synth
-cd ingestion && python3 -m unittest discover -s tests -t .
+npm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> eval gate -> cdk synth
+(cd ingestion && python3 -m unittest discover -s tests -t .)   # 189 tests
+(cd eval      && python3 -m unittest discover -s tests -t .)   # 25 tests
+mkdocs build --strict                                          # the ONLY check on documentation links
+(cd frontend  && npm ci && npm run build && npm run lint && npm run typecheck && npm run test)
 ```
+
+**`npm run check` alone is not "the repo is green".** It does not touch the frontend (separate
+workspace, its own lockfile) or the documentation build - a broken doc link kept CI red for nine
+commits before anyone ran `mkdocs`. The five commands above are what CI runs. The subshells are
+deliberate: each returns you to the repository root.
+
+**Read the test count, not just the exit code.** A truncated `node_modules` can make `npm run check`
+exit non-zero having run *nothing* (`Test Files no tests`); `npm ci` fixes that. Expect
+**60 files / 477 tests** at the root.
 
 ## Deploy
 
