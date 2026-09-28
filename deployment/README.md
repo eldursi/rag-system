@@ -35,6 +35,22 @@ npm run deploy:production -- --config deployment/production.json --review-input 
 > artifact still binds revision, config hash, account and target stacks - so this is not a total
 > bypass - but the human approval, which is the point of the whole path, is simply gone.
 
+**What actually makes that gate "protected" is one GitLab setting, and it lives outside this repo.**
+Both deploy jobs are `when: manual` behind `rules: if $DEPLOYMENT_ENABLED == "true"` (else
+`when: never`), so the variable is what decides whether the job exists at all. It must be a
+**protected** CI/CD variable, which is what confines these jobs to protected branches - nothing in
+this repository can enforce that. `deploy-production.ts` checks only `GITLAB_CI === 'true'`, and
+every GitLab runner sets that, on every branch. So if the variable is created unprotected, the
+production deploy job appears on feature branches too, and only the manual click plus a protected
+`production` environment stand in front of it. Set it protected; verify it in
+**Settings -> CI/CD -> Variables** before the first real deploy.
+
+If you would rather have this enforced than remembered, GitLab exposes `CI_COMMIT_REF_PROTECTED`,
+and `deploy-production.ts`'s gate is one line and already takes its environment injected - so a
+protected-branch check is a small change. It is left as your call deliberately: this pipeline has
+never completed against a real account, and a new blocking condition whose failure looks identical
+to a breach attempt is a poor thing to meet for the first time mid-deploy.
+
 `review` asserts the live STS account before `cdk diff`, then records the checked-out revision and
 the byte hash of the configuration. `deploy` is blocked outside GitLab CI and accepts only that
 same revision, configuration hash, account, and two-stack target. The GitLab jobs retain the review
