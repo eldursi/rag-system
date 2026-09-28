@@ -67,7 +67,7 @@ read as well as the exit code (see the trap below):
 - Frontend, which `npm run check` does **not** cover (own lockfile, run from `frontend/`):
   `npm ci` + build + lint + typecheck + test all exit 0, 4+2 test files.
 
-### Six traps found the hard way since 2026-09-27 - read before trusting a green run
+### Eight traps found the hard way since 2026-09-27 - read before trusting a green run
 
 1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
    (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
@@ -90,6 +90,15 @@ read as well as the exit code (see the trap below):
 6. **Parsing tool output with a literal grep is unreliable.** Vitest puts ANSI colour codes between
    `Tests` and the count, so a `Tests +[0-9]+ passed` guard reports failure on a green run. Strip
    ANSI (`sed -e 's/\x1b\[[0-9;]*m//g'`) or read the exit code.
+7. **A wiring test does not cover the parser it calls.** The converse of trap 4, and just as easy
+   to believe the wrong way round. The stack-level tests for `groundingThreshold` pass in one value
+   (`0`) and assert the synth throws, so they prove the call site is wired - nothing more. Proven on
+   2026-09-28 by deleting the parser's upper bound (`|| n > 1`), which makes a threshold of `1.5`
+   legal: all three wiring tests still passed. Keep both levels; neither subsumes the other.
+8. **`$PIPESTATUS` is empty in zsh**, which is this repo's shell. `cmd | grep …; echo $PIPESTATUS[0]`
+   silently prints nothing, so a pipeline dressed up as an exit-code check reports no code at all.
+   Use `$pipestatus[1]`, or redirect to a file and read `$?` - which is what the loop instruction
+   "verify the REAL exit code, never a piped one" is actually asking for.
 
 ### What changed since the 2026-09-25 entry
 
