@@ -54,7 +54,7 @@ function positiveInteger(value: unknown, name: string): number {
 }
 
 function unitInterval(value: unknown, name: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${name} must be a number in [0, 1]`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1) throw new Error(`${name} must be a number in (0, 1]`);
   return value;
 }
 

@@ -20,6 +20,7 @@ import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { parseOptionalUnitInterval } from '../infra/config.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 
 function templates() {
@@ -54,5 +55,30 @@ describe('limits whose removal would be silent', () => {
     // one that spends money per invocation, and pinning its logical id would break on any rename.
     expect(reserved.length, 'no Lambda in RagRetrievalStack bounds its concurrency').toBeGreaterThan(0);
     for (const v of reserved) expect(v).toBeGreaterThan(0);
+  });
+});
+
+// A grounding threshold of 0 is the same shape as the two limits above, in a single number.
+//
+// AWS contextual grounding blocks content scoring BELOW the threshold, so 0 blocks nothing - while
+// the synthesized guardrail still carries `action: BLOCK` and `enabled: true`. Every structural
+// check keeps passing and invariant #6 is vacuous. `general-use-gate.mjs` already refuses a quality
+// bar of 0 as "an endorsement with no requirement at all"; this is the identical argument applied
+// to the knob that decides whether an ungrounded answer reaches a person.
+describe('a grounding threshold of zero is refused, not merely discouraged', () => {
+  it('rejects 0, which would disable grounding while looking enabled', () => {
+    expect(() => parseOptionalUnitInterval(0)).toThrow(/0, 1/);
+    expect(() => parseOptionalUnitInterval('0')).toThrow();
+  });
+
+  it('still accepts the real range, including the provisional default and 1', () => {
+    expect(parseOptionalUnitInterval(0.7)).toBe(0.7);
+    expect(parseOptionalUnitInterval(1)).toBe(1);
+    // Unset stays unset - the construct applies its own 0.7 default.
+    expect(parseOptionalUnitInterval(undefined)).toBeUndefined();
+  });
+
+  it('still rejects the out-of-range values it always did', () => {
+    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => parseOptionalUnitInterval(bad)).toThrow();
   });
 });

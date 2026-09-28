@@ -50,8 +50,15 @@ export const INDEXED_PREFIXES = ['gitlab/', 'confluence/'] as const;
 export function parseOptionalUnitInterval(value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(n) || n < 0 || n > 1) {
-    throw new Error(`groundingThreshold must be a number in [0, 1] (got ${JSON.stringify(value)})`);
+  // Zero is excluded, not merely out of taste: AWS contextual grounding BLOCKS content scoring
+  // BELOW the threshold, so 0 blocks nothing while the guardrail still reports action BLOCK and
+  // enabled true. The protection reads as configured and is gone - invariant #6 made vacuous by a
+  // number. `general-use-gate.mjs` already rejects a quality bar of 0 for the identical reason
+  // ("an endorsement with no requirement at all"), and calls that the minimal honest tightening:
+  // it refuses "no requirement" without inventing what the requirement should be. Same here - any
+  // floor above 0 would be this parser choosing the policy, which is ADR-0008's call.
+  if (!Number.isFinite(n) || n <= 0 || n > 1) {
+    throw new Error(`groundingThreshold must be a number in (0, 1] - 0 disables grounding while looking enabled (got ${JSON.stringify(value)})`);
   }
   return n;
 }
