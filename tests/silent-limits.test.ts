@@ -1,21 +1,22 @@
-// Two deployed-shape limits that fail OPEN, and were guarded by nothing.
+// Four guards whose failure does not point at its cause.
 //
-// Both were verified true against the synthesized templates on 2026-09-28 - and that is exactly
-// the problem this file fixes. A property that is merely true today is one refactor away from
-// being false, and neither of these announces its own removal: delete either and every test stays
-// green, the stacks still deploy, and the system keeps answering questions. It is simply less
-// safe, in a way nobody would notice until it mattered.
+// Each was true when written and protected by nothing. They sit together because they share one
+// property, not because they are the same kind of thing: when one is removed or weakened, the
+// system keeps building, keeps deploying and keeps answering - and the symptom, if any, accuses
+// something else.
 //
-// That is the shared property, and the reason they sit in one file rather than two: they are the
-// limits whose absence is silent. Everything else this repo protects fails CLOSED and says so.
+//   enforceSSL    a bucket policy denying s3:* over plaintext HTTP. Remove it and nothing errors;
+//                 the corpus is simply reachable unencrypted in transit.
+//   reserved      the query Lambda's concurrency cap. Remove it and a burst multiplies Bedrock
+//   concurrency   spend with no ceiling, while `QueryFnThrottlesAlarm` can never fire again -
+//                 there is no cap left to hit.
+//   grounding     contextual grounding blocks what scores BELOW the threshold, so 0 blocks
+//   threshold     nothing while the guardrail still reports `action: BLOCK` and `enabled: true`.
+//   retrieval     a top-k of 0 retrieves nothing, so every query refuses and the system reads as
+//   breadth       broken rather than misconfigured - which is how D-23 presented, live.
 //
-//   enforceSSL   a bucket policy denying s3:* over plaintext HTTP. Without it the corpus - the
-//                employee-readable evidence spine - is reachable unencrypted in transit. Nothing
-//                errors; requests just stop being required to use TLS.
-//   reserved     the query Lambda's concurrency cap. Without it, concurrent executions are
-//   concurrency  unbounded, so a burst multiplies Bedrock spend with no ceiling, and
-//                `QueryFnThrottlesAlarm` - which exists to report hitting this cap - can never
-//                fire again, because there is no cap to hit.
+// Each knob is asserted through the STACK, not only through its parser: a parser with its own
+// suite still leaves the call site free to stop calling it.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
@@ -31,7 +32,7 @@ function templates() {
   return { ingestion: Template.fromStack(ingestion), retrieval: Template.fromStack(retrieval) };
 }
 
-describe('limits whose removal would be silent', () => {
+describe('deployed-shape limits', () => {
   it('denies plaintext access to the corpus bucket (enforceSSL)', () => {
     templates().ingestion.hasResourceProperties('AWS::S3::BucketPolicy', {
       PolicyDocument: {
@@ -59,23 +60,9 @@ describe('limits whose removal would be silent', () => {
   });
 });
 
-// A grounding threshold of 0 is the same shape as the two limits above, in a single number.
-//
-// AWS contextual grounding blocks content scoring BELOW the threshold, so 0 blocks nothing - while
-// the synthesized guardrail still carries `action: BLOCK` and `enabled: true`. Every structural
-// check keeps passing and invariant #6 is vacuous. `general-use-gate.mjs` already refuses a quality
-// bar of 0 as "an endorsement with no requirement at all"; this is the identical argument applied
-// to the knob that decides whether an ungrounded answer reaches a person.
 describe('a grounding threshold of zero is refused, not merely discouraged', () => {
-  it('rejects 0, which would disable grounding while looking enabled', () => {
-    expect(() => parseOptionalUnitInterval(0)).toThrow(/0, 1/);
-    expect(() => parseOptionalUnitInterval('0')).toThrow();
-  });
-
-  // As with the breadth knob, the two cases above test the PARSER. Proven hollow on 2026-09-28 by
-  // stripping `parseOptionalUnitInterval` from the call site: all of them still passed. These two
-  // test the wiring, on both stacks that read the knob - the legacy `RagStack` still serves until
-  // ADR-0017's cutover, so it is not enough to guard the new one.
+  // Both stacks that read the knob: the legacy `RagStack` still serves until ADR-0017's cutover,
+  // so guarding only the new one would leave the live one open.
   it('refuses a disabling threshold through RagRetrievalStack, not just through the parser', () => {
     expect(() => {
       const app = new App({
@@ -104,12 +91,6 @@ describe('a grounding threshold of zero is refused, not merely discouraged', () 
   });
 });
 
-// `numberOfResults` is the same story as the threshold, in a different type. It was parsed with an
-// inline `Number.isFinite(...)` ternary while every sibling knob used a named, throwing parser -
-// so 0, -5 and 3.7 all passed through to the Bedrock request. A top-k of 0 retrieves nothing, so
-// AnswerPolicy refuses every query and the system reads as broken rather than misconfigured, which
-// is exactly how D-23 presented. The production path was already safe (`positiveInteger` in
-// deployment-config); this closes the CDK-context path behind it.
 describe('the retrieval breadth knob refuses values that would disable retrieval', () => {
   it('rejects 0, negatives and fractions at deploy time rather than at query time', () => {
     for (const bad of [0, -5, 3.7, '0']) {
@@ -119,8 +100,7 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
     }
   });
 
-  // The two above test the parser. This one tests the WIRING, which is the thing that was broken:
-  // the parser existing does not help if `retrieval-stack.ts` goes back to its inline ternary.
+  // The parser existing does not help if `retrieval-stack.ts` goes back to its inline ternary.
   it('refuses a disabling breadth through the stack, not just through the parser', () => {
     expect(() => {
       const app = new App({
