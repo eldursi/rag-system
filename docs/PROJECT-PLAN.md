@@ -11,7 +11,7 @@ progress** - the one place to answer "where are we?" at a glance. Prose rational
 
 This board promises an at-a-glance answer and did not give one. It does now.
 
-**The code is done; the proof is not.** 141 items are `CODE-COMPLETE` — built, committed, green
+**The code is done; the proof is not.** 146 items are `CODE-COMPLETE` — built, committed, green
 locally, never exercised against a live account. Nothing on this board is waiting on more code.
 
 | | |
@@ -19,7 +19,7 @@ locally, never exercised against a live account. Nothing on this board is waitin
 | Branch | `fix/final-review-findings`, **217 commits ahead of `origin/main`, not merged, no PR open** (counted 2026-09-27 — this one goes stale on the next commit, so re-read it with `git rev-list --count origin/main..HEAD` rather than trusting the figure) |
 | Local green | **All five surfaces re-run together 2026-09-28, all green:** `npm run check` 60 files / 477 passed / 1 todo · ingestion **189** · eval **25** · strict MkDocs · frontend ci+build+lint+typecheck+test (4+2 files). The frontend has its own lockfile and is **not** covered by `npm run check` — run it from `frontend/`. Read the test COUNT, not just the exit code: a truncated `node_modules` made `npm run check` exit 1 with *no tests run* on 2026-09-27 (`npm ci` fixes it). |
 | Deployed | **Dev only** (shared acct, 2026-07-28, [`STEP0_CONSOLE_GATE.md`](STEP0_CONSOLE_GATE.md)). Production: nothing, ever |
-| Board | 141 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (178 tasks) |
+| Board | 146 `CODE-COMPLETE` · 10 `IN PROGRESS` · 9 `DONE` · 8 `TODO` · 6 `BLOCKED` · 4 `PARKED` (183 tasks, re-derived 2026-09-28) |
 
 <small>The Board row counts every status token that labels a task — a table row, a section
 heading, or a list bullet — excluding the status-key legend, prose mentions, and this row itself.
@@ -282,6 +282,11 @@ on this board, are **proven locally only**.
 | **Every deploy refusal reached the operator as a stack trace** | `CODE-COMPLETE` (2026-09-27) | Exercised `npm run deploy:validate` — the first command the owner runs. |
 | **`infra/` ponytail audit complete — the last unaudited block** | `CODE-COMPLETE` (2026-09-27) | 3630 lines of TypeScript swept. **One cut applied** (the lease grant, row above). |
 | **A security grant that already drifted once lived in two copies** | `CODE-COMPLETE` (2026-09-27) | `infra/` ponytail audit: the two text exporters were 67% identical (52 shared code lines of 78). |
+| **Three safety properties were true, and guarded by nothing** | `CODE-COMPLETE` (2026-09-28) | All three fail OPEN: delete them and every test stays green, the stacks deploy, the system answers — it is just less safe. `enforceSSL` on the corpus bucket and the query Lambda's concurrency cap (`silent-limits.test.ts`); the golden set's links into `sample-corpus`, which would otherwise break first during a live eval and read as a retrieval failure (`golden-set-corpus.test.ts`); and the launch-gate template, which nothing stopped from becoming a valid approval (`general-use-gate.test.mjs`). Each mutation-tested, with the mutation confirmed to land. |
+| **The secrets procedure could leave a live token stageable** | `CODE-COMPLETE` (2026-09-28) | `17_secrets_and_tokens.md` writes `gl.json`/`cf.json` with real tokens and removes them with `rm -P` — but only if the `put-secret-value` above succeeded. An expired SSO session stops the shell with the token on disk, untracked and un-ignored. `.gitignore` now covers them (and `.env`), guarded by a test that DERIVES the filenames from the procedure doc. |
+| **143 code citations had rotted into false precision** | `CODE-COMPLETE` (2026-09-28) | `docs/system/` promised every claim was "cited as `path:LINE`". All 143 resolved to a real file and line, so a structural check passed — but sampled citations were stale by 10, 25 and 64 lines. A wrong line is worse than none: it reads as precise. Line numbers dropped, paths kept; `review-evidence/` deliberately keeps its own, being a dated record rather than a pointer. |
+| **The owner's readiness check named the command that says "ready"** | `CODE-COMPLETE` (2026-09-28) | Blocker 2 told the owner to run `deploy:validate` to see what was unconfigured. It exits 0 on the checked-in template and names nothing; `deploy:review` exits 1 and lists all six. Ran both to confirm. Board and the canonical manual procedure now name `review`. |
+| **The deck's opening slide promised a source the system does not read** | `CODE-COMPLETE` (2026-09-28) | Slide 1 said "GitLab, Confluence and Jira". `buildLiveData` returns `NoopLiveData` unless three `JIRA_*` vars are set, no stack sets any, and D-26 defers live Jira. Qualified in six places rather than deleted — the lane is built and tested — and the speaker notes now say not to demo it. |
 | **Invariant sweep complete: every named enforcer verified by mutation** | `CODE-COMPLETE` (2026-09-25) | **#8 budget cost filter** — pointing it at another project's tag fires `wiring.fitness.test.ts` *"scopes the daily budget to this project, so a co-tenant project cannot trip our kill-switch"*, naming |
 | **Invariants #1 and #5 are correctly attributed and properly guarded** | `CODE-COMPLETE` (2026-09-25) | Mutation-tested the other invariants that name an enforcer. |
 | **Invariant #2 named the wrong enforcer** | `CODE-COMPLETE` (2026-09-25) | CLAUDE.md said invariant #2 is enforced by *"(ESLint no-restricted-imports.)"*. |
