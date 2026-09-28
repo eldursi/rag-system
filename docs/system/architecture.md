@@ -8,7 +8,12 @@
 > stacks 25, `RETRIEVAL_BACKEND` 64 - and a reader had no way to tell a good citation from a stale
 > one. A wrong line is worse than no line, because it reads as precise. The rows name the symbol in
 > backticks; grep finds it in a second and keeps finding it after the next refactor. Do not add the
-> numbers back without something that keeps them honest. Where the prose docs and the
+> numbers back without something that keeps them honest.
+>
+> **This rule is for live reference pages only.** `review-evidence/` keeps its line numbers: those
+> are dated findings recording what a reviewer saw at that commit, so the number is part of the
+> record rather than a pointer to follow. The four `path:LINE` citations left in live docs were
+> checked on 2026-09-28 and are accurate. Where the prose docs and the
 > code disagree, the code is reported as the fact and the disagreement is listed in
 > [Known gaps or drift](#8-known-gaps-or-drift). Where nothing in the repo proves a claim, it is
 > marked **[unverified]**. Diagrams for everything here live in
