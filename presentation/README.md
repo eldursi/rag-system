@@ -72,9 +72,21 @@ Do not cut slide 9 (refusal) or 10 (the two gates) — they are the argument.
 ## Before you present — the demo is live
 
 Slide 11 is the only part of this deck that needs something outside the file: a reachable `/query`
-endpoint, with the machine you are presenting from inside the IP allowlist (ADR-0009). The notes
-tell you not to debug it live, which only works if you checked beforehand. Do it the morning of,
-not five minutes before:
+endpoint, with the machine you are presenting from inside the IP allowlist (ADR-0009).
+
+> **As of 2026-09-28 there is no endpoint that can answer, and no configuration makes one.** Decide
+> this when you schedule the talk, not on the morning. Production has never been deployed
+> ([board](../docs/PROJECT-PLAN.md)), and a dev deploy cannot answer either — not for want of a
+> setting, but because only a **completed sync** writes the freshness watermark the gate requires,
+> and a sync needs the real source credentials that blocker 2 is waiting on. Forcing
+> `seedSampleCorpus` on alongside configured projects looks like the way round it and is not; the
+> gate reads a missing watermark exactly like a stale one and answers 503. So the live demo needs
+> blockers 1 and 2 cleared **and one successful sync** — until then, plan on the slide-6
+> walkthrough (`Play a question`), which needs no backend at all, and say plainly that you are
+> showing the path rather than a live call.
+
+Once an endpoint does exist, the notes tell you not to debug it live, which only works if you
+checked beforehand. Do it the morning of, not five minutes before:
 
 ```bash
 RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" \
