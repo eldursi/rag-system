@@ -58,16 +58,24 @@ this is the current state, 202 commits ahead of `origin/main`:
 - All six CI jobs reproduced locally from a clean `npm ci`, including the Backstage plugin's
   isolated `--no-workspaces` install.
 
-Re-run 2026-09-28 - **all five surfaces together**, exit codes read directly, and the test COUNT
-read as well as the exit code (see the trap below):
+Re-run 2026-09-28 (second pass, later the same day) - **all SIX jobs `.gitlab-ci.yml` defines**,
+exit codes read directly, and the test COUNT read as well as the exit code (see the traps below).
+Six rather than five: earlier passes tracked "five surfaces" and omitted the Backstage plugin — the
+one job the CI file splits out *precisely because* required launch UI code can fail while the rest
+stays green. Every job exit 0:
 
-- `npm run check`: **63 files, 516 passed, 1 todo** (it read 60/477 earlier the same day; the
-  difference is guards added since — see the hardening table — not tests that appeared from
-  nowhere). Ingestion **189**. Eval **25**. `mkdocs build --strict`: exit 0.
-- Frontend, which `npm run check` does **not** cover (own lockfile, run from `frontend/`):
-  `npm ci` + build + lint + typecheck + test all exit 0, 4+2 test files.
+- `backend` — `npm run check`: **63 files, 515 passed, 1 todo**.
+- `ingestion` — `python -m unittest discover -s tests -t .`: **189**.
+- `eval-harness` — same command under `eval/`: **25**. Its own job, so a failure names the harness.
+- `documentation` — `mkdocs build --clean --strict` in a **freshly created** venv.
+- `frontend` — own lockfile, run from `frontend/`: `npm ci` + build + lint + typecheck + test,
+  **4+2 files, 57+21 tests**.
+- `backstage-plugin` — `backstage:install` + `backstage:check`: packs the real tarball, inspects
+  **34 shipped files**, reports self-contained.
 
-### Eight traps found the hard way since 2026-09-27 - read before trusting a green run
+None of these ran automatically. See the P0b row on the board: the pipeline has never executed.
+
+### Ten traps found the hard way since 2026-09-27 - read before trusting a green run
 
 1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
    (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
@@ -99,6 +107,15 @@ read as well as the exit code (see the trap below):
    silently prints nothing, so a pipeline dressed up as an exit-code check reports no code at all.
    Use `$pipestatus[1]`, or redirect to a file and read `$?` - which is what the loop instruction
    "verify the REAL exit code, never a piped one" is actually asking for.
+9. **A background task reporting "completed (exit code 0)" can contain four failing steps.** The
+   task's code is its LAST command's - here a `sed | grep` that formatted the output - not the
+   build's. On 2026-09-28 one such task reported exit 0 while its own lines read `build exit=2`,
+   `lint exit=2`, `typecheck exit=2`, `test exit=1`. Read the body, never the task's own verdict.
+10. **Two concurrent `npm ci` runs in one workspace corrupt it**, and the wreckage reads exactly
+   like a source defect: `error TS2307: Cannot find module 'react'`, then `EEXIST` on a workspace
+   symlink when the next `npm ci` tries to repair it. `rm -rf node_modules && npm ci` fixes it. All
+   four frontend steps were green on the very next clean install - nothing was wrong with the code.
+   Never background an install while running one in the foreground.
 
 ### What changed since the 2026-09-25 entry
 
