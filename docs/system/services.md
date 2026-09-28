@@ -53,7 +53,7 @@ no customer storage configuration, so no customer-visible vector store). Provisi
 Lambda-backed custom resources because the repo's standing rule is to keep provisioning this legacy
 path through `ManagedKbConstruct` — the live-proven Lambda-backed custom resource — until
 target-account proof shows native CDK/CloudFormation covers the full managed-KB workflow
-(invariant #9, `CLAUDE.md:46`). That is a provisioning rule, not evidence that no native type
+(invariant #9, `CLAUDE.md`). That is a provisioning rule, not evidence that no native type
 exists: the same invariant explicitly records the old blanket "no CFN support" claim as **too
 broad**, since current AWS docs expose managed data-source pieces and S3 Vectors storage.
 Declared in `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`:
