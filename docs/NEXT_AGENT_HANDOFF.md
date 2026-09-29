@@ -16,7 +16,9 @@ they are used as current evidence.
    writing what is missing rather than deleting everything first - and restored `vitest` and the
    `.bin` directory. It also stalled eventually, but by then the tree was usable, and `npm run check`
    then passed clean. **`package-lock.json` was unchanged by it** (verify that with `git status`
-   before trusting the result). After recovery the full gate ran green: exit 0, 63 files,
+   before trusting the result). Because the incremental install **stalls before reporting
+   success**, confirm the tree is actually complete rather than assuming it: `npm ls
+   --depth=0` exited 0 with nothing `UNMET`, `missing` or `invalid`. After recovery the full gate ran green: exit 0, 63 files,
    **517 passed, 1 todo**, taking 51 minutes - individual assertions stalled up to 17 minutes each
    on iCloud I/O without failing.
 1. Confirm `git status --short --branch` and that `HEAD` is on the intended branch.
