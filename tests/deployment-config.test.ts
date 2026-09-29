@@ -41,6 +41,35 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
+  // The two validating calls in parseDeploymentConfig discard their result - they exist only to
+  // throw - which is precisely the shape that can be deleted without anything noticing. Proven on
+  // 2026-09-29 by deleting both: all 25 tests here and in deploy-production stayed green. The
+  // structural `strings()` check above them only proves the value is an array of strings, so
+  // without these the reviewed config is the last gate that would have caught a malformed
+  // allowlist, and it would not catch it.
+  describe('the admission allowlist is validated, not merely shaped', () => {
+    it('rejects a CIDR that is not one, which strings() alone would wave through', () => {
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['not-a-cidr'] } })).toThrow();
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['198.51.100.0/99'] } })).toThrow();
+    });
+
+    it('rejects a wildcard origin, the exact thing P1 removed from browser CORS', () => {
+      // ADR-0009/P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
+      // reaching a reviewed production config would put it straight back.
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['*'] } })).toThrow();
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://*.example.com'] } })).toThrow();
+    });
+
+    it('rejects an origin carrying a path or credentials, which are not origins', () => {
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://x.example.com/admin'] } })).toThrow();
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://user:pass@x.example.com'] } })).toThrow();
+    });
+
+    it('still accepts the real allowlist, so the guard is not simply refusing everything', () => {
+      expect(() => parseDeploymentConfig(valid)).not.toThrow();
+    });
+  });
+
   it('rejects an accidental legacy or optional stack before AWS identity is consulted', () => {
     expect(() => parseDeploymentConfig({ ...valid, targetStacks: ['RagStack', 'RagRetrievalStack'] })).toThrow('targetStacks must be exactly');
   });
