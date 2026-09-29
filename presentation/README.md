@@ -173,17 +173,25 @@ Slide 12 admits "no formal accuracy gate yet", which is the decision this audien
 to push on. That admission now carries a citation in the speaker notes, framed as a reason rather
 than an excuse - the gate is still owed. No slide text changed.
 
-## Claims audited against the code (2026-09-27)
+## Claims audited against the code (2026-09-27, citations re-checked 2026-09-29)
+
+Cited by **searchable anchor rather than line number**. Four rows used `file:line` and one had
+already rotted two days later: the grounding-threshold default was cited at
+`query-api-construct.ts:89`, which is now a comment - the `?? 0.7` moved to line 90. The claim was
+still true; only the number was wrong, which is the worst kind of stale because an off-by-one still
+looks right. The other three were re-verified and were correct. Anchors do not drift with edits
+above them, and the three rows that already used symbol names (`FRESHNESS_ALARM_WINDOW_HOURS`,
+`SYNC_SCHEDULE_HOURS_UTC`, `production-deploy-guard.ts`) had not rotted at all.
 
 Every checkable claim the deck makes about *this system*, traced to the code that implements it:
 
 | Deck claim | Verified against |
 | --- | --- |
-| Three stacks today, two after cutover | `infra/app.ts:236-237` - Docs/Web stacks are appended ONLY when their pre-built asset dirs exist, so the core is three. (Run `mkdocs build` first and `cdk synth` lists five - not a contradiction, but it looks like one.) |
-| Guardrail: contextual grounding, BLOCK-only, threshold 0.7 provisional | `query-api-construct.ts:89` (`?? 0.7`), action BLOCK set explicitly because the default is detect-but-do-not-block |
-| Daily cap is atomic - two questions at the cap cannot both pass | `dynamo-cost-guard.ts:68` - one `TransactWriteCommand`, kill-switch condition and counter increment as a single transaction |
+| Three stacks today, two after cutover | `infra/app.ts`, the two `if (existsSync(…)) build…Stack` lines - Docs/Web stacks are appended ONLY when their pre-built asset dirs exist, so the core is three. (Run `mkdocs build` first and `cdk synth` lists five - not a contradiction, but it looks like one.) |
+| Guardrail: contextual grounding, BLOCK-only, threshold 0.7 provisional | `query-api-construct.ts`, search `groundingThreshold ?? 0.7`, action BLOCK set explicitly because the default is detect-but-do-not-block |
+| Daily cap is atomic - two questions at the cap cannot both pass | `dynamo-cost-guard.ts`, search `new TransactWriteCommand` - one of them, kill-switch condition and counter increment as a single transaction |
 | Raw `cdk deploy` at production fails at the app entry point; GitLab CI only | `production-deploy-guard.ts` - it THROWS when `env=prod` and `GITLAB_CI !== 'true'`; it does not quietly downgrade to non-prod |
-| Freshness is checked before EVERY lane, EXACT included | `router.ts:109` - `authorizeAnswering()` runs before both `routeExact` and `routeAgentic`, and before any paid work |
+| Freshness is checked before EVERY lane, EXACT included | `router.ts`, search `freshnessGate.authorizeAnswering` - it runs before both `routeExact` and `routeAgentic`, and before any paid work |
 | Ops is paged at 18h against the 28h ceiling | `FRESHNESS_ALARM_WINDOW_HOURS` computes to 18 (derived, D-40); 28h is D-26 |
 | Sync at 03:00 & 15:00 UTC, so one missed run leaves 24h | `SYNC_SCHEDULE_HOURS_UTC`; 12h gap, so one miss is 24h, still inside 28h |
 
