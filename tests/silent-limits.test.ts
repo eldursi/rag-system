@@ -205,3 +205,50 @@ describe('the query-decomposition switch is connected to the thing it switches',
   });
 });
 
+// The ingestion stack fetches from the host it was configured with.
+//
+// `gitlabBaseUrl` defaults to **https://gitlab.com** when the context read returns nothing, so a
+// deploy configured for a self-hosted instance would quietly point the export Lambda at the PUBLIC
+// GitLab while carrying the destination's token. `confluenceBaseUrl` defaults to a placeholder
+// atlassian.net host the same way. Renaming either read - and `captureAttachments` with them - left
+// the whole suite green: three of the six keys RagIngestionStack reads were unchecked.
+//
+// The reviewed config validates these values (`deployment-config.ts` rejects an `example.invalid`
+// GitLab URL), but validating a value is worthless if the validated value never reaches the Lambda.
+// That is the same split this file's other cases are about: the config asserts what it EMITS,
+// nothing asserted what the deployed stack RECEIVES.
+describe('the ingestion stack fetches from the host it was told to', () => {
+  const ingestionEnv = (context: Record<string, string>): Record<string, unknown>[] => {
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
+    const template = Template.fromStack(buildIngestionStack(app, false));
+    const fns = template.findResources('AWS::Lambda::Function');
+    const envs = Object.values(fns).map((r) =>
+      (r as { Properties?: { Environment?: { Variables?: Record<string, unknown> } } })
+        .Properties?.Environment?.Variables ?? {});
+    expect(envs.length, 'no Lambdas in the ingestion stack - it changed shape').toBeGreaterThan(0);
+    return envs;
+  };
+
+  const valueOf = (envs: Record<string, unknown>[], key: string): unknown =>
+    envs.map((e) => e[key]).find((v) => v !== undefined);
+
+  it('sends the configured GitLab host, never the public gitlab.com default', () => {
+    const envs = ingestionEnv({ gitlabBaseUrl: 'https://gitlab.internal.example.com' });
+    expect(valueOf(envs, 'GITLAB_BASE_URL')).toBe('https://gitlab.internal.example.com');
+    expect(
+      JSON.stringify(envs),
+      'the public GitLab reached a Lambda that was configured for a self-hosted host',
+    ).not.toContain('https://gitlab.com');
+  });
+
+  it('sends the configured Confluence host, not the placeholder tenant', () => {
+    const envs = ingestionEnv({ confluenceBaseUrl: 'https://real.atlassian.net' });
+    expect(valueOf(envs, 'CONFLUENCE_BASE_URL')).toBe('https://real.atlassian.net');
+  });
+
+  it('keeps attachment capture off unless it is asked for (ADR-0010)', () => {
+    expect(valueOf(ingestionEnv({}), 'CAPTURE_ATTACHMENTS')).not.toBe('true');
+    expect(valueOf(ingestionEnv({ captureAttachments: 'true' }), 'CAPTURE_ATTACHMENTS')).toBe('true');
+  });
+});
+
