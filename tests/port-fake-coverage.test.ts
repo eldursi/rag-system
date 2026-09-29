@@ -16,14 +16,13 @@
 // is each adapter's own test, and whether it satisfies the interface is the compiler's job.
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Port interfaces declared under src/modules/ports. */
 function declaredPorts(): string[] {
-  const dir = join(REPO, 'src', 'modules', 'ports');
+  const dir = repoPath(join('src', 'modules', 'ports'));
   const names = readdirSync(dir)
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
     .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/export interface (\w+Port)\b/g)].map((m) => m[1]!));
@@ -35,7 +34,7 @@ function declaredPorts(): string[] {
 
 /** Port interfaces some fake declares it implements. */
 function portsWithAFake(): Set<string> {
-  const dir = join(REPO, 'src', 'adapters', 'fake');
+  const dir = repoPath(join('src', 'adapters', 'fake'));
   const implemented = readdirSync(dir)
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
     .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/implements (\w+Port)\b/g)].map((m) => m[1]!));

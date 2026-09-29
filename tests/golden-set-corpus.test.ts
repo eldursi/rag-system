@@ -13,16 +13,15 @@
 // a failure means what it says.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CORPUS = join(REPO, 'sample-corpus');
+const CORPUS = repoPath(join('sample-corpus'));
 
 type Case = { id: string; category: string; query: string; expectSource?: string; expectAnswerContains?: string };
 
 const cases: Case[] = (() => {
-  const raw = JSON.parse(readFileSync(join(REPO, 'eval', 'golden_set.json'), 'utf8')) as
+  const raw = JSON.parse(readFileSync(repoPath(join('eval', 'golden_set.json')), 'utf8')) as
     | Case[]
     | { cases: Case[] };
   const list = Array.isArray(raw) ? raw : raw.cases;

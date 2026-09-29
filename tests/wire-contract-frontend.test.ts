@@ -17,14 +17,13 @@
 // exist on the server.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Field names declared by the /query response interfaces in the serving module. */
 function serverResponseFields(): Set<string> {
-  const src = readFileSync(join(REPO, 'src/modules/serving/handler.ts'), 'utf8');
+  const src = readFileSync(repoPath(join('src/modules/serving/handler.ts')), 'utf8');
   const names = new Set<string>();
   for (const iface of ['ResponseDiagnostics', 'AnswerBody', 'ErrorBody']) {
     const m = new RegExp(`export interface ${iface}[^{]*\\{([\\s\\S]*?)\\n\\}`).exec(src);
@@ -37,7 +36,7 @@ function serverResponseFields(): Set<string> {
 
 /** Field names the browser client reads off the parsed body. */
 function clientReadFields(): string[] {
-  const src = readFileSync(join(REPO, 'frontend/packages/rag-chat-core/src/client.ts'), 'utf8');
+  const src = readFileSync(repoPath(join('frontend/packages/rag-chat-core/src/client.ts')), 'utf8');
   const names = [...new Set([...src.matchAll(/\bbody\.(\w+)/g)].map((m) => m[1]!))];
   expect(names.length, 'no `body.<field>` reads found - client.ts changed shape').toBeGreaterThan(5);
   return names.sort();

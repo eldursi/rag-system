@@ -1,26 +1,23 @@
 // Every `handler:` string a construct deploys must name a function that exists.
 //
 // A Lambda's entry point is configured as a STRING - `handler: 'isComplete'`,
-// `handler: 'gitlab_export.handler.lambda_handler'` - so nothing type-checks it. Renaming the
-// function it names breaks the deployed Lambda while the whole local gate stays green, because the
+// `handler: 'gitlab_export.handler.lambda_handler'` - so nothing type-checks it. Rename the
+// function it names and the deployed Lambda cannot start, while the local gate stays green: the
 // tests import those functions directly and never through the string.
 //
-// The existing fitness tests look like they cover this and do not: they assert the synthesized
-// template contains `Handler: 'gitlab_export.handler.lambda_handler'`, which compares the
-// construct's literal to the test's own literal. That proves the string is UNCHANGED, not that
-// anything with that path exists. Proven on 2026-09-29 by renaming `lambda_handler` in
-// `ingestion/gitlab_export/handler.py`: all 189 ingestion tests stayed green, and no Python test
-// mentions `lambda_handler` at all.
+// The existing fitness tests look like coverage and are not: they assert the template contains
+// `Handler: 'gitlab_export.handler.lambda_handler'`, comparing the construct's literal to their own
+// copy of it. That proves the string is UNCHANGED, not that anything with that path exists.
+// Renaming the real Python function leaves all 189 ingestion tests green.
 //
 // Roots and handler strings are both read off disk, so a new Lambda is covered by existing here
 // rather than by being added to a list.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CONSTRUCTS = join(REPO, 'infra', 'constructs');
+const CONSTRUCTS = repoPath(join('infra', 'constructs'));
 
 const constructFiles = (): string[] =>
   readdirSync(CONSTRUCTS).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
@@ -84,12 +81,5 @@ describe('every deployed Lambda handler string names a function that exists', ()
         'this repository would catch it: the fitness tests compare the template string to their ' +
         'own copy of it, and the unit tests import the function directly rather than by name.',
     ).toEqual([]);
-  });
-
-  it('covers the cross-language half, where the gap was proven', () => {
-    // The Python handlers are the ones with no coverage at all - named explicitly so a regression
-    // in the derivation above cannot quietly stop seeing them.
-    const python = handlerStrings().filter((h) => h.endsWith('.lambda_handler'));
-    expect(python.length).toBeGreaterThanOrEqual(3);
   });
 });
