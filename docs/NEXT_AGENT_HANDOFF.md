@@ -8,13 +8,17 @@ they are used as current evidence.
 
 ## Start here
 
-0. **The root `node_modules` is broken as of 2026-09-29 and nothing can be verified until it is
-   rebuilt.** It is partially deleted: `vitest` and `node_modules/.bin/` are gone, `typescript` and
-   `eslint` remain. Run `rm -rf node_modules && npm ci` from the repo root and check it finishes -
-   on this machine it may not. See trap 11: the repository sits in iCloud Drive, and both the delete
-   and the install stalled at **0% CPU** for over two hours (199M -> 191M in that time), which is
-   what an iCloud-evicted placeholder does when something tries to materialise it. The last known
-   green state of every surface is recorded under Validation below; no code change caused this.
+0. **If `node_modules` is broken, use `npm install`, NOT `npm ci`.** Recovered this way on
+   2026-09-29 after `npm ci` failed three times. `npm ci` deletes `node_modules` wholesale before
+   installing, and under iCloud Drive that mass delete is what wedges: `rm -rf node_modules` sat at
+   **0.0% CPU for 85 minutes without removing a single entry**, and two `npm ci` runs did the same
+   for over an hour each. `npm install --prefer-offline` reconciles the existing tree instead -
+   writing what is missing rather than deleting everything first - and restored `vitest` and the
+   `.bin` directory. It also stalled eventually, but by then the tree was usable, and `npm run check`
+   then passed clean. **`package-lock.json` was unchanged by it** (verify that with `git status`
+   before trusting the result). After recovery the full gate ran green: exit 0, 63 files,
+   **517 passed, 1 todo**, taking 51 minutes - individual assertions stalled up to 17 minutes each
+   on iCloud I/O without failing.
 1. Confirm `git status --short --branch` and that `HEAD` is on the intended branch.
 2. Read this file, then `IMPLEMENTATION_HANDOFF.md`, `docs/PROJECT-PLAN.md`, and decisions
    D-26 through **D-44** in `docs/decision-log.md`.
@@ -71,7 +75,7 @@ Six rather than five: earlier passes tracked "five surfaces" and omitted the Bac
 one job the CI file splits out *precisely because* required launch UI code can fail while the rest
 stays green. Every job exit 0:
 
-- `backend` — `npm run check`: **63 files, 515 passed, 1 todo**.
+- `backend` — `npm run check`: **63 files, 517 passed, 1 todo** (re-run clean 2026-09-29 after the install recovery above; 515 earlier the same day, before doc-drift gained two tests).
 - `ingestion` — `python -m unittest discover -s tests -t .`: **189**.
 - `eval-harness` — same command under `eval/`: **25**. Its own job, so a failure names the harness.
 - `documentation` — `mkdocs build --clean --strict` in a **freshly created** venv.
