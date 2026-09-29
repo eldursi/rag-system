@@ -100,3 +100,47 @@ describe('the pause record does not carry a previous withdrawal forward', () => 
     expect(item.engagedAt).toBe('2026-09-01T00:00:00Z');
   });
 });
+
+// The usage line is read by an operator mid-incident, so it has to describe the command they will
+// actually be allowed to run. It did not: `resume` REQUIRES --s3-verified, --exact-verified and
+// --semantic-verified (the parser throws without each), and the usage mentioned none of them while
+// presenting --reason and --verification-reference as one optional either/or group. Following it
+// produced `resume requires --s3-verified` - a second round trip, during an incident, on the
+// command that ends one.
+//
+// Which flags are required is discovered by removing each from a complete command and seeing
+// whether the parser objects, rather than by listing them here - a retyped list would drift from
+// the parser the same way the usage line did.
+describe('the usage line names every flag the parser demands', () => {
+  const usage = (): string => {
+    try { parseFreshnessControl([]); return ''; } catch (e) { return (e as Error).message; }
+  };
+  const rejects = (argv: readonly string[]): boolean => {
+    try { parseFreshnessControl(argv); return false; } catch { return true; }
+  };
+
+  const COMPLETE: Record<string, readonly string[]> = {
+    pause: ['pause', '--table', 't', '--operator', 'op', '--reason', 'why'],
+    resume: ['resume', '--table', 't', '--operator', 'op', '--s3-verified', '--exact-verified',
+      '--semantic-verified', '--verification-reference', 'ref'],
+  };
+
+  for (const [action, argv] of Object.entries(COMPLETE)) {
+    it(`documents every flag \`${action}\` cannot run without`, () => {
+      const flags = argv.filter((a) => a.startsWith('--'));
+      expect(flags.length, 'complete command has no flags - the fixture drifted').toBeGreaterThan(2);
+      expect(rejects(argv), `the complete ${action} command should parse`).toBe(false);
+
+      const undocumented = flags.filter((flag) => {
+        const without = argv.filter((a, i) => a !== flag && argv[i - 1] !== flag);
+        return rejects(without) && !usage().includes(flag);
+      });
+
+      expect(
+        undocumented,
+        `An operator reading the usage line builds a command the parser then refuses. These flags ` +
+          `are required for \`${action}\` but the usage does not mention them.`,
+      ).toEqual([]);
+    });
+  }
+});

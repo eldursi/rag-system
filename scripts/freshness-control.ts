@@ -33,7 +33,12 @@ function required(args: readonly string[], name: string): string {
 export function parseFreshnessControl(args: readonly string[]): FreshnessControlRequest {
   const action = args[0];
   if (action !== 'pause' && action !== 'resume') {
-    throw new Error('Usage: freshness-control.ts <pause|resume> --table <name> --operator <name> [--reason <text>|--verification-reference <reference>]');
+    throw new Error(
+      'Usage:\n'
+      + '  freshness-control.ts pause  --table <name> --operator <name> --reason <text>\n'
+      + '  freshness-control.ts resume --table <name> --operator <name> '
+      + '--s3-verified --exact-verified --semantic-verified --verification-reference <reference>',
+    );
   }
   const request = {
     action,
