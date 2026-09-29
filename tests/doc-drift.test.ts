@@ -111,3 +111,52 @@ describe('the metadata cap the documents budget against is the binding one', () 
     ).toEqual([]);
   });
 });
+
+// The handoff's list of verification jobs must be the list CI defines, not a retyped copy.
+//
+// That claim is the single most trusted line either document carries - a reader deciding whether
+// this branch is safe reads it and stops. It drifted anyway: both documents said "all five
+// surfaces green" while `.gitlab-ci.yml` defined SIX validate jobs, and the omitted one was
+// `backstage-plugin` - the job the CI file splits out in its own comment *because* required launch
+// UI code can fail while every other job stays green. So the one surface the list dropped was the
+// one added specifically to catch a silent failure. Found 2026-09-28, after the same class of
+// staleness (a hand-copied count) had already been corrected once.
+//
+// Deliberately narrow: it asserts the handoff NAMES each job. Whether the job passes is what
+// running it proves, and no test in this repo can stand in for that - see the P0b row, which
+// records that this pipeline has never executed anywhere.
+describe('the documented verification surfaces are the jobs CI actually defines', () => {
+  /** Top-level `.gitlab-ci.yml` jobs whose stage is `validate`. */
+  const validateJobs = (): string[] => {
+    // A line-scan rather than a YAML parse: `js-yaml` is present only transitively here, and
+    // ADR-0014's dependency rule means a test may not lean on something package.json does not
+    // declare. The shape being read is two lines deep and lives in this repo.
+    const lines = readDoc('.gitlab-ci.yml').split('\n');
+    const jobs = lines.flatMap((line, i) => {
+      const name = /^([a-z][a-z0-9_-]*):\s*$/.exec(line)?.[1];
+      if (!name) return [];
+      const stage = lines.slice(i + 1, i + 6).find((l) => /^\s+stage:/.test(l));
+      return /stage:\s*validate\b/.test(stage ?? '') ? [name] : [];
+    });
+    expect(jobs.length, 'no `stage: validate` jobs found - .gitlab-ci.yml changed shape').toBeGreaterThan(0);
+    return jobs;
+  };
+
+  it('names every validate job in the handoff, so none can be quietly dropped from the list', () => {
+    const handoff = readDoc('docs/NEXT_AGENT_HANDOFF.md');
+    const undocumented = validateJobs().filter((job) => !handoff.includes(job));
+
+    expect(
+      undocumented,
+      'A validate job missing from the handoff is a surface nobody knows to run by hand - and by ' +
+        'the P0b row, running it by hand is currently the ONLY way it runs. Add it to the ' +
+        '"Validation actually run on this branch" section.',
+    ).toEqual([]);
+  });
+
+  it('still sees the job whose omission prompted this test', () => {
+    // Named explicitly: a regression here would mean the derivation above stopped seeing it, which
+    // is exactly how the list went stale the first time.
+    expect(validateJobs()).toContain('backstage-plugin');
+  });
+});
