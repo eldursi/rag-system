@@ -8,6 +8,13 @@ they are used as current evidence.
 
 ## Start here
 
+0. **The root `node_modules` is broken as of 2026-09-29 and nothing can be verified until it is
+   rebuilt.** It is partially deleted: `vitest` and `node_modules/.bin/` are gone, `typescript` and
+   `eslint` remain. Run `rm -rf node_modules && npm ci` from the repo root and check it finishes -
+   on this machine it may not. See trap 11: the repository sits in iCloud Drive, and both the delete
+   and the install stalled at **0% CPU** for over two hours (199M -> 191M in that time), which is
+   what an iCloud-evicted placeholder does when something tries to materialise it. The last known
+   green state of every surface is recorded under Validation below; no code change caused this.
 1. Confirm `git status --short --branch` and that `HEAD` is on the intended branch.
 2. Read this file, then `IMPLEMENTATION_HANDOFF.md`, `docs/PROJECT-PLAN.md`, and decisions
    D-26 through **D-44** in `docs/decision-log.md`.
@@ -75,7 +82,7 @@ stays green. Every job exit 0:
 
 None of these ran automatically. See the P0b row on the board: the pipeline has never executed.
 
-### Eleven traps found the hard way since 2026-09-27 - read before trusting a green run
+### Twelve traps found the hard way since 2026-09-27 - read before trusting a green run
 
 1. **`npm run check` can exit 1 having run NOTHING.** A truncated `node_modules` under iCloud
    (missing `vite/dist/client/env.mjs`) produced 60 `/@vite/env` errors and `Test Files no tests`.
@@ -129,6 +136,15 @@ None of these ran automatically. See the P0b row on the board: the pipeline has 
    Moving the repository off iCloud Drive is the single highest-value environment change available
    here. It is the root cause of every one of traps 1, 10 and 11, plus a batch of 40 stranded
    vitest workers earlier in the same session. It needs the owner, so it is recorded, not done.
+
+12. **`npx <tool>` downloads a DIFFERENT package when the local one is missing**, and says so only
+   in a warning nobody reads. With `node_modules` half-deleted, `npx tsc --noEmit` printed
+   `npm warn exec The following package was not found and will be installed: tsc@2.0.4` and then
+   `This is not the tsc command you are looking for` - `tsc` on npm is an unrelated package, not
+   TypeScript. `npx eslint` likewise fetched a fresh ESLint that could not load this repo's config.
+   Neither exit code meant anything about this code. **Always run the gate through `npm run check`,
+   which resolves the repo's own binaries**, and treat any `npx` result during a broken install as
+   no evidence at all.
 
 ### What changed since the 2026-09-25 entry
 
