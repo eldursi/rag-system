@@ -161,3 +161,47 @@ describe('the production stack honours the allowlist it is given', () => {
     });
   });
 });
+
+// The one lever the roadmap promises is actually connected to its switch.
+//
+// `queryDecomposition` is wired and deliberately off (ADR-0002: the eval gate justifies turning it
+// on), and "turn on what is already built" is the first thing anyone would reach for once that gate
+// exists. Renaming its context read leaves the whole suite green - it was the only one of the nine
+// keys RagRetrievalStack reads that nothing checked.
+//
+// Failing SAFE is not the same as failing visibly: the read falls back to undefined, so the flag
+// stays off, a production config saying `queryDecomposition=on` is silently ignored, and the guard
+// that rejects a typo'd value never runs either. The switch would be flipped and nothing would
+// happen.
+describe('the query-decomposition switch is connected to the thing it switches', () => {
+  const retrievalWith = (context: Record<string, string>): App =>
+    new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
+
+  const queryFnEnv = (context: Record<string, string>): Record<string, unknown> => {
+    const app = retrievalWith(context);
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const fns = template.findResources('AWS::Lambda::Function', {
+      Properties: { Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: Match.anyValue() }) } },
+    });
+    const found = Object.values(fns);
+    expect(found.length, 'no query Lambda found - the retrieval stack changed shape').toBe(1);
+    return (found[0] as { Properties: { Environment: { Variables: Record<string, unknown> } } })
+      .Properties.Environment.Variables;
+  };
+
+  it('turns the flag on in the deployed Lambda when the context says on', () => {
+    expect(queryFnEnv({ queryDecomposition: 'on' }).QUERY_DECOMPOSITION).toBe('on');
+  });
+
+  it('leaves it unset when nothing asks for it, so the default stays the code default', () => {
+    expect(queryFnEnv({}).QUERY_DECOMPOSITION).toBeUndefined();
+  });
+
+  it('refuses a value that is neither on nor off rather than guessing', () => {
+    // Without the context read this guard never runs, so a typo would deploy silently.
+    const app = retrievalWith({ queryDecomposition: 'true' });
+    expect(() => buildRetrievalStack(app, buildIngestionStack(app, false), false))
+      .toThrow(/queryDecomposition/);
+  });
+});
+
