@@ -113,9 +113,48 @@ slide 13 are to primary papers: Gao et al. arXiv:2312.10997 (the Naive/Advanced/
 Asai et al. arXiv:2310.11511 (Self-RAG — an ICLR 2024 **Oral**, per
 [iclr.cc/virtual/2024/oral/19736](https://iclr.cc/virtual/2024/oral/19736); the arXiv record has only a v1
 from before acceptance and names no venue, so check the conference site rather than the preprint), arXiv:2401.15884 (Corrective RAG),
-arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG). The "not recommended on an S3
+arXiv:2501.09136 (agentic RAG survey), arXiv:2501.00309 (GraphRAG), Gao et al. arXiv:2212.10496 (HyDE). The "not recommended on an S3
 vector bucket" claim about hierarchical chunking is quoted verbatim from AWS's chunking guide —
 see the D-25 amendment in the decision log.
+
+## Citations verified against the primary sources (2026-09-29)
+
+The brief asked for every claim to be fact-checked against primary sources. The citations had been
+*stated* but never *checked*, so each was resolved against the source itself rather than against
+memory. All eight arXiv IDs in the deck resolve, and every title matches the claim made beside it:
+
+| ID | Title | First author |
+| --- | --- | --- |
+| 2005.11401 | Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks | Lewis |
+| 2212.10496 | Precise Zero-Shot Dense Retrieval without Relevance Labels (HyDE) | Gao |
+| 2310.11511 | Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection | Asai |
+| 2312.10997 | Retrieval-Augmented Generation for Large Language Models: A Survey | Gao |
+| 2401.05856 | Seven Failure Points When Engineering a Retrieval Augmented Generation System | Barnett |
+| 2401.15884 | Corrective Retrieval Augmented Generation | Yan |
+| 2501.00309 | Retrieval-Augmented Generation with Graphs (GraphRAG) | Han |
+| 2501.09136 | Agentic Retrieval-Augmented Generation: A Survey on Agentic RAG | Singh |
+
+Resolved via the arXiv API (`export.arxiv.org/api/query?id_list=…`), which is the record itself
+rather than a search result about it. **HyDE (2212.10496) is cited on slide 13 but was missing from
+the Sources list above** - the list named five of the six variations. Added.
+
+The one citation that makes a claim *about* a paper rather than merely pointing at it was checked
+word for word: the deck says Barnett et al. "concludes that validation of a RAG system is only
+feasible during operation, and that robustness evolves rather than being designed in at the start."
+Both phrases appear in that paper's own abstract, near-verbatim ("the robustness of a RAG system
+evolves rather than designed in at the start"). It is quoting, not paraphrasing.
+
+The two load-bearing AWS facts were re-checked the same day, because regional availability is the
+kind of claim that goes false without anyone touching the deck:
+
+- **No Bedrock reranker in eu-west-1.** Still true. AWS lists Amazon Rerank 1.0 in ap-northeast-1,
+  ca-central-1, eu-central-1 and us-west-2; Cohere Rerank 3.5 adds us-east-1. Ireland is in neither
+  list. This is what slide 12's "we took the regional constraint over the accuracy gain" rests on,
+  and what makes the Landscape slide's item 4 a reserve rather than a plan.
+- **S3 Vectors raw limits: 2 KB filterable metadata, 50 keys per vector.** Confirmed verbatim from
+  the S3 Vectors limitations page. The deck and D-25 budget against the stricter **1 KB / 35 keys**
+  that a Bedrock knowledge base imposes on top - the distinction `tests/doc-drift.test.ts` enforces,
+  so the two figures cannot be confused back together.
 
 ## Checked against how RAG is usually presented (2026-09-28)
 
