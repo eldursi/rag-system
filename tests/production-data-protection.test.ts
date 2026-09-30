@@ -28,6 +28,10 @@ import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 /** Resource types that hold data whose loss cannot be undone by redeploying. */
 const STATEFUL = [
   'AWS::S3::Bucket',
+  // The source tokens are populated BY HAND from a source owner (see ingestion-stack.ts), so losing
+  // them on a replacement costs a conversation with GitLab/Confluence admins rather than a re-sync.
+  // They were the only stateful resource in either target stack that did not follow removalPolicy.
+  'AWS::SecretsManager::Secret',
   'AWS::DynamoDB::Table',
   'AWS::S3Vectors::VectorBucket',
   'AWS::S3Vectors::Index',

@@ -120,6 +120,9 @@ export class IngestionStack extends Stack {
     // manually by the owner, manual rotation. The RagStack secret is not shared or migrated.
     const gitlabToken = new Secret(this, 'GitlabToken', {
       description: 'GitLab personal access token (read_repository) for the export Lambda (IngestionStack)',
+      // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,
+      // not a re-sync. It follows the same removalPolicy as every other stateful resource here.
+      removalPolicy,
     });
 
     // Sync ownership (docs/11 Part 2): when ANY exporter is configured, the Standard Step
@@ -156,6 +159,7 @@ export class IngestionStack extends Stack {
     // for the text-only trial, and requires an explicit captureAttachments opt-in.
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
+      removalPolicy,
     });
     const confluenceIngestion = new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
       corpusBucket,
