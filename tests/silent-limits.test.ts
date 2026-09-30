@@ -252,3 +252,40 @@ describe('the ingestion stack fetches from the host it was told to', () => {
   });
 });
 
+// The corpus bucket's declared protections are asserted on the stack that deploys it.
+//
+// `wiring.fitness.test.ts` checks "a private, encrypted corpus bucket" - against `RagStack`. But the
+// bucket is built TWICE, independently: `app.ts` for the legacy stack and `ingestion-stack.ts` for
+// the production one, each with its own props. So that test cannot cover the production bucket, and
+// deleting both `encryption` and `blockPublicAccess` from it left all 44 tests across the four most
+// plausibly-relevant files green. Only `enforceSSL` was covered (above).
+//
+// Proportionate about the risk: S3 has blocked public access and encrypted new objects by default
+// since 2023, so losing these props would not actually publish the corpus or store it in plaintext.
+// What it would lose is the DECLARATION - the repo would stop stating a protection that ADR-0010's
+// employee-readable corpus depends on, and would be relying silently on an account default it does
+// not control. That is worth one assertion per property on the stack that ships.
+describe('the production corpus bucket keeps the protections it declares', () => {
+  const corpusBucket = (): Record<string, unknown> => {
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
+    const buckets = Template.fromStack(buildIngestionStack(app, false)).findResources('AWS::S3::Bucket');
+    const entries = Object.entries(buckets);
+    expect(entries.length, 'no bucket in the ingestion stack - it changed shape').toBeGreaterThan(0);
+    const corpus = entries.find(([id]) => id.startsWith('CorpusBucket'));
+    expect(corpus, 'no CorpusBucket - it was renamed, so this check stopped looking at it').toBeDefined();
+    return (corpus![1] as { Properties: Record<string, unknown> }).Properties;
+  };
+
+  it('blocks public access on all four settings, not three of them', () => {
+    expect(corpusBucket().PublicAccessBlockConfiguration).toEqual({
+      BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true,
+    });
+  });
+
+  it('declares encryption at rest rather than inheriting whatever the account defaults to', () => {
+    expect(corpusBucket().BucketEncryption).toEqual({
+      ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }],
+    });
+  });
+});
+
