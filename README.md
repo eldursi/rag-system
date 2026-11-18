@@ -75,6 +75,7 @@ the count with the last green checkpoint, not with a number written here.
 
 Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). Key entry points:
 
+- [`docs/requirements.md`](docs/requirements.md) - the functional and non-functional requirements, each with its evidence.
 - [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
 - [`docs/decision-log.md`](docs/decision-log.md) - the numbered decisions; current status lives here and in the tickets under `.scratch/`.
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.

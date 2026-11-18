@@ -107,6 +107,7 @@ The architecture question was decided by **owner choice, not a measured bake-off
 ## Main links
 
 - [Documentation index](00_README.md) - the full map, with verified facts
+- [Requirements](requirements.md) - what the system must do and how we know it does
 - [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
 - [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) · [Live proof](live-proof-2026-11-18.md) · [Dev deploy reference](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md)
 - [Build plan](archive/03_build_plan.md) · [Implementation tickets](archive/08_tickets.md) · [Glossary](CONTEXT.md)

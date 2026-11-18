@@ -62,6 +62,7 @@ extra_javascript:
 
 nav:
   - Home: index.md
+  - Requirements: requirements.md
   - Documentation Index: 00_README.md
   - Architecture:
       - Core Architecture: 01_architecture.md
