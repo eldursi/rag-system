@@ -85,7 +85,7 @@ true once scoped, so read them as three different questions:
 | Number | Scope | Source |
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | ADR-0016, ADR-0017, `infra/app.ts` |
+| **Three** | Those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover. Since [D-105](../decision-log.md#d-105) it is opt-in: only `--context legacyStack=true` builds it, so a bare `cdk synth` or `--all` gives the 2 target stacks | ADR-0016, ADR-0017, `infra/app.ts` |
 | **Four** | The full synthesizable set: the three above **plus** `RagDocsStack`, appended only by `--context docsStack=true` (D-51), which needs the built `site/`. The CloudFront chat stack (`RagWebStack`) was removed (ticket 20) | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission reads it to
@@ -96,7 +96,7 @@ Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth
 (`infra/app.ts`, `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`,
 `infra/config.ts`), and **the adapter rule** — an external-boundary port has one production
 adapter plus one fake, and is only a "real seam" with two *production* adapters
-(ADR-0012). Today exactly one port clears that bar: `AnswerGenerationPort` (was `RetrievalPort` until D-68).
+(ADR-0012). Today exactly one port clears that bar: `AnswerGenerationPort` (was `RetrievalPort` until D-68). It has 3 production adapters since D-100.
 
 ## 3. Module-by-module
 
@@ -110,12 +110,15 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
 | Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`) |
 | Agentic config | `src/modules/agentic/agentic-config.ts` | `FoundationModel` typing and the bounded-iteration config |
-| Adapters | `src/adapters/` | `bedrock/` (2 retrieval adapters, grounding, answerability), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
+| Adapters | `src/adapters/` | `bedrock/` (3 answer-generation adapters: `s3-vectors-retrieval.ts`, `converse-generation.ts` (D-100) and the legacy `bedrock-retrieval.ts`; grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
 **Public surface.** Three exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` — the Lambda export, dispatching `/feedback` vs
 `/query` on `event.resource`), `src/compose.ts` (`createProductionApp`), and
-`src/compose.ts` (`createFakeRouter`). Everything else is internal to the layer.
+`src/compose.ts` (`createFakeRouter`). Everything else is internal to the layer. `compose.ts` reads
+the environment only through `readConfig`, which is built from
+`contracts/query-lambda-env.contract.json`. A missing required variable fails at cold start and
+names it ([D-104](../decision-log.md#d-104)).
 
 **Dependencies.** Six AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-bedrock-agent`, `client-cloudwatch-logs`, `client-dynamodb`,
@@ -165,7 +168,8 @@ split of §2d, the legacy stack it is replacing, and one optional docs-site stac
 stack-count table in §2d):
 
 1. `RagStack` (`infra/app.ts`) — the legacy single stack: Managed KB + its custom-resource
-   provisioner, `/query`, cost, ingestion, Confluence.
+   provisioner, `/query`, cost, ingestion, Confluence. Built only with
+   `--context legacyStack=true` ([D-105](../decision-log.md#d-105)).
 2. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
    two exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
 3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
@@ -289,9 +293,13 @@ this repository.
 
 ### Stage 3 — Embedding (managed, configured by us)
 
-**Amazon Titan Text Embeddings V2** — `amazon.titan-embed-text-v2:0`, **1024 dimensions**
-(`infra/constructs/s3-vectors-kb-construct.ts`). Bedrock invokes it under the KB service role,
-which is granted `bedrock:InvokeModel` scoped to exactly that model ARN
+The embedding model is configuration: context `embeddingModelArn`, read by
+`S3VectorsKbConstruct` ([D-104](../decision-log.md#d-104)). The default is **Amazon Titan Text
+Embeddings V2** (`amazon.titan-embed-text-v2:0`), **1024 dimensions**.
+`parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1.
+This is a one-way door ([D-22](../decision-log.md#d-22)): a new model replaces the Knowledge Base
+and needs a full re-ingest. The index dimension stays 1024. Bedrock invokes the model under the KB
+service role, which is granted `bedrock:InvokeModel` scoped to exactly that model ARN
 (`infra/constructs/s3-vectors-kb-construct.ts`). No embedding code in this repository.
 
 ### Stage 4 — Vector store
@@ -337,7 +345,8 @@ request path reaches.
 | Lane | Concrete call | File |
 |---|---|---|
 | `mode: 'simple'` (S3 Vectors) | `RetrieveCommand`, no generation | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
-| `mode: 'answer'` (S3 Vectors) | `RetrieveAndGenerateCommand` | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
+| `mode: 'answer'` (S3 Vectors) | `RetrieveAndGenerateCommand`, with the input-output guardrail in-call (D-99) | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
+| `generationPath=converse` (S3 Vectors, experiment, D-100) | `Retrieve`, optional `Rerank` (eu-central-1), `Converse` | `src/adapters/bedrock/converse-generation.ts`, `knowledge-base-retrieval.ts` |
 | `mode: 'simple'` (legacy) | `Retrieve` | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | `mode: 'answer'` (legacy) | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | Exact identifiers (for `related` links) | DynamoDB `BatchGetItem` on `kind#value` | `src/adapters/dynamo/dynamo-exact-lookup.ts` |
@@ -359,17 +368,28 @@ a citation.
 
 ### Stage 6 — Reranking
 
-**There is none, and that is deliberate.** No Bedrock reranker is available in `eu-west-1`, recorded
-as an accepted handicap of the chosen engine rather than a to-do (ADR-0017, reconfirmed on cost in
+**None on the default path.** No Bedrock reranker is available in `eu-west-1`, recorded
+as an accepted handicap of the chosen engine (ADR-0017, reconfirmed on cost in
 [D-52](../decision-log.md#d-52)). Retrieval on this engine is **semantic-only** — no hybrid/keyword
 arm either (ADR-0015 accepted risk). The Managed KB has both a reranker and hybrid search; the owner
-accepted the trade-off for lower cost. No reranking code exists anywhere in `src/`. Query decomposition
+accepted the trade-off for lower cost. Query decomposition
 (`src/adapters/bedrock/s3-vectors-retrieval.ts`) and prompt-level recency steering are the
 compensating levers.
 
+**Optional on the Converse path ([D-100](../decision-log.md#d-100)).** With context
+`generationPath=converse` and `rerankerModelArn` set, `ConverseGeneration` reranks the retrieved
+passages before it calls Converse. A reranker puts the most relevant passages first. The Rerank
+call goes to eu-central-1, the only EU Region that has it (`RERANK_REGION`,
+`src/adapters/bedrock/client.ts`). A failed or empty Rerank fails the query. `bedrock:Rerank` has
+no resource type, so the grant is on `*`. Whether this helps is ticket 21's live A/B.
+
 ### Stage 7 — Generation
 
-Managed, inside `RetrieveAndGenerate`. The model is a `MODEL_ARN` supplied by CDK context and never
+On the default path, generation is managed, inside `RetrieveAndGenerate`. Context
+`generationPath=converse` switches to `ConverseGeneration`, which calls Converse on the same model
+([D-100](../decision-log.md#d-100)). Its prompt numbers the passages `[1]..[k]`. An unknown marker,
+or no marker, gives an empty Draft, so the Answer policy refuses. Production stays on
+RetrieveAndGenerate. The model is a `MODEL_ARN` supplied by CDK context and never
 invented in code: missing it fails the Lambda at cold start rather than calling Bedrock with a
 fabricated ARN (`infra/retrieval-stack.ts`, `src/compose.ts`,
 `infra/constructs/query-api-construct.ts`). It is an `eu.` inference profile, which routes
@@ -391,6 +411,18 @@ template must contain both `$search_results$` and `$output_format_instructions$`
 ([D-58](../decision-log.md#d-58)), and the default stays `off`
 (`src/adapters/bedrock/s3-vectors-retrieval.ts`).
 
+**The in-call input-output guardrail ([D-99](../decision-log.md#d-99)).** A guardrail is a Bedrock
+filter that checks text. On the default path, `S3VectorsRetrieval` sends a second guardrail,
+`InputOutputGuardrail`, with the RetrieveAndGenerate call (env `IO_GUARDRAIL_ID`,
+`IO_GUARDRAIL_VERSION`). It blocks prompt attacks and 5 kinds of harmful content in the question,
+and masks 10 types of personal data in the answer. It has no grounding filter. `INTERVENED` with no
+cited references means the question was blocked: the adapter returns an empty Draft with trace
+event `guardrail-intervened`, and the Answer policy refuses. `INTERVENED` with references means the
+answer was masked; it goes on to grounding. The Converse path does not apply this guardrail.
+Context `guardrailTier` (`classic` default, or `standard`) sets both guardrails' tier;
+`standard` routes them through the EU guardrail profile `eu.guardrail.v1:0`. CloudFormation has no
+tier setting for the contextual-grounding filter, so grounding stays Classic on `standard`.
+
 ### Stage 8 — Answer policy (the honesty gate)
 
 `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise(query, answerText, evidence)` is
@@ -409,13 +441,16 @@ Four checks, in order:
    inputs — omitting the query is rejected by the live API
    (`src/modules/ports/grounding-port.ts`, `src/adapters/bedrock/guardrails-grounding.ts`).
    Any intervention is BLOCK-only and becomes a graceful refusal, never a block page
-   (`src/adapters/bedrock/guardrails-grounding.ts`). The guardrail itself is `CfnGuardrail`
+   (`src/adapters/bedrock/guardrails-grounding.ts`). Contextual grounding reads only the first
+   5,000 characters of the answer. When `GuardrailsGrounding` had to cut a longer answer, it returns
+   `grounded: false`, so an unchecked tail never ships ([D-105](../decision-log.md#d-105)). The guardrail itself is `CfnGuardrail`
    with a single `GROUNDING` filter at threshold **0.7**, explicitly `action: 'BLOCK', enabled: true`
    (`infra/constructs/query-api-construct.ts`).
 4. **Answerability.** An optional narrow yes/no LLM judge that catches a *faithful non-answer* —
    a grounded "I couldn't find this in the docs" that grounding passes but which must refuse
    deterministically. Scoped to model-generated answers and
-   **fails open**, so a judge outage never refuses good answers
+   **fails open**, so a judge outage never refuses good answers. The answer then carries an
+   `answerability/backend-unavailable` trace event in the audit record ([D-105](../decision-log.md#d-105))
    (`src/modules/answering/answer-policy.ts`,
    `src/adapters/bedrock/bedrock-answerability.ts`).
 
@@ -443,12 +478,12 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`EXPORT_TIMEOUT`, the Lambda maximum, D-96); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
+| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
 | **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, quarantine, stale project and `BudgetStops-<source>` (a run stopped before the timeout and left scopes, D-96); plus `SourceFreshnessAlarm-<branch>`, `SyncTargetDlqAlarm`, `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
-| **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile set by `modelArn` (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
+| **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`, D-99), the embedding model from `embeddingModelArn` (default Titan V2, D-104), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). Rerank in eu-central-1 on the Converse path only (D-100) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
 | **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py` | `package.json` |
 
 Deployment rule: laptop deploys **dev only**; production goes through CI behind a manual-approval
@@ -484,7 +519,9 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
    authorizes free work. Blocked → `429`.
    Allowed → the exact lookup (only when step 6 found identifiers; a miss is an omission, a
-   *failure* drops `related` and is audited as `lookupFault`, D-98) → `RetrieveAndGenerate`. The same kill-switch item is what the Budgets circuit breaker
+   *failure* drops `related` and is audited as `lookupFault`, D-98) → generation: `RetrieveAndGenerate`
+   with the input-output guardrail (D-99), or `Retrieve` → optional Rerank → `Converse` when
+   `generationPath=converse` (D-100). The same kill-switch item is what the Budgets circuit breaker
    writes — which is why that budget is tag-scoped to this project (§6, decision 6).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
 9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
@@ -492,9 +529,12 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    `related` and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers — and
    `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
-    `errorDetail`, `traceId`, and for an answer `citedUris` and `contextUsagePercent`. **A request
+    `errorDetail`, `traceId`, `trace` (on a Refusal and, since D-105, on an answer too),
+    `lookupFault` when the exact lookup failed (D-98), and for an answer `citedUris` and
+    `contextUsagePercent`. **A request
     that reached the pipeline fails closed:** if the audit write fails or throws, the caller gets
-    the audit error, not the answer. The policy per request kind is stated once,
+    the audit error, not the answer. The edge logs `audit-delivery-failed`, which
+    `AuditDeliveryFailedAlarm` counts (D-105). The policy per request kind is stated once,
     `AUDIT_FAILURE_POLICY` (`src/modules/serving/handler.ts`, ADR-0019).
 11. The user can `POST /feedback` with the `traceId` and an up/down verdict, stored in
     `FeedbackTable` for later harvesting into the eval golden set. It never touches retrieval, cost,
@@ -510,9 +550,16 @@ derived from the execution name, so a state retry cannot start a duplicate paid 
 releases the lease and marks the branch failed (`MarkFailed-<source>`). A failed branch hands on to
 the next one, so a GitLab outage does not skip Confluence; after the last branch, `AnyBranchFailed`
 ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete`
-([D-98](../decision-log.md#d-98)). A `ConflictException` (a job already running) is *caught* and attached to via
-`ListIngestionJobs` rather than failing the night
-(`infra/constructs/sync-workflow-construct.ts`).
+([D-98](../decision-log.md#d-98)). A `ConflictException` from `StartIngestionJob` (another job is
+already running on the Knowledge Base) is *retried*: up to 5 attempts, 60 s apart with backoff 2.
+The branch waits for the other job to end; it never attaches to that job, because only a job this
+branch started can prove its own snapshot. If the retries run out, the branch takes its failure
+path (`infra/constructs/sync-workflow-construct.ts`, `startJob.addRetry`).
+
+For Confluence, each space listing also reads the space's labels and the pages labelled
+`deprecated`, because a label change does not change a page's version. When a stored document's
+newer version is quarantined, the engine sets `deprecated: true` in its stored sidecar and
+deletes its exact rows, so the retrieval filter drops it ([D-101](../decision-log.md#d-101)).
 
 The exporter saves the sync state after each scope (GitLab project, Confluence space). With less
 than `BUDGET_RESERVE_MS` (90 s) of its 15 minutes left it starts no new scope, logs
@@ -538,8 +585,8 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 
 1. **Buy the RAG pipeline, build the policy layer (ADR-0015/0017).** Bedrock owns chunking,
    embedding, vector storage and similarity ordering on both engines — and generation on the
-   S3 Vectors `mode: 'answer'` lane only (`RetrieveAndGenerate`); there is no reranking stage at all
-   (§4 stage 6). The repository owns acquisition, routing, the exact lookup for `related` links, grounding/refusal/citation policy, cost, audit and the edge. *Rationale:* OpenSearch
+   S3 Vectors `mode: 'answer'` lane (`RetrieveAndGenerate`); the default path has no reranking
+   stage, and the Converse experiment adds an optional one (§4 stage 6, D-100). The repository owns acquisition, routing, the exact lookup for `related` links, grounding/refusal/citation policy, cost, audit and the edge. *Rationale:* OpenSearch
    and similar are excluded on standing cost (`docs/01_architecture.md`), and the managed
    runtime removes more code than it adds (AGENTS.md rule 11).
 2. **S3 Vectors as the target engine, chosen by the owner rather than a bake-off (ADR-0017).** The
@@ -554,7 +601,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    retrieval and serving too tightly (`docs/01_architecture.md`).
 4. **Honest seams over decorative ones (ADR-0012).** A fake never counts as a second adapter, so
    only `AnswerGenerationPort` is a "real seam". An earlier `GenerationPort` was **deleted** once managed generation
-   meant it had zero production adapters (D-68 brought generation back as its own seam, with two), and the TypeScript `IngestionSourcePort` was deleted once
+   meant it had zero production adapters (D-68 brought generation back as its own seam, with two; D-100 added `ConverseGeneration` as the third), and the TypeScript `IngestionSourcePort` was deleted once
    Python owned ingestion end to end (`docs/01_architecture.md`). *Rationale:* an interface with
    one implementation is a shallow module that earns nothing.
 5. **Graceful refusal over confident guessing (ADR-0008).** A moderate-high threshold, BLOCK-only
@@ -594,10 +641,12 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 
 ## 7. Extension points and seams
 
-**Real seam (two production adapters).**
-`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine,
-RetrieveAndGenerate), chosen by the `RETRIEVAL_BACKEND` env var at `src/compose.ts`, set from the CDK prop
-`backend` at `infra/constructs/query-api-construct.ts`. A third engine means one new class
+**Real seam (three production adapters).**
+`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB), `S3VectorsRetrieval` (target engine,
+RetrieveAndGenerate) and `ConverseGeneration` (target engine, Retrieve → optional Rerank → Converse,
+[D-100](../decision-log.md#d-100)). `RETRIEVAL_BACKEND` picks the engine and `GENERATION_PATH` picks
+between the 2 target adapters, both at `src/compose.ts`. `RETRIEVAL_BACKEND` comes from the CDK prop
+`backend` at `infra/constructs/query-api-construct.ts`. A fourth adapter means one new class
 in `src/adapters/bedrock/` and one new branch here — nothing in `modules/` or `core/` changes.
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
@@ -609,13 +658,14 @@ and `NoopKbSync` on the Python side.
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
 `RETRIEVAL_BACKEND`, `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
 `QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`,
+`GENERATION_PATH` and `RERANKER_MODEL_ARN` (D-100), `IO_GUARDRAIL_ID` and `IO_GUARDRAIL_VERSION` (D-99),
 `FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). Every variable
 is listed in `contracts/query-lambda-env.contract.json` with its context key (D-104): the construct
 writes from that list and `readConfig` reads through it. Two tiers:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`) | A deploy with a context value — no code change |
+| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); the guardrail versions, re-cut by context `guardrailTier` (D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value — no code change |
 | Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.

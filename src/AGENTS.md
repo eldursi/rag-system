@@ -14,7 +14,11 @@ Rules: see the root AGENTS.md.
 - `adapters/secrets/extension-secret.ts` - reads the `secret-header` value once per cold start through the
   Parameters and Secrets Lambda Extension; a failed read is not kept (ADR-0020, D-95).
 - `adapters/aws-client-config.ts` - the one region and the one-attempt retry budget for every SDK client (D-86).
+  `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1 (D-100).
+- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the Converse experiment: Retrieve, optional Rerank, Converse (D-100).
 - `compose.ts` - the only file that names adapters (rule 3). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
+  It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
+  A new variable goes in that file first.
 
 ## Entry points
 - Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
@@ -22,8 +26,9 @@ Rules: see the root AGENTS.md.
 - Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
 
 ## Seams
-- `AnswerGenerationPort` is the only real seam. `RETRIEVAL_BACKEND` selects `S3VectorsRetrieval` (target, ADR-0017) or `BedrockRetrieval` (legacy, ticket 25).
-- Both S3 Vectors paths share `adapters/bedrock/knowledge-base-retrieval.ts`: search settings and the one result-to-Passage mapping (D-68).
+- `AnswerGenerationPort` is the only real seam. `RETRIEVAL_BACKEND` selects the engine: s3-vectors (target, ADR-0017) or `BedrockRetrieval` (legacy, ticket 25).
+  On s3-vectors, `GENERATION_PATH` selects `S3VectorsRetrieval` (RetrieveAndGenerate, the default) or `ConverseGeneration` (D-100).
+- Both S3 Vectors adapters share `adapters/bedrock/knowledge-base-retrieval.ts`: search settings and the one result-to-Passage mapping (D-68).
 - Every other port has one production adapter and one fake.
 
 ## Tests that pin the rules
@@ -33,12 +38,16 @@ Rules: see the root AGENTS.md.
 - `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
 - `adapters/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes (D-95).
 - `../tests/fitness/no-aws-in-core`, `adapters`, `wiring`, `query-response-contract` (`*.fitness.test.ts`) - layering and wiring.
+- `../tests/fitness/env-contract.fitness.test.ts` - compose reads nothing outside the env contract (D-104).
 
 ## Gotchas
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
   `../frontend/packages/rag-chat-core/src/types.ts`, in 1 change (D-86).
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
 - Only the operator pause blocks; a stale index answers and warns (D-75).
-- Exact-lookup hits are `related` links, never citations (D-53).
+- Exact-lookup hits are `related` links, never citations (D-53). A lookup fault fails soft: no `related`,
+  and the fault goes to `lookupFault` on the audit record only (D-98).
+- `S3VectorsRetrieval` sends the input-output guardrail in-call (D-99). It does no grounding: grounding
+  stays the one check in `AnswerPolicy`. `ConverseGeneration` sends no guardrail.
 - Module tests can import `adapters/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write (D-33).

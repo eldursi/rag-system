@@ -14,7 +14,7 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
-| `RagStack` | `infra/app.ts` | Legacy single-stack **Managed KB** engine (ADR-0015 arm A); kept until cutover |
+| `RagStack` | `infra/app.ts` | Legacy single-stack **Managed KB** engine (ADR-0015 arm A); kept until cutover. Built only with `--context legacyStack=true` ([D-105](../decision-log.md#d-105)) |
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine — corpus, exporters, **S3 Vectors KB**, sync workflow, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine — `/query` + `/feedback`, cost guard, guardrail, audit |
 | `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
@@ -34,7 +34,7 @@ Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFor
 |---|---|---|
 | `VectorBucket` | `AWS::S3Vectors::VectorBucket` (`CfnVectorBucket`) | The vector store. Deletes only when empty |
 | `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']` |
-| `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS` |
+| `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 ([D-104](../decision-log.md#d-104), a one-way door) |
 | `KbRole` | IAM role assumed by `bedrock.amazonaws.com` (scoped by `aws:SourceAccount`) | `s3vectors:` Get/List/Put/Query/DeleteVectors + GetVectorBucket/GetIndex on this bucket+index; `bedrock:InvokeModel` on the embedding model; S3 read on the indexed prefixes only |
 | `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab`, inclusion prefix `gitlab/` |
 | `CorpusDataSource-confluence` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-confluence`, inclusion prefix `confluence/` |
@@ -45,7 +45,8 @@ prefix. Both use `dataDeletionPolicy: DELETE` and `FIXED_SIZE` chunking (`maxTok
 
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
 > is S3 Vectors, and `docs/17_secrets_and_tokens.md` states it explicitly: "No OpenSearch / reranker
-> credentials — S3 Vectors is semantic-only (ADR-0017)".
+> credentials — S3 Vectors is semantic-only (ADR-0017)". The optional Rerank step on the Converse
+> path (D-100) is a Bedrock API call under the query role, not a separate store or credential.
 
 **Legacy engine — a Bedrock *Managed* Knowledge Base** (`type: MANAGED`, `embeddingModelType: MANAGED`,
 no customer storage configuration, so no customer-visible vector store). Provisioned through
@@ -61,12 +62,27 @@ logical IDs `KbServiceRole`, `KbOnEvent`, `KbIsComplete`, `KbProvider`, `Managed
 (name `rag-managed-kb-s3`).
 
 ### 2. Amazon Bedrock — Guardrails
-`infra/constructs/query-api-construct.ts`: `Guardrail` (`CfnGuardrail`, name
-`rag-grounding-guardrail-<backend>`) with a single `contextualGroundingPolicyConfig` filter
-`{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
-`GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
-(`src/adapters/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
-attaches it in-call ([D-49](../decision-log.md#d-49)).
+A guardrail is a Bedrock filter that checks text. There are 2, both in
+`infra/constructs/query-api-construct.ts`.
+
+- **Grounding guardrail.** `Guardrail` (`CfnGuardrail`, name `rag-grounding-guardrail-<backend>`)
+  with a single `contextualGroundingPolicyConfig` filter
+  `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
+  `GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
+  (`src/adapters/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
+  attaches it in-call ([D-49](../decision-log.md#d-49)).
+- **Input-output guardrail** ([D-99](../decision-log.md#d-99), S3 Vectors engine only).
+  `InputOutputGuardrail` plus `InputOutputGuardrailVersion`. It checks the question for prompt
+  attacks and 5 kinds of harmful content (HIGH, BLOCK), and masks 10 types of personal data in the
+  answer (ANONYMIZE). It has no grounding filter. `S3VectorsRetrieval` sends it with each
+  RetrieveAndGenerate call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`). The Converse path does not
+  use it.
+
+Context `guardrailTier` sets the tier: `classic` (default) or `standard`. `standard` adds the EU
+guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) to both guardrails, and gives the
+query role `bedrock:ApplyGuardrail` on that profile in each EU destination Region. CloudFormation
+has no tier setting for the contextual-grounding filter, so grounding stays Classic on `standard`.
+Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 - `Retrieve`, `RetrieveAndGenerate` — `src/adapters/bedrock/s3-vectors-retrieval.ts`
@@ -76,8 +92,14 @@ attaches it in-call ([D-49](../decision-log.md#d-49)).
   IAM note recorded live: `bedrock:AgenticRetrieveStream` does not support resource-level
   permissions and must be granted on `*`.
 - `ApplyGuardrail`, `Converse` — `src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`.
-- `StartIngestionJob`, `GetIngestionJob`, `ListIngestionJobs` — `infra/constructs/python-export-lambda.ts`
-  and `infra/constructs/sync-workflow-construct.ts`.
+- `Retrieve`, `Converse`, `Rerank` — `src/adapters/bedrock/converse-generation.ts`, only with
+  context `generationPath=converse` ([D-100](../decision-log.md#d-100)). `Rerank` runs only when
+  `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
+  `src/adapters/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
+  type, so the query role gets it on `*`, and only on this path.
+- `StartIngestionJob`, `GetIngestionJob` — `infra/constructs/sync-workflow-construct.ts`. A
+  `ConflictException` from `StartIngestionJob` is retried (`startJob.addRetry`); no code calls
+  `ListIngestionJobs`.
 
 ### 4. Amazon Bedrock — Data Automation (BDA)
 Removed (D-71). No construct, grant or setting uses it.
@@ -85,7 +107,7 @@ Removed (D-71). No construct, grant or setting uses it.
 ### 5. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CorpusBucket` | `RagStack` (`infra/app.ts`), `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev |
+| `CorpusBucket` | `RagStack` (`infra/app.ts`), `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. In `RagIngestionStack` it is versioned, and old versions expire after 30 days ([D-105](../decision-log.md#d-105)). Versioning cannot be turned off later, only suspended |
 | `SeedCorpus` | both, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
@@ -253,14 +275,16 @@ on unresolvable credentials. Not a runtime dependency.
 
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
-| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB. `EMBEDDING_MODEL_ID` constant; ARN built as `arn:aws:bedrock:<region>::foundation-model/amazon.titan-embed-text-v2:0`; output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
+| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
+| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
 | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`. Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 | *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 5, `docs/17_secrets_and_tokens.md` §2 |
 | *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation. AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
 
-**No reranking model is used.** `docs/17_secrets_and_tokens.md` states S3 Vectors is semantic-only; the
-accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata filter and
-`numberOfResults`, not a reranker.
+**No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states S3 Vectors
+is semantic-only; the accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata
+filter and `numberOfResults`. A reranker runs only in the Converse experiment, when
+`rerankerModelArn` is set (D-100).
 
 > Strings such as `arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku`,
 > `eu.test`, `eu.x` and `eu.test-model` appear in `src/adapters/bedrock/*.test.ts`. These are **test
@@ -346,7 +370,8 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 `MODEL_ARN`, `API_BASE`, `RAG_BASE_URL`.
 
 **Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
-access** in eu-west-1 for Titan Text Embeddings V2 and at least one Claude model via its `eu.`
+access** in eu-west-1 for the embedding model (Titan Text Embeddings V2 unless `embeddingModelArn`
+names another) and at least one Claude model via its `eu.`
 inference profile; `cdk bootstrap` for the account+region; and **activation of the `project`
 cost-allocation tag** in the Billing console, without which the tag-scoped budgets (§17) match
 no spend and never fire.
@@ -388,7 +413,8 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 ## Explicitly *not* used
 
 Recorded so nobody adds them by assumption: **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
-Pinecone/Neptune/RDS vector store**, **no reranking model**, **no Cognito or SSO on `/query`** (IP
+Pinecone/Neptune/RDS vector store**, **no reranking model on the default path** (the Converse
+experiment can call Bedrock Rerank, D-100), **no Cognito or SSO on `/query`** (IP
 none, ADR-0019), **no WAF**, **no KMS CMK**
 (S3-managed encryption today; a CMK is an SRA follow-up in `docs/archive/16_aws_architecture_review.md`), **no
 VPC/PrivateLink**.

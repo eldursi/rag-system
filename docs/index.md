@@ -50,7 +50,7 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
             │   custom Confluence→S3 export)
             ▼
    ┌──────────────────────┐        RagIngestionStack
-   │  Corpus S3 (evidence)│  ───►  • Titan V2 embeddings
+   │  Corpus S3 (evidence)│  ───►  • embeddings (default Titan V2)
    │  + metadata sidecars │        • S3 Vectors Knowledge Base
    │  + exact-lookup table│        • Standard Step Functions sync
    └──────────────────────┘
@@ -59,7 +59,8 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
    ┌──────────────────────┐        RagRetrievalStack
    │  API Gateway REST     │  ───►  • Query Lambda (ports/adapters)
    │  /query  /feedback    │        • RetrieveAndGenerate + eu. Claude
-   │  public, or secret hdr│        • AnswerPolicy grounding + refusal
+   │  public, or secret hdr│        • input-output guardrail in-call
+                                   • AnswerPolicy grounding + refusal
    └──────────────────────┘        • Cost guard · audit · trace IDs
             │
             ▼
@@ -72,7 +73,7 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. Two things are live and one architecture is chosen:
 
-- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. Deploy status today: [decision log](decision-log.md).
+- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. It is built only with `--context legacyStack=true` (D-105). Deploy status today: [decision log](decision-log.md).
 - ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev** (last proof 2026-11-18: [live proof](live-proof-2026-11-18.md)).
 - ⏳ **Cutover** - the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
 
@@ -87,7 +88,7 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 | CDK shape | One `RagStack`. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
 | Sources | GitLab export to S3. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |
 | Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index. Attachments and Bedrock Data Automation were deleted (D-71). |
-| Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, Titan V2, `RetrieveAndGenerate` + `eu.` Claude. |
+| Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, embedding model from `embeddingModelArn` (default Titan V2, D-104), `RetrieveAndGenerate` + `eu.` Claude with an in-call input-output guardrail (D-99). A Converse path is an experiment, off by default (D-100). |
 | Serving | API Gateway REST, Query Lambda, cost guard, audit. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |
 
 Use this status model while reading the rest of the docs:
@@ -102,13 +103,14 @@ Use this status model while reading the rest of the docs:
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB keeps serving until the cutover spot check passes, then its constructs - including the custom-resource Lambda - are deleted. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no `eu-west-1` reranker, no managed agentic multi-hop, and the S3 Vectors metadata cap.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB keeps serving until the cutover spot check passes, then its constructs - including the custom-resource Lambda - are deleted. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no `eu-west-1` reranker, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
 
 ## Main links
 
 - [Documentation index](00_README.md) - the full map, with verified facts
 - [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
 - [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) · [Live proof](live-proof-2026-11-18.md) · [Dev deploy reference](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md)
+- [GitLab CI pipeline](ci-pipeline.md) · [Data-flow inventory](system/data-flow-inventory.md) · [System architecture (code-grounded)](system/architecture.md)
 - [Build plan](archive/03_build_plan.md) · [Implementation tickets](archive/08_tickets.md) · [Glossary](CONTEXT.md)
 - [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md)
 

@@ -82,7 +82,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 4. **`docs/archive/03_build_plan.md`** - production cut: launch bar, three tracks, **execution order**, per-slice definition-of-done, slices 0–11, cost model, adversarial review, ratify list.
 5. **`04_domain_model.md`** - ubiquitous language + invariants (sufficiency/merge now managed; routing/exact-lookup/cost stay ours).
 6. **`../AGENTS.md`** (repo root, not on this site) - ambient agent rules. The `docs/05` mirror was deleted (D-64).
-7. **`06_prompting_playbook.md`** - Composer prompting + the intended GitLab CI gate (lint, fitness tests, `cdk diff`/manual-approval). Its pipeline listing is illustrative: the real `.gitlab-ci.yml` differs, and no pipeline has executed yet (the project URL is still a placeholder), so this is a design, not an enforced gate.
+7. **`06_prompting_playbook.md`** - Composer prompting + the intended GitLab CI gate (lint, fitness tests, `cdk diff`/manual-approval). Its pipeline listing is illustrative: the real `.gitlab-ci.yml` differs, and no pipeline has executed yet (the project URL is still a placeholder), so this is a design, not an enforced gate. The real pipeline is described in **`ci-pipeline.md`** (D-103).
 8. **`docs/archive/07_architecture_review_2026_07_12.html`** and **`docs/archive/architecture-review-2026-07-12/`** - visual architecture review, split into navigable HTML pages.
 9. **`docs/archive/08_tickets.md`** - the 16 dependency-ordered implementation tickets (vertical tracer bullets).
 10. **`docs/archive/09_implementation_action_plan.md`** - later-implementation action plan for the proposed `IngestionStack` + `RetrievalStack` architecture.
@@ -105,6 +105,8 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 - `deploy-to-a-new-aws-account.md`: the deployer runbook for a new AWS account (start here).
 - `live-proof-2026-11-18.md`: what the first dev deploy proved, and how to repeat each check.
 - `system/failure-modes.md`: what can fail, what catches it, and which D-entry closed it.
+- `system/data-flow-inventory.md`: where each kind of data (questions, audit records, corpus copies) lives, in which Region, and for how long.
+- `ci-pipeline.md`: the GitLab CI jobs, gates, variables and the local checks that match them (D-103).
 - `frontend/packages/backstage-plugin-rag/README.md` (repo, not on this site): the Backstage install guide for both plugins.
 - `bruno/README.md` (repo, not on this site): the Bruno collection to call the API by hand.
 - `manual-cdk-deployment.md`: human-operated deployment runbook, including the safe dev CDK path, the protected production path, and a principal-engineer review.
@@ -113,6 +115,8 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 **Reference:**
 - `../CONTEXT.md`: domain glossary. `../CLAUDE.md`: imports `../AGENTS.md`, the source of the agent rules.
+- `system/architecture.md`: the code-grounded reference, file by file.
+- `../contracts/query-lambda-env.contract.json` (repo, not on this site): every query Lambda environment variable, its default and the context key that sets it (D-104).
 - `docs/archive/CLAUDE_CRITICAL_REVIEW_PROMPT.md`: architecture-review prompt.
 - `adr/`: architecture decision records. ADRs are authoritative when they conflict with prose.
 
@@ -138,7 +142,8 @@ These facts are either proven locally/live in the current proof, or confirmed by
 - AWS Bedrock Knowledge Bases documents S3 and Confluence connectors. The same connector list does not include GitLab, so GitLab content must go through custom export into S3 unless AWS adds a connector later.
 - AWS documentation says multimodal content is supported only with S3 and custom data sources for *classic* (customer-managed) knowledge bases; the classic Confluence connector is preview, Cloud-only, and documented as requiring OpenSearch Serverless. The *Managed Knowledge Base* now documents 7 native connectors including Confluence with a built-in multimodal parser (2026-07-13) - its multimodal behavior still needs target-account proof.
 - S3 Vectors is GA in eu-west-1 (2026-07-13 fact-check), with native CloudFormation/CDK shapes (`S3_VECTORS` storage type + `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0). Bedrock KB on S3 Vectors is semantic-only, caps custom metadata at **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24), and Bedrock reranking models are not available in eu-west-1 - see `01_architecture.md` Fact-Check Status and the ADR-0015 amendment.
-- Runtime APIs used: `StartIngestionJob` (both engines), `RetrieveAndGenerate` (the S3 Vectors engine, D-68) and `AgenticRetrieveStream` (the legacy Managed KB engine only; plain `Retrieve` mode was removed, D-68).
+- Runtime APIs used: `StartIngestionJob` (both engines), `RetrieveAndGenerate` (the S3 Vectors engine, D-68) and `AgenticRetrieveStream` (the legacy Managed KB engine only; plain `Retrieve` mode was removed, D-68). The Converse experiment (D-100, off by default) uses `Retrieve`, `Converse`, and `Rerank` in eu-central-1, the only EU Region with Rerank.
+- CloudFormation has no tier setting for the contextual-grounding filter, so grounding stays Classic when `guardrailTier=standard` (D-99).
 - `MANAGED` agentic retrieval does not require customer model access.
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because the indexed corpus must be employee-readable and `/query` has no per-user identity.
 

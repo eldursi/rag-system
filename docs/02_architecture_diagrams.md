@@ -2,9 +2,9 @@
 
 > Visual companion to `01_architecture.md`. Every diagram on this page shows the system **as of
 > 2026-11-18, D-80** (refreshed by D-81, then for D-90 to D-97: the Backstage backend plugin, the
-> `secret-header` mode, per-scope checkpoints and the new alarms): the ADR-0017 **S3 Vectors engine**, split into
-> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) still synthesizes
-> until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
+> `secret-header` mode, per-scope checkpoints and the new alarms, then for D-98 to D-105): the ADR-0017 **S3 Vectors engine**, split into
+> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) is built only
+> with `--context legacyStack=true` (D-105) until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
 > planned. These diagrams describe repository architecture, not deployed AWS state. The
 > code-grounded sequence diagrams are in [`system/diagrams.md`](system/diagrams.md).
 
@@ -100,13 +100,19 @@ sequenceDiagram
     ENG->>CA: list_changes with stored page versions
     loop each allowlisted space
         CA->>CF: GET pages - no bodies, follow the cursor
-        CA-->>ENG: pages whose version, parent or title changed
+        CA->>CF: GET space content labels - 1 call
+        opt the deprecated label is in use in the space
+            CA->>CF: GET pages with the deprecated label - 1 more call
+        end
+        CA-->>ENG: pages whose version, parent, title or deprecated label changed
     end
     Note over GA,CA: a project or space that cannot be listed is stale - its keys stay, nothing is Tombstoned
 ```
 
 **Justification.** The sources report what changed, so a run no longer downloads every document
-to hash it. The per-document SHA is still the write gate (invariant I1).
+to hash it. The per-document SHA is still the write gate (invariant I1). A `deprecated` label
+added to a Confluence page does not change its version. So the adapter also lists the labelled
+pages of each space, and fetches every page whose label was added or removed (D-101).
 
 ---
 
@@ -123,6 +129,7 @@ flowchart TB
     FETCH{fetch}
     UNREAD[Unread - object kept,<br/>run incomplete, watermark withheld]
     QUAR[Quarantine - object kept,<br/>RAG_INGEST_QUARANTINE alarm]
+    DEP[Stored older version: sidecar set deprecated true,<br/>exact rows deleted - D-101]
     TEXT[Markdown text + front matter]
     GATE{Body or sidecar SHA changed?}
     SKIP[Skip - no write, no re-embed]
@@ -144,6 +151,7 @@ flowchart TB
     GATE -->|yes| CAPCHK
     CAPCHK -->|yes| PUT
     CAPCHK -->|no - KB metadata cap| QUAR
+    QUAR -->|a version is already stored| DEP
     TEXT -->|declared identifiers| EXACT
     TOMB --> PUT
     PUT --> STATE --> SUM --> SF --> KBB
@@ -152,7 +160,9 @@ flowchart TB
 
 **Justification.** Freshness, deprecation and citation quality depend on the metadata created
 here. A quarantined document does not make the run incomplete; an unread one does. `partial` on
-the Source Watermark is true while documents are quarantined or a scope is stale.
+the Source Watermark is true while documents are quarantined or a scope is stale. When a document
+that is already indexed enters quarantine, its old version stays in S3 but is marked `deprecated`.
+The retrieval filter then drops it, so `/query` cannot cite a version its owner has replaced (D-101).
 
 ---
 
@@ -170,16 +180,25 @@ flowchart TB
     COST{Cost guard - one unit per question}
     CAP[429 cost/over-cap or cost/kill-switch]
     EXACT[Exact lookup - only with identifiers]
-    GEN[AnswerGenerationPort.generate<br/>Draft - text, Evidence, retrieval trace]
-    AP[Answer policy - one ApplyGuardrail check<br/>+ optional answerability judge]
+    FAULT[Lookup fault - no related links,<br/>lookupFault in the audit record - D-98]
+    GP{generationPath}
+    RAG[RetrieveAndGenerate - default<br/>input-output guardrail in-call - D-99]
+    CNV[Converse path - D-100<br/>Retrieve, optional Rerank eu-central-1, Converse]
+    GEN[Draft - text, Evidence, retrieval trace]
+    AP[Answer policy - the single grounding check, ApplyGuardrail<br/>+ optional answerability judge]
     REL[Uncited exact hits become related links]
-    OUT[One QueryOutcome<br/>tier · result · index · related · retrievalTrace]
+    OUT[One QueryOutcome<br/>tier · result · index · related · retrievalTrace · lookupFault]
 
     Q --> CLASS --> FRESH
     FRESH -->|operator pause| PAUSE
     FRESH -->|available, index updatedAt · stale · partial| COST
     COST -->|blocked| CAP
-    COST -->|allowed| EXACT --> GEN --> AP --> REL --> OUT
+    COST -->|allowed| EXACT
+    EXACT -->|matches or none| GP
+    EXACT -->|fault - fails soft| FAULT --> GP
+    GP -->|retrieve-and-generate| RAG --> GEN
+    GP -->|converse| CNV --> GEN
+    GEN --> AP --> REL --> OUT
     PAUSE --> OUT
     CAP --> OUT
 ```
@@ -187,6 +206,15 @@ flowchart TB
 **Justification.** A stale index answers and warns (D-75); only the operator pause blocks. The
 exact lane is gone (D-53): an exact hit is a `related` link, never a citation, and every
 question passes the grounding check and uses the daily cap.
+
+- **Exact lookup (D-98).** `related` links are extras, so a broken exact-index row or a table
+  outage no longer fails an already-charged question with a 502. The answer ships without
+  `related`, and the audit record keeps the fault.
+- **Two guardrails (D-99).** A guardrail is a Bedrock filter that checks text. The input-output
+  guardrail runs inside the RetrieveAndGenerate call. It blocks prompt attacks and harmful
+  questions, and masks personal data in the answer. The grounding check runs once, after
+  generation, in the Answer policy (D-49).
+- **Converse (D-100).** An experiment, off by default. It has no input-output guardrail.
 
 ---
 
@@ -242,7 +270,7 @@ flowchart TB
     subgraph Retrieve["RagRetrievalStack"]
         SERVE[Query pipeline + audit log + observability]
     end
-    subgraph Legacy["RagStack - legacy, ticket 25"]
+    subgraph Legacy["RagStack - legacy, only with legacyStack=true, ticket 25"]
         KB1[Managed Knowledge Base path]
     end
     GL --> ING
@@ -287,7 +315,7 @@ flowchart LR
     subgraph Adapters["Adapters - AWS only here"]
         A2[S3VectorsRetrieval - RetrieveAndGenerate]
         A1[BedrockRetrieval - legacy]
-        A0[Converse adapter - planned, ticket 16]
+        A0[ConverseGeneration - generationPath converse, D-100]
         A3[dynamo freshness, exact, cost]
         A5[guardrails-grounding - ApplyGuardrail]
         A7[cloudwatch audit log]
@@ -304,8 +332,7 @@ flowchart LR
     ROUTER --> FP & CP & EP & GP
     ROUTER --> ANS --> GRP
     SRV --> AP
-    GP --> A2 & A1
-    GP -.planned.-> A0
+    GP --> A2 & A1 & A0
     FP --> A3
     EP --> A3
     CP --> A3
@@ -316,8 +343,8 @@ flowchart LR
     ENG --> LEASE
 ```
 
-**Justification.** `AnswerGenerationPort` is the real seam (ADR-0012, D-68): two production
-adapters today, the Converse adapter next, and all of them pass
+**Justification.** `AnswerGenerationPort` is the real seam (ADR-0012, D-68): three production
+adapters (`ConverseGeneration` since D-100, in `src/adapters/bedrock/converse-generation.ts`), and all of them pass
 `src/adapters/bedrock/answer-generation-seam.test.ts`. `RetrievalPort` and `LiveDataPort` are
 gone (D-68, D-47). On the ingestion side, a new source is one adapter with `list_changes` and
 `fetch` (D-50).
@@ -364,7 +391,8 @@ flowchart TD
 **Justification.** The watermark heartbeat feeds `SourceFreshnessAlarm-n`, which fires on its
 silence. That one alarm covers a failed, timed-out, aborted or incomplete run and a schedule rule
 that never fired. Separate alarms watch failed, timed-out and aborted executions and the schedule
-target DLQ.
+target DLQ. Since D-98 a failed branch no longer ends the run: `MarkFailed-n` records it and the
+next source still syncs. The run still ends in `SyncFailed`, so `SyncFailedExecutionsAlarm` fires.
 
 ---
 
@@ -405,7 +433,7 @@ Ticket 25 deletes the stack, the Managed KB custom resource and `BedrockRetrieva
 
 ---
 
-## 10. Current and planned - the answer generation seam
+## 10. Current - the answer generation seam
 
 *As of 2026-11-18, D-80.* What each adapter behind `AnswerGenerationPort` does. Each returns the
 same Draft, so the Router and the Answer policy do not change when the adapter changes.
@@ -413,13 +441,13 @@ same Draft, so the Router and the Answer policy do not change when the adapter c
 ```mermaid
 flowchart LR
     Q[Query]
-    subgraph Now["S3VectorsRetrieval - current"]
-        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context]
+    subgraph Now["S3VectorsRetrieval - default"]
+        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context<br/>input-output guardrail in-call - D-99]
     end
-    subgraph Next["Converse adapter - planned, ticket 16"]
+    subgraph Next["ConverseGeneration - generationPath converse, D-100"]
         RET[Retrieve via knowledge-base-retrieval.ts]
-        RR[optional Rerank - a step, not a port]
-        CNV[Converse]
+        RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
+        CNV[Converse<br/>citation markers 1 to k]
         RET --> RR --> CNV
     end
     subgraph Old["BedrockRetrieval - legacy, ticket 25"]
@@ -428,16 +456,19 @@ flowchart LR
     D[Draft<br/>text · Evidence · retrieval trace]
     POL[Answer policy]
 
-    Q --> RAG --> D
-    Q -.-> RET
-    CNV -.-> D
+    Q -->|default| RAG --> D
+    Q -->|converse| RET
+    CNV --> D
     Q --> AG --> D
     D --> POL
 ```
 
-**Justification.** RetrieveAndGenerate returns cited references only, without scores; the
-Converse path will trace every retrieved result with its score (D-68, D-76). No second `Retrieve`
-call is added. Grounding is checked once, in the Answer policy, never in-call (D-49).
+**Justification.** RetrieveAndGenerate returns cited references only, without scores. The
+Converse path traces every retrieved result with its score and a `cited` flag (D-68, D-76, D-100).
+Its prompt numbers the passages, and the answer cites them as markers. An unknown marker, or no
+marker at all, gives an empty Draft, so the Answer policy refuses. Rerank runs in eu-central-1,
+the only EU Region that has it. Grounding is checked once, in the Answer policy, never in-call
+(D-49). The in-call guardrail on RetrieveAndGenerate does no grounding (D-99).
 
 ---
 
@@ -478,11 +509,13 @@ EU residency rule is checked (D-45, D-56, D-67).
 
 ```mermaid
 flowchart TD
-    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header, indexWarnAfterHours] --> SYN{cdk synth}
-    SYN -->|assertEuModelArn - eu. only| STACKS[3 stacks: RagIngestionStack,<br/>RagRetrievalStack, RagStack legacy]
-    SYN -->|unknown apiProtection mode| STOP[synth fails]
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header, indexWarnAfterHours,<br/>generationPath, rerankerModelArn, guardrailTier, embeddingModelArn] --> SYN{cdk synth}
+    ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var - D-104] --> SYN
+    SYN -->|assertEuModelArn - eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
+    SYN -->|legacyStack=true - D-105| LEG[+ RagStack legacy]
+    SYN -->|unknown apiProtection, generationPath or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
-    STACKS --> CR[ManagedKbConstruct custom resource<br/>legacy, deleted at cutover]
+    LEG --> CR[ManagedKbConstruct custom resource<br/>legacy, deleted at cutover]
     PRE[deploy-dev.sh --preflight / pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
     RES -->|all in ALLOWED_MODEL_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
@@ -491,7 +524,11 @@ flowchart TD
 **Justification.** CloudFormation now supports a Managed Knowledge Base natively (`Type: MANAGED`,
 ADR-0011 amendment), so new managed-KB work uses the native type, not a new custom resource. An
 application inference profile has a random ID, so the `eu.` prefix rule cannot see where it
-routes: the deploy tooling resolves it and refuses a destination outside the EU set.
+routes: the deploy tooling resolves it and refuses a destination outside the EU set. The query
+Lambda's environment comes only from the env contract file: synth fails on a variable it does not
+list, and the Lambda fails at cold start when a required one is missing (D-104). The embedding
+model is context `embeddingModelArn` (default Titan Text Embeddings V2). Changing it replaces the
+Knowledge Base and needs a full re-ingest (D-22, D-104).
 
 ---
 
@@ -501,9 +538,9 @@ routes: the deploy tooling resolves it and refuses a destination outside the EU 
 
 ```mermaid
 flowchart TB
-    T15[15 - Standard grounding tier + input filters<br/>non-grounding in-call guardrail - diagrams 4, 10]
-    T16[16 - Converse adapter<br/>diagram 10, retrieval trace with scores]
-    T21[21 - query rewriting and reranking decision<br/>diagram 10]
+    T15[15 - guardrailTier + in-call guardrail - done, D-99]
+    T16[16 - Converse adapter - done, D-100]
+    T21[21 - query rewriting and reranking decision<br/>live A/B of the 2 paths - diagram 10]
     T24[24 - no legacy defaults - done]
     T25[25 - delete RagStack<br/>removes diagram 9, legacy boxes in 6, 7, 12]
     T00F[00f - first dev deploy in the new account]
@@ -521,14 +558,15 @@ owner's cutover decision (`ready-for-human`).
 
 ## 14. Current and next - the stack set across cutover
 
-*As of 2026-11-18, D-80.* What `cdk synth` produces now, and after ticket 25.
+*As of 2026-11-18, D-105.* What `cdk synth` produces now, and after ticket 25. Since D-105 the
+legacy `RagStack` is opt-in: a plain `cdk synth` or `--all` builds the 2 target stacks only.
 
 ```mermaid
 flowchart LR
-    NOW[Now: 3 stacks<br/>RagIngestionStack · RagRetrievalStack · RagStack legacy]
-    FLAGS[+ RagDocsStack<br/>only with docsStack=true]
+    NOW[Now: 2 stacks<br/>RagIngestionStack · RagRetrievalStack]
+    FLAGS[+ RagDocsStack with docsStack=true<br/>+ RagStack legacy with legacyStack=true]
     GATE{{Cutover spot check - owner go or no-go}}
-    AFTER[After ticket 25: 2 stacks<br/>RagIngestionStack · RagRetrievalStack]
+    AFTER[After ticket 25: the same 2 stacks,<br/>the legacyStack flag and RagStack deleted]
     NOW -.context flags.-> FLAGS
     NOW --> GATE --> AFTER
 ```

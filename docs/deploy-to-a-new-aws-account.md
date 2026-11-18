@@ -46,6 +46,21 @@ Optional settings for after this guide, each set only when the human asks:
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query` (D-83). Each run asks every golden case, so it can spend the
   whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
+- `generationPath=converse`: an experiment, off by default (D-100). The answer comes from
+  `Retrieve` then `Converse` instead of `RetrieveAndGenerate`. This path does not use the
+  input-output guardrail. Unset means `retrieve-and-generate`.
+- `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only with
+  `generationPath=converse`. It adds a Rerank step, which sends the question and the retrieved
+  passages to eu-central-1, the only EU Region with Rerank (D-100). The deploy residency check does
+  not resolve this ARN yet (D-104).
+- `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
+  a guardrail check can run in another EU Region (D-99). The grounding filter stays Classic,
+  because CloudFormation has no tier setting for it. Unset means `classic`.
+- `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
+  (D-104). Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
+  Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
+- `legacyStack=true`: also builds the legacy `RagStack` (D-105). Never set it in a new account.
+  Without it, `cdk synth` and `cdk deploy --all` build only the 2 target stacks.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
 owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
@@ -188,10 +203,16 @@ SOURCE_ARN=$(aws bedrock list-inference-profiles --region eu-west-1 \
   --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-haiku-4-5-20251001-v1:0'].inferenceProfileArn | [0]" --output text)
 aws bedrock create-inference-profile --region eu-west-1 \
   --inference-profile-name rag-system-generation \
+  --description "rag-system generation model tagged project rag-system" \
   --model-source copyFrom="$SOURCE_ARN" \
   --tags key=project,value=rag-system \
   --query inferenceProfileArn --output text
 ```
+
+The `--description` is optional. If you change it, use only letters, digits, `:` and `.`, each
+followed by at most 1 space, `_` or `-`. Bedrock checks it against the pattern
+`([0-9a-zA-Z:.][ _-]?)+`. Parentheses, commas, semicolons and 2 spaces in a row fail the call with
+a `ValidationException`.
 
 Export the printed ARN:
 
@@ -361,11 +382,18 @@ aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep FRESHNESS_REQUI
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
-protects nothing. AWS lists the tag only after tagged resources exist, and activation takes up to 48
-hours (D-84). In an AWS Organization only the management account can activate it.
+protects nothing (D-84). Only the AWS Organizations management account, or a standalone account,
+can activate it.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
 2. Select `project`, then **Activate**.
+
+The CLI does the same:
+`aws ce update-cost-allocation-tags-status --region us-east-1 --cost-allocation-tags-status TagKey=project,Status=Active`.
+
+If it answers "Tag keys not found: project", the tag key has not reached Billing yet. That takes up
+to 24 hours after the first tagged resource exists. Try again the next day. After activation, allow
+up to 24 hours more before tagged spend appears.
 
 **Worked when:** this command prints `Active` (run it after the delay):
 
@@ -435,7 +463,9 @@ against anything that holds real data.
 
 - **Backstage.** Install the 2 Backstage plugins with
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
-  `QueryApiEndpoint` output.
+  `QueryApiEndpoint` output. To check the plugins first, run `pnpm run backstage:install` once in
+  `frontend/`, then `pnpm run backstage:check`. The 2 plugins have their own lock files, so the
+  check fails with "Cannot find module '@backstage/backend-plugin-api'" until the install has run.
 - **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. It
   stops anonymous callers from using up the daily cap.
   1. Redeploy with `--context apiProtection=secret-header`. `RagRetrievalStack` creates a secret

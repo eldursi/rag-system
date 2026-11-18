@@ -23,7 +23,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
-- **Query Lambda** → `src/AGENTS.md`
+- **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
 - **Ingestion exporters** → `ingestion/AGENTS.md`
 - **Chat UIs** → `frontend/AGENTS.md`
@@ -37,6 +37,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Deploying** → `docs/deploy-to-a-new-aws-account.md` (dev) and `docs/manual-cdk-deployment.md` (production).
   What the first dev deploy proved: `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
   `frontend/packages/backstage-plugin-rag/README.md`.
+- **CI pipeline** → `docs/ci-pipeline.md` (jobs, gates, variables, local checks; D-103).
+- **Personal data and retention** → `docs/system/data-flow-inventory.md`.
 - **Operating** → `docs/RUNBOOK.md` (each alarm, its meaning and first action); what can fail and what
   catches it: `docs/system/failure-modes.md`.
 - **Calling the API by hand** → the Bruno collection, `bruno/README.md`.
@@ -45,7 +47,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 1. **EU only.** Stacks deploy to eu-west-1. Model calls use `eu.` inference profiles;
    `assertEuModelArn` (`infra/config.ts`) refuses other geographies.
 2. **Models are configuration.** Read model ARNs from CDK context (`modelArn`,
-   `answerabilityModelArn`); write no model ID into code.
+   `answerabilityModelArn`, `embeddingModelArn`, `rerankerModelArn`); write no model ID into code.
 3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
    nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
@@ -104,8 +106,10 @@ cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 mkdocs build --strict                                # the only check of documentation links
 ```
-Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`,
-plus `pnpm run backstage:check` for the plugin. A build folder (`site/`,
+Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`.
+For the Backstage plugins, run `pnpm run backstage:install` once, then `pnpm run backstage:check`.
+The 2 plugins are their own pnpm roots with their own lock files, so the check fails with
+"Cannot find module '@backstage/backend-plugin-api'" until the install has run. A build folder (`site/`,
 `frontend/apps/standalone/dist`) does not change `cdk synth`: `RagDocsStack` needs
 `--context docsStack=true` (D-51). There is no chat-app stack; the standalone app is a local dev harness.
 

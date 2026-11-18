@@ -26,6 +26,11 @@ Rules: see the root AGENTS.md.
 ## Rules for this area
 - An incomplete listing must raise. A key missing from `seen_keys` is Tombstoned.
 - `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to quarantine (D-61).
+- A quarantined document that is already stored gets `deprecated: true` in its stored sidecar, and its
+  exact rows are deleted, so retrieval drops it (D-101). A deletion the source confirmed is Tombstoned
+  even when the run is incomplete.
+- The Confluence listing also reads each space's labels, then the pages labelled `deprecated` (D-101):
+  a label change does not change the page version.
 - Write only changed bytes (I1). The state object is written only when its bytes change.
 - No source package imports another; `common/` names no source.
 - No third-party package at runtime: the asset ships without a bundling step (`requirements.txt`).

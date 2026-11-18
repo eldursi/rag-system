@@ -53,9 +53,11 @@ context). Unset keeps the stack defaults. Validation refuses an unknown value:
 - `context.generationPath` (default `retrieve-and-generate`): `converse` turns on the Converse
   experiment (D-100).
 - `context.rerankerModelArn` (default unset): a foundation-model ARN in an allowed EU region, used
-  only on the `converse` path. Bedrock Rerank exists in the EU only in eu-central-1.
+  only on the `converse` path. Bedrock Rerank exists in the EU only in eu-central-1. The production
+  residency check (`scripts/deploy-production.ts`) does not resolve this ARN yet (D-104 open item).
 - `context.guardrailTier` (default `classic`): `standard` routes both guardrails through the EU
-  guardrail profile (D-99).
+  guardrail profile `eu.guardrail.v1:0` (D-99). The contextual-grounding filter stays Classic:
+  CloudFormation has no tier setting for it.
 - `context.embeddingModelArn` (default Titan Text Embeddings V2,
   `arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0`): a foundation-model ARN
   in eu-west-1. **One-way door (D-22):** a change replaces the Knowledge Base, and every document
@@ -64,6 +66,15 @@ context). Unset keeps the stack defaults. Validation refuses an unknown value:
 
 The query Lambda's environment variables, and the context key that sets each one, are listed in
 `contracts/query-lambda-env.contract.json` (D-104).
+
+`legacyStack` is not a production setting. The legacy `RagStack` is built only with
+`--context legacyStack=true` (D-105), the production config does not accept that key, and the
+production target is always the 2 stacks above.
+
+`context.modelArn` is normally a tagged application inference profile. When you create one with
+`aws bedrock create-inference-profile --description ...`, the description must match
+`([0-9a-zA-Z:.][ _-]?)+`: no parentheses, commas or semicolons (see
+`docs/17_secrets_and_tokens.md` section 2a).
 
 The production commands are intentionally GitLab-oriented:
 
