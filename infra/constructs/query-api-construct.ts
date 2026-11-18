@@ -24,6 +24,23 @@ import { opsAlarm } from './ops-alarm.js';
 import { apiProtection, parseApiProtection } from '../api-protection.js';
 import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV } from '../config.js';
 import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
+import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
+
+// The query Lambda environment, written by iterating the env contract (ticket 26, D-104): a
+// variable the contract does not list, or a missing required one, fails synth. Undefined values
+// are left out, so an optional variable is absent rather than empty.
+export function queryLambdaEnvironment(values: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const listed = new Set(envContract.variables.map((v) => v.name));
+  const unlisted = Object.keys(values).filter((name) => !listed.has(name));
+  if (unlisted.length) throw new Error(`query Lambda env vars not in contracts/query-lambda-env.contract.json: ${unlisted.join(', ')}`);
+  const environment: Record<string, string> = {};
+  for (const variable of envContract.variables) {
+    const value = values[variable.name];
+    if (value !== undefined) environment[variable.name] = value;
+    else if (variable.presence === 'required') throw new Error(`query Lambda env var ${variable.name} is required by the env contract`);
+  }
+  return environment;
+}
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -71,6 +88,10 @@ export interface QueryApiConstructProps {
   readonly modelArn?: string;
   // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
   readonly answerabilityModelArn?: string;
+  // s3-vectors only: false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default
+  // (on). Settable so no variable is read that infrastructure cannot set (D-104); ticket 42 decides
+  // whether the judge stays.
+  readonly answerabilityCheck?: boolean;
   readonly costTable: ITable;
   // Required, no fallback to costTable. The target stack passes its evidence-owned freshness table.
   // The legacy stack passes its cost table explicitly (urgent-pause item only, no source watermarks).
@@ -284,7 +305,7 @@ export class QueryApiConstruct extends Construct {
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
       // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
       ...(proxySecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
-      environment: {
+      environment: queryLambdaEnvironment({
         ...(proxySecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: proxySecret.secretArn } : {}),
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
@@ -309,6 +330,7 @@ export class QueryApiConstruct extends Construct {
           ? {
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
               ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
+              ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
               ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
               ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
@@ -319,7 +341,7 @@ export class QueryApiConstruct extends Construct {
               ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
             }
           : {}),
-      },
+      }),
     });
 
     // Least-privilege data access.

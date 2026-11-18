@@ -47,6 +47,24 @@ stack defaults:
 Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to
 48 h. Budgets data updates up to 3 times a day, so the daily question cap stays the real-time limit.
 
+Models and the generation path take 4 optional settings (D-104; D-99 and D-100 left them to dev
+context). Unset keeps the stack defaults. Validation refuses an unknown value:
+
+- `context.generationPath` (default `retrieve-and-generate`): `converse` turns on the Converse
+  experiment (D-100).
+- `context.rerankerModelArn` (default unset): a foundation-model ARN in an allowed EU region, used
+  only on the `converse` path. Bedrock Rerank exists in the EU only in eu-central-1.
+- `context.guardrailTier` (default `classic`): `standard` routes both guardrails through the EU
+  guardrail profile (D-99).
+- `context.embeddingModelArn` (default Titan Text Embeddings V2,
+  `arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0`): a foundation-model ARN
+  in eu-west-1. **One-way door (D-22):** a change replaces the Knowledge Base, and every document
+  must be ingested again. The vector index stays at 1024 dimensions, so the new model must output
+  1024 dimensions.
+
+The query Lambda's environment variables, and the context key that sets each one, are listed in
+`contracts/query-lambda-env.contract.json` (D-104).
+
 The production commands are intentionally GitLab-oriented:
 
 The first two run anywhere. The third runs **only inside a GitLab job**, and the listing below is

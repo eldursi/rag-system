@@ -1,18 +1,23 @@
 // deployment-config.ts: the production deployment contract (`deployment/production.json`). It
 // parses and validates the reviewed config and turns it into CDK `--context` arguments.
 // Decisions: models are configuration (D-45, D-56), generation settings (D-57), API protection
-// (D-63), index-age warning (D-75). Must not contain secrets (`assertNoSecretKeys`); only
+// (D-63), index-age warning (D-75), generation path, reranker, guardrail tier and embedding model
+// (D-104). Must not contain secrets (`assertNoSecretKeys`); only
 // scripts/deploy-production.ts reaches AWS with it.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
-import { ACCOUNT_ID, assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
+import { ACCOUNT_ID, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
+import { parseGenerationPath, parseGuardrailTier, type GenerationPath, type GuardrailTier } from './constructs/query-api-construct.js';
+import { ALLOWED_MODEL_REGIONS } from './model-residency.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
 // A system-defined (`eu.`) profile or a tagged application inference profile (D-56). Destination
 // regions are not visible in either ARN; the deploy-time residency check resolves them.
 const MODEL_PROFILE_ARN = /^arn:aws:bedrock:eu-west-1:\d{12}:(application-)?inference-profile\/.+/;
+// Bedrock Rerank exists in the EU only in eu-central-1, so a reranker may sit in any allowed region (D-100).
+const RERANKER_MODEL_ARN = /^arn:aws:bedrock:([a-z0-9-]+)::foundation-model\/.+$/;
 const ANOMALY_MONITOR_ARN = /^arn:aws:ce::\d{12}:anomalymonitor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DeploymentConfig {
@@ -51,6 +56,12 @@ export interface DeploymentConfig {
     readonly organizationManagementAccount?: boolean;
     // D-84 amendment: subscribe to this existing Cost Anomaly monitor instead of creating one.
     readonly anomalyMonitorArn?: string;
+    // D-104 (D-99/D-100 left these to dev context): optional; unset -> the stack defaults.
+    readonly generationPath?: GenerationPath;
+    readonly rerankerModelArn?: string;
+    readonly guardrailTier?: GuardrailTier;
+    // One-way door (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
+    readonly embeddingModelArn?: string;
   };
 }
 
@@ -131,7 +142,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours',
-    'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount', 'anomalyMonitorArn']);
+    'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount', 'anomalyMonitorArn',
+    'generationPath', 'rerankerModelArn', 'guardrailTier', 'embeddingModelArn']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -185,6 +197,20 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       throw new Error('context.anomalyMonitorArn must look like arn:aws:ce::<12 digits>:anomalymonitor/<uuid>');
     }
   }
+  // D-104: optional so existing reviewed configs stay valid.
+  const generationPath = context.generationPath === undefined ? undefined : parseGenerationPath(string(context.generationPath, 'context.generationPath'));
+  const guardrailTier = context.guardrailTier === undefined ? undefined : parseGuardrailTier(string(context.guardrailTier, 'context.guardrailTier'));
+  let rerankerModelArn: string | undefined;
+  if (context.rerankerModelArn !== undefined) {
+    rerankerModelArn = string(context.rerankerModelArn, 'context.rerankerModelArn');
+    const region = RERANKER_MODEL_ARN.exec(rerankerModelArn)?.[1];
+    if (!region || !ALLOWED_MODEL_REGIONS.includes(region)) {
+      throw new Error(`context.rerankerModelArn must be a Bedrock foundation-model ARN in ${ALLOWED_MODEL_REGIONS.join(', ')}`);
+    }
+  }
+  const embeddingModelArn = context.embeddingModelArn === undefined
+    ? undefined
+    : parseEmbeddingModelArn(string(context.embeddingModelArn, 'context.embeddingModelArn'), 'context.embeddingModelArn');
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -205,6 +231,10 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       ...(monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd } : {}),
       ...(organizationManagementAccount !== undefined ? { organizationManagementAccount } : {}),
       ...(anomalyMonitorArn !== undefined ? { anomalyMonitorArn } : {}),
+      ...(generationPath !== undefined ? { generationPath } : {}),
+      ...(rerankerModelArn !== undefined ? { rerankerModelArn } : {}),
+      ...(guardrailTier !== undefined ? { guardrailTier } : {}),
+      ...(embeddingModelArn !== undefined ? { embeddingModelArn } : {}),
       opsAlertEmail,
     },
   };
@@ -276,6 +306,10 @@ export function contextArguments(config: DeploymentConfig): string[] {
     ...(c.monthlyBudgetUsd !== undefined ? ['--context', `monthlyBudgetUsd=${c.monthlyBudgetUsd}`] : []),
     ...(c.organizationManagementAccount !== undefined ? ['--context', `organizationManagementAccount=${c.organizationManagementAccount}`] : []),
     ...(c.anomalyMonitorArn !== undefined ? ['--context', `anomalyMonitorArn=${c.anomalyMonitorArn}`] : []),
+    ...(c.generationPath !== undefined ? ['--context', `generationPath=${c.generationPath}`] : []),
+    ...(c.rerankerModelArn !== undefined ? ['--context', `rerankerModelArn=${c.rerankerModelArn}`] : []),
+    ...(c.guardrailTier !== undefined ? ['--context', `guardrailTier=${c.guardrailTier}`] : []),
+    ...(c.embeddingModelArn !== undefined ? ['--context', `embeddingModelArn=${c.embeddingModelArn}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

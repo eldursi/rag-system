@@ -1,6 +1,6 @@
 # 26 — Single env contract and settable config
 
-Status: ready-for-agent
+Status: done
 Blocked by: 37, 42
 Plan row: R18
 Spec: ../spec.md
@@ -17,3 +17,15 @@ One data file lists every query-Lambda environment variable (required/optional, 
 Infrastructure (env-contract fitness) + query behaviour (compose tests).
 
 ## Comments
+
+2026-11-18 (implementer, D-104): `contracts/query-lambda-env.contract.json` lists 29 variables
+(name, presence, default, readBy, contextKey) plus a `platform` list (extension-layer settings,
+`AWS_SESSION_TOKEN`). The construct writes through `queryLambdaEnvironment`; compose reads through
+`readConfig`. Fitness: synthesised keys equal the contract; compose reads nothing outside it.
+Deviations: `MAX_AGENT_ITERATION` removed (infra never set it; the adapter bound 2 applies);
+`ANSWERABILITY_CHECK` made settable by context `answerabilityCheck` (ticket 42 still decides). The
+embedding model id is configuration (`embeddingModelArn`); the dimension stays fixed at 1024, so it
+is not configurable. The deploy residency check does not yet resolve the reranker or embedding ARN.
+Checks: `pnpm run check` vitest 818 passed + 1 todo in 85 files (1 spawn timeout in
+`tests/static-stacks.test.ts` under load; passed alone, 4/4); eval gate 16/16; synth OK;
+`mkdocs build --strict` OK. Python suites not run (no Python change).

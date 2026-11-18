@@ -92,6 +92,26 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withArn(5))).toThrow(/anomalyMonitorArn/);
   });
 
+  // Ticket 26 (D-104): the settings D-99 and D-100 left to dev context are reviewed production keys,
+  // optional, validated, and emitted only when present.
+  it('validates and emits generationPath, rerankerModelArn, guardrailTier and embeddingModelArn (D-104)', () => {
+    const withKeys = (keys: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...keys } });
+    const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0';
+    const embedding = 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0';
+    const args = contextArguments(parseDeploymentConfig(withKeys({
+      generationPath: 'converse', rerankerModelArn: reranker, guardrailTier: 'standard', embeddingModelArn: embedding,
+    })));
+    expect(args).toEqual(expect.arrayContaining([
+      'generationPath=converse', `rerankerModelArn=${reranker}`, 'guardrailTier=standard', `embeddingModelArn=${embedding}`,
+    ]));
+    const plain = contextArguments(parseDeploymentConfig(valid)).join(' ');
+    for (const key of ['generationPath', 'rerankerModelArn', 'guardrailTier', 'embeddingModelArn']) expect(plain).not.toContain(key);
+    expect(() => parseDeploymentConfig(withKeys({ generationPath: 'invoke' }))).toThrow(/generationPath/);
+    expect(() => parseDeploymentConfig(withKeys({ guardrailTier: 'premium' }))).toThrow(/guardrailTier/);
+    expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:us-west-2::foundation-model/amazon.rerank-v1:0' }))).toThrow(/rerankerModelArn/);
+    expect(() => parseDeploymentConfig(withKeys({ embeddingModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/x' }))).toThrow(/embeddingModelArn/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   describe('custom generation prompt templates', () => {

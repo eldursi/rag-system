@@ -15,11 +15,16 @@ import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { parseEmbeddingModelArn } from '../config.js';
 
-// Titan Text Embeddings V2 - doc-confirmed for KB embeddings in eu-west-1. 1024 is its default
-// output dimension; float32 is the only S3 Vectors type. The embedding model is not a generation
-// model, so D-45 (models are configuration) leaves it here; the dimension is a one-way door (D-22).
-const EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
+// The embedding model is configuration (AGENTS.md rule 2, ticket 26, D-104): context
+// `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan
+// Text Embeddings V2, doc-confirmed for KB embeddings in eu-west-1.
+// ONE-WAY DOOR (D-22): changing `embeddingModelArn` changes the KB's embedding configuration, which
+// replaces the Knowledge Base, and every document must be ingested again. Vectors from two models
+// cannot share an index. The index dimension stays 1024 (Titan V2's default output dimension;
+// float32 is the only S3 Vectors type), so a replacement model must also output 1024 dimensions.
+const DEFAULT_EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = 1024;
 
 // Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, [VERIFY]
@@ -78,11 +83,11 @@ export class S3VectorsKbConstruct extends Construct {
     index.applyRemovalPolicy(props.removalPolicy);
     index.addDependency(vectorBucket);
 
-    const embeddingModelArn = stack.formatArn({
+    const embeddingModelArn = parseEmbeddingModelArn(this.node.tryGetContext('embeddingModelArn')) ?? stack.formatArn({
       service: 'bedrock',
       account: '', // foundation models are region-scoped, not account-scoped
       resource: 'foundation-model',
-      resourceName: EMBEDDING_MODEL_ID,
+      resourceName: DEFAULT_EMBEDDING_MODEL_ID,
     });
 
     // KB service role. Bedrock assumes it to read the corpus, call the embedding model, and

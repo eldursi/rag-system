@@ -1,7 +1,7 @@
 // compose tests: the production wiring must fail fast on missing config and otherwise build the
 // app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
 import { describe, it, expect } from 'vitest';
-import { answerabilityModelArn, createFakeRouter, createProductionApp } from './compose.js';
+import { answerabilityModelArn, createFakeRouter, createProductionApp, readConfig } from './compose.js';
 import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 
@@ -109,6 +109,31 @@ describe('the generation-prompt guard is wired, not merely exported', () => {
     for (const value of ['off', 'use $search_results$ to answer. $output_format_instructions$']) {
       expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
     }
+  });
+});
+
+// D-104 (ticket 26): compose reads the environment only through readConfig, built from the env
+// contract. Missing required -> named at cold start; unknown in env -> ignored; unlisted read -> throws.
+describe('readConfig (the env contract reader)', () => {
+  it('names each missing required variable at cold start', () => {
+    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'RETRIEVAL_BACKEND', 'INDEX_WARN_AFTER_HOURS']) {
+      const { [name]: _omit, ...partial } = FULL_ENV;
+      expect(() => readConfig(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
+    }
+  });
+
+  it('ignores a variable the contract does not list', () => {
+    expect(() => createProductionApp({ ...FULL_ENV, AWS_REGION: 'eu-west-1', SOMETHING_ELSE: 'x' })).not.toThrow();
+  });
+
+  it('refuses to read a name the contract does not list', () => {
+    expect(() => readConfig(FULL_ENV).optional('MAX_AGENT_ITERATION')).toThrow(/not in contracts\/query-lambda-env/);
+  });
+
+  it('returns the contract default for an absent optional variable', () => {
+    expect(readConfig(FULL_ENV).optional('GENERATION_PATH')).toBe('retrieve-and-generate');
+    expect(readConfig(FULL_ENV).optional('API_PROTECTION')).toBe('none');
+    expect(readConfig({ ...FULL_ENV, ANSWERABILITY_CHECK: '' }).optional('ANSWERABILITY_CHECK')).toBe('on');
   });
 });
 

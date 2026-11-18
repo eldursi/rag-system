@@ -608,18 +608,17 @@ and `NoopKbSync` on the Python side.
 
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
 `RETRIEVAL_BACKEND`, `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
-`QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`, `MAX_AGENT_ITERATION`,
-`FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). They are **not** uniformly surfaced
-as IaC — three tiers, worth knowing before you try to tune one:
+`QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`,
+`FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). Every variable
+is listed in `contracts/query-lambda-env.contract.json` with its context key (D-104): the construct
+writes from that list and `readConfig` reads through it. Two tiers:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE` (`infra/retrieval-stack.ts`); `MODEL_ARN` (`infra/retrieval-stack.ts`); `QUERY_DECOMPOSITION` (`infra/retrieval-stack.ts`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`) | A deploy with a context value — no code change |
+| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`) | A deploy with a context value — no code change |
 | Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
-| Read by the app, set by nothing in `infra/` | `ANSWERABILITY_CHECK` (`src/compose.ts`), `MAX_AGENT_ITERATION` (`src/compose.ts`) | Only by editing the Lambda's environment directly, or by adding the wiring |
 
-So the env *surface* is uniform and single-place, but only the first tier is tunable without a code
-change or a console edit.
+No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 
 **CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` — adding a fourth source is a new
 Python adapter plus one array entry (`infra/ingestion-stack.ts`). `INDEXED_PREFIXES`

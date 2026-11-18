@@ -15,6 +15,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-104"></a>
+### D-104 🟢 One env contract for the query Lambda; the embedding model is configuration *(2026-11-18, ticket 26, plan row R18; spec "Shared env contract", "Agent readiness")*
+- **Contract.** `contracts/query-lambda-env.contract.json` lists every query-Lambda variable: name, `required` or `optional`, default, the adapter that reads it, and the context key that sets it. A `platform` list names the variables this project does not write (the Parameters and Secrets extension settings, `AWS_SESSION_TOKEN`).
+- **Infrastructure** writes the environment through `queryLambdaEnvironment` (`infra/constructs/query-api-construct.ts`), which iterates the contract. An unlisted variable, or a missing required one, fails synth.
+- **Application.** `src/compose.ts` reads through `readConfig`, built from the contract. A missing required variable fails at cold start and names it. An unlisted variable in the environment is ignored. Reading an unlisted name throws.
+- **Removed:** `MAX_AGENT_ITERATION`. Infrastructure never set it; the legacy engine runs at the adapter's bound of 2 (AGENTS.md rule 5). **Added:** context `answerabilityCheck` (`on`/`off`) sets `ANSWERABILITY_CHECK`, so no variable is read that infrastructure cannot set. Ticket 42 decides whether the judge stays; its variables stay optional.
+- **Embedding model.** `S3VectorsKbConstruct` reads context `embeddingModelArn` (default Titan Text Embeddings V2); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. One-way door ([D-22](#d-22)): a change replaces the Knowledge Base and needs a full re-ingest. The index dimension stays 1024.
+- **Production config.** `infra/deployment-config.ts` accepts optional `generationPath`, `rerankerModelArn`, `guardrailTier` and `embeddingModelArn`, validates each, and emits each as context. Open: the deploy residency check (`scripts/deploy-production.ts`) does not yet resolve the reranker or embedding ARN.
+- Tests: `tests/fitness/env-contract.fitness.test.ts` (changed under this entry: the synthesised key set equals the contract; compose reads nothing outside it), `src/compose.test.ts`, `tests/model-config.test.ts`, `tests/deployment-config.test.ts`.
+
 <a id="d-98"></a>
 ### D-98 🟢 A failed sync branch hands on to the next source; an exact-lookup fault fails soft *(2026-11-18, Codex system review `.claude/reports/codex-system-review-2026-11-18.md`, both Medium findings)*
 - **Sync branches.** The branches run one after another, and a branch's failure path ended in a `Fail` state, so a GitLab outage also skipped the Confluence refresh (LIVE: a GitLab 401 ended the execution FAILED before Confluence). Each branch's failure path is now `NotifyFailure-<source> → ReleaseLockOnFailure-<source> → MarkFailed-<source>`; the Pass records `<source>Outcome.failed: true` and hands on to the next branch. After the last branch the Choice `AnyBranchFailed` ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete`. So `SyncFailedExecutionsAlarm` still fires, and `SourceFreshnessAlarm-<source>` now names only the failed source. Lease, commit and release ([D-70](#d-70)) and the watermark rule ([D-27](#d-27)) are unchanged.

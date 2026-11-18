@@ -96,6 +96,7 @@ export class RetrievalStack extends Stack {
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn,
       answerabilityModelArn,
+      answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'), // D-104
       costTable,
       feedbackTable,
       exactTable: props.exactTable,

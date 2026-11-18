@@ -63,6 +63,18 @@ export function assertEuModelArn(arn: string, name: string): void {
   }
 }
 
+// The KB embedding model (context `embeddingModelArn`, ticket 26, D-104). Ingestion sends every
+// document chunk to it, so it must be a foundation model in the stack's own region: an embedding
+// call does not go through an inference profile. Unset -> undefined, and the construct uses its default.
+export function parseEmbeddingModelArn(value: unknown, name = 'embeddingModelArn'): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const arn = String(value).trim();
+  if (!new RegExp(`^arn:aws:bedrock:${ENV.region}::foundation-model/[^/]+$`).test(arn)) {
+    throw new Error(`${name} must be a Bedrock foundation-model ARN in ${ENV.region} (got ${JSON.stringify(value)})`);
+  }
+  return arn;
+}
+
 export function parseOptionalUnitInterval(value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
