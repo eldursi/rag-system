@@ -3,10 +3,9 @@
 // API that is deliberately public and unauthenticated (ADR-0019, which supersedes ADR-0009; the IP
 // allowlist was removed). Backstage is the intended route, not an enforced boundary.
 //
-// Ownership: instantiated TWICE - by the legacy RagStack (infra/app.ts) and by RagRetrievalStack
-// (infra/retrieval-stack.ts), which IS the ADR-0016 split, built and live-verified in dev on
-// 2026-07-28. Both paths stay live until the cutover spot check passes and RagStack is deleted, so
-// a change here lands on both.
+// Ownership: instantiated once, by RagRetrievalStack (infra/retrieval-stack.ts), the ADR-0016
+// split. The legacy RagStack, which built the 'managed-kb' engine, was deleted (D-109); the
+// 'managed-kb' branch below has no deployed caller and is removed in a follow-up.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
@@ -100,7 +99,7 @@ export interface QueryApiConstructProps {
   // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS (D-75). Default 48.
   readonly indexWarnAfterHours?: number;
   // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
-  // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
+  // provides one (enabling /feedback); without it there is no /feedback route.
   readonly feedbackTable?: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
@@ -130,12 +129,12 @@ export interface QueryApiConstructProps {
   readonly generationPath?: GenerationPath;
   readonly rerankerModelArn?: string;
   // Ops-alerts topic (D-76), separate from the cost topic. When provided, alarms on API
-  // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
+  // 5xx, Query Lambda errors/throttles/p95-duration publish here.
   readonly opsTopic?: ITopic;
   // API protection mode (ticket 52, D-63). Unset = 'none'; an unknown value fails synth.
   readonly apiProtection?: string;
   // Ticket 22 (D-76): X-Ray on the query Lambda and the API stage, and API Gateway access logs to a
-  // bounded-retention group. Set by RetrievalStack only; the legacy RagStack is retired at cutover.
+  // bounded-retention group. Set by RetrievalStack.
   // Access logs need the Region's API Gateway CloudWatch role, so this also creates that
   // account-level setting (AWS::ApiGateway::Account).
   readonly tracingAndAccessLogs?: boolean;
@@ -444,10 +443,9 @@ export class QueryApiConstruct extends Construct {
     // so no `policy` is set and API Gateway itself admits every request.
     const api = new RestApi(this, 'QueryApi', {
       ...protection.restApi,
-      // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
-      // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
-      // would let each stack's 5xx alarm aggregate the OTHER engine's errors -
-      // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
+      // Distinct per engine: CloudWatch keys API metrics on ApiName. While the legacy RagStack ran
+      // (deleted, D-109), a shared name let each stack's 5xx alarm aggregate the OTHER engine's
+      // errors. The suffix stays: renaming the API changes its metrics and dashboard.
       restApiName: `rag-query-api-${backend}`,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
       // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
@@ -483,7 +481,7 @@ export class QueryApiConstruct extends Construct {
     // POST /feedback: same Lambda (entry.ts dispatches by resource path), same public API. Records
     // an up/down verdict on an answer (by traceId) for eval harvesting (ADR-0002). Never touches the
     // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
-    // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
+    // (S3 Vectors RetrievalStack).
     if (props.feedbackTable) {
       const feedbackResource = cors
         ? api.root.addResource('feedback', { defaultCorsPreflightOptions: cors })
@@ -514,7 +512,7 @@ export class QueryApiConstruct extends Construct {
     }
 
     // Ops alarms (D-76) → ops-alerts topic, separate from the cost topic. Only created
-    // when a topic is supplied (the new RetrievalStack); the legacy RagStack ships without them.
+    // when a topic is supplied (RetrievalStack).
     if (props.opsTopic) {
       const topic = props.opsTopic;
       // API 5xx: our own failures reaching the caller (Bedrock/adapter/Lambda faults surface here).

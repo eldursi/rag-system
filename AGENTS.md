@@ -69,9 +69,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven
     claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
 11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
-12. **Legacy path.** The legacy managed KB comes only from `ManagedKbConstruct`, a custom resource
-    deleted at cutover. CloudFormation supports a Managed KB natively (`Type: MANAGED`, ADR-0011
-    amendment): new managed-KB work uses the native type, not a new custom resource.
+12. **No custom-resource KB.** The legacy `RagStack` and its managed-KB custom resource were deleted
+    (D-109). Declare every Bedrock KB as a native CloudFormation resource. A future Managed KB uses
+    `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED` (ADR-0011 amendment), never a new custom resource.
 
 ## One-way doors (replacement, not configuration)
 - KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:

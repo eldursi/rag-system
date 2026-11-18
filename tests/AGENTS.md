@@ -31,6 +31,6 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.
-- `fitness/wiring` tests the legacy `RagStack` only (deleted at cutover, ticket 25). It builds `RagStack`
-  directly; `buildApp` adds it only with `legacyStack: 'true'` (D-105).
+- `fitness/wiring` builds the 2 target stacks. It pins the corpus-to-KB wiring, the native KB (no custom
+  resource) and the monthly budget → SNS → breaker path (D-84, D-109). The legacy `RagStack` is deleted.
 - A live Markdown file is checked by the doc tests. Write `pnpm`, never the old package manager command (D-46).

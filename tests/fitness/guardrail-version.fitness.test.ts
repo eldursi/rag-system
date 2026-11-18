@@ -11,13 +11,12 @@
 // not automatically reflected in existing versions."
 // (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html)
 //
-// Verified before the fix by synthesizing RagStack twice (`cdk synth --context
+// Verified before the fix by synthesizing the legacy RagStack (deleted, D-109) twice (`cdk synth --context
 // groundingThreshold=0.7` / `=0.95`) and diffing the templates: the Guardrail draft differed, the
 // GuardrailVersion resource was byte-identical.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { RagStack } from '../../infra/app.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
@@ -35,12 +34,6 @@ function guardrailVersionProps(template: Template): CfnProps {
   return grounding[0];
 }
 
-function ragStackVersion(threshold: string): CfnProps {
-  const app = new App({ context: { groundingThreshold: threshold } });
-  const stack = new RagStack(app, 'ThresholdStack', { env: { region: 'eu-west-1' } });
-  return guardrailVersionProps(Template.fromStack(stack));
-}
-
 function retrievalStackVersion(threshold: string): CfnProps {
   const app = new App({ context: { groundingThreshold: threshold } });
   const ingestion = buildIngestionStack(app, false);
@@ -48,13 +41,13 @@ function retrievalStackVersion(threshold: string): CfnProps {
 }
 
 // FITNESS (ADR-0008, author-owned): the grounding threshold is a deploy-time knob the eval harness
-// is meant to calibrate. If tuning it does not cut a new guardrail VERSION, the knob is decorative.
+// is meant to calibrate. Asserted on RagRetrievalStack, the only stack with a guardrail (D-109). If tuning it does not cut a new guardrail VERSION, the knob is decorative.
 describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)', () => {
   // The load-bearing assertion: two different thresholds must produce two DIFFERENT version
   // resources, so CloudFormation replaces the version and the Lambda's GUARDRAIL_VERSION moves.
   it('synthesizes a different GuardrailVersion resource for a different threshold', () => {
-    const low = ragStackVersion('0.7');
-    const high = ragStackVersion('0.95');
+    const low = retrievalStackVersion('0.7');
+    const high = retrievalStackVersion('0.95');
     expect(high).not.toEqual(low);
   });
 
@@ -64,7 +57,7 @@ describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)',
   // Description is limited to 1-200 characters.
   it('names the literal threshold in the version description', () => {
     for (const threshold of ['0.7', '0.95']) {
-      const props = ragStackVersion(threshold);
+      const props = retrievalStackVersion(threshold);
       expect(Object.keys(props).sort()).toEqual(['Description', 'GuardrailIdentifier']);
       const description = props.Description;
       expect(typeof description).toBe('string');
@@ -80,17 +73,9 @@ describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)',
   // would have nothing to differ from.
   it('states the default threshold when none is configured', () => {
     const app = new App();
-    const stack = new RagStack(app, 'DefaultThresholdStack', { env: { region: 'eu-west-1' } });
-    const props = guardrailVersionProps(Template.fromStack(stack));
+    const props = guardrailVersionProps(Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false)));
     expect(props.Description as string).toContain('0.7');
-    expect(ragStackVersion('0.7')).toEqual(props);
-  });
-
-  // The target engine (ADR-0017 S3 Vectors RetrievalStack) uses the same construct and must carry
-  // the same guarantee - it is the stack that actually gets calibrated.
-  it('applies to the S3 Vectors RetrievalStack too', () => {
-    expect(retrievalStackVersion('0.95')).not.toEqual(retrievalStackVersion('0.7'));
-    expect(retrievalStackVersion('0.95').Description as string).toContain('0.95');
+    expect(retrievalStackVersion('0.7')).toEqual(props);
   });
 });
 

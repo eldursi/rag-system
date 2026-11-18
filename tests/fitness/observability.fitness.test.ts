@@ -1,13 +1,12 @@
 // Fitness test file: locks the observability guarantees (D-76) - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
 // (API 5xx, Query Lambda health, exporter errors, sync failures) alarm to the shared ops-alerts SNS
-// topic. The legacy RagStack is deliberately kept alarm-free (it is retired at cutover).
+// topic.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
-import { RagStack } from '../../infra/app.js';
 import { AUDIT_DELIVERY_FAILED } from '../../src/adapters/serving/lambda-handler.js';
 
 describe('fitness: observability - alarms + log retention (D-76)', () => {
@@ -66,8 +65,8 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
   // Verifies EVERY Lambda in the target serving stack routes to an explicit log group (not just
   // that some explicit groups exist) - so a Lambda added without one, which would default to a
   // never-expire group, fails here (the resource-level check alone let framework Lambdas
-  // slip). Scoped to RetrievalStack: its Lambdas are all first-party; IngestionStack/RagStack carry
-  // CDK-managed BucketDeployment/provider-framework Lambdas whose LoggingConfig we don't set here.
+  // slip). Scoped to RetrievalStack: its Lambdas are all first-party; IngestionStack carries
+  // CDK-managed BucketDeployment and auto-delete Lambdas whose LoggingConfig we don't set here.
   it('every Lambda in RetrievalStack routes to an explicit (bounded-retention) log group', () => {
     const fns = retrievalT.findResources('AWS::Lambda::Function');
     expect(Object.keys(fns).length).toBeGreaterThan(0);
@@ -180,13 +179,5 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
       const group = retrievalT.findResources('AWS::Logs::LogGroup')[groupId]!;
       expect((group.Properties as { RetentionInDays?: number }).RetentionInDays).toBeGreaterThan(0);
     });
-  });
-
-  // Verifies the legacy RagStack stays alarm-free (retired at cutover) and keeps only its single
-  // cost/Budgets topic - protecting the decision not to instrument the stack being deleted.
-  it('the legacy RagStack has no ops alarms and keeps its single cost topic', () => {
-    const ragT = Template.fromStack(new RagStack(new App(), 'RagStack', { env: { region: 'eu-west-1' } }));
-    ragT.resourceCountIs('AWS::CloudWatch::Alarm', 0);
-    ragT.resourceCountIs('AWS::SNS::Topic', 1);
   });
 });

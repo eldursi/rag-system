@@ -6,9 +6,9 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { buildApp } from '../infra/app.js';
 
 function templates(context: Record<string, unknown>): Template[] {
-  return buildApp({ ...context, legacyStack: 'true' }) // RagStack is opt-in (D-105)
+  return buildApp(context)
     .node.children.filter((c): c is Stack => Stack.isStack(c))
-    .filter((s) => s.stackName === 'RagStack' || s.stackName === 'RagRetrievalStack')
+    .filter((s) => s.stackName === 'RagRetrievalStack') // the only stack with a query API (D-109)
     .map((s) => Template.fromStack(s));
 }
 
@@ -22,7 +22,7 @@ describe('the GET / query console is dev-only (ticket 20, D-51)', () => {
   it('the production template has no GET method and no UiFn', () => {
     vi.stubEnv('GITLAB_CI', 'true'); // production context is CI-only (production-deploy-guard.ts)
     const prod = templates({ env: 'prod' });
-    expect(prod).toHaveLength(2);
+    expect(prod).toHaveLength(1);
     for (const t of prod) {
       expect(getMethods(t)).toEqual([]);
       expect(uiFns(t)).toEqual([]);
@@ -31,7 +31,7 @@ describe('the GET / query console is dev-only (ticket 20, D-51)', () => {
 
   it('the dev template has the GET method and the UiFn', () => {
     const dev = templates({ env: 'dev' });
-    expect(dev).toHaveLength(2);
+    expect(dev).toHaveLength(1);
     for (const t of dev) {
       expect(getMethods(t)).toHaveLength(1);
       expect(uiFns(t)).toHaveLength(1);

@@ -67,9 +67,8 @@ context). Unset keeps the stack defaults. Validation refuses an unknown value:
 The query Lambda's environment variables, and the context key that sets each one, are listed in
 `contracts/query-lambda-env.contract.json` (D-104).
 
-`legacyStack` is not a production setting. The legacy `RagStack` is built only with
-`--context legacyStack=true` (D-105), the production config does not accept that key, and the
-production target is always the 2 stacks above.
+The production target is always the 2 stacks above. The legacy `RagStack` and its
+`legacyStack` context flag were deleted (D-109), and the production config does not accept that key.
 
 `context.modelArn` is normally a tagged application inference profile. When you create one with
 `aws bedrock create-inference-profile --description ...`, the description must match
