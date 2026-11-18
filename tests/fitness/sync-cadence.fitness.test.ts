@@ -85,7 +85,8 @@ describe('fitness: the sync cadence survives one missed run', () => {
   // And the schedule actually deployed matches the declared one - the constant above is only
   // worth checking if the template follows it.
   //
-  // ENABLED only, deliberately. The exporters keep their OWN nightly rules in the template, left
+  // ENABLED only, deliberately. The exporters keep their OWN schedule rules (logical ID
+  // 'NightlySchedule', default 03:00 UTC) in the template, left
   // disabled because the workflow is the single sync owner; counting those made the first version
   // of this test read four runs at [3, 3, 3, 15]. The next assertion pins that they stay off,
   // since an exporter running on its own schedule would contend for the very lease the workflow

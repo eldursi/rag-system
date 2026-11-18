@@ -166,8 +166,8 @@ describe('no document tells a host to install the plugin from a registry', () =>
 //
 // It shipped `"destroy": "cdk destroy"` — no stack names — while every document that tells anyone
 // to tear down writes `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev`.
-// A bare `cdk destroy` considers every stack the app synthesises, which here is five, including the
-// legacy `RagStack` that still serves and the production pair. `pnpm run destroy` is also the
+// A bare `cdk destroy` considers every stack the app synthesises. At the time that was five,
+// including the legacy `RagStack` (deleted since, D-109) and the production pair. `pnpm run destroy` is also the
 // shortest and most guessable spelling in the repo, which is precisely the wrong property for the
 // one irreversible command. `"bootstrap": "cdk bootstrap"` had the same shape: every document pins
 // `aws://<ACCOUNT_ID>/eu-west-1`, while the alias acts on whatever credentials happen to be active.

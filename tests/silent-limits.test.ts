@@ -228,9 +228,9 @@ describe('the ingestion stack fetches from the host it was told to', () => {
 
 // The corpus bucket's declared protections are asserted on the stack that deploys it.
 //
-// `wiring.fitness.test.ts` checks "a private, encrypted corpus bucket" - against `RagStack`. But the
-// bucket is built TWICE, independently: `app.ts` for the legacy stack and `ingestion-stack.ts` for
-// the production one, each with its own props. So that test cannot cover the production bucket, and
+// `wiring.fitness.test.ts` checked "a private, encrypted corpus bucket" - against `RagStack`. But the
+// bucket was built TWICE, independently: `app.ts` for the legacy stack and `ingestion-stack.ts` for
+// the production one, each with its own props. So that test could not cover the production bucket, and
 // deleting both `encryption` and `blockPublicAccess` from it left all 44 tests across the four most
 // plausibly-relevant files green. Only `enforceSSL` was covered (above).
 // (D-109: the legacy stack is deleted and `wiring.fitness.test.ts` now builds the ingestion stack,

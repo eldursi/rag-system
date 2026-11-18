@@ -174,7 +174,7 @@ class TestATombstoneStaysDeleted(unittest.TestCase):
         sync(gitlab, store)  # the ingestion job of this run may end FAILED: vectors remain
         store.puts.clear()
         kb = Kb()
-        engine.run_sync(GitLabAdapter(gitlab), store, Exact(), kb)  # the next nightly run
+        engine.run_sync(GitLabAdapter(gitlab), store, Exact(), kb)  # the next scheduled sync (twice a day, D-39)
         self.assertEqual(kb.calls, 1)  # a new ingestion job reconciles the deleted object
         self.assertNotIn(key("b.md"), store.objects)
         self.assertNotIn(key("b.md") + engine.SIDECAR_SUFFIX, store.objects)
