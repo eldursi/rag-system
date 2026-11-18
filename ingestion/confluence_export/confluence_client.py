@@ -1,6 +1,8 @@
 """Stdlib-only Confluence Cloud REST client (urllib - same no-Docker/no-bundling rule as the
-GitLab client). Read-only. Fail-closed: ANY listing failure raises, so the sync aborts before
-tombstoning (an API hiccup must never mass-delete the corpus).
+GitLab client). Read-only. Fail-closed per space: a space whose listing fails after retries is
+reported stale with no pages (never a partial set), so the engine keeps its documents (ticket 07).
+When EVERY space fails, the listing raises and the sync aborts before tombstoning (an API hiccup
+must never mass-delete the corpus).
 
 [VERIFY at first live run - docs/10 slice]: pagination against the real tenant, and whether the selected spaces need extra expansions. Auth is Confluence
 Cloud Basic auth (email + API token).
@@ -9,12 +11,16 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from common.retry import RetryPolicy
 
-from .models import ConfluencePage
+from .models import ConfluencePage, PageListing
+
+log = logging.getLogger(__name__)
 
 _PAGE_LIMIT = 50
 _MAX_PAGES = 10_000  # loop guard: a runaway pagination bug must not spin forever
@@ -47,49 +53,62 @@ class ConfluenceHttpSource:
         self._spaces = spaces
 
     # -- ConfluenceSource protocol -------------------------------------------------------------
-    def list_pages(self) -> list[ConfluencePage]:
+    def list_pages(self) -> PageListing:
         pages: list[ConfluencePage] = []
+        stale: dict[str, str] = {}
         for space in self._spaces:
-            start = 0
-            for _ in range(_MAX_PAGES // _PAGE_LIMIT):
-                params = urllib.parse.urlencode(
-                    {
-                        "type": "page",
-                        "spaceKey": space,
-                        "status": "current",
-                        # metadata.labels added for freshness (slice 5): the 'deprecated' label +
-                        # version.when come back inline, so no extra per-page request.
-                        "expand": "body.storage,version,metadata.labels",
-                        "limit": _PAGE_LIMIT,
-                        "start": start,
-                    }
-                )
-                payload = self._get_json(f"/wiki/rest/api/content?{params}")
-                results = _require_results(payload, f"page listing for space {space}")
-                for item in results:
-                    web = ((item.get("_links") or {}).get("webui")) or ""
-                    version = item.get("version") or {}
-                    labels = (((item.get("metadata") or {}).get("labels") or {}).get("results")) or []
-                    deprecated = any(str((lbl or {}).get("name", "")).lower() == "deprecated" for lbl in labels)
-                    pages.append(
-                        ConfluencePage(
-                            space=space,
-                            page_id=str(item["id"]),
-                            title=str(item.get("title", "")),
-                            version=int(version.get("number") or 0),
-                            url=f"{self._base}/wiki{web}" if web else f"{self._base}/wiki/pages/{item['id']}",
-                            body_html=str((((item.get("body") or {}).get("storage") or {}).get("value")) or ""),
-                            updated_at=str(version.get("when") or ""),
-                            deprecated=deprecated,
-                        )
+            try:
+                pages.extend(self._list_space(space))
+            except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError) as exc:
+                log.error("cannot list Confluence space %s after retries: %s", space, exc)
+                stale[space] = str(exc)
+        if len(stale) == len(self._spaces):
+            raise RuntimeError(f"cannot list any allowlisted Confluence space: {stale}")
+        return PageListing(pages, stale)
+
+    def _list_space(self, space: str) -> list[ConfluencePage]:
+        """Every current page of one space, or raise: never a partial set."""
+        pages: list[ConfluencePage] = []
+        start = 0
+        for _ in range(_MAX_PAGES // _PAGE_LIMIT):
+            params = urllib.parse.urlencode(
+                {
+                    "type": "page",
+                    "spaceKey": space,
+                    "status": "current",
+                    # metadata.labels added for freshness (slice 5): the 'deprecated' label +
+                    # version.when come back inline, so no extra per-page request.
+                    "expand": "body.storage,version,metadata.labels",
+                    "limit": _PAGE_LIMIT,
+                    "start": start,
+                }
+            )
+            payload = self._get_json(f"/wiki/rest/api/content?{params}")
+            results = _require_results(payload, f"page listing for space {space}")
+            for item in results:
+                web = ((item.get("_links") or {}).get("webui")) or ""
+                version = item.get("version") or {}
+                labels = (((item.get("metadata") or {}).get("labels") or {}).get("results")) or []
+                deprecated = any(str((lbl or {}).get("name", "")).lower() == "deprecated" for lbl in labels)
+                pages.append(
+                    ConfluencePage(
+                        space=space,
+                        page_id=str(item["id"]),
+                        title=str(item.get("title", "")),
+                        version=int(version.get("number") or 0),
+                        url=f"{self._base}/wiki{web}" if web else f"{self._base}/wiki/pages/{item['id']}",
+                        body_html=str((((item.get("body") or {}).get("storage") or {}).get("value")) or ""),
+                        updated_at=str(version.get("when") or ""),
+                        deprecated=deprecated,
                     )
-                if len(results) < _PAGE_LIMIT:
-                    break
-                start += _PAGE_LIMIT
-            else:
-                # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
-                # would tombstone every page beyond the guard - fail closed instead (Codex #4).
-                raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
+                )
+            if len(results) < _PAGE_LIMIT:
+                break
+            start += _PAGE_LIMIT
+        else:
+            # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
+            # would tombstone every page beyond the guard - fail closed instead (Codex #4).
+            raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
         return pages
 
     # -- HTTP ------------------------------------------------------------------------------------

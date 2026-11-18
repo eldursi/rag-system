@@ -65,7 +65,10 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
     # would drop ownership too early.
     release_when_done = lease is not None and not workflow_will_release(event)
     try:
-        result = run_sync(wiring.adapter, wiring.store, wiring.exact, wiring.kb)
+        # The last committed snapshot: recorded as the last good sync of a project that goes
+        # stale this run (ticket 07). No control table means no watermark, so it stays unknown.
+        last_sync = lease.last_snapshot(leased_source) if lease is not None else ""
+        result = run_sync(wiring.adapter, wiring.store, wiring.exact, wiring.kb, last_sync=last_sync)
         summary = export_summary(result, captured_at)
         if not result.export_complete:
             # Loud, because the workflow will refuse the watermark and the source will go stale.

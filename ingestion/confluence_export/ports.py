@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .models import ConfluencePage
+from .models import PageListing
 
 __all__ = ["ConfluenceSource"]
 
 
 class ConfluenceSource(Protocol):
-    def list_pages(self) -> list[ConfluencePage]:
-        """All pages in the allowlisted spaces. MUST raise on any listing failure (fail closed)."""
+    def list_pages(self) -> PageListing:
+        """All pages in the allowlisted spaces. A space that cannot be listed after retries is
+        named in ``PageListing.stale`` with no pages, never a partial set (ticket 07); when no
+        space can be listed, MUST raise (fail closed)."""
         ...

@@ -140,18 +140,52 @@ export function addQuarantineAlarm(
   opsTopic: ITopic,
   source: 'gitlab' | 'confluence',
 ): void {
-  const filter = new MetricFilter(scope, 'QuarantineFilter', {
-    logGroup: fn.logGroup,
-    filterPattern: FilterPattern.literal('"RAG_INGEST_QUARANTINE"'),
-    metricNamespace: 'RagIngestion',
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'Quarantine',
+    event: 'RAG_INGEST_QUARANTINE',
     metricName: `QuarantinedDocuments-${source}`,
+    alarmDescription: `${source} export quarantined a document - see RAG_INGEST_QUARANTINE in its log`,
+  });
+}
+
+// addStaleProjectAlarm (ticket 07, D-74): a GitLab project or Confluence space that cannot be
+// listed after retries keeps its documents and is marked stale, and the run still completes, so
+// neither the Errors alarm nor the freshness alarm moves. The engine writes one
+// `RAG_INGEST_PROJECT_STALE` line per stale project per run (STALE_LOG_EVENT), naming the project
+// and its last good sync; this filter counts those lines and the alarm pages OpsAlerts.
+export function addStaleProjectAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'StaleProject',
+    event: 'RAG_INGEST_PROJECT_STALE',
+    metricName: `StaleProjects-${source}`,
+    alarmDescription: `${source} export could not read a project or space - see RAG_INGEST_PROJECT_STALE in its log for which`,
+  });
+}
+
+// One metric filter that counts one structured log event, and an alarm on any occurrence.
+function addLogEventAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  props: { id: string; event: string; metricName: string; alarmDescription: string },
+): void {
+  const filter = new MetricFilter(scope, `${props.id}Filter`, {
+    logGroup: fn.logGroup,
+    filterPattern: FilterPattern.literal(`"${props.event}"`),
+    metricNamespace: 'RagIngestion',
+    metricName: props.metricName,
     metricValue: '1',
   });
-  opsAlarm(scope, 'QuarantineAlarm', {
+  opsAlarm(scope, `${props.id}Alarm`, {
     topic: opsTopic,
     metric: filter.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
     threshold: 1,
-    alarmDescription: `${source} export quarantined a document - see RAG_INGEST_QUARANTINE in its log`,
+    alarmDescription: props.alarmDescription,
   });
 }
 

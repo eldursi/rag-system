@@ -26,6 +26,14 @@ in ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANT
 skips ``fetch`` while that token is unchanged. A quarantined document does not make the run
 incomplete. Nothing is ever Tombstoned because it could not be read.
 
+Per-project isolation (ticket 07, D-74): when one GitLab project or Confluence space cannot be
+listed after retries, the adapter reports it in ``Changes.stale_scopes`` and puts that scope's
+stored keys in ``seen_keys``, so its documents, state and exact rows stay. The engine records it in
+``SyncState.stale`` with its last good sync (the ``last_sync`` it is given, normally the Source
+Watermark's ``snapshotCapturedAt``; kept from the first failed run while the scope stays stale),
+logs one ``RAG_INGEST_PROJECT_STALE`` line per stale scope per run, and still reports the run
+complete. ``export_summary`` reports ``stale``, so the commit records ``partial = true``.
+
 Extension points for later tickets: an adapter may list only what changed (ticket 18) because a
 seen-but-unlisted key keeps its stored state; ``StateEntry.version`` holds the source's change token (commit SHA,
 page version). Each adapter still encodes its own persisted state format
@@ -47,6 +55,7 @@ log = logging.getLogger(__name__)
 SIDECAR_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
 QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
+STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
 
 
 class PermanentDocumentError(Exception):
@@ -106,6 +115,9 @@ class Changes:
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
     # version). A quarantined document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
+    # Projects or spaces that could not be listed after retries: scope -> reason (ticket 07). The
+    # adapter MUST also put each one's stored keys in ``seen_keys``, so nothing in it is Tombstoned.
+    stale_scopes: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -140,10 +152,37 @@ class Quarantine:
         return cls(key, *(raw[f] for f in fields))
 
 
+@dataclass(frozen=True)
+class StaleScope:
+    """A project or space that could not be listed; its documents are kept as they were."""
+
+    scope: str  # GitLab project or Confluence space
+    reason: str
+    last_good_sync: str  # UTC ISO snapshot time of the last good sync; "" when unknown
+
+    def to_json(self) -> dict:
+        return {"reason": self.reason, "lastGoodSync": self.last_good_sync}
+
+    @classmethod
+    def from_json(cls, scope: str, raw: object) -> "StaleScope":
+        """Raises ValueError on a malformed record, so state decoding fails closed."""
+        if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in ("reason", "lastGoodSync")):
+            raise ValueError(f"invalid stale record for {scope}")
+        return cls(scope, raw["reason"], raw["lastGoodSync"])
+
+
+def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
+    """The stored document keys under any of ``prefixes``: what an adapter keeps for its stale
+    projects or spaces (ticket 07). Each prefix ends with "/", so ``team/a/`` never matches
+    ``team/ab/``."""
+    return frozenset(k for k in state.entries if any(k.startswith(p) for p in prefixes))
+
+
 @dataclass
 class SyncState:
     entries: dict[str, StateEntry] = field(default_factory=dict)
     quarantined: dict[str, Quarantine] = field(default_factory=dict)
+    stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record (ticket 07)
     # True while the stored exact rows predate the current row contract: every eligible
     # identifier is rewritten until one complete run closes the window (F5).
     rewrite_exact_rows: bool = False
@@ -341,14 +380,16 @@ class SyncResult:
     export_complete: bool = True
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
     quarantined: int = 0  # documents in quarantine after this run
+    stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
 
 
 def run_sync(
-    adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex | None, kb: KbSync
+    adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex | None, kb: KbSync, last_sync: str = ""
 ) -> SyncResult:
     """List, fetch, plan, write, save state, trigger ingestion. Mutations happen before the state
     is saved, so a mid-run failure leaves state behind reality and the next run re-applies the
-    same idempotent puts and deletes. ``exact`` may be None for a source with no identifiers."""
+    same idempotent puts and deletes. ``exact`` may be None for a source with no identifiers.
+    ``last_sync`` is the last committed snapshot time, recorded for a scope that goes stale."""
     # Validate stored state before asking the source anything: corrupt state must leave every
     # external system alone, because it decides Tombstones and exact-row ownership.
     prior = adapter.decode_state(store.get(adapter.state_key))
@@ -372,8 +413,10 @@ def run_sync(
         else:
             documents.append(doc)
             quarantined.pop(key, None)
-    # An unread or quarantined document is never Tombstoned, whatever the adapter listed.
-    seen = changes.seen_keys | unread | (set(quarantined) & set(changes.refs))
+    # An unread or quarantined document is never Tombstoned, whatever the adapter listed. A
+    # quarantine in a stale scope is kept too, because that scope was not listed.
+    in_stale_scope = {k for k, q in quarantined.items() if q.scope in changes.stale_scopes}
+    seen = changes.seen_keys | unread | (set(quarantined) & (set(changes.refs) | in_stale_scope))
     quarantined = {k: q for k, q in quarantined.items() if k in seen}
     plan = plan_sync(documents, prior, seen)
 
@@ -400,10 +443,17 @@ def run_sync(
         store.delete(entry.key)
         store.delete(sidecar_key(entry.key))
 
+    stale = {
+        scope: _stale(adapter.name, scope, reason, prior.stale[scope].last_good_sync if scope in prior.stale else last_sync)
+        for scope, reason in changes.stale_scopes.items()
+    }
+
     complete = not unread
-    if plan.changed or quarantined != prior.quarantined:
-        state = next_state(plan, prior, seen, complete)
+    if plan.changed or quarantined != prior.quarantined or stale != prior.stale:
+        # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
+        state = next_state(plan, prior, seen, complete and not stale)
         state.quarantined = quarantined
+        state.stale = stale
         store.put(adapter.state_key, adapter.encode_state(state))
 
     kb.start_ingest()
@@ -420,7 +470,16 @@ def run_sync(
         export_complete=complete,
         incomplete=len(unread),
         quarantined=len(quarantined),
+        stale=len(stale),
     )
+
+
+def _stale(source: str, scope: str, reason: str, last_good_sync: str) -> StaleScope:
+    """Record one stale scope and write its structured log line (alarmed through OpsAlerts)."""
+    log.error("%s %s", STALE_LOG_EVENT, json.dumps(
+        {"source": source, "scope": scope, "reason": reason, "lastGoodSync": last_good_sync}
+    ))
+    return StaleScope(scope, reason, last_good_sync)
 
 
 def _quarantine(source: str, key: str, version: str, exc: PermanentDocumentError) -> Quarantine:
@@ -454,5 +513,6 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
         "exportComplete": result.export_complete,
         "incomplete": result.incomplete,
         "quarantined": result.quarantined,
+        "stale": result.stale,
         "snapshotCapturedAt": captured_at,
     }

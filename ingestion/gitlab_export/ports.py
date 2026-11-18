@@ -19,8 +19,10 @@ class GitLabSource(Protocol):
         exist). The adapter owns allowlist scoping - restricted repos/paths must never reach the
         engine.
 
-        MUST raise (not return a partial listing) if it cannot enumerate an allowlisted repo -
-        otherwise the missing docs would be tombstoned as deletions (Codex H1)."""
+        MUST NOT return a partial listing of a repo - otherwise the missing docs would be
+        tombstoned as deletions (Codex H1). A repo that cannot be enumerated after retries is
+        named in ``FileListing.stale`` with no files (ticket 07); when no repo can be enumerated,
+        it MUST raise."""
         ...
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:

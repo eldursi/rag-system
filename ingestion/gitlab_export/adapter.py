@@ -7,7 +7,7 @@ only the paths a compare reports as changed; the engine needs no change for that
 """
 from __future__ import annotations
 
-from common.engine import Changes, Document, SyncState
+from common.engine import Changes, Document, SyncState, stored_keys_under
 
 from . import content, manifest
 from .models import GitLabFile
@@ -36,13 +36,16 @@ class GitLabAdapter:
         return manifest.serialize_manifest(manifest.from_state(state)).encode("utf-8")
 
     def list_changes(self, state: SyncState) -> Changes:
-        # list_files() MUST raise if it cannot enumerate an allowlisted repo (Codex H1).
+        # list_files() never lists part of a repo (Codex H1); a repo it could not list is stale.
         listing = self._source.list_files()
         refs = {content.s3_key_for(f.repo, f.path): f for f in listing.files}
+        # A stale project keeps every stored document: its keys count as seen (ticket 07).
+        kept = stored_keys_under(state, [content.s3_key_for(project, "") for project in listing.stale])
         return Changes(
             refs=refs,
-            seen_keys=listing.seen_keys,
+            seen_keys=listing.seen_keys | kept,
             versions={key: f.blob_id for key, f in refs.items()},  # the quarantine token (D-61)
+            stale_scopes=dict(listing.stale),
         )
 
     def fetch(self, ref: GitLabFile) -> Document | None:

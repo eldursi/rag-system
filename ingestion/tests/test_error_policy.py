@@ -20,7 +20,7 @@ from unittest import mock
 from common import engine
 from common.retry import RetryPolicy
 from confluence_export.adapter import ConfluenceAdapter
-from confluence_export.models import ConfluencePage
+from confluence_export.models import ConfluencePage, PageListing
 from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource
@@ -252,7 +252,7 @@ class Pages:
         self.pages = pages
 
     def list_pages(self):
-        return self.pages
+        return PageListing(self.pages)
 
 
 def page(version, body):

@@ -17,7 +17,12 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Duration } from 'aws-cdk-lib';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
-import { addPythonExportLambda, addQuarantineAlarm, grantSourceLease } from './python-export-lambda.js';
+import {
+  addPythonExportLambda,
+  addQuarantineAlarm,
+  addStaleProjectAlarm,
+  grantSourceLease,
+} from './python-export-lambda.js';
 
 export interface IngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -124,6 +129,7 @@ export class IngestionConstruct extends Construct {
     }
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'gitlab');
+      addStaleProjectAlarm(this, this.fn, props.opsTopic, 'gitlab');
     }
 
   }

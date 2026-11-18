@@ -13,8 +13,9 @@
     "item from `watermark.example.commit` and must produce `watermark.example.item`;",
     "src/adapters/dynamo/source-record.contract.test.ts reads `watermark.example.item` and must admit it.",
     "",
-    "`partial` is true when the run recorded documents it could not update (quarantined today;",
-    "stale projects or spaces with ticket 07). The next commit with nothing quarantined clears it."
+    "`partial` is true when the run recorded documents it could not update: export `quarantined > 0`",
+    "or `stale > 0` (projects or spaces that could not be listed, ticket 07, D-74). The next commit",
+    "with neither clears it."
   ],
 
   "partitionKey": "pk",
@@ -32,7 +33,7 @@
         "source": "gitlab",
         "jobId": "JOB12345AB",
         "indexedAt": "2026-11-18T03:40:00Z",
-        "export": { "exportComplete": true, "quarantined": 1, "snapshotCapturedAt": "2026-11-18T03:00:00Z" }
+        "export": { "exportComplete": true, "quarantined": 1, "stale": 0, "snapshotCapturedAt": "2026-11-18T03:00:00Z" }
       },
       "item": {
         "pk": "source#gitlab",
