@@ -154,5 +154,8 @@ All steps run from the repository root with `AWS_PROFILE` set for the dev accoun
 
    Expected: a subscription ARN, not `PendingConfirmation`.
 
-The repository holds no Bruno collection (`bruno/rag-system/` does not exist), so use the curl
-commands above.
+9. Run the Bruno collection. Open `bruno/rag-system/` in Bruno, select the `dev` environment and
+   run the collection. On 2026-11-18 it passed 6/6 requests and 13/13 assertions against this
+   deployment (grounded question, out-of-corpus refusal, identifier question, 400 on a missing
+   idempotency key, feedback with the captured `traceId`, the dev console). Each query request
+   spends 1 of the 10 daily questions. See `bruno/README.md`.
