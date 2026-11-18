@@ -133,12 +133,38 @@ answer carries `index: { updatedAt, stale, partial }` and the UI warns (D-75).
 **"Verified" has a precise meaning (D-27):** a branch records a source watermark only when the
 ingestion job it started reached `COMPLETE` with zero document failures **and** the exporter
 reported a complete export. A run that could not read a listed file indexes what it could read,
-alerts, and leaves the watermark alone. A project or space that cannot be listed at all is
-different: it goes stale, keeps its documents in the index, and the run still completes, so the
-watermark advances and the index reports `partial: true`, not `stale: true` (D-74;
-`StaleProjectAlarm` fires). So a fresh `index.updatedAt` does not prove withdrawn content is gone.
-The pause does not retract delivered answers or promise cancellation of an already-running
-request. The command is an operator action, not an HTTP endpoint.
+alerts, and leaves the watermark alone - so after `indexWarnAfterHours` (default 48) the index
+reports `stale: true`. A project or space that cannot be **listed** at all (404, 403, a revoked
+token for 1 project) is different: it goes stale and keeps every document, the run completes, and
+the watermark advances with `partial: true` ([D-74](decision-log.md#d-74)). Its old text keeps
+answering with `stale: false`; only `index.partial` and `StaleProjects-<source>` show it. It does not retract delivered answers or promise cancellation of
+an already-running request. The command is an operator action, not an HTTP endpoint.
+
+### Withdrawn content ([D-101](decision-log.md#d-101))
+
+What the sync removes by itself, and what needs this procedure:
+
+- **Deleted at the source** (a GitLab file deleted or renamed, a Confluence page gone from every
+  configured space): the next sync Tombstones it, even when that run is otherwise incomplete.
+- **Marked deprecated** (front matter `deprecated: true`, or the Confluence `deprecated` label,
+  even when only the label changed): the next sync rewrites the sidecar and retrieval drops it.
+- **A newer version is quarantined** (over 1 MB, not UTF-8, sidecar over the cap): the old object
+  stays, but its sidecar turns `deprecated: true` and its exact rows are deleted, so it is not cited.
+- **A project or space that cannot be listed** keeps its text (D-74). Use the steps below.
+
+Urgent withdrawal of a project, space or file:
+
+1. Set the pause (the command below).
+2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and deploy, or,
+   for 1 file, delete it at the source. When it cannot wait, also delete its objects under the
+   corpus bucket prefix (`gitlab/<project>/` or `confluence/<space>/`, each `.md` and its
+   `.metadata.json`). Alarm to check: `StaleProjects-<source>`.
+3. Run a sync. Confirm the exporter Tombstoned the keys **and** that the KB ingestion job of that
+   run ended `COMPLETE`. A deleted S3 object keeps its vectors until a job succeeds. A job that
+   ends `FAILED` or `STOPPED` goes to `NotifyFailure`; the next scheduled run (03:00 or 15:00 UTC) starts a new job even
+   with no source change (D-77), and that job removes the vectors. A Tombstoned key is never
+   written again.
+4. Clear the pause (the `resume` command below), with the 3 checks recorded.
 
 ```bash
 FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \

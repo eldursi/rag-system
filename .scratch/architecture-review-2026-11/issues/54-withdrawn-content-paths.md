@@ -1,6 +1,6 @@
 # 54 — Withdrawn content: record the policy for 4 paths that keep old text in the index
 
-Status: ready-for-agent
+Status: done
 Blocked by: 07, 18
 Plan row: adversarial review 2026-11-18, High 3 (H2)
 Spec: ../spec.md (change-only nightly sync, one unreadable project or space; D-74, D-61, D-77)
@@ -27,3 +27,12 @@ Ingestion adapter fakes (`ingestion/tests/test_project_isolation.py`, `test_erro
 Review text: `.claude/reports/adversarial-system-review-2026-11-18.md`, H2 paths 1 to 4 (path 5 is the 4th item here; path 6, the truncated compare, is M4 in ticket 56). The review's "smallest fix" (tombstone after N 404 runs) is an owner decision: it deletes a corpus on a signal that cannot tell "withdrawn" from "token revoked by mistake".
 
 ## Comments
+
+2026-11-18 (implementer, D-101). Done, with engine fixes beyond this ticket's documentation scope, as the chief of staff asked:
+- Path 3: a label call per space, not the runbook sentence. The v2 page listing has no `include-labels` (v2 OpenAPI spec), so the client reads `spaces/<id>/content/labels` (1 call) and, only when `deprecated` is in use, `labels/<id>/pages?space-id=` (1 more). The space cursor keeps the labelled ids; a page whose label flipped is fetched.
+- Path 2: a stored document whose newer version is quarantined keeps its object, but its sidecar turns `deprecated: true` and its exact rows are deleted (no filter reads `superseded`, so it was not used).
+- Confirmed deletions are Tombstoned even when the run is incomplete for that scope. The engine already did this; the tests pin it and the engine docstring states the rule.
+- Path 4: runbook step 3, and a test that a Tombstoned key is not written again.
+- Runbook: the "ages past `indexWarnAfterHours`" sentence now separates unread files (stale) from an unlistable scope (`partial`, D-74). A "Withdrawn content" subsection holds the 4 steps. The base had no earlier "Withdrawn content" section.
+- Test changes under D-101: `test_change_only_sync.py` pins the 2 new label URLs; `test_error_policy.py` (sidecar over the cap) expects the old sidecar with `deprecated: true`.
+- Checks: ingestion 299 OK (13 new). `pnpm run check`: typecheck and lint pass; vitest 760 passed + 1 todo in 84 files, with 1 failure in `static-stacks.test.ts` that passed alone (4/4), a flake under load. `pnpm run synth` exit 0. The eval-gate step did not run. `mkdocs build --strict` exit 0.

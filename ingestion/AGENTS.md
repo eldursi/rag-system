@@ -35,6 +35,7 @@ Rules: see the root AGENTS.md.
   `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
   `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44),
   `tests/test_run_budget.py` (D-96).
+  `tests/test_withdrawn_content.py` (D-101).
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 
 ## Gotchas
