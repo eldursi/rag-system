@@ -15,8 +15,7 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 2. **Enable Bedrock model access** (console toggle): Titan Text Embeddings V2 **and** your Claude model.
 3. **Deploy** with context: `modelArn` (+ `gitlabProjects`/`confluenceSpaces` if using real sources).
 4. **Populate secrets** the deploy created: GitLab token, Confluence creds.
-5. **(Optional)** BDA profile ARN.
-6. **Frontend**: point the app/plugin at the `/query` URL.
+5. **Frontend**: point the app/plugin at the `/query` URL.
 
 ---
 
@@ -88,7 +87,6 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. Setting this turns the sample-corpus seed OFF. |
 | `confluenceBaseUrl` | `https://<you>.atlassian.net` | with `confluenceSpaces` | |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
-| `bdaProfileArn` | a Bedrock Data Automation profile ARN | only for image extraction | Empty = BDA off. |
 | `dailyCap` | org-wide agentic query cap (default 10 per UTC day) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens

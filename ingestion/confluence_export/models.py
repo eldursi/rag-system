@@ -5,18 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-# Attachment media types we capture (multimodal evidence for the BDA slice). Anything else -
-# archives, executables, unknown blobs - is skipped: not evidence, possible liability.
-CAPTURED_MEDIA_TYPES = (
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/svg+xml",
-    "image/webp",
-    "application/pdf",
-)
-
-
 @dataclass(frozen=True)
 class ConfluencePage:
     space: str
@@ -30,14 +18,3 @@ class ConfluencePage:
     # when the page carries a 'deprecated' label. Defaulted so older call sites/tests stay valid.
     updated_at: str = ""
     deprecated: bool = False
-
-
-@dataclass(frozen=True)
-class ConfluenceAttachment:
-    space: str
-    page_id: str
-    attachment_id: str
-    filename: str
-    media_type: str
-    version: int
-    download_path: str  # relative download path from the Confluence API

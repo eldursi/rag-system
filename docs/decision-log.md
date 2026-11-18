@@ -15,6 +15,19 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-71"></a>
+### D-71 🟢 Attachment capture and BDA extraction are deleted *(owner, 2026-11-18, ticket 38)*
+Removed: the `ingestion/attachment_extract/` package, `AttachmentExtractConstruct`, the
+`captureAttachments` setting (stack props, CDK context, `deployment/production.json` and its parser),
+the `CAPTURE_ATTACHMENTS` Lambda variable, the `confluence-attachments/` and `bda-output/` prefixes
+and grants, the Confluence attachment listing, download and sidecar code, and the engine's attachment
+hooks (`Document.attachment`, `Changes.skipped`, the `attachments_written` and `skipped_attachments`
+summary fields). Reasons: the owner deferred attachments, and the feature was never switched on in
+any account. Confluence page-text export is unchanged. The Confluence manifest no longer writes an
+`"attachments"` section; a stored one is ignored when read. Re-adding attachments starts from a
+new ticket. `tests/no-attachment-extraction.test.ts` keeps it deleted. Page macros that render as
+an `[attachment: name]` placeholder stay: they are page text, not capture.
+
 <a id="d-67"></a>
 ### D-67 🟢 `deploy-dev.sh --preflight` checks the account read-only; `--deploy` runs it first *(2026-11-18, ticket 00d)*
 `./scripts/deploy-dev.sh --preflight` prints one PASS, FAIL or WARN line per check, a `fix:` line under each FAIL, and exits 1 on any FAIL. Checks: caller account equals `expectedAccountId` (`--context expectedAccountId=` or `EXPECTED_ACCOUNT_ID`, same meaning as the production-config key); region is eu-west-1; the `CDKToolkit` stack exists; each configured model (`MODEL_ARN` or `MODEL_PROFILE_ID`, plus `ANSWERABILITY_MODEL_ARN`) resolves through `get-inference-profile`, then each base model passes `get-foundation-model-availability` with `authorizationStatus` AUTHORIZED, `entitlementAvailability` AVAILABLE and `agreementAvailability.status` AVAILABLE; Anthropic base models need `get-use-case-for-model-access` to succeed (fix: `put-use-case-for-model-access` or the console); `check_model_residency` ([D-56](#d-56)) runs once on the resolved ARNs; `opsAlertEmail` is set. `regionAvailability` is reported but never fails the check, because profile-only models can report it as not available while the `eu.` profile works. The `project` cost-allocation tag is a WARN only: AWS lists a tag only after tagged resources exist, and in an Organization only the management account can activate it. Only read calls run; `tests/deploy-preflight-cli.test.ts` uses a fake `aws`. `--deploy` stops before any CDK command when preflight fails. Consequence: `--deploy` now also needs `expectedAccountId` and `opsAlertEmail`.

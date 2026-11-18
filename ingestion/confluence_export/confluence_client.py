@@ -2,8 +2,7 @@
 GitLab client). Read-only. Fail-closed: ANY listing failure raises, so the sync aborts before
 tombstoning (an API hiccup must never mass-delete the corpus).
 
-[VERIFY at first live run - docs/10 slice]: pagination against the real tenant, attachment
-download redirects, and whether the selected spaces need extra expansions. Auth is Confluence
+[VERIFY at first live run - docs/10 slice]: pagination against the real tenant, and whether the selected spaces need extra expansions. Auth is Confluence
 Cloud Basic auth (email + API token).
 """
 from __future__ import annotations
@@ -15,7 +14,7 @@ import urllib.request
 
 from common.retry import RetryPolicy
 
-from .models import ConfluenceAttachment, ConfluencePage
+from .models import ConfluencePage
 
 _PAGE_LIMIT = 50
 _MAX_PAGES = 10_000  # loop guard: a runaway pagination bug must not spin forever
@@ -93,38 +92,6 @@ class ConfluenceHttpSource:
                 raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
         return pages
 
-    def list_attachments(self, page: ConfluencePage) -> list[ConfluenceAttachment]:
-        attachments: list[ConfluenceAttachment] = []
-        start = 0
-        for _ in range(_MAX_PAGES // _PAGE_LIMIT):
-            params = urllib.parse.urlencode({"expand": "version", "limit": _PAGE_LIMIT, "start": start})
-            payload = self._get_json(f"/wiki/rest/api/content/{page.page_id}/child/attachment?{params}")
-            results = _require_results(payload, f"attachment listing for page {page.page_id}")
-            for item in results:
-                download = ((item.get("_links") or {}).get("download")) or ""
-                attachments.append(
-                    ConfluenceAttachment(
-                        space=page.space,
-                        page_id=page.page_id,
-                        attachment_id=str(item["id"]),
-                        filename=str(item.get("title", "attachment")),
-                        media_type=str(((item.get("metadata") or {}).get("mediaType")) or (item.get("extensions") or {}).get("mediaType") or ""),
-                        version=int(((item.get("version") or {}).get("number")) or 0),
-                        download_path=download,
-                    )
-                )
-            if len(results) < _PAGE_LIMIT:
-                break
-            start += _PAGE_LIMIT
-        else:
-            raise RuntimeError(f"page {page.page_id} exceeded the attachment pagination guard; refusing a partial listing")
-        return attachments
-
-    def download_attachment(self, att: ConfluenceAttachment) -> bytes:
-        if not att.download_path:
-            raise RuntimeError(f"attachment {att.attachment_id} has no download link")
-        return self._get_bytes(f"/wiki{att.download_path}" if not att.download_path.startswith("/wiki") else att.download_path)
-
     # -- HTTP ------------------------------------------------------------------------------------
     def _request(self, path: str) -> urllib.request.Request:
         return urllib.request.Request(
@@ -134,9 +101,6 @@ class ConfluenceHttpSource:
 
     def _get_json(self, path: str) -> dict:
         return json.loads(self._get(path, 30).decode("utf-8"))
-
-    def _get_bytes(self, path: str) -> bytes:
-        return self._get(path, 60)
 
     def _get(self, path: str, timeout: int) -> bytes:
         # Transient errors (5xx, 429, timeouts, resets) are retried first (D-61).

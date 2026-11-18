@@ -45,8 +45,7 @@ when their pre-built asset directories exist.
 - Query Lambda: Node.js 24, 512 MB, reserved concurrency 20, **25-second** timeout. The application
   deadline uses remaining invocation time and leaves four seconds for serialisation and the required
   audit write; a deadline returns an audited typed HTTP 504.
-- Export Lambdas: Python 3.14, normally ten minutes; Bedrock Data Automation attachment extraction
-  is a separate 15-minute Lambda and is provisioned only when `captureAttachments=true`.
+- Export Lambdas: Python 3.14, ten minutes.
 - API: public and unauthenticated (ADR-0019; the IP allowlist was removed). CORS is emitted only for configured exact
   trusted origins; no wildcard origin is configured by default.
 - Freshness: every configured source must have a complete-export, successful-index watermark no
@@ -291,7 +290,7 @@ Retrieval candidate and lane selection go through `RetrievalPort`. **Ports** def
 - ~~`GenerationPort`~~ - **deleted (ADR-0012).** MVP uses managed generation (`generateResponse=true`), so the agentic call returns the Answer and the port had zero real adapters. Grounding + graceful Refusal live in the **`AnswerPolicy` module** (`src/modules/answering`, applies the Guardrail across all paths - §10), which is *not* a generation-backend port. Reintroduce a `GenerationPort` only when a slice sets `generateResponse=false` and synthesises locally.
 - `CostGuardPort.authorizeAgenticCall() -> Result<Allowed | Blocked{reason}, CostGuardError>` - **one domain-specific method (ADR-0007/0012)**: an atomic check-and-increment against the org-wide daily agentic query-count cap (day-one default 10 per UTC day). **Not** `reserve`/`reconcile`; every fresh execution—including a client retry—consumes an allowance. Request keys remain audit correlation, outside this domain port. DynamoDB adapter + fake (external-boundary port); `maxAgentIteration`, kill-switch + Budgets alarm sit alongside.
 - `AuditLogPort.recordQuery(event) -> Result<void, AuditLogError>` - **external-boundary port (ADR-0009/0012):** writes source IP, timestamp, query text, routed Tier, outcome/status, and error kind to CloudWatch or another immutable audit sink. This is required because MVP has no SSO/per-user audit.
-- ~~`IngestionSourcePort.sync()`~~ - **deleted (owner-confirmed, 2026-07-17):** the TS-side stub had zero production adapters and no `compose.ts` wiring - Python owns ingestion end-to-end (GitLab export, Confluence export, attachment extraction). The ingestion seam now lives Python-side as `KbSync`/`ObjectStore` Protocols in `ingestion/common/ports.py`, imported by each package's own `ingestion/{gitlab_export,confluence_export,attachment_extract}/ports.py`. **Native text Confluence is NOT an adapter** - it's a data source configured on `ManagedKbConstruct` and self-syncs. See the ADR-0012 amendment.
+- ~~`IngestionSourcePort.sync()`~~ - **deleted (owner-confirmed, 2026-07-17):** the TS-side stub had zero production adapters and no `compose.ts` wiring - Python owns ingestion end-to-end (GitLab export, Confluence export). The ingestion seam now lives Python-side as `KbSync`/`ObjectStore` Protocols in `ingestion/common/ports.py`, imported by each package's own `ingestion/{gitlab_export,confluence_export}/ports.py`. **Native text Confluence is NOT an adapter** - it's a data source configured on `ManagedKbConstruct` and self-syncs. See the ADR-0012 amendment.
 - `KnowledgeBaseProvisioner` (infra) - wraps the current Lambda-backed custom resource and can later swap to the native CloudFormation/CDK path if that path fully covers the target managed-KB workflow (see §3).
 
 **Rules (enforced by tooling):** AWS SDK types only in `src/adapters/**`; errors are discriminated unions in `Result`; **external-boundary ports have one real adapter + one fake, and a port is a "real seam" only with ≥2 production adapters - a fake is not a second adapter (ADR-0012)**; the Router orchestrates ports, never calls AWS directly.
@@ -308,7 +307,7 @@ infra/         app.ts + constructs/ (ManagedKbConstruct, QueryApiConstruct, Inge
                CostControlConstruct, python-export-lambda.ts - shared helper-in-scope for the three
                Python-export constructs' DLQ/Lambda/log-group/schedule/alarm bundle) + lambdas/
                (managed-KB custom resource, Budgets circuit breaker)
-ingestion/     # Python: gitlab_export/ + confluence_export/ + attachment_extract/ + common/ + tests/
+ingestion/     # Python: gitlab_export/ + confluence_export/ + common/ + tests/
                common/ holds the shared hashing.py (content_sha), ports.py (KbSync/ObjectStore/
                NoopKbSync Protocols), and metadata.py (typed_attributes + serialize_sidecar) that all
                three packages import and re-export for back-compat. Each package now mirrors

@@ -227,7 +227,7 @@ class TestSharedHandler(unittest.TestCase):
             self._run({"SOURCE_NAME": "gitlab"}, {"owner": "exec-3"})
 
 
-SOURCE_PACKAGES = ("gitlab_export", "confluence_export", "attachment_extract")
+SOURCE_PACKAGES = ("gitlab_export", "confluence_export")
 INGESTION = pathlib.Path(__file__).resolve().parent.parent
 
 

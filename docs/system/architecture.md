@@ -28,8 +28,8 @@
 ## 1. What the system is
 
 An internal Retrieval-Augmented Generation service over approved GitLab Markdown, Confluence page
-text, and optional live Jira tickets, designed for AWS in `eu-west-1`. Attachment capture is an
-explicit later opt-in, not part of the default text-only setup. A colleague posts a natural-language question to a single `/query` HTTP
+text, and optional live Jira tickets, designed for AWS in `eu-west-1`. Confluence attachments are not
+exported (D-71). A colleague posts a natural-language question to a single `/query` HTTP
 endpoint and gets back a grounded answer with resolved citations, or an honest refusal when the
 corpus cannot support an answer (`README.md`, `src/modules/answering/answer-policy.ts`,
 `src/modules/answering/answer-policy.ts`). Refusing rather than guessing is the design intent,
@@ -136,19 +136,14 @@ composition root), `aws_adapters.py` (boto3):
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars, manifest, exact-index
   rows, tombstones. `GitLabHttpSource` is `urllib`-only (`infra/constructs/ingestion-construct.ts`).
 - `confluence_export/` — Confluence storage-format XHTML → clean text via the stdlib `HTMLParser`,
-  pages to `confluence/`, binaries to `confluence-attachments/`
-  (`ingestion/confluence_export/content.py`).
-- `attachment_extract/` — Bedrock Data Automation over captured binaries, extracted text written
-  *inside* the indexed prefix at
-  `confluence/<space>/attachments/<page_id>/<attachment_id>.md`
-  (`ingestion/attachment_extract/content.py`).
-- `common/` — the deduplicated primitives the three share: `hashing.py` (`content_sha`),
+  pages to `confluence/` (`ingestion/confluence_export/content.py`).
+- `common/` — the deduplicated primitives the exporters share: `hashing.py` (`content_sha`),
   `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`), `ports.py`
   (`KbSync`, `ObjectStore`, `NoopKbSync`).
 
-**Public surface.** Three `lambda_handler(event, context)` functions, one per exporter, named as
-CDK handler strings (e.g. `infra/constructs/attachment-extract-construct.ts` passes
-`attachment_extract.handler.lambda_handler`).
+**Public surface.** Two `lambda_handler(event, context)` functions, one per exporter, named as
+CDK handler strings (e.g. `infra/constructs/confluence-ingestion-construct.ts` passes
+`confluence_export.handler.lambda_handler`).
 
 **Dependencies.** Deliberately none that need bundling: stdlib plus the Lambda runtime's `boto3`,
 so `Code.fromAsset` zips the source directly with no Docker step
@@ -163,9 +158,9 @@ split of §2d, the legacy stack it is replacing, and two optional static-site st
 stack-count table in §2d):
 
 1. `RagStack` (`infra/app.ts`) — the legacy single stack: Managed KB + its custom-resource
-   provisioner, `/query`, cost, ingestion, Confluence, attachment extract.
+   provisioner, `/query`, cost, ingestion, Confluence.
 2. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
-   three exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
+   two exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
 3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
 4. `RagDocsStack` and 5. `RagWebStack` (`infra/web-stack.ts,51`) — CloudFront + private S3 static
@@ -267,8 +262,7 @@ front-matter `identifiers:` declarations (the GitLab adapter supplies them, the 
 | Prefix | Contents | Indexed? |
 |---|---|---|
 | `gitlab/` | Exported Markdown + sidecars | Yes |
-| `confluence/` | Converted pages, and BDA-extracted attachment text | Yes |
-| `confluence-attachments/` | Raw binaries awaiting extraction | **No** |
+| `confluence/` | Converted pages | Yes |
 | `ingestion-state/` | Per-source manifests (e.g. `ingestion-state/gitlab/manifest.json`) | **No** |
 
 ### Stage 2 — Chunking (managed, configured by us)
@@ -424,7 +418,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
-| **Lambda (Python 3.14)** | GitLab and Confluence exporters, plus the optional attachment extractor; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
+| **Lambda (Python 3.14)** | GitLab and Confluence exporters; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
@@ -557,7 +551,7 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    instead. There is no document-level ACL and no `userContext` logic — deliberately.
 9. **Never invent an AWS fact.** Unproven claims stay marked `[VERIFY]` in the code itself, and
    missing configuration fails fast at cold start rather than being guessed
-   (`infra/retrieval-stack.ts`). This is why `MODEL_ARN`, and `bdaProfileArn` are
+   (`infra/retrieval-stack.ts`). This is why `MODEL_ARN` is
    required-but-absent-by-default.
 10. **Fail-fast defaults.** Every context parser validates and throws rather than coercing
     (`infra/config.ts`).

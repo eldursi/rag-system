@@ -55,7 +55,7 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
 
 ## Layout
 ```
-common/            # shared across gitlab_export/confluence_export/attachment_extract:
+common/            # shared across gitlab_export/confluence_export:
                     #   hashing.py (content_sha), ports.py (KbSync/ObjectStore/NoopKbSync),
                     #   metadata.py (typed_attributes + serialize_sidecar)
 gitlab_export/
@@ -72,9 +72,9 @@ gitlab_export/
   handler.py       # Lambda entry - the ingestion composition root
 tests/             # stdlib unittest + in-memory fakes (zero AWS)
 ```
-`confluence_export/` and `attachment_extract/` mirror this same shape (`config.py`, `models.py`,
+`confluence_export/` mirrors this same shape (`config.py`, `models.py`,
 `ports.py`, `content.py`, `sync.py`, `handler.py`) as of 2026-07-17 - see their own modules for the
-Confluence-page and attachment-extraction specifics; this README stays scoped to GitLab export.
+Confluence-page specifics; this README stays scoped to GitLab export.
 
 ## Front-matter contract (constrained subset, not general YAML)
 ```

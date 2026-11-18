@@ -441,7 +441,7 @@
     <div class="card"><h4>Retrieval core <span class="tag live">AWS-owned</span></h4><p>Classic S3 Vectors Knowledge Base with <code>Retrieve</code> for evidence and <code>RetrieveAndGenerate</code> for generated answers. It is semantic-only; query decomposition is optional and bounded by the application contract.</p></div>
     <div class="card"><h4>Application layer <span class="tag live">Yours</span></h4><p>TypeScript, hexagonal. Tiered router, exact-identifier lookup, org-wide cost cap, one grounding policy for every path, audit logging, and a <strong>wired</strong> Jira live tier.</p></div>
     <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three core stacks synthesize: legacy <code>RagStack</code> plus target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code>. Docs/web stacks are optional when assets are built. Synthesis is not deployment proof.</p></div>
-    <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>GitLab (<strong><code>.md</code> changes only</strong>) + Confluence page-text export → S3 evidence spine. SHA-gated writes and tombstones avoid needless re-indexing; attachment capture/BDA remains an explicit opt-in.</p></div>
+    <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>GitLab (<strong><code>.md</code> changes only</strong>) + Confluence page-text export → S3 evidence spine. SHA-gated writes and tombstones avoid needless re-indexing; attachments are not exported.</p></div>
   </div>
   <div class="callout">
     <span class="title">Why this shape - and why swappable matters now</span>
@@ -685,7 +685,7 @@
     <div class="card"><h4>Destination deployment <span class="tag open">required</span></h4><p>Confirm account prerequisites, approved sources, model access, CI review/deploy and the full post-deploy drill set. Local synthesis and tests do not establish these facts.</p></div>
     <div class="card"><h4>Cutover spot check <span class="tag open">ADR-0017</span></h4><p>~30 real questions through both <code>/query</code>s on identical frozen corpus; owner go/no-go; on go, flip the endpoint and delete the legacy <code>RagStack</code>.</p></div>
     <div class="card"><h4>Eval harness <span class="tag open">#15</span></h4><p>Scaffold runs live; needs an owner-curated golden set, calibrated numeric bars, and the LLM-judge layer. Gates <em>org-wide</em> rollout.</p></div>
-    <div class="card"><h4>Confluence live proof <span class="tag open">#12</span></h4><p>Capture + BDA extraction are built; exercise selected spaces, auth, attachments, and deletes against a real instance.</p></div>
+    <div class="card"><h4>Confluence live proof <span class="tag open">#12</span></h4><p>Page-text export is built; exercise selected spaces, auth and deletes against a real instance.</p></div>
     <div class="card"><h4>Guardrail calibration <span class="tag open">R1</span></h4><p>Threshold 0.7 is uncalibrated; refusal is non-deterministic on borderline queries.</p></div>
     <div class="card"><h4>Launch inputs <span class="tag open">ops</span></h4><p>Real office/VPN CIDRs, GitLab token + approved projects, source-owner attestations, first-bill reconciliation.</p></div>
   </div>

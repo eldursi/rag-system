@@ -90,7 +90,6 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     expect(Object.keys(template.findResources('AWS::SQS::Queue')).length).toBeGreaterThanOrEqual(2);
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'confluence_export.handler.lambda_handler',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'false' }) }),
     });
   });
 

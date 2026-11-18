@@ -13,17 +13,15 @@ import json
 from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
 from common.metadata import parse_epoch, serialize_sidecar  # shared (slice 5 / Commit 2)
 
-from .models import ConfluenceAttachment, ConfluencePage
+from .models import ConfluencePage
 from .storage_markdown import storage_to_markdown
 
 # Re-exported so existing callers (confluence_export.sync, tests) using content.content_sha keep
 # working; the implementation lives in the neutral common.hashing module (slice-cleanup Commit 2).
 __all__ = ["content_sha"]
 
-# Indexed prefix: both engines' data sources crawl confluence/. Attachments live OUTSIDE it -
-# raw binaries are not indexable text; the BDA slice writes their extracted text INTO confluence/.
+# Indexed prefix: both engines' data sources crawl confluence/.
 PAGE_PREFIX = "confluence/"
-ATTACHMENT_PREFIX = "confluence-attachments/"
 MANIFEST_KEY = "ingestion-state/confluence-manifest.json"
 
 
@@ -39,10 +37,6 @@ def page_key(page: ConfluencePage) -> str:
 
 def sidecar_key(key: str) -> str:
     return f"{key}.metadata.json"
-
-
-def attachment_key(att: ConfluenceAttachment) -> str:
-    return f"{ATTACHMENT_PREFIX}{att.space}/{att.page_id}/{att.attachment_id}-{att.filename}"
 
 
 def build_page_sidecar(page: ConfluencePage) -> str:
@@ -63,22 +57,3 @@ def build_page_sidecar(page: ConfluencePage) -> str:
         "modified_at": parse_epoch(page.updated_at) if page.updated_at else None,
     }
     return serialize_sidecar(attributes)
-
-
-def build_attachment_sidecar(att: ConfluenceAttachment, page_url: str, deprecated: bool = False) -> str:
-    """Provenance for a captured binary: which page it belongs to and where it came from - the
-    BDA slice reads this to attribute extracted text back to the source page. Carries the page's
-    ``deprecated`` flag so the extracted text INHERITS it (slice 5: a deprecated page's diagrams
-    are de-emphasised too)."""
-    payload = {
-        "source": "confluence-attachment",
-        "space": att.space,
-        "page_id": att.page_id,
-        "attachment_id": att.attachment_id,
-        "filename": att.filename,
-        "media_type": att.media_type,
-        "version": str(att.version),
-        "page_url": page_url,
-        "deprecated": deprecated,
-    }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"))

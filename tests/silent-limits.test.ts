@@ -198,8 +198,8 @@ describe('generation settings context (D-57)', () => {
 // `gitlabBaseUrl` defaults to **https://gitlab.com** when the context read returns nothing, so a
 // deploy configured for a self-hosted instance would quietly point the export Lambda at the PUBLIC
 // GitLab while carrying the destination's token. `confluenceBaseUrl` defaults to a placeholder
-// atlassian.net host the same way. Renaming either read - and `captureAttachments` with them - left
-// the whole suite green: three of the six keys RagIngestionStack reads were unchecked.
+// atlassian.net host the same way. Renaming either read left
+// the whole suite green: two of the keys RagIngestionStack reads were unchecked.
 //
 // The reviewed config validates these values (`deployment-config.ts` rejects an `example.invalid`
 // GitLab URL), but validating a value is worthless if the validated value never reaches the Lambda.
@@ -232,11 +232,6 @@ describe('the ingestion stack fetches from the host it was told to', () => {
   it('sends the configured Confluence host, not the placeholder tenant', () => {
     const envs = ingestionEnv({ confluenceBaseUrl: 'https://real.atlassian.net' });
     expect(valueOf(envs, 'CONFLUENCE_BASE_URL')).toBe('https://real.atlassian.net');
-  });
-
-  it('keeps attachment capture off unless it is asked for (ADR-0010)', () => {
-    expect(valueOf(ingestionEnv({}), 'CAPTURE_ATTACHMENTS')).not.toBe('true');
-    expect(valueOf(ingestionEnv({ captureAttachments: 'true' }), 'CAPTURE_ATTACHMENTS')).toBe('true');
   });
 });
 

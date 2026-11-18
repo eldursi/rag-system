@@ -20,9 +20,8 @@ import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
-import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
 import { SyncWorkflowConstruct, SOURCE_LEASE_SECONDS, type SyncBranch } from './constructs/sync-workflow-construct.js';
-import { CORPUS_PREFIX, INDEXED_PREFIXES, parseBoolean, parseCsv } from './config.js';
+import { CORPUS_PREFIX, INDEXED_PREFIXES, parseCsv } from './config.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
 
@@ -31,8 +30,6 @@ export interface IngestionStackProps extends StackProps {
   readonly removalPolicy?: RemovalPolicy;
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
-  // Binary attachment capture stays off for the text-only trial unless explicitly enabled.
-  readonly captureAttachments?: boolean;
   // Seed sample-corpus/ so a dev KB has content without GitLab. Defaults to true only in dev
   // (DESTROY) with no real projects configured - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
@@ -130,9 +127,6 @@ export class IngestionStack extends Stack {
     // jobs, so the Lambdas' own schedules stay off and their in-Lambda trigger is disabled.
     // Unconfigured exporters keep the pre-workflow defaults (everything off anyway).
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
-    const captureAttachments = parseBoolean(
-      props?.captureAttachments ?? this.node.tryGetContext('captureAttachments'), false,
-    );
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
       ...(allowedProjects.length > 0 ? ['gitlab'] : []),
@@ -155,8 +149,7 @@ export class IngestionStack extends Stack {
       leaseSeconds: SOURCE_LEASE_SECONDS,
     });
 
-    // Confluence page text is indexed under confluence/. Attachment capture is deliberately OFF
-    // for the text-only trial, and requires an explicit captureAttachments opt-in.
+    // Confluence page text is indexed under confluence/.
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
       removalPolicy,
@@ -168,7 +161,6 @@ export class IngestionStack extends Stack {
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
-      captureAttachments,
       scheduleEnabled: false, // the workflow (or nothing) drives the export
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
@@ -198,19 +190,6 @@ export class IngestionStack extends Stack {
         branches,
         opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
         freshnessTable: this.freshnessTable,
-      });
-    }
-
-    // BDA extraction is not provisioned for text-only operation. The later attachment slice
-    // owns its configuration and cleanup semantics, after captureAttachments is opted in.
-    if (captureAttachments) {
-      new AttachmentExtractConstruct(this, 'AttachmentExtract', {
-        corpusBucket,
-        knowledgeBaseId: kb.knowledgeBaseId,
-        dataSourceId: this.confluenceDataSourceId,
-        bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
-        bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
-        opsTopic: this.opsTopic,
       });
     }
   }

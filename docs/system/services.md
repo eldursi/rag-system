@@ -81,17 +81,12 @@ attaches it in-call ([D-49](../decision-log.md#d-49)).
   and `infra/constructs/sync-workflow-construct.ts`.
 
 ### 4. Amazon Bedrock — Data Automation (BDA)
-`infra/constructs/attachment-extract-construct.ts`: when explicitly enabled, converts captured
-Confluence images/PDFs under `confluence-attachments/` into indexed text under
-`confluence/<space>/attachments/`. IAM: `bedrock:InvokeDataAutomationAsync`,
-`bedrock:GetDataAutomationStatus` (currently on `*`, marked `[VERIFY at first live run]`). It is
-**not provisioned by default**: `captureAttachments=true` creates the extractor; that enabled
-Lambda fails closed at cold start if its required BDA configuration is absent.
+Removed (D-71). No construct, grant or setting uses it.
 
 ### 5. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CorpusBucket` | `RagStack` (`infra/app.ts`), `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `confluence-attachments/` (raw binaries, not indexed), `ingestion-state/` (SHA manifests), `bda-output/`. `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev |
+| `CorpusBucket` | `RagStack` (`infra/app.ts`), `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev |
 | `SeedCorpus` | both, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack`, `RagWebStack` (`infra/constructs/static-site-construct.ts`) | Private origin buckets for the docs site and the SPA |
 
@@ -117,7 +112,6 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
-| `AttachmentExtract/ExtractFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/attachment-extract-construct.ts` → `ingestion/attachment_extract/handler.py` | Optional BDA extraction; absent unless `captureAttachments=true` |
 | `ManagedKb/Kb{OnEvent,IsComplete,DsOnEvent,DsIsComplete}` + 2 `Provider` framework functions | `NODEJS_24_X` | `infra/constructs/managed-kb-construct.ts` | Managed-KB custom resources (legacy stack only) |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 
@@ -172,8 +166,7 @@ EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionD
 The target workflow uses `SyncWorkflow/SyncSchedule03` and `SyncWorkflow/SyncSchedule15` — **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) — when at least one GitLab project
 or Confluence space is configured. It is the single source-sync owner: exporter schedules are disabled
 and `TRIGGER_INGESTION=false`. The helper can create individual EventBridge rules for legacy/direct
-invocation modes, but those are not the configured-source target path. Attachment extraction remains
-an explicit opt-in, not a default scheduled workload.
+invocation modes, but those are not the configured-source target path.
 
 ### 15. AWS Step Functions
 `SyncWorkflow/SyncMachine` — a **Standard** state machine (Express's 5-minute cap is too short for
@@ -224,7 +217,7 @@ The distribution domain is emitted as the `Site/Url` stack output.
 Roles and inline policies throughout; notable scoping decisions are documented in-file: the KB service
 role trust is constrained with `aws:SourceAccount` (confused-deputy guard), `iam:PassRole` is
 conditioned on `iam:PassedToService = bedrock.amazonaws.com`, and S3 grants are per-prefix
-(`gitlab/*`, `confluence/*`, `confluence-attachments/*`, `ingestion-state/*`, `bda-output/*`).
+(`gitlab/*`, `confluence/*`, `ingestion-state/*`).
 
 ### 20. AWS CloudFormation / CDK
 `cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
@@ -246,7 +239,6 @@ on unresolvable credentials. Not a runtime dependency.
 | `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` | **Generation** — the inference-profile *ID* the dev deploy helper resolves to an ARN and passes as `--context modelArn`. Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 | *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 5, `docs/17_secrets_and_tokens.md` §2 |
 | *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation. AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
-| *(none — a BDA profile/project ARN)* | **Extraction** (image/PDF → text). Supplied as `--context bdaProfileArn` / `bdaProjectArn`; no model identifier appears in code | `infra/constructs/attachment-extract-construct.ts` |
 
 **No reranking model is used.** `docs/17_secrets_and_tokens.md` states S3 Vectors is semantic-only; the
 accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata filter and
@@ -263,7 +255,7 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
 | Integration | Purpose | Credentials |
 |---|---|---|
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
-| **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed), attachments → `confluence-attachments/` (raw, for BDA) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
+| **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Atlassian Jira Cloud** | Optional "live tier": current issue status fetched at query time (read-only, time-boxed 2 s, fail-soft). `src/adapters/jira/{client,jira-live-data}.ts` | Basic auth built from env `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` on the query Lambda. If any is missing, `NoopLiveData` is wired instead. `src/compose.ts` carries a follow-up note to move the token into Secrets Manager |
 | **Backstage** | Hosts `@internal/plugin-rag` ("Ask the docs" page). Calls the RAG API through the Backstage **proxy**, and Backstage SSO gates users of the plugin (the API itself does not enforce that route) | Host-side `app-config.yaml`: a `proxy` endpoint with `reviveConsumedRequestBodies: true`; `rag.apiBaseUrl` optional, since the plugin resolves the proxy via `discoveryApi` (`docs/17_secrets_and_tokens.md` §6) |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
@@ -304,7 +296,7 @@ version parameter, which is infrastructure, not app config.
 
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
 `env`, `modelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
-`gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `bdaProfileArn`, `bdaProjectArn`,
+`gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`,
 `numberOfResults`, `suppressDeprecated`, `generationPromptTemplate`, `queryDecomposition`.
 
 **Query Lambda environment** (`infra/constructs/query-api-construct.ts`, read in `src/compose.ts`)
@@ -323,10 +315,6 @@ version parameter, which is infrastructure, not app config.
 **Confluence export Lambda** (`ingestion/confluence_export/config.py`)
 `S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`,
 `CONFLUENCE_SPACES`, `TRIGGER_INGESTION`, `AWS_REGION`.
-
-**Attachment-extract Lambda** (`ingestion/attachment_extract/config.py`)
-`S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `MAX_ATTACHMENTS_PER_RUN`, `BDA_PROFILE_ARN`,
-`BDA_PROJECT_ARN`, `AWS_REGION`.
 
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
 `http://localhost:3000` if unset — see the warning in `DEPLOY.md`).

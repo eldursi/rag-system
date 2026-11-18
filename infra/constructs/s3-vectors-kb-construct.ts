@@ -106,8 +106,8 @@ export class S3VectorsKbConstruct extends ConstructBase {
       }),
     });
     role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN (old M6 lesson)
-    // Read ONLY the indexed prefixes - not manifests (ingestion-state/) or raw attachments
-    // (confluence-attachments/), which are outside the KB's evidence surface (Codex Medium #5).
+    // Read ONLY the indexed prefixes - not manifests (ingestion-state/), which are
+    // outside the KB's evidence surface (Codex Medium #5).
     for (const prefix of props.inclusionPrefixes) {
       props.corpusBucket.grantRead(role, `${prefix}*`);
     }

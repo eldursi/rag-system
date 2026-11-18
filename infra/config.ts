@@ -40,8 +40,7 @@ export const COST_TAG_VALUE = 'rag-system';
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
 export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
-// Everything the KB data sources index. confluence-attachments/ (raw images/PDFs awaiting BDA
-// text extraction) and ingestion-state/ (manifests) deliberately stay OUTSIDE this list.
+// Everything the KB data sources index. ingestion-state/ (manifests) deliberately stays OUTSIDE this list.
 export const INDEXED_PREFIXES = ['gitlab/', 'confluence/'] as const;
 
 // Data residency for model calls: prompts carry retrieved document text. A geography-prefixed

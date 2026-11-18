@@ -8,8 +8,8 @@ contract, but `review` and `deploy` reject every placeholder before contacting C
 Do not put credentials, source tokens, passwords, or secret values in this directory. Populate
 secrets only after the stacks create their Secrets Manager entries. Replace the placeholders in a
 reviewed commit with the destination account ID, a confirmed eu-west-1 model-profile ARN, source
-owner-approved GitLab projects, Confluence spaces, and real network values. Keep
-`captureAttachments` false for the text-only trial. The file also pins the daily cap, grounding
+owner-approved GitLab projects, Confluence spaces, and real network values. The
+file also pins the daily cap, grounding
 threshold, retrieval breadth, deprecation filter, generation-template mode, and query-decomposition
 mode so a redeploy cannot silently reset those runtime choices.
 

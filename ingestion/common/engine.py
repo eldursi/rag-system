@@ -26,7 +26,7 @@ incomplete. Nothing is ever Tombstoned because it could not be read.
 
 Extension points for later tickets: an adapter may list only what changed (ticket 18) because a
 seen-but-unlisted key keeps its stored state; ``StateEntry.version`` holds the source's change token (commit SHA,
-page or attachment version). Each adapter still encodes its own persisted state format
+page version). Each adapter still encodes its own persisted state format
 (``decode_state`` / ``encode_state``) so existing manifests stay readable until ticket 18
 replaces them with the sync state.
 """
@@ -92,7 +92,6 @@ class Document:
     origin: object = None  # the adapter's own record, handed to the exact index to build a row
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state
-    attachment: bool = False  # Confluence binary capture; counted apart (deleted with ticket 38)
 
 
 @dataclass(frozen=True)
@@ -102,7 +101,6 @@ class Changes:
     refs: Mapping[str, object]
     seen_keys: frozenset[str]
     unread_keys: frozenset[str] = frozenset()  # listed but not readable: kept, run incomplete
-    skipped: tuple[str, ...] = ()  # listed but deliberately not captured (reported only)
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
     # version). A quarantined document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
@@ -247,10 +245,7 @@ def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[
             document=doc,
             body_sha=body_sha,
             sidecar_sha=sidecar_sha,
-            # A captured attachment is also rewritten on a version change, as before ticket 27.
-            write_body=entry is None
-            or entry.body_sha != body_sha
-            or (doc.attachment and entry.version != doc.version),
+            write_body=entry is None or entry.body_sha != body_sha,
             write_sidecar=entry is None or entry.sidecar_sha != sidecar_sha,
         )
     puts, deletes, conflicts = _plan_identifiers(documents, by_key, prior, seen_keys)
@@ -343,8 +338,6 @@ class SyncResult:
     ingest_triggered: bool = False
     export_complete: bool = True
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
-    attachments_written: int = 0
-    skipped_attachments: list[str] = field(default_factory=list)
     quarantined: int = 0  # documents in quarantine after this run
 
 
@@ -382,19 +375,16 @@ def run_sync(
     quarantined = {k: q for k, q in quarantined.items() if k in seen}
     plan = plan_sync(documents, prior, seen)
 
-    written = sidecars = unchanged = attachments = 0
+    written = sidecars = unchanged = 0
     for d in plan.docs:
         doc = d.document
         if d.write_body:
             store.put(doc.key, _bytes(doc.body))
-            if doc.attachment:
-                attachments += 1
-            else:
-                written += 1
+            written += 1
         if d.write_sidecar:
             store.put(sidecar_key(doc.key), _bytes(doc.sidecar))
-            sidecars += 0 if doc.attachment else 1
-        if d.unchanged and not doc.attachment:
+            sidecars += 1
+        if d.unchanged:
             unchanged += 1
 
     # Deletes never touch a key another document still owns.
@@ -427,8 +417,6 @@ def run_sync(
         ingest_triggered=True,
         export_complete=complete,
         incomplete=len(unread),
-        attachments_written=attachments,
-        skipped_attachments=list(changes.skipped),
         quarantined=len(quarantined),
     )
 
@@ -454,13 +442,11 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
     return {
         "written": result.written,
         "sidecars_written": result.sidecars_written,
-        "attachments_written": result.attachments_written,
         "tombstoned": result.tombstoned,
         "unchanged": result.unchanged,
         "identifiers_written": result.identifiers_written,
         "identifiers_removed": result.identifiers_removed,
         "conflicts": result.conflicts,
-        "skipped_attachments": len(result.skipped_attachments),
         "ingest_triggered": result.ingest_triggered,
         "sourceLocked": False,
         "exportComplete": result.export_complete,

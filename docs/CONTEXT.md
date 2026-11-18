@@ -44,7 +44,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Evidence:** retrieved passages or records used to answer a query.
 
-**S3 evidence spine:** the replayable S3 record of raw source files, normalized evidence, attachments, metadata sidecars, manifests, and extracted multimodal content.
+**S3 evidence spine:** the replayable S3 record of raw source files, normalized evidence, metadata sidecars, and manifests.
 
 **Metadata sidecar:** a structured metadata file beside normalized evidence. It should include source URL, title, owner, source type, modified time, access class, deprecation state, canonical document ID, content hash, sidecar hash, tombstone state, and sync run.
 

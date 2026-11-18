@@ -23,7 +23,7 @@ The main architecture model: source sync, document processing and indexing, retr
 _Avoid_: layers, arms, lanes
 
 **S3 evidence spine**:
-The replayable S3 record of raw source files, normalized evidence, attachments, metadata sidecars, manifests, and extracted multimodal content.
+The replayable S3 record of raw source files, normalized evidence, metadata sidecars, and manifests.
 _Avoid_: bucket dump, vector store
 
 **Source sync plane**:
@@ -104,7 +104,7 @@ _Avoid_: fallback, error, no-answer
 ### Ingestion & freshness
 
 **Spine**:
-Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, manifests, attachments, and multimodal extraction output. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
+Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, and manifests. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
 _Avoid_: data lake, raw store
 
 **Tombstone**:
