@@ -27,9 +27,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.7.0",
-    "aws-cdk": "^2.160.0",
-    "aws-cdk-lib": "^2.260.0",
-    "constructs": "^10.3.0",
+    "aws-cdk": "^2.1148.1",
+    "aws-cdk-lib": "^2.277.0",
+    "constructs": "^10.8.1",
     "esbuild": "^0.28.1",
     "eslint": "^9.13.0",
     "tsx": "^4.19.0",
@@ -38,12 +38,12 @@
     "vitest": "^2.1.0"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-agent": "^3.1073.0",
-    "@aws-sdk/client-bedrock-agent-runtime": "^3.1073.0",
-    "@aws-sdk/client-bedrock-runtime": "^3.1073.0",
-    "@aws-sdk/client-cloudwatch-logs": "^3.1073.0",
-    "@aws-sdk/client-dynamodb": "^3.1073.0",
-    "@aws-sdk/lib-dynamodb": "^3.1073.0"
+    "@aws-sdk/client-bedrock-agent": "^3.1170.0",
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.1170.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1170.0",
+    "@aws-sdk/client-cloudwatch-logs": "^3.1170.0",
+    "@aws-sdk/client-dynamodb": "^3.1170.0",
+    "@aws-sdk/lib-dynamodb": "^3.1170.0"
   },
   "packageManager": "pnpm@12.11.2"
 }
