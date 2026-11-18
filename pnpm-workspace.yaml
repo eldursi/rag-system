@@ -8,3 +8,7 @@ allowBuilds:
   esbuild: true
   # Optional macOS file watcher; vitest and vite fall back to polling without it.
   fsevents: false
+minimumReleaseAgeExclude:
+  - '@vitest/mocker@5.1.1'
+  - '@vitest/spy@5.1.1'
+  - vitest@5.1.1
