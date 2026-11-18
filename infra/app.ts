@@ -1,6 +1,6 @@
 // CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack plus the
 // ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to FIVE: buildApp()
-// appends RagDocsStack and RagWebStack only when their pre-built asset directories exist.
+// appends RagDocsStack / RagWebStack only when `--context docsStack=true` / `webStack=true` is set (D-51).
 // The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
 // project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
 // Region is pinned to eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
@@ -209,9 +209,14 @@ export class RagStack extends Stack {
   }
 }
 
+function requireBuild(flag: string, path: string, how: string): void {
+  if (!existsSync(path)) throw new Error(`--context ${flag}=true needs the built assets at ${path} (run ${how} first)`);
+}
+
 // Exported so the region fitness test can build the app without synthesising.
-export function buildApp(): App {
-  const app = new App();
+// `context` lets tests pass the flags that `cdk --context` would.
+export function buildApp(context?: Record<string, unknown>): App {
+  const app = new App({ context });
   // `--context env=prod` switches on production safety: RETAIN data/KB on stack replacement and
   // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
   // Dev (default) stays DESTROY + auto-clean for cheap teardown.
@@ -230,11 +235,18 @@ export function buildApp(): App {
   const ingestion = buildIngestionStack(app, isProd);
   buildRetrievalStack(app, ingestion, isProd);
 
-  // Static-hosting stacks (published docs + standalone chat SPA) are added ONLY when their pre-built
-  // asset dir exists - so a plain `cdk synth` / CI run (no built assets) is unaffected. Build the
-  // assets first (`mkdocs build` / `vite build`), then deploy RagDocsStack / RagWebStack.
-  if (existsSync(DOCS_SITE_PATH)) buildDocsStack(app, isProd);
-  if (existsSync(APP_DIST_PATH)) buildWebStack(app, isProd);
+  // Static-hosting stacks (published docs + standalone chat SPA) are OPT-IN by an explicit context
+  // flag (D-51), never by the presence of a build folder, so `cdk synth` is identical with or
+  // without `site/` or `frontend/apps/standalone/dist`. Build the assets, then pass the flag:
+  // `cdk deploy RagDocsStack --context docsStack=true` (webStack=true for RagWebStack).
+  if (parseBoolean(app.node.tryGetContext('docsStack'), false)) {
+    requireBuild('docsStack', DOCS_SITE_PATH, 'mkdocs build');
+    buildDocsStack(app, isProd);
+  }
+  if (parseBoolean(app.node.tryGetContext('webStack'), false)) {
+    requireBuild('webStack', APP_DIST_PATH, 'the standalone vite build');
+    buildWebStack(app, isProd);
+  }
   return app;
 }
 

@@ -194,12 +194,12 @@ rm -P cf.json
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
 
 ## Publish the docs site + host the standalone app (S3 + CloudFront)
-Two optional static-hosting stacks are added to the app **only when their built assets exist**, so a
+Two optional static-hosting stacks are added to the app **only by an explicit context flag** (`docsStack=true`, `webStack=true`; D-51), never by a build folder existing, so a
 plain `cdk synth`/CI run is unaffected. Build the assets first, then deploy:
 ```bash
 # Docs site (project-agent-style): build the MkDocs site, then deploy it
 mkdocs build                       # -> site/
-npx cdk deploy RagDocsStack --require-approval never   # -> CloudFront URL (stack output)
+npx cdk deploy RagDocsStack --context docsStack=true --require-approval never   # -> CloudFront URL (stack output)
 
 # Standalone chat app - use the helper (reads the /query URL from RagRetrievalStack, bakes it in,
 # verifies it landed in the bundle, then deploys). This guards the footgun below.
@@ -209,7 +209,7 @@ npx cdk deploy RagDocsStack --require-approval never   # -> CloudFront URL (stac
 # giving "Failed to fetch" in the browser while the API itself is healthy):
 cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" \
   npm run -w standalone build && cd ..
-npx cdk deploy RagWebStack --require-approval never     # -> CloudFront URL (stack output)
+npx cdk deploy RagWebStack --context webStack=true --require-approval never     # -> CloudFront URL (stack output)
 ```
 > ⚠️ **The chat app's backend URL is baked in at BUILD time** (`VITE_RAG_API_BASE_URL`). A plain
 > `npm run build` defaults it to `http://localhost:3000`, so the deployed app POSTs to localhost and

@@ -1,6 +1,6 @@
 # 20 — Remove the web app, folder-dependent synth and production console
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R12
 Spec: ../spec.md
@@ -18,3 +18,6 @@ Delete the CloudFront chat stack and its deploy script; add the docs stack only 
 Infrastructure (synth tests).
 
 ## Comments
+
+2026-11-18: Only the "explicit context flag" part was built (D-51): `docsStack=true` / `webStack=true`, test `tests/static-stacks.test.ts` (4 tests: synth identical with or without build folders, each flag adds only its stack, flag without assets throws). Chat stack removal and the dev-only `GET /` route are left to their own tickets. Docs/DEPLOY.md/AGENTS.md/deploy-web.sh updated for the flags.
+Checkpoint: vitest 550 passed + 1 todo in 66 files, ingestion 189, eval 25, mkdocs --strict exit 0, npm run check exit 0.

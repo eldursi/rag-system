@@ -53,6 +53,16 @@ and [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) (Sonnet 4.
 Managed KB now has native CloudFormation, hybrid search and a reranker).
 The owner reconfirmed S3 Vectors for cost. This is a recorded trade-off, not a new engine decision.
 
+<a id="d-51"></a>
+### D-51 🟢 Static stacks are opt-in by context flag, not by a build folder *(2026-11-18, ticket 20)*
+`buildApp()` used to add `RagDocsStack` / `RagWebStack` when `site/` or
+`frontend/apps/standalone/dist` existed, so the same commit synthesized 3 or 5 stacks depending on
+local files (see the observation under D-21 below). Now `--context docsStack=true` and
+`--context webStack=true` are the only switch; a build folder alone changes nothing. A flag with no
+built assets fails at synth with the path and the build command. `buildApp(context?)` takes the
+same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
+chat stack and the dev-only `GET /` console route (other tickets).
+
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
 Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`

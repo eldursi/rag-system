@@ -61,8 +61,9 @@ cd eval && python3 -m unittest discover -s tests -t . && cd ..
 mkdocs build --strict                                # the only check of documentation links
 ```
 Frontend changes: `cd frontend && npm run lint && npm run typecheck && npm test && npm run build`,
-plus `npm run backstage:check` for the plugin. Delete `frontend/apps/standalone/dist` afterwards:
-its presence adds `RagWebStack` to `cdk synth` (until R12).
+plus `npm run backstage:check` for the plugin. A build folder (`site/`,
+`frontend/apps/standalone/dist`) no longer changes `cdk synth`: `RagDocsStack` and `RagWebStack` need
+`--context docsStack=true` / `webStack=true` (D-51).
 
 Gotchas:
 - Read the vitest **test count**. "no tests" is a broken install (`npm ci` fixes it), not a pass.
