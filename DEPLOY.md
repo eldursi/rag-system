@@ -29,7 +29,7 @@
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
 > spot check passes, then it (and `ManagedKbConstruct`) is deleted. Because there are multiple stacks,
-> a **bare `cdk deploy` / `npm run deploy` no longer works** - you must name the stack(s) or pass `--all`.
+> a **bare `cdk deploy` / `pnpm run deploy` no longer works** - you must name the stack(s) or pass `--all`.
 
 ---
 
@@ -66,8 +66,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 
 2. **Bootstrap the environment** (one-time per account+region):
    ```bash
-   npm ci
-   npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+   pnpm install --frozen-lockfile
+   pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
    ```
 
 3. **Activate the `project` cost-allocation tag** (Billing console; **do this first — it is not
@@ -142,11 +142,11 @@ MODEL_ARN=<arn> ./scripts/deploy-dev.sh --deploy                  # pin a specif
 
 **Manual (equivalent):** always diff first, with the SAME context flags you will deploy with:
 ```bash
-npx cdk diff RagIngestionStack RagRetrievalStack \
+pnpm exec cdk diff RagIngestionStack RagRetrievalStack \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 
-npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 ```
@@ -168,7 +168,7 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
 ## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash
 # 1) deploy so the token secrets exist (Step Functions sync turns ON once any exporter is configured)
-npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context allowedCidrs=<CIDR> --context modelArn=<ARN> \
   --context gitlabProjects=group/repo-a,group/repo-b \
   --context confluenceSpaces=ENG,OPS
@@ -199,7 +199,7 @@ plain `cdk synth`/CI run is unaffected. Build the assets first, then deploy:
 ```bash
 # Docs site (project-agent-style): build the MkDocs site, then deploy it
 mkdocs build                       # -> site/
-npx cdk deploy RagDocsStack --context docsStack=true --require-approval never   # -> CloudFront URL (stack output)
+pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never   # -> CloudFront URL (stack output)
 
 # Standalone chat app - use the helper (reads the /query URL from RagRetrievalStack, bakes it in,
 # verifies it landed in the bundle, then deploys). This guards the footgun below.
@@ -208,11 +208,11 @@ npx cdk deploy RagDocsStack --context docsStack=true --require-approval never   
 # ...equivalent by hand (MUST set VITE_RAG_API_BASE_URL or the app ships pointing at localhost:3000,
 # giving "Failed to fetch" in the browser while the API itself is healthy):
 cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" \
-  npm run -w standalone build && cd ..
-npx cdk deploy RagWebStack --context webStack=true --require-approval never     # -> CloudFront URL (stack output)
+  pnpm --filter standalone run build && cd ..
+pnpm exec cdk deploy RagWebStack --context webStack=true --require-approval never     # -> CloudFront URL (stack output)
 ```
 > ⚠️ **The chat app's backend URL is baked in at BUILD time** (`VITE_RAG_API_BASE_URL`). A plain
-> `npm run build` defaults it to `http://localhost:3000`, so the deployed app POSTs to localhost and
+> `pnpm run build` defaults it to `http://localhost:3000`, so the deployed app POSTs to localhost and
 > the browser shows **"Failed to fetch"** even though `/query` is healthy. `scripts/deploy-web.sh`
 > prevents this by reading the live endpoint and asserting it is present in the bundle before deploy.
 - Both serve from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
@@ -224,7 +224,7 @@ npx cdk deploy RagWebStack --context webStack=true --require-approval never     
 After any `RagRetrievalStack` deploy, run the smoke test from an **allowlisted** machine - it asserts the live
 contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
 ```bash
-RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" npm run smoke
+RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" pnpm run smoke
 ```
 The `RAG_BASE_URL` is the `RagRetrievalStack.QueryApiEndpoint` stack output. Requires the grounded question to be
 answerable from the current corpus (the default targets the sample corpus' incident-response runbook) - **so on a
@@ -232,7 +232,7 @@ real deployment, override it**, because the sample corpus is dev-only by constru
 ```bash
 RAG_BASE_URL="…/prod/" \
   RAG_SMOKE_GROUNDED_Q="<a question your indexed corpus answers>" \
-  RAG_SMOKE_OUT_OF_CORPUS_Q="<a question it certainly does not>" npm run smoke
+  RAG_SMOKE_OUT_OF_CORPUS_Q="<a question it certainly does not>" pnpm run smoke
 ```
 Left unset against a real corpus, three checks fail (200 / not-refused / citations) for a document that was never
 indexed. The script now says so itself when the endpoint answers and refuses - *"the deploy works: the corpus most
@@ -254,8 +254,8 @@ likely cannot answer this question"* - rather than leaving it to look like a bro
 ## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
 `RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
 ```bash
-npm run diff -- RagStack --context allowedCidrs=<CIDR>
-npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjects=...]
+pnpm run diff RagStack --context allowedCidrs=<CIDR>
+pnpm run deploy RagStack --context allowedCidrs=<CIDR> [--context gitlabProjects=...]
 ```
 
 ## Context flags
@@ -277,7 +277,7 @@ npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjec
 ## Workflow discipline (CLAUDE.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
-- Tear down dev with `npx cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
+- Tear down dev with `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
 
 ## Cutover (ADR-0017)
 After the S3 Vectors engine is deployed and the ~30-question side-by-side cutover spot check passes

@@ -14,7 +14,7 @@ redeploy, not a code change.
 > `assertDeployableProductionConfig` is stricter: it checks GitLab and Confluence **independently**
 > (`infra/deployment-config.ts:173-178`) and refuses production while either scope is unconfigured -
 > so a correctly connected GitLab still fails with *"Confluence text-source scope is not configured"*.
-> Check with `npm run deploy:review -- --config deployment/production.json`, which lists every
+> Check with `pnpm run deploy:review --config deployment/production.json`, which lists every
 > unconfigured field at once; `deploy:validate` exits 0 here and will not tell you. Relaxing the gate
 > to one source is an **owner decision**, not a config tweak - it is a safety gate.
 
@@ -31,7 +31,7 @@ removals are **tombstoned**. Default cadence is **twice daily, 03:00 and 15:00 U
 
 ### Add repositories
 ```bash
-npx cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   --context gitlabProjects=platform/handbook,team-x/runbooks \
   --context gitlabBaseUrl=https://gitlab.your-company.com   # omit for gitlab.com
 ```
@@ -91,7 +91,7 @@ in `sync-workflow-construct.ts`).
 
 ### Add / connect spaces
 ```bash
-npx cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   --context confluenceBaseUrl=https://your-company.atlassian.net \
   --context confluenceSpaces=ENG,OPS,SEC        # CSV of SPACE KEYS (not names)
 ```

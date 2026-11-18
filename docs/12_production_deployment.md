@@ -21,7 +21,7 @@ Write those into `deployment/production.json`, then **check them offline before 
 AWS**:
 
 ```bash
-npm run deploy:validate -- --config deployment/production.json
+pnpm run deploy:validate --config deployment/production.json
 ```
 
 That checks the file's **shape** — schema version, the exact context-key set, CIDR and ARN formats.
@@ -31,7 +31,7 @@ readiness, and it says so.
 To see what is still unconfigured, run the review step locally:
 
 ```bash
-npm run deploy:review -- --config deployment/production.json --review-output /tmp/review.json
+pnpm run deploy:review --config deployment/production.json --review-output /tmp/review.json
 ```
 
 It asserts readiness **before** it contacts AWS, so with the template it refuses immediately and
@@ -54,8 +54,8 @@ export AWS_PROFILE=<prod-account profile>     # a DISTINCT profile/account from 
 export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 aws sts get-caller-identity                    # CONFIRM you are in the prod account, not dev
 
-npm ci
-npx cdk bootstrap aws://<PROD_ACCOUNT_ID>/eu-west-1
+pnpm install --frozen-lockfile
+pnpm exec cdk bootstrap aws://<PROD_ACCOUNT_ID>/eu-west-1
 ```
 Then, in the **prod account console**, enable Bedrock model access (eu-west-1): **Titan Text
 Embeddings V2** (the KB embeds with it - KB creation fails without it) and your generation model
@@ -77,8 +77,8 @@ FLAGS="--context env=prod \
   --context confluenceSpaces=<SPACEKEY1,SPACEKEY2> \
   --context confluenceBaseUrl=https://<your>.atlassian.net"
 
-npx cdk diff  RagIngestionStack RagRetrievalStack $FLAGS
-npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change $FLAGS
+pnpm exec cdk diff  RagIngestionStack RagRetrievalStack $FLAGS
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change $FLAGS
 ```
 > **Prod deploys belong in CI, not a laptop** (CLAUDE.md workflow rule). Wire the above into the
 > GitLab pipeline behind a **manual-approval gate that shows `cdk diff`** (`.gitlab-ci.yml` has the
@@ -116,7 +116,7 @@ take the per-source lease (see `docs/RUNBOOK.md` "Concurrent-sync safety" and "R
 smoke-test from an allowlisted host:
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke
+  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run smoke
 ```
 
 ## 5. Wire operations before real traffic
@@ -136,6 +136,6 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 | No cross-project collision | rag-system stacks are `Rag*`-namespaced (D-21) |
 
 ## Teardown (non-prod only)
-`npx cdk destroy RagRetrievalStack RagIngestionStack`. Prod stacks have termination protection +
+`pnpm exec cdk destroy RagRetrievalStack RagIngestionStack`. Prod stacks have termination protection +
 `RETAIN`; deliberately destroying prod requires disabling termination protection first and manually
 emptying the S3 Vectors index (it only deletes when empty - D-22) and the RETAINed buckets.

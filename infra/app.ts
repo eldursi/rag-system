@@ -250,6 +250,6 @@ export function buildApp(context?: Record<string, unknown>): App {
   return app;
 }
 
-// CDK entry point (cdk.json -> `npx tsx infra/app.ts`). Constructing the app is enough; the CDK
+// CDK entry point (cdk.json -> `pnpm exec tsx infra/app.ts`). Constructing the app is enough; the CDK
 // CLI auto-synthesises on exit.
 buildApp();

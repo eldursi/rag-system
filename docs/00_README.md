@@ -183,7 +183,7 @@ Do not treat these as finished:
 **Updated 2026-07-28:** the "before implementation" framing below is largely done - the two-stack
 S3 Vectors engine (`RagIngestionStack` + `RagRetrievalStack`, custom Confluence-to-S3 export, BDA
 attachment extraction, `/query` + citations/refusal/trace/audit/cost-guard) is built, green through
-`npm run check` + Python tests, and **deployed & live-verified in dev (2026-07-28,
+`pnpm run check` + Python tests, and **deployed & live-verified in dev (2026-07-28,
 `STEP0_CONSOLE_GATE.md`)**. The decisions that still stand
 as accepted constraints: the four-plane model; OpenSearch stays out; Jira stays live lookup for
 changing tickets. The retrieval decision is settled - **S3 Vectors is the chosen target (ADR-0017),

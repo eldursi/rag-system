@@ -18,7 +18,7 @@ production configuration contract.
 | Your goal | Allowed path | Do not do |
 |---|---|---|
 | Prove the system in a disposable development account | Follow [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), which names the two target stacks explicitly. | Deploy `RagStack`, use `--all`, or set `env=prod`. |
-| Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `npm run deploy:production` from a laptop. |
+| Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `pnpm run deploy:production` from a laptop. |
 | Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Deploy a legacy `RagStack` into a fresh account merely to retire it. |
 
 The repository now rejects `--context env=prod` outside GitLab CI at the CDK entry point. This is
@@ -67,9 +67,9 @@ The short form, for orientation only:
 ```bash
 export AWS_PROFILE=<your-sso-profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 aws sts get-caller-identity          # confirm the 12-digit account before anything else
-npm ci && npm run check
+pnpm install --frozen-lockfile && pnpm run check
 # console: Bedrock -> Model access -> Claude Sonnet 4.5 + Titan Text Embeddings V2, eu-west-1
-npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ./scripts/deploy-dev.sh              # diff only; --deploy to apply
 ```
 
@@ -94,9 +94,9 @@ Production is run by GitLab CI, not by an AI agent and not by a laptop. The huma
 
    ```bash
    # shape only - schema, key set, CIDR/ARN formats. Exits 0 on the checked-in template.
-   npm run deploy:validate -- --config deployment/production.json
+   pnpm run deploy:validate --config deployment/production.json
    # readiness - names every field still holding a placeholder, all in one pass.
-   npm run deploy:review -- --config deployment/production.json
+   pnpm run deploy:review --config deployment/production.json
    ```
 
    Run both. `validate` passing does **not** mean the config is deployable: it is structural, and

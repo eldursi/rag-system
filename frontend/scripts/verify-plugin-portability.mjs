@@ -3,7 +3,7 @@
 // has no access to this repository.
 //
 // The plugin depends on the shared runtime `@rag/chat-core` through `file:../rag-chat-core`. In
-// THIS repo that sibling always exists, so typecheck, build and `npm pack --dry-run` all pass -
+// THIS repo that sibling always exists, so typecheck, build and `pnpm pack --dry-run` all pass -
 // and prove nothing about portability. A host installing the tarball alone gets a package whose
 // emitted JavaScript imports a package npm cannot resolve.
 //
@@ -14,7 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const pluginDir = join(fileURLToPath(new URL('../packages/backstage-plugin-rag/', import.meta.url)));
@@ -24,12 +24,12 @@ const note = (m) => console.log(`  ${m}`);
 const work = mkdtempSync(join(tmpdir(), 'rag-plugin-portability-'));
 try {
   // 1. Produce the real deliverable, exactly as a release would.
-  const packed = execFileSync('npm', ['pack', '--pack-destination', work, '--silent'], {
+  const packed = execFileSync('pnpm', ['pack', '--pack-destination', work], {
     cwd: pluginDir,
     encoding: 'utf8',
   }).trim().split('\n').pop();
-  const tarball = join(work, packed);
-  note(`packed ${packed}`);
+  const tarball = resolve(work, packed); // pnpm prints an absolute path
+  note(`packed ${tarball}`);
 
   // 2. Unpack it where the source sibling does not exist.
   const extracted = join(work, 'host');

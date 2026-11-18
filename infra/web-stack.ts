@@ -47,7 +47,7 @@ export function buildDocsStack(app: App, isProd: boolean): StaticSiteStack {
 }
 
 // Publish the standalone chat SPA (Vite - SPA rewrite on). Build it first:
-// `cd frontend && VITE_RAG_API_BASE_URL=<query-api-base> npm run -w standalone build`.
+// `cd frontend && VITE_RAG_API_BASE_URL=<query-api-base> pnpm --filter standalone run build`.
 export function buildWebStack(app: App, isProd: boolean): StaticSiteStack {
   return new StaticSiteStack(app, 'RagWebStack', {
     env: { region: 'eu-west-1' },

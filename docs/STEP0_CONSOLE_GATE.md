@@ -291,7 +291,7 @@ operation. Do not rely on inferred method names.
       fields, so `CUSTOM` cost must be reconciled from Cost Explorer/billing.
 
 ```bash
-npm view @aws-sdk/client-bedrock-agent-runtime version  # 3.1073.0 on 2026-06-22
+pnpm view @aws-sdk/client-bedrock-agent-runtime version  # 3.1073.0 on 2026-06-22
 python3 -m pip index versions boto3                    # 1.43.34 on 2026-06-22
 ```
 

@@ -45,10 +45,10 @@ python3 eval/run_eval.py --kb-id <KB_ID> --backend s3-vectors --region eu-west-1
 # --top-k overrides retrieval breadth; omit it to use the serving path's own value.
 
 # P8b only: this test protects the fail-closed evidence-record contract.
-npm run eval:gate:test
+pnpm run eval:gate:test
 
 # P8b only: validate a controlled approved record. The checked-in example must fail.
-npm run eval:gate:validate -- /secure/path/general-use-gate.json
+pnpm run eval:gate:validate /secure/path/general-use-gate.json
 ```
 
 ## P8b promotion record

@@ -8,7 +8,7 @@
 # It is deliberately non-routable and MUST be replaced before an actual CI run is claimed.
 #
 # Repo layout: rag-system/ is its OWN git repo (git root = this directory), so this file sits at
-# the repo root where GitLab auto-discovers it and `npm ci` finds package.json. If this is ever
+# the repo root where GitLab auto-discovers it and `pnpm install` finds package.json. If this is ever
 # vendored back into a parent monorepo, `include` it from the root config and scope jobs with
 # `rules: changes: [rag-system/**/*]` instead.
 
@@ -17,13 +17,22 @@ stages:
   - review
   - deploy
 
+# pnpm is installed once per job with the standalone installer (no Corepack). The version is read
+# from `packageManager` in package.json, so CI and developers use the same one.
+.pnpm-setup:
+  script:
+    - curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION="$(node -p "require('./package.json').packageManager.split('@')[1]")" sh -
+    - export PNPM_HOME="$HOME/.local/share/pnpm" && export PATH="$PNPM_HOME:$PATH"
+
 # Backend includes the architecture fitness tests and an AWS-free CDK synthesis.
 backend:
   stage: validate
   image: node:24
+  before_script:
+    - !reference [.pnpm-setup, script]
   script:
-    - npm ci
-    - npm run check
+    - pnpm install --frozen-lockfile
+    - pnpm run check
   artifacts:
     when: on_failure
     paths:
@@ -39,7 +48,7 @@ ingestion:
     - python -m unittest discover -s tests -t .
 
 # The eval harness's own tests. These were enforced only by someone remembering the command in
-# eval/README.md: `npm run check` runs `eval:gate:test` (the general-use-gate suite) and nothing
+# eval/README.md: `pnpm run check` runs `eval:gate:test` (the general-use-gate suite) and nothing
 # else under eval/, and the `ingestion` job above only covers ingestion/. So the PYTHON half of
 # contracts/retrieval-parameters.contract.json - the half that stops the harness from scoring a
 # different system than users hit (D-43) - could be deleted and the pipeline would stay green.
@@ -65,22 +74,24 @@ documentation:
 frontend:
   stage: validate
   image: node:24
+  before_script:
+    - !reference [.pnpm-setup, script]
   script:
     - cd frontend
-    - npm ci
+    - pnpm install --frozen-lockfile
     # BUILD FIRST. The workspace packages resolve through their `main`/`types`, which point at
     # `dist/` - and `dist/` is gitignored, so a clean runner has none. Running typecheck before
     # build therefore failed with TS2307 "Cannot find module '@rag/chat-core'" on every clean
     # checkout: this required job could never have passed, and looked green locally only because
     # a developer tree carries a stale build. Verified by reproducing it in a pristine worktree.
-    - npm run build
+    - pnpm run build
     # Lint has no build dependency, but it runs here so a failure reads in the same job as the
     # other frontend gates. `--max-warnings 0` is load-bearing: react-hooks/exhaustive-deps is
     # warning-level in the recommended set, so without it the rule that motivated this config
     # could never fail a pipeline.
-    - npm run lint
-    - npm run typecheck
-    - npm run test
+    - pnpm run lint
+    - pnpm run typecheck
+    - pnpm run test
 
 # F7: the Backstage plugin is deliberately EXCLUDED from the frontend npm workspaces (its
 # Material-UI v4 peer ranges would force --legacy-peer-deps on the whole workspace), so the
@@ -93,11 +104,13 @@ frontend:
 backstage-plugin:
   stage: validate
   image: node:24
+  before_script:
+    - !reference [.pnpm-setup, script]
   script:
     - cd frontend
-    - npm ci
-    - npm run backstage:install
-    - npm run backstage:check
+    - pnpm install --frozen-lockfile
+    - pnpm run backstage:install
+    - pnpm run backstage:check
 
 # Production deployment stays inert until the destination GitLab project has protected variables,
 # a short-lived AWS identity, and deployment/production.json has reviewed non-placeholder facts.
@@ -115,8 +128,9 @@ deployment:review:
   script:
     - apt-get update
     - apt-get install --yes --no-install-recommends awscli
-    - npm ci
-    - npm run deploy:review -- --config deployment/production.json --review-output deployment-review.json
+    - !reference [.pnpm-setup, script]
+    - pnpm install --frozen-lockfile
+    - pnpm run deploy:review --config deployment/production.json --review-output deployment-review.json
   artifacts:
     paths:
       - deployment-review.json
@@ -140,5 +154,6 @@ deployment:production:
   script:
     - apt-get update
     - apt-get install --yes --no-install-recommends awscli
-    - npm ci
-    - npm run deploy:production -- --config deployment/production.json --review-input deployment-review.json
+    - !reference [.pnpm-setup, script]
+    - pnpm install --frozen-lockfile
+    - pnpm run deploy:production --config deployment/production.json --review-input deployment-review.json

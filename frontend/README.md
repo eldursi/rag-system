@@ -36,8 +36,8 @@ Repeat it with:
 
 ```bash
 cd frontend
-npm run build -w @rag/chat-core && npm run build -w @rag/chat-ui
-VITE_RAG_API_BASE_URL=http://127.0.0.1:3311 npm run build -w standalone
+pnpm --filter @rag/chat-core run build && pnpm --filter @rag/chat-ui run build
+VITE_RAG_API_BASE_URL=http://127.0.0.1:3311 pnpm --filter standalone run build
 cd apps/standalone/dist && python3 -m http.server 8848 --bind 127.0.0.1
 # with any stub serving POST /query and POST /feedback on 3311
 ```

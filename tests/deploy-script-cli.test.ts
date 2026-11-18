@@ -28,7 +28,7 @@ const run = promisify(execFile);
 /** Spawn the real CLI and capture how it failed, the way a terminal would show it. */
 async function runCli(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number; stderr: string }> {
   try {
-    await run('npx', ['tsx', SCRIPT, ...args], { cwd: REPO, env: { ...process.env, ...env } });
+    await run('pnpm', ['exec', 'tsx', SCRIPT, ...args], { cwd: REPO, env: { ...process.env, ...env } });
     return { code: 0, stderr: '' };
   } catch (error) {
     const e = error as { code?: number; stderr?: string };
@@ -64,7 +64,7 @@ describe('deploy gate CLI: a refusal reads as an instruction, not a crash', () =
   it('still succeeds quietly on the happy path, so the wrapper swallows nothing', async () => {
     // The guard must not turn a working command into a silent one: validate is the command the owner
     // runs first, and it has to keep exiting 0 with its sha256 on stdout.
-    const { stdout } = await run('npx', ['tsx', SCRIPT, 'validate', '--config', 'deployment/production.json'], {
+    const { stdout } = await run('pnpm', ['exec', 'tsx', SCRIPT, 'validate', '--config', 'deployment/production.json'], {
       cwd: REPO,
     });
 

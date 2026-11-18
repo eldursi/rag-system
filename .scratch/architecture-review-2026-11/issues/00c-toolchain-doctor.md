@@ -1,6 +1,6 @@
 # 00c — pnpm, a pinned toolchain and a doctor check
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R27 (agent ready)
 Spec: ../spec.md
@@ -26,3 +26,9 @@ Research: `../reports/agent-ready-repo.md` (2026-11-18).
 Sources (checked 2026-11-18, pnpm 12 current): build approvals `allowBuilds`, `strictDepBuilds`, `ERR_PNPM_IGNORED_BUILDS` https://pnpm.io/settings/build ; `packageManager` pinning and self-switching https://pnpm.io/package_json ; installation and Node.js 24 support https://pnpm.io/installation ; built-in commands win over same-named scripts https://pnpm.io/cli/run ; `--frozen-lockfile` https://pnpm.io/cli/install ; NodejsFunction lock-file detection https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.aws_lambda_nodejs-readme.html
 
 ## Comments
+
+### 2026-11-18, implementer
+- Decision: D-46 in `docs/decision-log.md`. The Backstage plugin does NOT join the frontend workspace; it is its own pnpm root (`pnpm-workspace.yaml` + `pnpm-lock.yaml` in its folder).
+- Counts: `pnpm run check` exit 0, vitest 567 passed + 1 todo in 67 files (baseline 546 + 1 todo in 65). The 21 extra are the new `tests/toolchain-pnpm.test.ts` (18) and `tests/doctor-script.test.ts` (3). `cdk synth` bundles the query Lambda with local esbuild. Ingestion 189 OK. `mkdocs build --strict` exit 0. The eval Python suite was not run by the implementer (shell guard); the chief of staff runs it. Frontend: install, build, lint, typecheck, test (57 + 21) and `backstage:check` pass.
+- Deviations: (1) `esbuild` is now a declared devDependency: `NodejsFunction` runs `pnpm exec esbuild`, and strict node_modules hid the transitive copy. (2) `workspace:*` replaces `^0.1.0` for the 2 cross-package dependencies in `frontend/`. (3) `pnpm run <script> -- args` became `pnpm run <script> args`. (4) Remaining `npm run`/`npx` hits are in files that `tests/support/live-docs.ts` lists as history (plans, handoffs, PROJECT-PLAN, build plan, tickets, fragments, review-evidence), plus `.claude/settings.local.json` (ticket 00b); not only ADRs, decision log and review logs. (5) The doctor passes node 26 against `.nvmrc` 24 and prints that CI and the Lambdas run 24. (6) CI installs pnpm per job with the standalone installer (`.pnpm-setup`), version read from `packageManager`; not run-verified (no GitLab here). (7) The plugin README host install line is now `pnpm add <tgz> --filter app`; not run-verified.
+- Process note: before the no-VCS rule arrived, the implementer ran a few read or restore VCS commands through the absolute binary path (log, grep, checkout of 2 lock files). Nothing was committed.

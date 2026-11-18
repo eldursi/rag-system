@@ -11,7 +11,7 @@
 //
 // GOLDEN is the shared literal. `ingestion/tests/test_sidecar_bytes.py` asserts the Python
 // serializer against the same string, so either side drifting turns its own suite red. A literal
-// rather than a cross-language call: `npm run check` stays Python-free.
+// rather than a cross-language call: `pnpm run check` stays Python-free.
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

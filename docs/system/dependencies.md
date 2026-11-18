@@ -1,23 +1,23 @@
 # Dependencies
 
 Every package this repo declares, why it is here, and what the lockfiles actually resolve.
-Grounded in: `package.json`, `package-lock.json`, `frontend/package.json`,
-`frontend/package-lock.json`, `frontend/packages/*/package.json`,
-`frontend/packages/backstage-plugin-rag/package-lock.json`, `frontend/apps/standalone/package.json`,
+Grounded in: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
+`frontend/pnpm-lock.yaml`, `frontend/packages/*/package.json`,
+`frontend/packages/backstage-plugin-rag/pnpm-lock.yaml`, `frontend/apps/standalone/package.json`,
 `requirements-docs.txt`, `ingestion/requirements.txt`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `cdk.json`, `mkdocs.yml`, `.gitlab-ci.yml`.
 
-There are **three independent npm install surfaces** in this repo — three manifests, three
-lockfiles, three separate `npm install`/`npm ci` runs:
+There are **three independent pnpm install surfaces** in this repo — three manifests, three
+lockfiles, three separate `pnpm install --frozen-lockfile` runs:
 
-| Manifest | Lockfile | Packages in lock | What it builds |
-|---|---|---|---|
-| `package.json` | `package-lock.json` | 323 | Backend (`src/`) + CDK infra (`infra/`) |
-| `frontend/package.json` (workspaces) | `frontend/package-lock.json` | 336 | `@rag/chat-core`, `@rag/chat-ui`, `apps/standalone` |
-| `frontend/packages/backstage-plugin-rag/package.json` | its own `package-lock.json` | 379 | Backstage plugin (**not** in the frontend workspaces list) |
+| Manifest | Lockfile | What it builds |
+|---|---|---|
+| `package.json` | `pnpm-lock.yaml` | Backend (`src/`) + CDK infra (`infra/`) |
+| `frontend/package.json` + `frontend/pnpm-workspace.yaml` | `frontend/pnpm-lock.yaml` | `@rag/chat-core`, `@rag/chat-ui`, `apps/standalone` |
+| `frontend/packages/backstage-plugin-rag/package.json` | its own `pnpm-lock.yaml` | Backstage plugin (**not** in the frontend workspace list) |
 
-Separately there are **two Python dependency surfaces**. These are **pip inputs, not npm surfaces**:
-no `npm install` reads them, and neither has a lockfile — both pin by range or by `==` in the
+Separately there are **two Python dependency surfaces**. These are **pip inputs, not pnpm surfaces**:
+no `pnpm install` reads them, and neither has a lockfile — both pin by range or by `==` in the
 requirements file itself.
 
 | Requirements file | Lockfile | Installed by | What it serves |
@@ -31,7 +31,7 @@ requirements file itself.
 
 | Concern | Choice | Declared in |
 |---|---|---|
-| Package manager | npm, lockfile v3 (`npm ci` in CI) | `.gitlab-ci.yml`, `package-lock.json` |
+| Package manager | pnpm, pinned by `packageManager` (`pnpm install --frozen-lockfile` in CI) | `package.json`, `.gitlab-ci.yml`, `pnpm-lock.yaml` |
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 20` | `frontend/package.json` |
 | Node (Lambda runtime) | `Runtime.NODEJS_20_X` | `infra/constructs/query-api-construct.ts`, `managed-kb-construct.ts`, `cost-control-construct.ts` |
@@ -39,7 +39,7 @@ requirements file itself.
 | TypeScript | `^5.6.0` → **5.9.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^2.1.0` → **2.1.9**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 9 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
-| IaC | AWS CDK v2 — library `aws-cdk-lib` **2.260.0**, CLI `aws-cdk` **2.1128.0**; app entry `npx tsx infra/app.ts` | `package.json`, `cdk.json` |
+| IaC | AWS CDK v2 — library `aws-cdk-lib` **2.260.0**, CLI `aws-cdk` **2.1128.0**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
 | Docs generator | MkDocs + Material theme, `docs_dir: docs`, mermaid via `pymdownx.superfences` | `mkdocs.yml`, `requirements-docs.txt` |
 | CI | GitLab CI, single `check` job = `tsc → eslint → lint:mermaid → vitest → cdk synth` | `.gitlab-ci.yml`, `package.json` |
@@ -69,7 +69,7 @@ deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK
 | `aws-cdk-lib` | `^2.260.0` | 2.260.0 | All infra constructs (24 service modules imported — see `services.md`) |
 | `aws-cdk` | `^2.160.0` | **2.1128.0** | The `cdk` CLI (`synth`/`diff`/`deploy`/`bootstrap` npm scripts) |
 | `constructs` | `^10.3.0` | 10.6.0 | CDK construct base classes |
-| `typescript` | `^5.6.0` | 5.9.3 | `npm run typecheck` (`tsc --noEmit`) |
+| `typescript` | `^5.6.0` | 5.9.3 | `pnpm run typecheck` (`tsc --noEmit`) |
 | `tsx` | `^4.19.0` | 4.22.4 | Runs `infra/app.ts` directly as the CDK app |
 | `vitest` | `^2.1.0` | 2.1.9 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts` enforce region/no-AWS-in-core) |
 | `eslint` | `^9.13.0` | 9.39.4 | Flat-config lint |
@@ -172,7 +172,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
 
 1. **`aws-cdk` CLI range is misleading.** `package.json` declares `^2.160.0` but the lock resolves
    **2.1128.0** — the CDK CLI moved to its own `2.1xxx` version line, decoupled from `aws-cdk-lib`
-   (2.260.0). The caret range therefore spans a CLI generation change, and `npm update` can move the
+   (2.260.0). The caret range therefore spans a CLI generation change, and `pnpm update` can move the
    CLI a long way with no signal in the manifest. Pin the CLI explicitly, or accept that "the range
    says 2.160" means nothing.
 2. **S3 Vectors is L1-only and is the production vector store.** `infra/constructs/s3-vectors-kb-construct.ts`
@@ -187,10 +187,10 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    packages) — and the `lab` package is a **pinned pre-1.0 alpha**. This is forced by the Backstage
    version being targeted, not a free choice, but it means that leg of the frontend is on an
    unmaintained UI toolkit.
-4. **The Backstage plugin is outside the frontend workspaces.** `frontend/package.json` lists
+4. **The Backstage plugin is outside the frontend workspaces.** `frontend/pnpm-workspace.yaml` lists
    `packages/rag-chat-core`, `packages/rag-chat-ui`, `apps/*` — `packages/backstage-plugin-rag` is
-   not covered, so `npm run build/test/typecheck --workspaces` at `frontend/` silently skips it, and
-   it maintains a **separate 379-package lockfile**. Its `@rag/chat-core` link is `file:../rag-chat-core`,
+   not covered, so `pnpm run build/test/typecheck` (recursive) at `frontend/` silently skips it, and
+   it maintains a **separate lockfile**. Its `@rag/chat-core` link is `file:../rag-chat-core`,
    i.e. a second copy rather than a workspace symlink — version drift between the plugin's copy and
    the workspace copy will not be caught by any current check.
 5. **Two Vite majors in one tree.** `apps/standalone` declares `vite ^8.1.5` + `@vitejs/plugin-react ^6.0.4`
@@ -207,7 +207,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
 7. **Node version spread: build on 24, run on 20.** CI builds and tests on `node:24`, the frontend
    floor is `>=20`, and every Node Lambda is pinned to `NODEJS_20_X`. Bundling happens on the CI/laptop
    Node, so a Node-24-only syntax or API that esbuild passes through will only fail at Lambda cold
-   start, not in `npm run check`.
+   start, not in `pnpm run check`.
 8. **Vitest 2.x.** The repo is on `vitest 2.1.9` in *all three* npm surfaces while the toolchain
    around it (TypeScript 5.9, Node 24, Vite 8 in the standalone app) has moved on — Vitest 2 predates
    both Vite 6 and Node 24. This is an upgrade that will eventually be forced by the Vite 8 dependency.
@@ -221,7 +221,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
     Local tests and production therefore run against different SDK versions by design — fine while the
     only call is the long-stable `StartIngestionJob`, a trap the moment a newer API is used.
 11. **Vendored mermaid has no dependency tracking.** A 3.4 MB minified bundle committed to
-    `docs/javascripts/` is invisible to `npm audit` and to Dependabot-style tooling; refreshing it is a
+    `docs/javascripts/` is invisible to `pnpm audit` and to Dependabot-style tooling; refreshing it is a
     manual re-vendor. Same for the vendored woff2 fonts. Acceptable for an internal docs site, but it
     is real third-party code with no update path other than someone remembering.
 12. **The lint surface is thinner than the dependency list suggests.** `typescript-eslint` is installed

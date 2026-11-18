@@ -90,6 +90,19 @@ Ticket 15 later attaches a separate, non-grounding guardrail in-call (prompt att
 filters on the question, PII masking on the answer); it must not hold a grounding policy. This
 amends [D-08](#d-08) and closes the `[VERIFY]` in [D-32](#d-32) about the in-call grounding source.
 
+<a id="d-46"></a>
+### D-46 🟢 pnpm replaces npm; the toolchain is pinned and checked by `scripts/doctor.sh` *(owner, 2026-11-18, ticket 00c)*
+Owner rule: use pnpm 12 everywhere. `packageManager` in both `package.json` files pins the exact version
+(pnpm switches itself to it; no Corepack; install once with the standalone installer). Lock files are
+`pnpm-lock.yaml` (root, `frontend/`, and the Backstage plugin). `frontend/` is its own pnpm workspace; the
+plugin stays outside it, as its own pnpm root with its own `pnpm-workspace.yaml` and lock file. Each
+`pnpm-workspace.yaml` carries `allowBuilds`, a decision for every dependency build script (`esbuild` runs,
+`fsevents` does not), because the default `strictDepBuilds` fails the install otherwise. Docs and scripts call
+`pnpm run <name>`, since built-ins such as `pnpm deploy` win over same-named scripts. `tests/doc-unsafe-commands.test.ts`
+and `tests/deploy-script-cli.test.ts` pin the pnpm spelling. `.python-version` (3.14, the CI image),
+exact pins in `requirements-docs.txt` and `scripts/doctor.sh` close the rest of the toolchain gap. Node on a
+laptop may be newer than `.nvmrc`; the doctor reports it, and CI and the Lambdas stay on 24.
+
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
 Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`

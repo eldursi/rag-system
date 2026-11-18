@@ -80,7 +80,7 @@ done
 
 if [[ "$MODE" == "deploy" ]]; then
   echo ">> cdk deploy $STACKS (with the required context)"
-  npx cdk deploy $STACKS --require-approval any-change "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
+  pnpm exec cdk deploy $STACKS --require-approval any-change "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
   echo
   echo ">> Smoke test the deployed endpoint:"
   # Match the output by PREFIX, not the full auto-generated key: CDK appends a path-derived hash
@@ -88,8 +88,8 @@ if [[ "$MODE" == "deploy" ]]; then
   # command that silently returns "None" is worse than one that fails loudly.
   echo '   RAG_BASE_URL="$(aws cloudformation describe-stacks --region '"$REGION"' \'
   echo '     --stack-name RagRetrievalStack \'
-  echo '     --query "Stacks[0].Outputs[?starts_with(OutputKey,'"'"'QueryApiEndpoint'"'"')].OutputValue | [0]" --output text)" npm run smoke'
+  echo '     --query "Stacks[0].Outputs[?starts_with(OutputKey,'"'"'QueryApiEndpoint'"'"')].OutputValue | [0]" --output text)" pnpm run smoke'
 else
   echo ">> cdk diff $STACKS (pass --deploy to actually deploy)"
-  npx cdk diff $STACKS "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
+  pnpm exec cdk diff $STACKS "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
 fi

@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS: the Vite app reads its backend URL from VITE_RAG_API_BASE_URL at BUILD time and
 # falls back to http://localhost:3000 if it is unset (apps/standalone/src/App.tsx). RagWebStack just
-# uploads the pre-built dist, so a `npm run build` that forgot the env var silently ships an app that
+# uploads the pre-built dist, so a `pnpm run build` that forgot the env var silently ships an app that
 # POSTs to localhost -> the browser shows "Failed to fetch" while the API itself is perfectly healthy.
 # This script removes that footgun: it reads the live /query endpoint from the deployed
 # RagRetrievalStack, builds the app against it, verifies the URL is baked into the bundle, then deploys.
@@ -35,7 +35,7 @@ API_BASE="${API_BASE%/}"   # RagClient appends /query; keep the base with no tra
 
 echo "API base (from RagRetrievalStack): $API_BASE"
 echo "Building standalone app..."
-( cd frontend && VITE_RAG_API_BASE_URL="$API_BASE" npm run -w standalone build )
+( cd frontend && VITE_RAG_API_BASE_URL="$API_BASE" pnpm --filter standalone run build )
 
 # Verify the real URL made it into the bundle and localhost did NOT (the exact bug this guards against).
 # Portable host extraction via bash parameter expansion (BSD/macOS sed handles \? differently).
@@ -57,6 +57,6 @@ if [[ "${1:-}" == "--no-deploy" ]]; then
 fi
 
 echo "Deploying RagWebStack..."
-npx cdk deploy RagWebStack --context env=dev --context webStack=true --require-approval never
+pnpm exec cdk deploy RagWebStack --context env=dev --context webStack=true --require-approval never
 echo
 echo "Done. Verify in a browser (from an allowlisted IP): the app should return grounded answers."

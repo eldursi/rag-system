@@ -4,7 +4,7 @@ This page mirrors the root `AGENTS.md` for MkDocs navigation; agent tools load t
 
 Internal question-answering over approved GitLab Markdown and Confluence pages, on AWS Bedrock
 (Knowledge Base on S3 Vectors) in eu-west-1. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
-Python `ingestion/`, React `frontend/` (own npm workspace).
+Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
@@ -55,19 +55,27 @@ Python `ingestion/`, React `frontend/` (own npm workspace).
    amendment the row names. Done: `mkdocs build --strict` exits 0.
 
 ## Commands
+Start on a new machine with the toolchain check. It prints one PASS or FAIL line per tool, with the fix:
+```bash
+./scripts/doctor.sh
+```
+Local install of the docs packages: `python3 -m pip install -r requirements-docs.txt` (Python version in
+`.python-version`). The package manager is pnpm, pinned by `packageManager` in `package.json`. Call scripts
+as `pnpm run <name>`, because built-ins such as `pnpm deploy` win over same-named scripts.
+
 Green checkpoint, all 4, one at a time (the suite is not parallel-safe):
 ```bash
-npm run check                                        # tsc, eslint, vitest, eval gate, cdk synth
+pnpm run check                                        # tsc, eslint, vitest, eval gate, cdk synth
 cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 mkdocs build --strict                                # the only check of documentation links
 ```
-Frontend changes: `cd frontend && npm run lint && npm run typecheck && npm test && npm run build`,
-plus `npm run backstage:check` for the plugin. Delete `frontend/apps/standalone/dist` afterwards:
+Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`,
+plus `pnpm run backstage:check` for the plugin. Delete `frontend/apps/standalone/dist` afterwards:
 its presence adds `RagWebStack` to `cdk synth` (until R12).
 
 Gotchas:
-- Read the vitest **test count**. "no tests" is a broken install (`npm ci` fixes it), not a pass.
+- Read the vitest **test count**. "no tests" is a broken install (`pnpm install --frozen-lockfile` fixes it), not a pass.
 - The shell is zsh: `$var` does not word-split; use arrays or `${=var}`.
 - `src/modules/answering/answer-policy.ts` holds NUL bytes (until R19); search it with `grep -a`.
 - Deploys: laptop → dev only, via `./scripts/deploy-dev.sh` (preview without `--deploy`).

@@ -21,7 +21,7 @@ Two gates refuse it, whichever way you come at it:
 
 - `cdk deploy --context env=prod` stops with
   `CDK production context is GitLab CI only; use the protected deployment:production job`
-- `npm run deploy:production` stops with `production deploy is GitLab CI only`
+- `pnpm run deploy:production` stops with `production deploy is GitLab CI only`
 
 Both gates work by checking the `GITLAB_CI` environment variable, so they are a guard against
 *accident*, not a lock — you could set that variable yourself and walk straight past them. **Don't.**
@@ -130,11 +130,11 @@ not continue until the number matches.
 From the repository root:
 
 ```bash
-npm ci
-npm run check
+pnpm install --frozen-lockfile
+pnpm run check
 ```
 
-`npm run check` compiles the code, lints it, runs the tests, and builds the AWS templates without
+`pnpm run check` compiles the code, lints it, runs the tests, and builds the AWS templates without
 touching AWS. It takes a few minutes.
 
 **Worked when:** it finishes with no red output and returns you to the prompt.
@@ -142,7 +142,7 @@ touching AWS. It takes a few minutes.
 **If it fails:** stop. A failing check means the code is broken before AWS is even involved, and
 deploying it will not go better. Nothing has been created yet, so there is nothing to clean up.
 
-Then run the two Python suites. **These are not optional and `npm run check` does not include
+Then run the two Python suites. **These are not optional and `pnpm run check` does not include
 them** — it runs no Python at all, so on its own it leaves the cross-language sidecar check and the
 Python half of the retrieval-parameters contract untested:
 
@@ -193,7 +193,7 @@ CDK needs a small staging area in the account before it can deploy anything. Thi
 setup per account and region.
 
 ```bash
-npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ```
 
 Replace `<ACCOUNT_ID>` with the 12-digit number from Step 1.
@@ -223,7 +223,7 @@ public IP automatically.
     forces the Knowledge Base to be replaced, which collides with the fixed KB name `rag-s3v-kb` and
     fails with a 409 ([D-22](decision-log.md#d-22)).
 
-    You do not have to set or check them. `npm run check` pins all three
+    You do not have to set or check them. `pnpm run check` pins all three
     (`tests/fitness/stack-ownership.fitness.test.ts`), so a drift fails locally and in CI long
     before it reaches your account. It is here so that if you ever see that 409, you know what it
     means and that the recovery is destroy-and-recreate, not an edit.
@@ -311,7 +311,7 @@ the smoke test fails in a way that looks exactly like a broken deployment. The s
 many it used. Read that number.
 
 ```bash
-RAG_BASE_URL="<the URL from Step 7>" npm run smoke
+RAG_BASE_URL="<the URL from Step 7>" pnpm run smoke
 ```
 
 **Worked when:** it reaches the endpoint and reports its checks. Expect the *grounded answer*
@@ -390,7 +390,7 @@ as a manual control. The command is in `RUNBOOK.md` under *Emergency stop*; it i
 ### Turning it off when you're done
 
 ```bash
-npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
 ```
 
 **This will probably fail the first time, and that is expected.** The document bucket empties
@@ -409,7 +409,7 @@ aws s3vectors delete-index --region eu-west-1 \
   --vector-bucket-name <BUCKET_NAME> --index-name <INDEX_NAME>
 
 # now the destroy can finish
-npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
 ```
 
 Afterwards, check S3 and CloudFormation in the console and confirm nothing is left. Anything still
@@ -442,9 +442,9 @@ Never run `cdk destroy` against anything holding real data. `RETAIN` is not a ba
 # once per account
 export AWS_PROFILE=<profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 aws sts get-caller-identity          # CHECK THE ACCOUNT NUMBER
-npm ci && npm run check
+pnpm install --frozen-lockfile && pnpm run check
 # → console: Bedrock → Model access → enable Claude SONNET 4.5 + Titan Embeddings V2, in eu-west-1
-npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
+pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 
 # every deploy
 ./scripts/deploy-dev.sh              # preview only, read it
@@ -453,11 +453,11 @@ npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 # prove it
 aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text
-RAG_BASE_URL="<that url>" npm run smoke   # costs 2 of the day's 10 agentic queries
+RAG_BASE_URL="<that url>" pnpm run smoke   # costs 2 of the day's 10 agentic queries
 # Expect the grounded-answer checks to FAIL: nothing is indexed yet. Reachability is what this proves.
 # Once a real corpus IS indexed, set RAG_SMOKE_GROUNDED_Q to a question it answers - the default asks about
 # the dev sample corpus, which a production deploy never contains.
 
 # tear down (expect DELETE_FAILED the first time: empty the vector bucket, then re-run)
-npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
+pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
 ```

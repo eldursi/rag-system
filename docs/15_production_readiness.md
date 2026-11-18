@@ -53,7 +53,7 @@ A launch is ready when **all** of these are green:
 - [ ] **Security review** run on the branch; deploy IAM least-privilege policy in place.
 - [ ] **First-bill cost reconciliation** done; cap calibrated to real usage.
 - [ ] **Cutover spot check** passed; legacy `RagStack` deleted (or a fresh prod account never had it).
-- [ ] `npm run smoke` **and** `npm run eval:live` green against the prod endpoint.
+- [ ] `pnpm run smoke` **and** `pnpm run eval:live` green against the prod endpoint.
 
 **Additionally, for the destination-account experimental trial** (D-26; tracked on the
 [project board](PROJECT-PLAN.md), not duplicated here):
@@ -78,7 +78,7 @@ A launch is ready when **all** of these are green:
    non-deterministic refusal. Needs a small **ADR-0008 amendment**. (`docs/14` R1)
 2. **R3: wider `Retrieve` (top-k 20-40) + prompt-side reordering** - recovers most of the no-reranker loss.
 3. **R2: native query reformulation / decomposition** - the managed multi-hop substitute.
-4. Extend `npm run smoke` / `eval:live` to assert the new refusal determinism.
+4. Extend `pnpm run smoke` / `eval:live` to assert the new refusal determinism.
 
 *Exit:* refusal reliable on the golden set; retrieval recall improved; green.
 
@@ -91,7 +91,7 @@ A launch is ready when **all** of these are green:
 6. **[OWNER]** create the prod account; enable Bedrock model access (Titan V2 + chosen Claude).
 7. Deploy `RagIngestionStack` + `RagRetrievalStack` with `env=prod` + real CIDRs (`docs/12`).
 8. **[OWNER]** provide real GitLab token/repos + Confluence spaces (+ ADR-0010 attestations); optional `bdaProfileArn` for images.
-9. First real ingest; `npm run smoke` + `eval:live` against prod.
+9. First real ingest; `pnpm run smoke` + `eval:live` against prod.
 
 ### Phase 4 - Ops, security, cost ([OWNER] + me)
 10. **[OWNER]** subscribe a pager/email to `OpsAlerts`; run a prod kill-switch drill.

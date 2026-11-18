@@ -40,21 +40,21 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 ## Quick start
 
 ```bash
-npm ci
-npm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> eval gate -> cdk synth
+pnpm install --frozen-lockfile
+pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> eval gate -> cdk synth
 (cd ingestion && python3 -m unittest discover -s tests -t .)   # 189 tests
 (cd eval      && python3 -m unittest discover -s tests -t .)   # 25 tests
 mkdocs build --strict                                          # the ONLY check on documentation links
-(cd frontend  && npm ci && npm run build && npm run lint && npm run typecheck && npm run test)
+(cd frontend  && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test)
 ```
 
-**`npm run check` alone is not "the repo is green".** It does not touch the frontend (separate
+**`pnpm run check` alone is not "the repo is green".** It does not touch the frontend (separate
 workspace, its own lockfile) or the documentation build - a broken doc link kept CI red for nine
 commits before anyone ran `mkdocs`. The five commands above are what CI runs. The subshells are
 deliberate: each returns you to the repository root.
 
-**Read the test count, not just the exit code.** A truncated `node_modules` can make `npm run check`
-exit non-zero having run *nothing* (`Test Files no tests`); `npm ci` fixes that. Expect
+**Read the test count, not just the exit code.** A truncated `node_modules` can make `pnpm run check`
+exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Expect
 **60 files / 477 tests** at the root.
 
 ## Deploy
@@ -85,4 +85,4 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 
 ## CI
 
-The current CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `npm run check`). Note: this repo is hosted on GitHub, which does **not** run `.gitlab-ci.yml` - there is no active CI here yet. Adding a `.github/workflows/` mirror is a pending task.
+The current CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `pnpm run check`). Note: this repo is hosted on GitHub, which does **not** run `.gitlab-ci.yml` - there is no active CI here yet. Adding a `.github/workflows/` mirror is a pending task.
