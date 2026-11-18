@@ -87,6 +87,16 @@ describe('production deployment configuration', () => {
       expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('answerabilityModelArn');
     });
 
+    // D-56: the tagged application inference profile carries the `project` cost tag, so model spend
+    // shows up under the project's budget filter. Its id is random, so residency is proven at deploy
+    // by resolving its destinations (infra/model-residency.ts), not by the ARN text.
+    it('accepts an application inference profile for either model', () => {
+      const appProfile = 'arn:aws:bedrock:eu-west-1:123456789012:application-inference-profile/a1b2c3d4e5f6';
+      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, modelArn: appProfile, answerabilityModelArn: appProfile } });
+      expect(config.context.modelArn).toBe(appProfile);
+      expect(config.context.answerabilityModelArn).toBe(appProfile);
+    });
+
     it('applies the same EU rule to the answerability model', () => {
       const answerabilityModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/global.anthropic.judge';
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, answerabilityModelArn } })).toThrow(/EU/);

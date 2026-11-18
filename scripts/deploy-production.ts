@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
+import { awsCliInferenceProfileResolver, checkModelResidency, residencyReport } from '../infra/model-residency.js';
 
 type Command = 'validate' | 'review' | 'deploy';
 export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
@@ -63,6 +64,17 @@ export function assertReviewed(artifact: ReviewArtifact, configSha256: string, c
   }
 }
 
+// D-56: resolve every model ARN and refuse any destination region outside the allowed set,
+// before CDK runs. Prints each model's destination regions for the reviewer.
+function assertModelResidency(config: DeploymentConfig): void {
+  const c = config.context;
+  const models = [
+    { name: 'modelArn', arn: c.modelArn },
+    ...(c.answerabilityModelArn ? [{ name: 'answerabilityModelArn', arn: c.answerabilityModelArn }] : []),
+  ];
+  console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(config.region))));
+}
+
 function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
   const args = ['cdk', command, ...config.targetStacks, ...contextArguments(config)];
   if (command === 'deploy') args.push('--require-approval', 'never'); // GitLab's protected manual job is the approval gate.
@@ -93,6 +105,7 @@ export function main(args: string[]): void {
   if (command === 'review') {
     const reviewOutput = option(args, '--review-output');
     if (!reviewOutput) usage();
+    assertModelResidency(config);
     runCdk('diff', config);
     writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks });
     return;

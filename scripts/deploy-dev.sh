@@ -12,7 +12,8 @@
 #   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--deploy] [extra cdk context flags...]
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
 # Override auto-detection with env vars if you need to:
-#   MODEL_ARN=<arn>         skip the live Bedrock lookup
+#   MODEL_ARN=<arn>         skip the live Bedrock lookup (e.g. the tagged application inference
+#                           profile, docs/17_secrets_and_tokens.md)
 #   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the current generation model)
 #   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
@@ -21,6 +22,14 @@ set -euo pipefail
 REGION="${REGION:-eu-west-1}"
 STACKS="RagIngestionStack RagRetrievalStack"
 cd "$(dirname "$0")/.."
+
+# Model residency (D-56): resolve every model ARN through GetInferenceProfile and refuse any
+# destination region outside the allowed European set (infra/model-residency.ts). Prints each
+# model's destination regions. Arguments: <name>=<arn> pairs. A function so the deploy preflight
+# can call it on its own.
+check_model_residency() {
+  pnpm exec tsx infra/model-residency.ts "$@"
+}
 
 # Fail early with a clear message if credentials are not resolvable (the classic cdk
 # "Unable to resolve AWS account" trap). AWS_PROFILE or exported creds must be present.
@@ -49,6 +58,10 @@ fi
 echo "Region:       $REGION"
 echo "Model ARN:    $MODEL_ARN"
 echo "Stacks:       $STACKS"
+echo
+
+echo ">> Model residency check"
+check_model_residency "modelArn=$MODEL_ARN" ${ANSWERABILITY_MODEL_ARN:+"answerabilityModelArn=$ANSWERABILITY_MODEL_ARN"}
 echo
 
 CTX=(--context env=dev --context "modelArn=$MODEL_ARN")

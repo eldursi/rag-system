@@ -1,6 +1,6 @@
 # 01 — Tagged model profile and EU destination check (code)
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R1
 Spec: ../spec.md
@@ -22,3 +22,16 @@ Infrastructure: `tests/deployment-config.test.ts`, `tests/model-config.test.ts`,
 London (eu-west-2) and Zurich (eu-central-2) are in Europe but outside the EU. They are in the default set because the owner accepted `eu.` profiles; the owner can tighten the set to EU member states. Record the real destination list of the chosen `eu.` profile from `GetInferenceProfile`.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-56): done. `infra/model-residency.ts` holds `ALLOWED_MODEL_REGIONS`, the
+  documented `eu.guardrail.v1:0` destinations (source eu-west-1: eu-central-1, eu-west-1, eu-west-3,
+  eu-north-1), the resolver port, `checkModelResidency` (names every refusal at once), an AWS CLI
+  adapter (`aws bedrock get-inference-profile`, no new dependency) and a CLI entry point.
+  `deploy:review` runs it before `cdk diff`; `scripts/deploy-dev.sh` runs it through the function
+  `check_model_residency` (for the 00d preflight). Checks: `pnpm run check` exit 0, vitest 578
+  passed + 1 todo in 71 files (+19 tests and +2 files from this ticket); ingestion 204 OK (no Python
+  change); `mkdocs build --strict` exit 0; eval suite not run (guard). Deviations: the reranker and
+  guardrail-profile rules are built and tested, but no config key feeds them yet (no reranker or
+  guardrail profile is configured today). Open: the real destination list of the chosen `eu.` profile
+  needs one live `GetInferenceProfile` (owner step, docs/17 §2a); IAM sufficiency for invoking an
+  application profile is marked [VERIFY].
