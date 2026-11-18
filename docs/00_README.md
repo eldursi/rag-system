@@ -94,7 +94,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 3. **`02_architecture_diagrams.md`** - updated Mermaid diagrams: four-plane architecture, source sync, document processing, retrieval strategy, serving, context, current proof, target split, and data flows.
 4. **`03_build_plan.md`** - production cut: launch bar, three tracks, **execution order**, per-slice definition-of-done, slices 0–11, cost model, adversarial review, ratify list.
 5. **`04_domain_model.md`** - ubiquitous language + invariants (sufficiency/merge now managed; routing/exact-lookup/cost stay ours).
-6. **`05_agents_md.md`** - MkDocs-visible mirror of the root `AGENTS.md`: ambient invariants including the managed-KB specifics.
+6. **`../AGENTS.md`** (repo root, not on this site) - ambient agent rules. The `docs/05` mirror was deleted (D-64).
 7. **`06_prompting_playbook.md`** - Composer prompting + the intended GitLab CI gate (lint, fitness tests, `cdk diff`/manual-approval). Its pipeline listing is illustrative: the real `.gitlab-ci.yml` differs, and no pipeline has executed yet (the project URL is still a placeholder), so this is a design, not an enforced gate.
 8. **`07_architecture_review_2026_07_12.html`** and **`architecture-review-2026-07-12/`** - visual architecture review, split into navigable HTML pages.
 9. **`08_tickets.md`** - the 16 dependency-ordered implementation tickets (vertical tracer bullets).
@@ -120,7 +120,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 - `STEP0_CONSOLE_GATE.md`: live AWS deploy evidence.
 
 **Reference:**
-- `../CONTEXT.md`: domain glossary. `../CLAUDE.md`: Claude Code front door + decision ledger.
+- `../CONTEXT.md`: domain glossary. `../CLAUDE.md`: imports `../AGENTS.md`.
 - `CLAUDE_CRITICAL_REVIEW_PROMPT.md`: architecture-review prompt.
 - `adr/`: architecture decision records. ADRs are authoritative when they conflict with prose.
 
@@ -176,7 +176,7 @@ Do not treat these as finished:
 
 ## Reading orders
 - **Principal review (~40 min):** README → `01_architecture` → `02_diagrams` → `03_build_plan` adversarial review + ratify list.
-- **Implementer:** README → `01` → `09_implementation_action_plan.md` → `06_playbook` + `05_agents_md` (set up build process) → `03` slices → `04` for language.
+- **Implementer:** README → `01` → `09_implementation_action_plan.md` → `06_playbook` + `AGENTS.md` (set up build process) → `03` slices → `04` for language.
 
 ## What to do next
 

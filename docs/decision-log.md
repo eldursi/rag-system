@@ -15,6 +15,15 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-64"></a>
+### D-64 🟢 `CLAUDE.md` imports `AGENTS.md`; the `docs/05` mirror is deleted *(2026-11-18, ticket 00a)*
+Claude Code reads `CLAUDE.md` and ignores `AGENTS.md` when both exist. The old 29.9 KB `CLAUDE.md` carried stale facts (old account, IP allowlist, Haiku, Managed KB as target). It is now `@AGENTS.md` plus one Claude-only note, so every agent reads one rulebook. The docs mirror and its nav entry are deleted; links point to `AGENTS.md`. The plan, spec and tickets were already committed (caaf612).
+Where the old facts went:
+- Moved to `AGENTS.md`: one answer gate and `maxAgentIteration` (rule 5), no per-team cost (6), shared engine and no ACL or Jira tier (7), audit fail-closed policy (8), fact-check and `[VERIFY]` (10), no new frameworks (11), `ManagedKbConstruct` only (12), the lint-versus-fitness layering gotcha, the iCloud timeout tell, progress pointer to `docs/PROJECT-PLAN.md`.
+- Already in `AGENTS.md`, `docs/adr/` or this log: the decision ledger (ADRs 0001-0019, D-#), EU only, models as configuration, SHA gate and tombstones, tests are author-owned, the green checkpoint, deploy rules.
+- Obsolete, dropped: the "Status" banner, "Resolved live (2026-06-23)", "Still open" and "The hinge" blocks (status; the board and `docs/STEP0_CONSOLE_GATE.md` hold it), IP allowlist text (ADR-0019), "Haiku is intended", `RETRIEVE_BACKEND` and cutover narrative (ADR-0017), the invariant-enforcer audit (the fitness tests are the record), the "no tests" incident story (one line kept), the four review habits (worked examples stay in `docs/review-log.md`).
+Known gap: `docs/system/architecture.md` and two source comments cite `CLAUDE.md` for facts it no longer holds; they point at ADRs in spirit and are left for a docs pass.
+
 <a id="d-54"></a>
 ### D-54 🟢 The query construct has no fail-open defaults *(2026-11-18, review ticket 24)*
 `QueryApiConstruct` requires an explicit `backend` (`managed-kb` or `s3-vectors`) and an explicit `freshnessTable`. The old defaults (`managed-kb`, and the cost table as freshness table) are removed, and omitting either value throws at synth. The legacy `RagStack` now passes `backend: 'managed-kb'` and `freshnessTable: costTable` itself, so the legacy choice is visible at the call site. `freshnessSources` stays optional (empty means no source watermarks are required).

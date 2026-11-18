@@ -101,7 +101,6 @@ nav:
   - Domain:
       - Glossary: CONTEXT.md
       - Domain Model: 04_domain_model.md
-      - Agents Rules: 05_agents_md.md
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
       - Deploy to a New AWS Account (start here): deploy-to-a-new-aws-account.md

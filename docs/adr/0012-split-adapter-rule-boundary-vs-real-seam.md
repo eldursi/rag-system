@@ -14,7 +14,7 @@ AGENTS.md invariant #3 required "every port ≥2 adapters (real + fake, or two r
 
 **Consequences:**
 - The `ports.fitness.test` splits: boundary ports assert exactly one real adapter + one fake; real-seam ports assert ≥2 production adapters. It stops accepting a fake as evidence of substitutability.
-- Invariant #3 in `05_agents_md.md` and the "Rules" line in `01 §6` are rewritten accordingly.
+- Invariant #3 in `AGENTS.md` and the "Rules" line in `01 §6` are rewritten accordingly.
 - This is a deliberate reversal of the original blunt rule; the no-AWS-in-core and author-owned-test guarantees are unchanged.
 
 **Amendment (2026-07-17, owner-confirmed): `IngestionSourcePort` deleted.** The TS-side stub (`src/modules/ports/ingestion-source-port.ts` + `FakeIngestion`) had zero production adapters and no `compose.ts` wiring - Python has always owned ingestion end-to-end. The ingestion seam this ADR described now lives Python-side as `KbSync`/`ObjectStore` Protocols in `ingestion/common/ports.py`, imported by each package's `ingestion/{gitlab_export,confluence_export,attachment_extract}/ports.py`. This does not change the boundary-vs-real-seam rule above - it only retires a TS port that never had a real adapter to classify.

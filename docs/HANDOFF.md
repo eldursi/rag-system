@@ -167,11 +167,11 @@ Deployed via `cdk bootstrap` + `cdk deploy` and tested against the live stack:
 - **`docs/02_architecture_diagrams.md`** - 14 Mermaid diagrams (proposed target, current proof, and legacy views - each labeled).
 - **`docs/03_build_plan.md`** - **START HERE**: execution order, slices, launch bar, cost model, ratify list.
 - **`docs/04_domain_model.md`** - invariants (C1/G1/R1/F1/I1/B1).
-- **`docs/05_agents_md.md`** - becomes the repo-root `AGENTS.md` (ambient agent rules).
+- **`AGENTS.md`** (repo root) - ambient agent rules; `CLAUDE.md` imports it.
 - **`docs/06_prompting_playbook.md`** - Composer prompting + the intended CI gate. Its pipeline listing is illustrative and no pipeline has executed yet - do not read it as evidence that CI enforces anything.
 - **`docs/08_tickets.md`** - the **16 dependency-ordered tickets** (the grabbable execution units) + decision tickets.
 - **`docs/adr/0001–0017`** - the authoritative decisions (override prose on conflict; ADR-0017 is the current hinge).
-- **`CONTEXT.md`** - domain glossary. **`CLAUDE.md`** - front door + decision ledger.
+- **`CONTEXT.md`** - domain glossary. **`CLAUDE.md`** - imports `AGENTS.md`; the decision ledger lives in `docs/adr/` and `docs/decision-log.md`.
 
 *Plan reading rule:* tickets (`08`) = **order**; slices (`03`) = **done**. They don't map 1:1.
 

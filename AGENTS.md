@@ -1,7 +1,7 @@
 # AGENTS.md - RAG System
 
 Internal question-answering over approved GitLab Markdown and Confluence pages, on AWS Bedrock
-(Knowledge Base on S3 Vectors) in eu-west-1. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
+(Knowledge Base on S3 Vectors) in eu-west-1. Claude Code reads this file through `CLAUDE.md`. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
 Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
 ## Where to look
@@ -12,6 +12,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
+- **Progress and open items** → `docs/PROJECT-PLAN.md` (the board; update it every slice). This file holds
+  rules, not status.
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
@@ -27,17 +29,24 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
    nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
-5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`. Contextual grounding needs
-   all 3 inputs: source, query, answer.
+5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
+   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. An agentic call always
+   sets `maxAgentIteration` (2 or 3).
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
-   filter. Cost-reducing options win ties.
+   filter, and no per-team cost logic exists. Cost-reducing options win ties.
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
-   content (SHA gate) and tombstones removed documents.
+   content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
+   `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.
 8. **Access.** The intended route is Backstage via its backend proxy; the API itself has no
-   authentication (owner-accepted risk, ADR-0019). There is no IP allowlist. Backstage is the
+   authentication (owner-accepted risk, ADR-0019). Answered requests fail closed on the audit write;
+   rejected requests log best effort. There is no IP allowlist. Backstage is the
    intended route, not an enforced boundary: anyone with the URL can read the corpus.
 9. **Tests are author-owned.** Make code meet the tests; `*.fitness.test.ts` encode architecture
    rules and change only with an ADR.
+10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven
+    claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
+11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
+12. **Legacy path.** Provision the managed KB only through `ManagedKbConstruct` (deleted at cutover).
 
 ## One-way doors (replacement, not configuration)
 - KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:
@@ -76,6 +85,8 @@ plus `pnpm run backstage:check` for the plugin. A build folder (`site/`,
 Gotchas:
 - Read the vitest **test count**. "no tests" is a broken install (`pnpm install --frozen-lockfile` fixes it), not a pass.
 - The shell is zsh: `$var` does not word-split; use arrays or `${=var}`.
-- `src/modules/answering/answer-policy.ts` holds NUL bytes (until R19); search it with `grep -a`.
+- A vitest run with a timeout in a file you did not touch, or a huge `collect` time, is iCloud I/O: re-run that file alone.
+- Layering has 2 enforcers: lint blocks `@aws-sdk` in `src/core` and `src/modules`; the modules-to-adapters direction is caught only by `tests/fitness/no-aws-in-core.fitness.test.ts`. Run `pnpm run check`, not `pnpm run lint`.
+- `tests/no-nul-bytes.test.ts` keeps NUL bytes out of source files (D-62-era fix, ticket 40).
 - Deploys: laptop → dev only, via `./scripts/deploy-dev.sh` (preview without `--deploy`).
   Production runs only in GitLab CI behind the reviewed diff.
