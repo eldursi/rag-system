@@ -97,8 +97,14 @@ describe('the generation-prompt guard is wired, not merely exported', () => {
     );
   });
 
+  it('refuses a template without $output_format_instructions$ during composition', () => {
+    expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: 'use $search_results$ to answer' })).toThrow(
+      /\$output_format_instructions\$/,
+    );
+  });
+
   it("still accepts 'off' and a valid template, so the escape hatch keeps working", () => {
-    for (const value of ['off', 'use $search_results$ to answer']) {
+    for (const value of ['off', 'use $search_results$ to answer. $output_format_instructions$']) {
       expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
     }
   });

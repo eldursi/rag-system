@@ -42,6 +42,20 @@ describe('production deployment configuration', () => {
 
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
+  describe('custom generation prompt templates', () => {
+    const withTemplate = (t: string) => ({ ...valid, context: { ...valid.context, generationPromptTemplate: t } });
+    it('rejects a template missing $output_format_instructions$', () => {
+      expect(() => parseDeploymentConfig(withTemplate('use $search_results$'))).toThrow(/output_format_instructions/);
+    });
+    it('rejects a template missing $search_results$', () => {
+      expect(() => parseDeploymentConfig(withTemplate('x $output_format_instructions$'))).toThrow(/search_results/);
+    });
+    it('accepts off and a template with both placeholders', () => {
+      expect(() => parseDeploymentConfig(withTemplate('off'))).not.toThrow();
+      expect(() => parseDeploymentConfig(withTemplate('$search_results$ $output_format_instructions$'))).not.toThrow();
+    });
+  });
+
   describe('the removed IP allowlist key is refused', () => {
     it('rejects allowedCidrs in the reviewed production config', () => {
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['198.51.100.0/24'] } })).toThrow(/allowedCidrs/);

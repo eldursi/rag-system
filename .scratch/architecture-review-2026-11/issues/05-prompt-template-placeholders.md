@@ -1,6 +1,6 @@
 # 05 — Require both prompt placeholders for custom templates
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: D-23 fix
 Spec: ../spec.md
@@ -18,3 +18,5 @@ A custom generation prompt template must contain both `$search_results$` and `$o
 Query behaviour (compose test "the generation-prompt guard is wired") + deployment-config tests.
 
 ## Comments
+
+2026-11-18: Done (D-58). Both placeholders enforced in resolveGenerationPromptTemplate and parseDeploymentConfig; D-23 corrected. pnpm run check exit 0: vitest 564 passed + 1 todo in 69 files; ingestion 204; mkdocs strict exit 0. Existing adapter test "passes a valid custom template" updated to include the new placeholder. eval suite not run (guard).

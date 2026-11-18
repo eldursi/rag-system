@@ -138,6 +138,9 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   if (generationPromptTemplate !== 'off' && !generationPromptTemplate.includes('$search_results$')) {
     throw new Error('context.generationPromptTemplate must be off or contain $search_results$');
   }
+  if (generationPromptTemplate !== 'off' && !generationPromptTemplate.includes('$output_format_instructions$')) {
+    throw new Error('context.generationPromptTemplate must be off or contain $output_format_instructions$');
+  }
   if (typeof context.queryDecomposition !== 'boolean') throw new Error('context.queryDecomposition must be true or false');
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
