@@ -13,7 +13,7 @@ A GitLab project or Confluence space that cannot be read after retries (renamed,
 - [ ] The failing project is recorded `stale` with its last good sync time, and the next run tries it again.
 - [ ] Workflow test: with 1 failing project the Source Watermark advances with `partial = true`; on the next run, after the project is repaired, it advances with `partial = false`; both writes happen only after the ingestion job is `COMPLETE` with zero document failures.
 - [ ] The alarm synthesizes (fitness).
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (`run_sync` with fakes) + infrastructure.

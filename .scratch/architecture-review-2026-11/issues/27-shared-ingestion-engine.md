@@ -13,7 +13,7 @@ Behaviour-preserving refactor. Today GitLab and Confluence each have their own o
 - [ ] No source package imports another source package (test).
 - [ ] One result type and one snapshot helper.
 - [ ] A synth test proves the 2 exporter functions keep their logical IDs, per-source grants, lease keys and workflow branch targets.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (`run_sync` with fakes) + infrastructure.

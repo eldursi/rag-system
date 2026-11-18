@@ -1,5 +1,7 @@
 # Live verification: dev deploy 8, 2026-11-18
 
+> Dated record of 2026-11-18 at commit 7c39c7a. Later decisions: D-107 (CDK makes the tagged model profile), D-108 (the audit trace now writes `guardrail-intervened/input`, `guardrail-intervened/output` or `no-evidence`), D-109 (old `RagStack` deleted), D-110 to D-112. Deploy 8 ran before D-107, D-108 and D-109. Its `MODEL_ARN` is a hand-made profile, and its trace names are the old ones. For the company account, start at `DEPLOYER.md`.
+
 This page records a live check of deploy 8 in the dev account. The owner asked: "verify that the
 service and the solution works". Each check below shows the command, its status, the output lines
 it printed, the time (UTC) and a result.
@@ -12,7 +14,7 @@ it printed, the time (UTC) and a result.
 |---|---|
 | Account and region | 284455008985, eu-west-1 |
 | API base URL | `https://0qzntenr1c.execute-api.eu-west-1.amazonaws.com/prod/` |
-| Deployed code | commit `7c39c7a` (given by the chief of staff; see check 10b) |
+| Deployed code | commit `7c39c7a` (given by the chief of staff; see check 10b). Before D-107, D-108 and D-109: output differs for `MODEL_ARN` and the audit trace. |
 | Verifier | live verifier subagent, read-only AWS calls plus 1 sync execution and API calls |
 
 ## Summary

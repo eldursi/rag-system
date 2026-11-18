@@ -14,7 +14,7 @@ Owner decision: pnpm instead of npm. Replace npm everywhere: `package-lock.json`
 - [ ] `./scripts/doctor.sh` exits 0 on this machine and prints a fix line for each tool it cannot find (test with a PATH that hides one tool).
 - [ ] `.python-version` and the docs requirements file exist; CI uses the same versions.
 - [ ] AGENTS.md lists the doctor as the first command.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Script test (bats or a Python test) + docs build + `pnpm install --frozen-lockfile` in a clean clone.

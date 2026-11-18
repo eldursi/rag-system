@@ -14,7 +14,7 @@ Today any question that matches a loose identifier pattern goes to the exact lan
 - [ ] Test: every answered question consumes one unit of the daily cap.
 - [ ] `query-response.contract.json` pins `related` (backend fitness test and `rag-chat-core` contract test).
 - [ ] Decision-log entry records the changed rule and the updated pinned test.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (router + handler with fakes) + contract tests.

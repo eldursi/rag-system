@@ -1,7 +1,7 @@
 # 26 — Single env contract and settable config
 
 Status: done
-Blocked by: 37, 42
+Blocked by: 37
 Plan row: R18
 Spec: ../spec.md
 
@@ -11,7 +11,7 @@ One data file lists every query-Lambda environment variable (required/optional, 
 ## Done when
 - [ ] env-contract fitness asserts the full key set from the file.
 - [ ] No variable is read that infrastructure cannot set.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (env-contract fitness) + query behaviour (compose tests).
@@ -34,3 +34,4 @@ Checks: `pnpm run check` vitest 818 passed + 1 todo in 85 files (1 spawn timeout
 noted: `Blocked by: 42` is not done (ticket 42 is `ready-for-agent`). D-104 made `ANSWERABILITY_CHECK`
 settable by context and left the keep-or-delete choice to ticket 42, so the contract did not need 42
 first. The blocker line is kept as a record.
+- 2026-11-18 (consistency lint row 1.9): `Blocked by: 37, 42` changed to `Blocked by: 37`. Ticket 42 is `ready-for-agent`; D-104 leaves the judge decision to ticket 42. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

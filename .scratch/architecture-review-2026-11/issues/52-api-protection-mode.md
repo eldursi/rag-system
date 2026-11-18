@@ -13,7 +13,7 @@ The deployer may change only configuration, so the protection pattern the target
 - [ ] The chosen mode's inputs are listed in the deploy guide as deployer-editable settings (ticket 00e).
 - [ ] A test proves an unauthenticated request is refused in the chosen mode.
 - [ ] The ADR from ticket 11 records the chosen mode and why.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (query-api fitness) + one live check in the test account.

@@ -12,7 +12,7 @@ Claude Code reads CLAUDE.md instead of AGENTS.md whenever a CLAUDE.md exists; to
 - [ ] CLAUDE.md is at most 20 lines and starts with `@AGENTS.md`.
 - [ ] No fact removed from CLAUDE.md is lost: each is either moved (with its new location listed in the decision log) or recorded as obsolete.
 - [ ] `docs/05_agents_md.md` and its nav entry are gone, and `grep -rn "05_agents_md" docs README.md mkdocs.yml` returns nothing (references in `docs/00_README.md`, `docs/HANDOFF.md`, `docs/CLAUDE_CRITICAL_REVIEW_PROMPT.md`, `docs/system/architecture.md`, ADR-0012 and `docs/plans/post-review-remediation-plan.md` point to `AGENTS.md`); `mkdocs build --strict` exits 0.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build + a reviewer reading CLAUDE.md and AGENTS.md side by side.

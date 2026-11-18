@@ -1,5 +1,7 @@
 # Live proof: dev deployment of 2026-11-18
 
+> Dated record of 2026-11-18 at commit 0ff7bc7 (the commit when this page was written). Later decisions: D-107 (CDK makes the tagged model profile), D-108 (new audit trace names), D-109 (old `RagStack` deleted), D-110 to D-112. For the company account, start at `DEPLOYER.md`.
+
 This page records 3 things: what the first development deploy proved, what it did not prove, and how
 the owner can repeat each check. Every fact comes from the session log of 2026-11-18 and from this
 repository.
@@ -36,7 +38,7 @@ Each row names a claim and the evidence for it.
 | Observability exists. | The dashboard is present and the 3 query alarms are `OK`. |
 | A freshness alarm fires when no sync has run. | `SourceFreshnessAlarm-gitlab` is in `ALARM` (no successful sync yet; expected, see the [RUNBOOK](RUNBOOK.md)). |
 | A failed sync cleans up. | Workflow run: `Export-gitlab`, `NotifyFailure`, `ReleaseLockOnFailure`, `SyncFailed` (HTTP 401, no token). The lease was released and the watermark kept. |
-| The alert email is not yet active. | The SNS subscription is `PendingConfirmation`. |
+| The alert email subscription. | `PendingConfirmation` at the time of this deploy. The SNS email subscription was confirmed on 2026-11-18. Delivery of a test alarm is not yet recorded. |
 | Model availability in this account. | Haiku 4.5 and Sonnet 4.6 accept calls. The 5.x models answer "not available for this account". Sonnet 4.5 is Legacy and refused. |
 
 ## Deploy lessons
@@ -68,7 +70,7 @@ The 4 lessons are:
 | Tagged spend in Cost Explorer | Activating the `project` cost-allocation tag, then up to 48 hours of waiting (ticket 02; [ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md) amendment). |
 | The stale-index warning after 48 hours | A completed sync, then an index whose watermark is over 48 hours old ([D-75](decision-log.md#d-75)). |
 | The circuit breaker on a budget notification | A budget notification that reaches the breaker topic. It has not fired. |
-| Alert email delivery | The owner clicks the SNS confirmation link (step 8 below). |
+| Alert email delivery | The SNS email subscription was confirmed on 2026-11-18. A test alarm delivered by email is not yet recorded. |
 
 ## How to test it yourself
 
@@ -85,8 +87,8 @@ Run all steps from the repository root. Set `AWS_PROFILE` for the development ac
 
    Expected: `https://0qzntenr1c.execute-api.eu-west-1.amazonaws.com/prod/`.
 
-2. Run the smoke test. This is a short end-to-end check of the main paths. It spends 2 of the 10 daily
-   agentic questions. Run it once per day.
+2. Run the smoke test. This is a short end-to-end check of the main paths. It spends 2 questions of the daily
+   cap (40 in dev; the code default is 10). Run it once per day.
 
    ```bash
    pnpm run smoke
@@ -102,7 +104,7 @@ Run all steps from the repository root. Set `AWS_PROFILE` for the development ac
    ```
 
    Look at these fields: `refused` (false for a grounded answer), `citations` (at least 1),
-   `index.stale` (true until a real sync completes), `lane`, `latencyMs` and `traceId`. Use a new
+   `index.stale` (false while the newest watermark is under 48 hours old), `lane`, `latencyMs` and `traceId`. Use a new
    `idempotencyKey` for each question. (An idempotency key is a unique value that lets the system
    spot a repeated request.)
 
@@ -151,7 +153,7 @@ Run all steps from the repository root. Set `AWS_PROFILE` for the development ac
      --key "{\"pk\":{\"S\":\"count#$(date -u +%F)\"}}"
    ```
 
-   The item holds today's count of agentic questions (UTC). Past 10, a question returns HTTP 429
+   The item holds today's count of agentic questions (UTC). Past the daily cap (40 in dev; the code default is 10), a question returns HTTP 429
    `cost/over-cap`. The counter resets on the next UTC day.
 
 8. Confirm the alert email. Open the email from AWS Notifications at the `opsAlertEmail` address and
@@ -167,5 +169,5 @@ Run all steps from the repository root. Set `AWS_PROFILE` for the development ac
    run the collection. On 2026-11-18 it passed 6/6 requests and 13/13 assertions against this
    deployment (grounded question, out-of-corpus refusal, identifier question, 400 on a missing
    idempotency key, feedback with the captured `traceId`, the dev console). Each query request
-   spends 1 of the 10 daily questions. See `bruno/README.md`. The collection now has 8 requests: a
+   spends 1 question of the daily cap (40 in dev; the code default is 10). See `bruno/README.md`. The collection now has 8 requests: a
    wrong-proxy-secret request (skipped in mode `none`) and a prompt-attack request were added after this run.

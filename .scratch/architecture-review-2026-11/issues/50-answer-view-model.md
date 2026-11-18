@@ -12,7 +12,7 @@ The answer, Citation and feedback views exist twice (`rag-chat-ui`: 206 lines; B
 - [ ] View-model tests cover every display state (answer, Refusal, degraded, cap, pause, stale index, partial index, related links).
 - [ ] Both surfaces render from the view-model; render tests reduced to wiring checks.
 - [ ] `pnpm run lint`, `pnpm run typecheck`, `pnpm run test`, `pnpm run build` and `pnpm run backstage:check` green in `frontend/`.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Frontend (`rag-chat-core` view-model tests + surface render tests).

@@ -24,7 +24,7 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 
 ### 1. Amazon Bedrock — Knowledge Bases (the vector store)
 
-Two engines coexist; they use **different** knowledge-base types.
+One knowledge base is deployed: a classic `VECTOR` KB on S3 Vectors. The legacy Managed KB construct was deleted (D-109).
 
 **Target engine — a classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors.**
 Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFormation:
@@ -94,7 +94,7 @@ Removed (D-71). No construct, grant or setting uses it.
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
 | `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. In `RagIngestionStack` it is versioned, and old versions expire after 30 days ([D-105](../decision-log.md#d-105)). Versioning cannot be turned off later, only suspended |
-| `SeedCorpus` | both, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
+| `SeedCorpus` | RagIngestionStack, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
 ### 6. Amazon S3 Vectors

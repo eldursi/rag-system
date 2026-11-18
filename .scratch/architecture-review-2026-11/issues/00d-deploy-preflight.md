@@ -12,7 +12,7 @@ Add `./scripts/deploy-dev.sh --preflight` that checks, without changing anything
 - [ ] `--preflight` makes no changes (only read API calls; test with a stubbed AWS CLI).
 - [ ] Each failed check prints its fix; a stubbed run with a wrong account id, missing bootstrap and an unavailable base model behind an inference profile fails with 3 fix lines; an inactive cost tag prints a warning and does not fail.
 - [ ] `--deploy` refuses to continue when preflight fails.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Script test with a stubbed `aws` command.

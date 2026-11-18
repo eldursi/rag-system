@@ -27,9 +27,10 @@ Ask a question in plain English; get a grounded answer with citations back to th
 
 | I want to… | Go to |
 |---|---|
-| **Deploy this on a fresh AWS account** | [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) → [Secrets & tokens](17_secrets_and_tokens.md) |
-| **Deploy to production** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |
-| **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) |
+| **Deploy to the company account** | `DEPLOYER.md` (repo root). It is the only page the deployer reads. |
+| **Deploy to a dev account from a laptop** | [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) → [Secrets & tokens](17_secrets_and_tokens.md). Never for the company account. |
+| **Read the launch gate and stop conditions** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |
+| **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) (dated record) |
 | **Operate it: alarms and first actions** | [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md) |
 | **Install it in Backstage** | `frontend/packages/backstage-plugin-rag/README.md` (in the repo, both plugins) |
 | **Call the API by hand** | The Bruno collection, `bruno/README.md` (in the repo) |
@@ -76,13 +77,13 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 
 - ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)).
 - ✅ **Legacy `RagStack`** (Managed Bedrock KB) - deleted on 2026-11-18 (D-109), together with the `legacyStack` flag and the managed-KB custom resource.
-- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), the alert email (it needs a confirmed subscription), and tagged spend in Cost Explorer.
+- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), and tagged spend in Cost Explorer.
 
 ---
 
 ## Live today vs target architecture
 
-*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync, the golden set and its bars (ticket 13), and the cutover decision. The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
+*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync and the golden set and its bars (ticket 13). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
 
 | Area | Live today (dev account, 2026-11-18) | Target architecture (ADR-0017) |
 |---|---|---|
@@ -97,7 +98,7 @@ Use this status model while reading the rest of the docs:
 | Status | Meaning |
 |---|---|
 | **Live / deployed** | Exists and serving in AWS today. |
-| **Built, not yet cut over** | Coded, tested, deployed to dev; awaiting the cutover spot check. |
+| **Built, not yet cut over** | Coded, tested, deployed to dev; not yet in the company account. (The cutover spot check is history: the legacy stack is deleted, D-109.) |
 | **Still verify** | Must be proven in *your* target account before launch: Confluence behavior, S3 Vectors limits, pricing (first bill), real-query quality. |
 | **Historic / superseded** | Older pre-gate plans and earlier drafts - context only. Current docs and ADRs win. |
 | **Excluded** | Deliberately out of scope. OpenSearch and other high standing-cost search platforms are excluded on cost. |
@@ -129,8 +130,9 @@ Dated history lives in the [archive](archive/index.md).
 
 **Deploy and operate**
 
-- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) - the dev deploy, step by step. Start here.
-- [Production path and launch gate](manual-cdk-deployment.md) - the 1 production page: GitLab CI, `env=prod`, first sync and the proof needed before trial traffic.
+- `DEPLOYER.md` (repo root) - the start page for the company account. The deploy steps for production are there.
+- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) - the laptop deploy to a dev account, step by step. Never for the company account.
+- [Production path and launch gate](manual-cdk-deployment.md) - the launch gate, `env=prod`, first sync and the proof needed before trial traffic.
 - [Secrets and tokens](17_secrets_and_tokens.md) · [Connecting data sources](13_connecting_data_sources.md) · [Dev deploy reference](DEPLOY.md)
 - [GitLab CI pipeline](ci-pipeline.md) · [Operations runbook](RUNBOOK.md)
 - [Live proof 2026-11-18](live-proof-2026-11-18.md) · [Verification of deploy 8](verification-2026-11-18.md) - dated evidence from the dev account.
@@ -138,7 +140,7 @@ Dated history lives in the [archive](archive/index.md).
 **In the repository, not on this site**
 
 - `AGENTS.md` - the rules for agents and the map of the code. `CLAUDE.md` only imports it.
-- `DEPLOYER.md` - the 1-page handbook for the person who deploys to the company account. Its open questions are in `deployment/deployer-questions.md`.
+- `DEPLOYER.md` - the 1-page handbook for the person who deploys to the company account. Its section 2 replaced the pre-build questions in `deployment/deployer-questions.md`.
 - `contracts/query-lambda-env.contract.json` - every query Lambda environment variable (D-104).
 - `frontend/packages/backstage-plugin-rag/README.md` (Backstage install) and `bruno/README.md` (call the API by hand).
 

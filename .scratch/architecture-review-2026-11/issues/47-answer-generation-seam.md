@@ -14,7 +14,7 @@ Today the retrieval port carries generated prose (`Evidence.generatedAnswer`, de
 - [ ] Existing query behaviour tests pass unchanged except where they asserted `generatedAnswer`; those move to the generation adapter tests.
 - [ ] The legacy Managed-KB adapter and the S3 Vectors adapter both pass the same generation-seam test suite until ticket 25 deletes the legacy one.
 - [ ] Decision-log entry referencing ADR-0012.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (handler with fakes) + adapter tests.

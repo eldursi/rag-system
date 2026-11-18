@@ -33,7 +33,7 @@ Both: the sync state replaces the per-file hash Manifest (GitLab: project → de
 - [ ] Confluence fixtures: only pages with a higher version or changed space/parent/title are fetched; a page moved between configured spaces ends up under its new key only; a missing page id is Tombstoned.
 - [ ] Confluence client test: both base URL forms build correct request URLs.
 - [ ] Fixture: renames into, out of and inside the allowed prefixes each Tombstone and fetch the right paths.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (`run_sync` with fakes) + infrastructure (`sync-alarms` and `sync-cadence` fitness tests).

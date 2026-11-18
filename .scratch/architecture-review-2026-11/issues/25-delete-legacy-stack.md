@@ -6,12 +6,12 @@ Plan row: R17 (later)
 Spec: ../spec.md
 
 ## What to build
-After the owner's written cutover decision, delete the legacy stack, the Managed Knowledge Base custom resource, the legacy retrieval adapter, the agentic config and the engine switch, with their invariants and fitness tests.
+After the owner's written cutover decision, delete the legacy stack and the Managed Knowledge Base custom resource (done, D-109). The legacy retrieval adapter, the agentic config and the engine switch moved to ticket 61.
 
 ## Done when
 - [ ] Owner's written go/no-go recorded.
 - [ ] Only the two target stacks synthesize.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure + query behaviour.
@@ -50,3 +50,4 @@ Infrastructure + query behaviour.
 - `docs/01_architecture.md` 23-25: "`RagStack` is a legacy, single-stack Managed-KB path retained in code for the ADR-0017 cutover ... `RagStack` appears only with `--context legacyStack=true`" → deleted (D-109). Lines 193, 203, 308, 346, 385: the `ManagedKbConstruct` sentences ("Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstruct`." and the `infra/` tree entry) → the construct is deleted; a future Managed KB uses native `Type: MANAGED`. Lines 211, 214, 279: "One deployed `RagStack`." and "the legacy Managed KB adapter goes in ticket 25" → past tense / engine-switch follow-up.
 - `docs/index.md` 76: "**Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. It is built only with `--context legacyStack=true` (D-105)." → deleted (D-109). Lines 78, 106: "the legacy Managed KB stays until ..." / "then its constructs - including the custom-resource Lambda - are deleted." → done (D-109). Line 88: "One `RagStack`." (a then/now table) can stay as history.
 - `docs/00_README.md` 14: "The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it. It synthesizes only with `--context legacyStack=true` (D-105)." → deleted (D-109). Lines 43, 51, 56, 59: "Exists today as one deployed `RagStack`." / "the legacy `RagStack` still serves production" / "One deployed `RagStack`." / "The legacy Managed KB runs in parallel only until ..." → deleted. Line 65: "the legacy `RagStack` stays in code until ticket 25." → deleted (D-109). Lines 130, 133, 170, 198: cutover and split items → done. Lines 145, 204: `AgenticRetrieveStream` and "(until ticket 25)" → engine-switch follow-up.
+- 2026-11-18 (consistency lint row 1.3): "What to build" now says what this ticket deleted (D-109) and that the adapter, the agentic config and the engine switch moved to ticket 61. Alternative: leave the old text (rejected: D-109 says those parts were not deleted here, so the text contradicted the `done` status).

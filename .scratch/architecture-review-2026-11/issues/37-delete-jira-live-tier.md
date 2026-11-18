@@ -12,7 +12,7 @@ Remove the live Jira overlay: the Jira adapters and client, the live-data port a
 - [ ] No live-tier code remains: a grep test for `LiveDataPort`, `JiraLiveData`, `liveDegraded`, `live/` error kinds and `JIRA_` finds nothing (the `jira-key` identifier kind stays).
 - [ ] Exact-identifier tests still pass.
 - [ ] Decision-log entry and CONTEXT.md updated.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (router + handler tests).

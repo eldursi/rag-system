@@ -12,7 +12,7 @@ Spec: ../spec.md
 - [ ] Client test: `index` is parsed; a missing field fails the contract test.
 - [ ] Render tests in `rag-chat-ui` and the plugin for a fresh and a stale index.
 - [ ] `pnpm run lint`, `pnpm run typecheck`, `pnpm run test`, `pnpm run build` and `pnpm run backstage:check` green in `frontend/`.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Frontend (`RagClient`, `RagChat`, plugin tests).

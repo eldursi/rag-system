@@ -12,7 +12,7 @@ The S3 Vectors retrieval adapter sends an inference configuration on `RetrieveAn
 - [ ] The adapter test asserts both values in the outgoing request.
 - [ ] Both are CDK context toggles written to the query Lambda; env-contract fitness passes.
 - [ ] Out-of-range values fail at synth with a clear message; 0 is accepted.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (adapter request assertion, like `retrieval-parameters.contract.test.ts`) + env-contract fitness.

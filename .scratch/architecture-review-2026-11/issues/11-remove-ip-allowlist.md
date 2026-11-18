@@ -14,7 +14,7 @@ Delete the IP allowlist: resource-policy statements and props in the query const
 - [ ] The new ADR states the audit policy: answered requests fail closed (no audit, no answer); rejected requests are logged best effort.
 - [ ] Deploy guides no longer mention IP detection.
 - [ ] AGENTS.md and the live architecture docs state that Backstage is the intended route, not an enforced boundary.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (query-api fitness, deployment-config tests).

@@ -1,6 +1,21 @@
 # Deployer guide: deploy rag-system to the company AWS account
 
-Read this page first. Follow it from top to bottom. You do not need to read another page first.
+> **Read this first**
+>
+> 1. Deployer for the company account: read this page only. Follow it from top to bottom.
+> 2. Developer deploying to a dev account from a laptop: [docs/deploy-to-a-new-aws-account.md](docs/deploy-to-a-new-aws-account.md). Never use it for the company account.
+> 3. Operator: [docs/RUNBOOK.md](docs/RUNBOOK.md) and [docs/system/failure-modes.md](docs/system/failure-modes.md). Production changes go only through GitLab CI.
+> 4. Builder (changes code): [AGENTS.md](AGENTS.md), then [docs/system/architecture.md](docs/system/architecture.md).
+> 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
+> 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
+> 7. The sync runs at 03:00 and 15:00 UTC. `apiProtection` is `none` or `secret-header`.
+> 8. The Converse generation path is off by default. Do not turn it on.
+> 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
+> 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
+>
+> **Handover facts:** the [Handbook](https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7) holds every document in one place. The [System Map](https://claude.ai/artifact/4DnxH4NHz5iebwBUKVoEhC) shows the parts and how they connect.
+
+You do not need to read another page first.
 
 You are the **deployer**. You configure and deploy. You do not change code. Section 8 says when to
 stop and report.
@@ -56,7 +71,7 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
      only caller. It sends a shared secret in the header `x-rag-proxy-secret`. Section 4, step 9
      says how the secret reaches Backstage.
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
-     and report (section 8). This repository has no third mode yet (ticket 52).
+     and report (section 8). This repository has no third mode. Adding one needs a new ticket and ADR.
 2. **GitLab projects** (`gitlabProjects`). "Which GitLab projects may the system index? Give the full
    path of each project, for example `acme/platform/handbook`." A group is not enough: the system reads
    only listed projects. Reading every project in a group is a planned feature (design 57). It is
@@ -679,13 +694,13 @@ work around a refusal.
 
 - [DEPLOY.md](DEPLOY.md): every CDK context flag and the deploy commands.
 - [docs/deploy-to-a-new-aws-account.md](docs/deploy-to-a-new-aws-account.md): the laptop deploy to a dev account, step by step.
-- [docs/manual-cdk-deployment.md](docs/manual-cdk-deployment.md): the production path, the launch checks and the stop conditions.
+- [docs/manual-cdk-deployment.md](docs/manual-cdk-deployment.md): the launch checks and the stop conditions. The production steps are on this page.
 - [docs/ci-pipeline.md](docs/ci-pipeline.md): each CI job, the 6 gates and the CI variables.
 - [deployment/README.md](deployment/README.md): the production configuration contract.
 - [docs/17_secrets_and_tokens.md](docs/17_secrets_and_tokens.md): the tokens and the secrets.
 - [frontend/packages/backstage-plugin-rag/README.md](frontend/packages/backstage-plugin-rag/README.md): the Backstage install and the proxy secret.
-- [docs/verification-2026-11-18.md](docs/verification-2026-11-18.md): a full live check of a dev deploy, with real output.
+- [docs/verification-2026-11-18.md](docs/verification-2026-11-18.md): a dated live check of dev deploy 8, with real output. It ran commit 7c39c7a, before D-107, D-108 and D-109, so `MODEL_ARN` and the audit trace names differ from a deploy today.
 - [docs/live-proof-2026-11-18.md](docs/live-proof-2026-11-18.md): the first dev deploy and its 4 lessons.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): each alarm, what it means and the first action.
 - [bruno/README.md](bruno/README.md): the Bruno collection and what each request proves.
-- [deployment/deployer-questions.md](deployment/deployer-questions.md): the open questions about the company account.
+- [deployment/deployer-questions.md](deployment/deployer-questions.md): the pre-build questions about the company account. Section 2 of this page replaced them.

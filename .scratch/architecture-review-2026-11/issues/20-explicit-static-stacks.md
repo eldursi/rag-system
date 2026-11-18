@@ -12,7 +12,7 @@ Delete the CloudFront chat stack and its deploy script; add the docs stack only 
 - [x] `cdk synth` output is identical whether or not a frontend build folder exists (test).
 - [x] The production template has no `GET /` console route (test).
 - [x] No CloudFront chat stack in any synth.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (synth tests).

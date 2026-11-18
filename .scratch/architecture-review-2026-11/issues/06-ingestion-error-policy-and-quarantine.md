@@ -13,7 +13,7 @@ Add one error policy to the shared ingestion engine (ticket 27), so every source
 - [ ] A 429-then-200 fixture succeeds; a fixture that exceeds the retry budget leaves the old object in place and does not advance its project.
 - [ ] A quarantined document is not fetched again while its blob id or version is unchanged, also during a full fallback walk (force-push fixture), and is fetched when it changes.
 - [ ] The quarantine metric filter and alarm synthesize (fitness).
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (`run_sync` on the engine with fakes) + infrastructure (sync-alarms fitness).

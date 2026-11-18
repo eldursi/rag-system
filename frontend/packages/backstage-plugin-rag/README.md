@@ -1,5 +1,7 @@
 # Ask the docs for Backstage
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is for the Backstage install of both plugins. `DEPLOYER.md` section 4 says when to use it.
+
 This guide is for the person who installs "Ask the docs" in the company Backstage app.
 "Ask the docs" lets people ask a question and get an answer with sources from the company documents.
 The guide covers 2 private packages. Neither package is on a package registry, so you install each one from a tarball (a single `.tgz` file that holds the package).
@@ -84,7 +86,8 @@ rag:
   apiBaseUrl: https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod
   # Optional. Milliseconds to wait for the RAG API. Default 35000.
   # timeoutMs: 35000
-  # Optional. Only `none` exists. Any other value stops the backend at start.
+  # Optional. rag.apiProtection is the plugin's own setting and has only `none`. Any other
+  # value stops the backend at start. For the API's secret-header mode, set rag.proxySecret only.
   # apiProtection:
   #   mode: none
   # Only when the API runs in secret-header mode (see below). A Backstage secret.

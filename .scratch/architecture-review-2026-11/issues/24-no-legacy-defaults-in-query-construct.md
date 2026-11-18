@@ -11,7 +11,7 @@ The query construct requires an explicit retrieval engine and an explicit freshn
 ## Done when
 - [ ] Constructing without an engine or a freshness table fails at synth (test).
 - [ ] Legacy and target stacks still synthesize.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (synth tests).

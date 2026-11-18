@@ -1,21 +1,21 @@
 # Implementation plan: architecture review recommendations (2026-11)
 
-**Status:** mostly built (updated 2026-11-18, doc review B, from the ticket `Status:` lines in
+**Status:** mostly built (updated 2026-11-18, after D-109, from the ticket `Status:` lines in
 `.scratch/architecture-review-2026-11/issues/` and `docs/decision-log.md`; the tickets stay authoritative).
 
-- Done: R0 (D-45), R1 code (ticket 01, D-56), R2 (04, D-84), R3 (03, D-57), R5 (09, 10), R6 (06), R7 (07),
-  R8 (18), R10 (11, 52), R11 (19, 50), R12 (20), R13 code (12, D-83), R15 (15, D-99), R16 (22), R17 "now" (24),
+- Done: R0 (D-45), R1 code (ticket 01, D-56), R2 code (04, D-84; live proof 02), R3 (03, D-57), R5 (09, 10), R6 (06), R7 (07),
+  R8 (18), R10 (11, 52), R11 (19, 50), R12 (20), R13 code (12, D-83), R15 code (15, D-99), R16 (22), R17 "now" (24), R17 stack and custom resource (25, D-109),
   R18 (26, D-104), R19 (27, 40), R20 (28, 29), R22 as an experiment (16, 47, D-100), R24a and R24c (30, 32),
-  R27 tickets 00a to 00e.
+  R26 removals and fixes (37, 38, 43-51), R27 tickets 00a to 00e.
 - Dropped: R9 (ticket 35, `wontfix`).
-- Open: R1 proof (02, human), R4 (14), R13 golden set and bars (13, owner), R14 (21), R17 delete (25, human),
+- Open: R1 proof (02, human), R4 (14), R13 golden set and bars (13, owner), R14 (21), R15 threshold (14), R17 engine-switch removal (61, human),
   R21 (17, then 36), R23 (23, owner), R24b (31), R25 (33, owner), R26 parts (39, 42; 41 is `wontfix`),
   R27 ticket 00f (deployer).
 
 **Scope:** IN - the 27 recommendations (R26 added 2026-11-18 for simplicity, R27 for agent readiness) from the 2026-11-18 review (AWS Generative AI Lens, AWS RAG
 blogs, ADR fact-check, sync, frontend and boundary reviews, and an independent Codex review), each
 with a completion check.
-OUT - anything not listed here; new items get their own row first.
+OUT - anything not listed here; new items get their own row first. Review follow-up tickets (54, 55, 56, 58, 59, 60, 61, 62) live outside the plan rows; their status is their ticket `Status:` line.
 
 **Depends on / touches:** owner decisions below, [D-45](../decision-log.md#d-45), ADR-0002, 0007, 0009,
 0010, 0011, 0015, 0016, 0017, 0018. Visual version of this review: the "RAG System Map" artifact.
@@ -39,7 +39,7 @@ OUT - anything not listed here; new items get their own row first.
 2. Write the failing test first (see `AGENTS.md` → Workflow).
 3. Implement inside the row's scope only.
 4. Run the full green checkpoint (`AGENTS.md` → Commands) and record the test counts.
-5. Record the decision: a `docs/decision-log.md` entry, the board row in `docs/PROJECT-PLAN.md`, and the ADR amendment named in R24 when the row changes a decision.
+5. Record the decision: a `docs/decision-log.md` entry, the ticket `Status:` line, and the ADR amendment named in R24 when the row changes a decision.
 
 ## Recommendations
 
@@ -96,5 +96,3 @@ Order (revised 2026-11-18 after Codex round 8): R27 (tickets 00a–00e; 00f when
 ## Open questions (owner)
 - How many GitLab projects, Confluence spaces and documents? (sizes R6 retry budget and R8 run time; gitlab.com rate limits are 2,000 requests/min per user)
 - Is the `project` cost tag active? (R2)
-- Does the operator `pause` stay a hard stop? (R5)
-- Which Backstage frontend system? (R11)

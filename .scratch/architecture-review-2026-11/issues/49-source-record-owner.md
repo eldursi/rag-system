@@ -15,7 +15,7 @@ The control table's per-source items (lease `lock#`, Source Watermark `source#`,
 - [ ] Commit refuses when the lease is owned by another run, and writes nothing (test).
 - [ ] Commit is not called unless the job is `COMPLETE`, has zero document failures and the export was complete (workflow fitness).
 - [ ] Release deletes the lease only for its owner (test); lease expiry unchanged.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (engine with fakes) + contract tests + infrastructure (sync-workflow fitness).

@@ -1,5 +1,7 @@
 # Connecting data sources
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
+
 How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (page text). There is no Jira source (D-47). All source
 config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
 redeploy, not a code change.

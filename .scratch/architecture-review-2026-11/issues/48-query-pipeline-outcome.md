@@ -14,7 +14,7 @@ Today `RouteOutcome` carries fields that exist only for the audit write (`degrad
 - [ ] Rejected and answered requests share the audit projection; the failure policy per kind is tested.
 - [ ] Router and handler behaviour tests pass at the `handleQuery` seam.
 - [ ] The ADR that supersedes ADR-0009 (ticket 11) states this audit policy per request kind, replacing ADR-0009's "every request logged" wording.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (`handleQuery` with fakes).

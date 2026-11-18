@@ -1,13 +1,15 @@
 # Secrets & tokens for a fresh-account deployment
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page explains each token, secret and account setting in detail. It is a companion, not a deploy procedure.
+
 Everything you must supply to stand up the RAG system on a **new AWS account / new machine** - what
 each value is, where to get it, its scope, and how to set it. Nothing here is baked into the code;
 it's all account-level toggles, deploy-time CDK **context**, or **Secrets Manager** values you
-populate after the first deploy. Companion to `manual-cdk-deployment.md` (the production deploy steps) and
+populate after the first deploy. Companion to `DEPLOYER.md` (the deploy steps) and
 `13_connecting_data_sources.md` (per-source detail).
 
 > **Golden rule:** never put a token in `cdk.json`, a context flag, an env var in code, or git. Tokens
-> go **only** into Secrets Manager (the CDK creates empty secrets; you fill them). Deploy-time context
+> go **only** into Secrets Manager (CDK creates each secret with a random placeholder value; you replace it with the real token after the deploy). Deploy-time context
 > is for **non-secret** config (ARNs, space keys).
 
 ## At-a-glance checklist (do these in order)
@@ -35,7 +37,7 @@ Console → **Bedrock → Model catalog**, region **eu-west-1**. Request access,
 | Model | Why | Required? |
 |---|---|---|
 | **Titan Text Embeddings V2** | The S3 Vectors KB embeds every chunk with it. **KB creation fails without it.** | **Yes** |
-| **Claude Haiku 4.5** (via its `eu.` inference profile) | `RetrieveAndGenerate` generation (cheapest). | Yes (or Sonnet) |
+| **Claude Haiku 4.5** (via its `eu.` inference profile) | `RetrieveAndGenerate` generation | Yes |
 | **Claude Sonnet 4.5** (via its `eu.` inference profile) | Do not use. Legacy since 2026-10-08 (D-52) and refused by Bedrock. For a stronger model, enable another Active Claude model. The answerability judge uses `answerabilityModelArn`, or `modelArn` when unset. | No |
 
 Then read the exact inference-profile ARN **live** (never type it):
@@ -69,8 +71,7 @@ ARN passes through unchanged. Do not create the profile by hand.
 print each model's destination regions and refuse any region outside `ALLOWED_MODEL_REGIONS`
 (`infra/model-residency.ts`). The deploying principal needs `bedrock:GetInferenceProfile`.
 The query role grants `InvokeModel` on the copy, its source profile and `foundation-model/*` in all Regions ([D-107](decision-log.md#d-107)). `[VERIFY]` until 1 live `/query` passes on the CDK-made copy.
-This was proved live on 2026-11-18: the dev query Lambda ran on an application inference profile
-copied from the `eu.` Haiku 4.5 profile, and a grounded question returned 200 with a citation.
+On 2026-11-18 a hand-made application profile served a cited answer. The CDK-made copy (D-107) is not yet proven live.
 
 ## 3. Deploy-time CDK context (non-secret config)
 Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - context isn't persisted):
@@ -80,12 +81,12 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | `env` | `prod` for production | prod only | Turns on RETAIN + termination protection. |
 | `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. Setting this turns the sample-corpus seed OFF. |
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). |
-| `confluenceBaseUrl` | `https://<you>.atlassian.net` | with `confluenceSpaces` | |
+| `confluenceBaseUrl` | `https://api.atlassian.com/ex/confluence/<cloudId>` for a scoped token (the default). `https://<site>.atlassian.net` only for a classic API token. | with `confluenceSpaces` | The wrong form for the token type gives HTTP 401 on every sync. `DEPLOYER.md` section 2, check 5, shows how to find the `<cloudId>`. |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
 | `dailyCap` | org-wide question cap (default 10 per UTC day; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens
-The CDK creates these **empty**; populate them **after** deploy. **Never echo a token to a terminal.**
+CDK creates each secret with a random placeholder value. Replace it with the real token **after** the deploy. **Never echo a token to a terminal.**
 | Secret (logical id) | JSON shape | Token source | Scope |
 |---|---|---|---|
 | **`GitlabToken`** | `{"token":"glpat-xxxx"}` | GitLab → Settings → Access Tokens (a group or project access token for a bot user, role Reporter) | **`read_api`** only. `read_repository` is not enough: GitLab scopes it to "Git-over-HTTP or the repository files API", and the exporter also calls `/projects/:id` and `/repository/tree` ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/), checked 2026-11-18). |
@@ -135,6 +136,6 @@ Rotating a token = another `put-secret-value` (no redeploy).
 
 ## Security posture recap
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.
-- `/query` + `/feedback` are public and unauthenticated (ADR-0019); there is no IP allowlist.
+- In mode `none`, `/query` and `/feedback` are public (ADR-0019). In mode `secret-header`, only the Backstage backend plugin can call them (ADR-0020). There is no IP allowlist.
 - Cost is bounded by the org-wide **daily cap + kill-switch** (`docs/RUNBOOK.md` to operate it).
 - Consider the AWS-SRA follow-ups in `docs/archive/16_aws_architecture_review.md` (KMS CMK, VPC/PrivateLink) before handling sensitive corpora.

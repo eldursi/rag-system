@@ -14,7 +14,7 @@ State the two roles in AGENTS.md (first section): the builder implements tickets
 - [ ] The expected smoke result for a no-source deploy matches a test in the repo.
 - [ ] AGENTS.md opens with the builder and deployer roles; the guide lists the deployer-editable files.
 - [ ] `mkdocs build --strict` exits 0.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build + the smoke test.
