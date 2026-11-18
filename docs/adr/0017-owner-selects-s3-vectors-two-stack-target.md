@@ -1,94 +1,72 @@
 # ADR-0017 - Owner selects the S3 Vectors engine as the production target, built as two stacks
 
 - **Status:** accepted (owner decision, 2026-07-14)
-- **Supersedes:** the ADR-0015 bake-off *gate* (the measured two-arm comparison as the decider).
-  ADR-0015's technical shape of the S3 Vectors arm is kept. ADR-0016 (two-stack split) is kept
-  and is now the build vehicle, not a post-comparison step.
+- **Supersedes:** the ADR-0015 bake-off *gate* (the measured comparison of two arms as the decider).
+  We keep the technical shape of the S3 Vectors arm from ADR-0015. We also keep ADR-0016 (the split
+  into two stacks). It is now the way we build the system. It is no longer a step after a comparison.
 
 ## Decision
 
-Build the S3 Vectors retrieval path as the production engine, in two CDK stacks:
+We build the S3 Vectors retrieval path as the production engine, in two CDK stacks:
 
-- **IngestionStack** - corpus S3 bucket, GitLab export, exact-lookup DynamoDB table, source
-  manifests, the S3 Vectors vector bucket + index, a classic `VECTOR` Bedrock Knowledge Base
-  (`S3_VECTORS` storage, Titan Text Embeddings V2), its S3 data source, and the ingestion sync
-  workflow (Standard Step Functions polling `StartIngestionJob`, per the ADR-0016 amendment).
-- **RetrievalStack** - `/query` REST API + resource-policy IP allowlist, Query Lambda, the new
-  S3 Vectors retrieval adapter (`RetrieveAndGenerate` with an `eu.` Haiku-class model),
-  AnswerPolicy/`ApplyGuardrail` grounding, cost guard, kill-switch, audit log. One-way
-  dependency on IngestionStack via exported identifiers (KB ID, data source ID, table/bucket
-  names).
+- **IngestionStack** holds these parts:
+    - the S3 bucket for the corpus;
+    - the GitLab export;
+    - the DynamoDB table for exact lookup;
+    - the source manifests;
+    - the S3 Vectors vector bucket and index;
+    - a classic `VECTOR` Bedrock Knowledge Base (`S3_VECTORS` storage, Titan Text Embeddings V2);
+    - the S3 data source of that Knowledge Base;
+    - the workflow for the ingestion sync (Standard Step Functions that poll `StartIngestionJob`, as in the ADR-0016 amendment).
+- **RetrievalStack** holds these parts:
+    - the `/query` REST API, with an IP allowlist in a resource policy;
+    - the Query Lambda;
+    - the new retrieval adapter for S3 Vectors (`RetrieveAndGenerate` with an `eu.` model of Haiku class);
+    - the grounding by AnswerPolicy and `ApplyGuardrail`;
+    - the cost guard;
+    - the kill-switch;
+    - the audit log.
 
-The live Managed Knowledge Base path (the current `RagStack`) **stays deployed and serving
-until the cutover check passes**, then its constructs (including the Lambda-backed custom
-resource) are deleted.
+  It depends one way on IngestionStack, through exported identifiers (KB ID, data source ID, and the names of the table and the bucket).
+
+The live Managed Knowledge Base path (the current `RagStack`) **stays deployed and keeps serving until the cutover check passes**. After that, we delete its constructs, including the custom resource that runs in a Lambda function.
 
 ## Cutover check (replaces the measured bake-off)
 
-Before deleting the Managed Knowledge Base path: run the same ~30 real questions through both
-engines side by side and have the owner judge the S3 Vectors answers acceptable on answer
-quality, citations, and refusal behavior. This is a manual spot check (ADR-0002's pilot-level
-instrument), not the full eval harness - which remains parked and still gates org-wide rollout.
+Before we delete the Managed Knowledge Base path, we run the same 30 or so real questions through both engines, side by side. The owner then judges whether the S3 Vectors answers are acceptable. The owner looks at the quality of the answers, the citations and the refusal behaviour. This is a manual spot check. It is the instrument at pilot level from ADR-0002. It is not the full eval harness. That harness stays parked, and it still gates the rollout across the whole organisation.
 
 ## Why
 
-Owner priority (2026-07-14): a working system at minimum running cost, with full control of
-the engine, over maximum retrieval accuracy. Cost at ~100 users favors S3 Vectors strongly
-(cents to a few dollars per month vs a flat ~$0.006/query plus $5/GB-month storage). The
-two-stack split matches deployment lifecycles (corpus/index churn vs serving stability) and
-removes the Managed KB's Lambda-backed custom resource - the whole system becomes plain
-CloudFormation/CDK.
+The owner's priority (2026-07-14) is a working system at the lowest running cost, with full control of the engine. This ranks above the highest retrieval accuracy. At about 100 users, S3 Vectors is much cheaper. It costs cents to a few dollars a month. The other path costs a flat rate of about $0.006 for each query, plus $5 for each GB each month for storage. The split into two stacks matches the two deployment life cycles: the corpus and index change often, and serving must stay stable. It also removes the custom resource of the Managed KB that runs in a Lambda function. The whole system becomes plain CloudFormation/CDK.
 
-## Accepted risks (stated at decision time, from the 2026-07-13 fact-check)
+## Accepted risks (stated at the time of the decision, from the fact-check of 2026-07-13)
 
-1. **Semantic-only retrieval** in eu-west-1: Bedrock KB on S3 Vectors has no hybrid/keyword
-   search. Compensating control: the DynamoDB exact-identifier tier stays mandatory.
-2. **No reranker in eu-west-1** (Amazon Rerank / Cohere Rerank absent): results ship in raw
-   similarity order; a larger top-k plus prompt-side ordering is the only in-region lever.
-3. **No managed agentic multi-hop retrieval**: `RetrieveAndGenerate` is single-pass. Multi-hop
-   questions may degrade vs the current engine; if the cutover check shows this matters,
-   options are a custom loop (Strands pre-sanctioned, ADR-0014 amendment) or retaining the
-   Managed KB for an agentic lane - either would need a new ADR.
-4. **1 KB / 35-key custom-metadata cap per vector**: the sidecar contract must be budgeted to
-   fit (long URLs/titles count). Verified in the pre-build spike (slice 0).
-5. **`eu.` Haiku inference profile routes across EU regions** - data stays in the EU geography
-   but not strictly in eu-west-1. If strict in-region residency is required, an in-region
-   model invocation must be proven instead.
-6. **No measured comparison happened.** If answer quality disappoints in production, the
-   fallback evidence is the cutover spot check only. The Managed KB path is recoverable from
-   git history but would need redeploying.
+1. **Retrieval that is only semantic** in eu-west-1. A Bedrock KB on S3 Vectors has no hybrid or keyword search. Compensating control: the DynamoDB tier for exact identifiers stays mandatory.
+2. **No reranker in eu-west-1** (Amazon Rerank and Cohere Rerank are absent). A reranker reorders search hits by relevance. Results come in the raw order of similarity. The only lever in the region is a larger top-k (the number of hits that we keep), together with ordering in the prompt.
+3. **No managed agentic multi-hop retrieval.** `RetrieveAndGenerate` runs in a single pass. Questions that need several hops may do worse than on the current engine. If the cutover check shows that this matters, we have two options. One is a custom loop (Strands is approved in advance, ADR-0014 amendment). The other is to keep the Managed KB for an agentic lane. Either option needs a new ADR.
+4. **A cap of 1 KB and 35 keys of custom metadata for each vector.** The sidecar contract (the small JSON metadata file next to each document) must be budgeted to fit. Long URLs and titles count. We verified this in the spike before the build (slice 0).
+5. **The `eu.` Haiku inference profile routes across EU regions.** The data stays in the EU geography, but not strictly in eu-west-1. If strict residency in one region is required, we must prove that the model can run inside the region.
+6. **No measured comparison happened.** If the quality of answers disappoints in production, the only fallback evidence is the cutover spot check. We can recover the Managed KB path from the git history, but we would have to deploy it again.
 
 ## What stays true from earlier ADRs
 
-Unchanged: eu-west-1 only; ports/adapters with no AWS types in core; errors as `Result`
-unions; org-wide cost cap + kill-switch (the cap now guards `RetrieveAndGenerate` spend
-instead of agentic calls - the CostGuard port survives, its trigger widens); one AnswerPolicy
-grounding gate on every path; SHA-gated idempotent ingestion + tombstones; REST API + IP
-allowlist; employee-readable corpus only; no LangChain/LangGraph.
+These points do not change:
+
+- eu-west-1 only;
+- ports and adapters, with no AWS types in the core;
+- errors as `Result` unions;
+- the org-wide cost cap and the kill-switch (the cap now guards the spend on `RetrieveAndGenerate` instead of agentic calls; the CostGuard port survives, and its trigger widens);
+- one AnswerPolicy gate for grounding on every path;
+- ingestion that is idempotent (a repeat run gives the same result) and gated by SHA, with tombstones;
+- a REST API with an IP allowlist;
+- a corpus that employees can read, and only that;
+- no LangChain/LangGraph.
 
 ## Amendment - 2026-11-18 - AWS facts refreshed; S3 Vectors reconfirmed for cost
 
-The decision stands. The text above stays as written. Some facts it rests on changed. AWS sources
-were fetched 2026-11-18.
+The decision stands. The text above stays as written. Some facts that it rests on changed. We fetched the AWS sources on 2026-11-18.
 
-- **Sonnet 4.5 is Legacy.** Claude Sonnet 4.5 (`anthropic.claude-sonnet-4-5-20250929-v1:0`) became
-  Legacy on 2026-10-08. Extended access at a higher price starts 2027-01-08. End of life is
-  2027-04-08. New customers cannot use Legacy models, and existing customers can lose access after
-  15 days of inactivity. Source:
-  [Model lifecycle](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html).
-  Claude Haiku 4.5 is Active. Source:
-  [Claude Haiku 4.5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html).
-  The model is configuration (see D-45 in the decision log).
-- **The Managed Knowledge Base changed.** It now has native CloudFormation (`Type: MANAGED`, see the
-  ADR-0011 amendment), hybrid search that is always on, and a managed reranker, and AWS pricing
-  lists the managed parser, embeddings and reranker at 0 USD. Sources:
-  [Retrieve and test](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-retrieve.html),
-  [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
-- **Two items in this ADR no longer hold.** "The whole system becomes plain CloudFormation/CDK" is
-  no longer an advantage over the Managed Knowledge Base. Accepted risks 1 and 2 (semantic-only
-  retrieval, no reranker) are now gaps that the Managed Knowledge Base does not have. In eu-west-1
-  they remain true for S3 Vectors.
-- **Owner decision, 2026-11-18.** The owner reconfirmed S3 Vectors because it costs less. This is a
-  known trade-off: lower cost, against hybrid search and a reranker.
-  R14 of the architecture review measures query rewriting and reranking instead of switching
-  engine.
+- **Sonnet 4.5 is Legacy.** Claude Sonnet 4.5 (`anthropic.claude-sonnet-4-5-20250929-v1:0`) became Legacy on 2026-10-08. Extended access at a higher price starts on 2027-01-08. End of life is 2027-04-08. New customers cannot use Legacy models. Existing customers can lose access after 15 days of inactivity. Source: [Model lifecycle](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html). Claude Haiku 4.5 is Active. Source: [Claude Haiku 4.5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html). The model is configuration (see D-45 in the decision log).
+- **The Managed Knowledge Base changed.** It now has native CloudFormation (`Type: MANAGED`, see the ADR-0011 amendment). Its hybrid search is always on. It has a managed reranker. AWS pricing lists the managed parser, the embeddings and the reranker at 0 USD. Sources: [Retrieve and test](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-retrieve.html), [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
+- **Two items in this ADR no longer hold.** "The whole system becomes plain CloudFormation/CDK" is no longer an advantage over the Managed Knowledge Base. Accepted risks 1 and 2 (semantic-only retrieval, no reranker) are now gaps that the Managed Knowledge Base does not have. In eu-west-1 they remain true for S3 Vectors.
+- **Owner decision, 2026-11-18.** The owner confirmed S3 Vectors again because it costs less. This is a known trade-off: lower cost, against hybrid search and a reranker. R14 of the architecture review measures query rewriting and reranking. It does not measure a switch of engine.
