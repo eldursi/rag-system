@@ -84,8 +84,9 @@ Bedrock and detects your public IP, so you type neither.
 **A development deployment does not give you a `/query` that answers.** There are 2 cases. If you
 configure no source, the query Lambda (the function that answers the requests) refuses to start. If
 you configure a source, the seeded corpus switches off and nothing is indexed, so every question is
-refused (`index.stale: true`, D-75). This is the fail-closed design: the system refuses when it is
-unsure. It is not a mistake in your setup, and no combination of flags avoids it. See the guide
+refused because there is no evidence to cite. Each response also carries `index.stale: true`
+(D-75: a stale index is a warning on the answer, not a block). This is the fail-closed design: the
+system refuses when it is unsure. It is not a mistake in your setup, and no combination of flags avoids it. See the guide
 above and the open item in the decision log (D-72).
 
 ## Human-approved production deployment
@@ -119,7 +120,8 @@ procedure has 6 steps:
 5. Approve `deployment:production` by hand. It uses only the review artifact for the same Git
    revision, configuration hash, account and pair of target stacks.
 6. Fill the source secrets that the deploy created. Run one controlled sync that handles text only.
-   Keep the outputs, the trace IDs, the alert confirmation and the test results as P6/P7 evidence.
+   Keep the outputs, the trace IDs, the alert confirmation and the test results as evidence for
+   phases P6 and P7 of the archived project plan (`docs/archive/PROJECT-PLAN.md`).
 
 If any fact changes after you review the diff, make a new commit and start again. Do not edit a
 running stack in the console to skip the review gate.
@@ -134,9 +136,9 @@ these points:
 - Backstage reaches the API. Direct access is also possible, because the API is public (ADR-0019).
 - A grounded answer has usable citations. A question that the documents cannot support gets an
   honest refusal. Feedback is recorded.
-- A stale or missing source watermark and an urgent withdrawal pause block both Exact Match (an
-  answer found by looking up an identifier) and generated answers. Verified removal plus an
-  explicit resume restores availability.
+- An urgent withdrawal pause blocks every answer with a 503 (`freshness/paused`). A stale or
+  missing source watermark does not block: answers still come back, marked `index.stale: true`
+  (D-75). Verified removal plus an explicit resume lifts the pause.
 - A source sync handles a partial failure or an overlap safely. You also have evidence for these
   points: alert delivery, audit and log retention, feedback expiry, cost tag attribution, and a
   manual restore and re-index drill.
@@ -154,8 +156,9 @@ For the Backstage host route, the sidebar, the proxy and the authentication sett
 - The production configuration is versioned, holds no secrets, is tied to one account, and covers
   only the 2 target stacks. The review artifact fixes the revision and the exact bytes of the
   configuration.
-- The service fails closed when the source state is unknown or stale, and during an urgent
-  withdrawal. It does not return an answer that looks right but is unsafe.
+- The service fails closed during an urgent withdrawal pause and when it cannot write the audit
+  record. A stale source state is reported on the answer (`index.stale: true`, D-75), not blocked.
+  It does not return an answer that looks right but is unsafe.
 - Ingestion handles text only. There is no attachment code and no BDA (Bedrock Data Automation) code
   that anyone could turn on (D-71).
 

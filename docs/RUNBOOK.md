@@ -299,7 +299,8 @@ Procedure for 1 project, space or file:
    the 3 verified flags and a verification reference.
 
 We have tested the current code only on a development machine. We have not run it in the
-destination account. Keep the pause set until the P6a live drills prove the removal for each source.
+destination account. Keep the pause set until the P6a live drills (phase "sync completion and overlap" of the archived
+project plan, `docs/archive/PROJECT-PLAN.md`) prove the removal for each source.
 
 ## Cost cap
 The system limits the number of **agentic** queries for the whole organisation each day. The default
@@ -395,6 +396,8 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   document text into a second store would give that text a second retention policy.
 
 ## P6b operational-readiness drill (destination account only)
+
+P6b is the "operational readiness" phase of the archived project plan (`docs/archive/PROJECT-PLAN.md`).
 
 The code sets up the controls below. But **this runbook is not evidence that anyone has tested
 them**. Before pilot traffic, Hiba records the date, the person who acted, the command output and
