@@ -54,10 +54,14 @@ Do these steps once per model (generation, and the answerability judge if it dif
    ```bash
    aws bedrock create-inference-profile --region eu-west-1 \
      --inference-profile-name rag-system-generation \
+     --description "rag-system generation model tagged project rag-system" \
      --model-source copyFrom=<eu. inference-profile ARN> \
      --tags key=project,value=rag-system
    ```
    The response gives `inferenceProfileArn` (`...:application-inference-profile/<id>`).
+   The `--description` is optional. Bedrock checks it against the pattern `([0-9a-zA-Z:.][ _-]?)+`:
+   letters, digits, `:` and `.`, each followed by at most 1 space, `_` or `-`. Parentheses, commas
+   and semicolons fail the call with a `ValidationException`.
 2. Confirm the tag and record the real destination regions:
    ```bash
    aws bedrock get-inference-profile --region eu-west-1 \
@@ -67,6 +71,8 @@ Do these steps once per model (generation, and the answerability judge if it dif
    ```
 3. Activate `project` as a cost-allocation tag (Billing > Cost allocation tags), or the filter
    matches no spend ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
+   "Tag keys not found: project" means the key has not reached Billing yet (up to 24 h after the
+   first tagged resource); try again the next day.
 4. Deploy with `MODEL_ARN=<application-inference-profile ARN> ./scripts/deploy-dev.sh`, or put the
    ARN in `deployment/production.json` as `context.modelArn`.
 

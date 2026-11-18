@@ -13,7 +13,8 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ## Architecture at a glance
 
 - **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
-- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68), alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
+- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68), alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects. An in-call input-output guardrail blocks prompt attacks and masks personal data; grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
+- **Legacy stack:** the old single `RagStack` is built only with `--context legacyStack=true` (D-105) until ticket 25 deletes it.
 - **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin.
 - **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, then forward to the API) (D-90 to D-93).
 - **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), state saved per project or space and a 15-minute exporter with a time budget (D-96).
@@ -30,7 +31,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `eval/` | Answer and refusal regression harness through `/query` (D-83) |
 | `frontend/` | Headless chat core + chat UI + Backstage frontend and backend plugins + standalone app (local dev harness only) |
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
-| `contracts/` | The wire contract and the source-record contract, shared by code and tests |
+| `contracts/` | The wire contract, the source-record contract and the query Lambda env contract (`query-lambda-env.contract.json`, D-104), shared by code and tests |
 | `deployment/` | The reviewed production context (`production.json`, no secrets) |
 | `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
@@ -46,12 +47,14 @@ pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitnes
 (cd eval      && python3 -m unittest discover -s tests -t .)
 mkdocs build --strict                                          # the ONLY check on documentation links
 (cd frontend  && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test)
+(cd frontend  && pnpm run backstage:install && pnpm run backstage:check)   # install first: the 2 plugins have their own lock files
 ```
 
 **`pnpm run check` alone is not "the repo is green".** It does not touch the frontend (separate
 workspace, its own lockfile) or the documentation build - a broken doc link kept CI red for nine
-commits before anyone ran `mkdocs`. The five commands above are what CI runs. The subshells are
-deliberate: each returns you to the repository root.
+commits before anyone ran `mkdocs`. The commands above are what CI runs. The subshells are
+deliberate: each returns you to the repository root. Run `backstage:install` before
+`backstage:check`: without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
 
 **Read the test count, not just the exit code.** A truncated `node_modules` can make `pnpm run check`
 exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Compare
@@ -79,6 +82,8 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
 - [`docs/decision-log.md`](docs/decision-log.md) - the numbered decisions; current status lives here and in the tickets under `.scratch/`.
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
+- [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
+- [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
 - [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
 - [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
   (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
@@ -91,4 +96,4 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 
 ## CI
 
-The CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `pnpm run check`). GitHub does not run `.gitlab-ci.yml`. CI status is in [`docs/decision-log.md`](docs/decision-log.md).
+The CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml). [`docs/ci-pipeline.md`](docs/ci-pipeline.md) explains each job and gate. The production jobs run only when `DEPLOYMENT_ENABLED` is set, and never on a merge request (D-103). The pipeline has not run in GitLab yet. GitHub does not run `.gitlab-ci.yml`. CI status is in [`docs/decision-log.md`](docs/decision-log.md).

@@ -20,7 +20,8 @@ Rules: see the root AGENTS.md.
 ## Tests that pin the rules
 - Layering (rule 3): `fitness/no-aws-in-core`, `fitness/adapters`, `port-fake-coverage.test.ts`.
 - EU only (rule 1): `fitness/region`; model residency: `model-residency.test.ts`.
-- Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version`.
+- Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version` (also the `guardrailTier` versions, D-99).
+- Query Lambda env (D-104): `fitness/env-contract` - the synthesised env equals `../contracts/query-lambda-env.contract.json`.
 - Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
   `api-protection.test.ts` (modes `none` and `secret-header`, ADR-0020).
 - Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`.
@@ -30,5 +31,6 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.
-- `fitness/wiring` tests the legacy `RagStack` only (deleted at cutover, ticket 25).
+- `fitness/wiring` tests the legacy `RagStack` only (deleted at cutover, ticket 25). It builds `RagStack`
+  directly; `buildApp` adds it only with `legacyStack: 'true'` (D-105).
 - A live Markdown file is checked by the doc tests. Write `pnpm`, never the old package manager command (D-46).

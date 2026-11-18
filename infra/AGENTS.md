@@ -6,7 +6,8 @@ Rules: see the root AGENTS.md.
 - `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
   `RagStack` (legacy, deleted at cutover) needs `--context legacyStack=true` (D-105). `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
-- `retrieval-stack.ts` - the judgment: `/query`, Guardrail, cost guard, audit log, dashboard.
+- `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
+  context `guardrailTier`, D-99), cost guard, audit log, dashboard.
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
   (`eval-runner`, context `evalSchedule`, D-83) and the legacy managed-KB handler.
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
@@ -21,10 +22,13 @@ Rules: see the root AGENTS.md.
 - Synth: `pnpm run synth` (repo root) runs `app.ts`. Tests call `buildApp(context)`.
 - Dev deploy (repo root): `./scripts/deploy-dev.sh` (preview), `--preflight`, `--deploy` (D-67).
 - Production: `pnpm run deploy:validate`, `deploy:review`, `deploy:production` (see `../deployment/README.md`).
+  The GitLab CI jobs and their gates: `../docs/ci-pipeline.md` (D-103).
 
 ## Seams
 - Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, and the ops topic.
-- Infra to the query Lambda: environment variables only, pinned by `../tests/fitness/env-contract.fitness.test.ts`.
+- Infra to the query Lambda: environment variables only. Each one is listed in `../contracts/query-lambda-env.contract.json`;
+  `queryLambdaEnvironment` (`constructs/query-api-construct.ts`) writes them from that list (D-104).
+  Pinned by `../tests/fitness/env-contract.fitness.test.ts`.
 - Sync workflow to exporter: the Lambda payload `action: commit` or `action: release` (D-70).
 
 ## Tests that pin the rules
@@ -34,7 +38,10 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - A changed construct ID on a stateful resource changes its logical ID; CloudFormation then replaces the resource.
-- KB chunking, index dimension, metric and non-filterable keys are one-way doors (D-22).
+- KB chunking, index dimension, metric and non-filterable keys are one-way doors (D-22). So is context
+  `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest (D-104).
+- The reranker (context `rerankerModelArn`, Converse path only, D-100) lives in eu-central-1;
+  `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`.
 - `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` (`constructs/sync-workflow-construct.ts`). Keep one lease number.
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
 - OpsAlerts alarms added on 2026-11-18: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`

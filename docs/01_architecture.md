@@ -22,14 +22,15 @@ The four planes are source sync, document/index processing, retrieval strategy, 
 
 `RagStack` is a legacy, single-stack Managed-KB path retained in code for the ADR-0017 cutover
 process. The selected target is the `RagIngestionStack` + `RagRetrievalStack` S3 Vectors path. A
-bare synth creates those three stacks; `RagDocsStack` is optional and appears only with
-`--context docsStack=true` (D-51). There is no chat-app stack (ticket 20).
+bare synth creates the 2 target stacks. `RagStack` appears only with `--context legacyStack=true`
+(D-105), and `RagDocsStack` only with `--context docsStack=true` (D-51). There is no chat-app
+stack (ticket 20).
 
 ## AWS services and their justification
 
 | Service | Role in this implementation | Why it is used / deliberate limit |
 |---|---|---|
-| Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking, embedding, vector retrieval and answer generation over the S3 corpus | Avoids operating a vector cluster and keeps the chosen S3 evidence spine. S3 Vectors is semantic-only and has no in-region reranker; exact lookup and grounding are compensating controls. |
+| Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking, embedding (model from context `embeddingModelArn`, default Titan Text Embeddings V2, D-104), vector retrieval and answer generation over the S3 corpus | Avoids operating a vector cluster and keeps the chosen S3 evidence spine. S3 Vectors is semantic-only and has no in-region reranker; exact lookup and grounding are compensating controls. The Converse experiment (context `generationPath`, off by default) can rerank in eu-central-1 (D-100). |
 | Amazon S3 | Private corpus of normalised Markdown and typed metadata sidecars | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
 | AWS Lambda | Node query/API functions and Python source exporters | Fits bounded request/export tasks without an always-on service. Query Lambda is intentionally capped at 25 seconds and reserves time for auditing. |
 | AWS Step Functions Standard | The sole configured-source sync owner: export → ingestion job → terminal poll → commit source (the exporter Lambda's `commit`/`release` actions hold the lease and the watermark, D-70) | Durable orchestration and four-hour polling exceed Express limits. It prevents overlapping source writers; it does not make an incomplete export fresh. |
@@ -38,7 +39,7 @@ bare synth creates those three stacks; `RagDocsStack` is optional and appears on
 | CloudWatch Logs/metrics + SNS | One-month audit/operational retention and operations notifications | Makes request outcomes and failures observable. The freshness heartbeat is published only after the durable source watermark write. Some alarm coverage remains a documented follow-up. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged daily cost backstop that latches the DynamoDB kill switch | A second, independent spend limit. The topic policy and breaker validate the source; the kill switch requires an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |
-| Bedrock Guardrails | Contextual-grounding check after retrieval | Provides a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. |
+| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the RetrieveAndGenerate call: it blocks prompt attacks and harmful questions, and masks personal data in answers (D-99) | One grounding check gives a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
 
 ## Current runtime contract
 
@@ -77,7 +78,7 @@ These details are low-level, but they matter because they came from live deploym
 - The ingestion operation is `StartIngestionJob`.
 - The agentic runtime operation is `AgenticRetrieveStream`.
 - The IAM action is `bedrock:AgenticRetrieveStream`, and it must be granted on `*` because it has no resource-level support.
-- The public API documents `policyConfiguration.bedrockGuardrailConfiguration`; the repo's live proof found `AgenticRetrieveStream` with `foundationModelType: MANAGED` rejects in-call Guardrails. Re-test this in the target account. The grounding path is post-retrieval `AnswerPolicy` and `ApplyGuardrail`; no adapter attaches an in-call guardrail (D-49).
+- The public API documents `policyConfiguration.bedrockGuardrailConfiguration`; the repo's live proof found `AgenticRetrieveStream` with `foundationModelType: MANAGED` rejects in-call Guardrails. Re-test this in the target account. The grounding path is post-retrieval `AnswerPolicy` and `ApplyGuardrail`; no adapter attaches a grounding guardrail in-call (D-49). On the S3 Vectors engine, `S3VectorsRetrieval` attaches only the non-grounding input-output guardrail to `RetrieveAndGenerate` (D-99).
 - `ApplyGuardrail` contextual grounding needs the grounding source, the query, and the content being checked.
 - `Retrieve` on a managed Knowledge Base rejects `vectorSearchConfiguration`; use the managed default search configuration.
 - `MANAGED` agentic retrieval does not require customer model access.
@@ -157,7 +158,7 @@ This section keeps only the facts that affect architecture decisions. Low-level 
 
 - `AgenticRetrieveStream` is exposed through current SDK/API references.
 - The local AWS CLI version used during verification did not expose `agentic-retrieve-stream`, so runtime tests should use current SDKs.
-- In-call Guardrails work only with `CUSTOM` agentic retrieval. For `MANAGED`, grounding runs after retrieval through `AnswerPolicy` and `ApplyGuardrail`. Since [D-49](decision-log.md#d-49) no adapter attaches the grounding guardrail in-call: grounding runs once per answer, in `AnswerPolicy`.
+- In-call Guardrails work only with `CUSTOM` agentic retrieval. For `MANAGED`, grounding runs after retrieval through `AnswerPolicy` and `ApplyGuardrail`. Since [D-49](decision-log.md#d-49) no adapter attaches the grounding guardrail in-call: grounding runs once per answer, in `AnswerPolicy`. The input-output guardrail on `RetrieveAndGenerate` has no grounding filter (D-99).
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because indexed content must be employee-readable and `/query` has no per-user identity.
 
 ### Pricing Facts
@@ -217,7 +218,7 @@ Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstr
 | Jira live data | Live tool. | Jira live adapter existed. | Deleted ([D-47](decision-log.md#d-47)). Ingest only curated stable postmortems or runbooks as snapshots. |
 | Cost cap | DynamoDB reserve/reconcile. | DynamoDB cost guard works. | Keep org-wide cap, kill switch, and measured bill reconciliation. Revisit scope when S3 Vectors `RetrieveAndGenerate` is tested. |
 | Evaluation harness | Later slice. | Not binding enough. | Pull forward. The retrieval engine is chosen (ADR-0017); the eval harness now gates **org-wide rollout** on answer quality, citations, refusal behavior, freshness, latency, and cost. |
-| Grounding check | Custom groundedness gate. | Current proof uses post-retrieval `AnswerPolicy`/`ApplyGuardrail` for the managed path. | Keep one `AnswerPolicy` across all paths. No in-call grounding guardrail ([D-49](decision-log.md#d-49)). |
+| Grounding check | Custom groundedness gate. | Current proof uses post-retrieval `AnswerPolicy`/`ApplyGuardrail` for the managed path. | Keep one `AnswerPolicy` across all paths. No in-call grounding guardrail ([D-49](decision-log.md#d-49)); the in-call input-output guardrail does no grounding (D-99). |
 | Citations | Custom. | Managed citations are proven for the baseline. | Normalize citation output across Managed KB and S3 Vectors engine. |
 | Doc-level access control | N/A; all indexed docs employee-readable. | MVP uses an employee-readable corpus; the API is public (ADR-0019). | Keep restricted content out of the index until per-user identity and document-level filtering are explicitly designed and proven. |
 
@@ -229,7 +230,7 @@ The architecture is easiest to understand as **four core planes**. A plane is a 
 
 1. **Source sync / acquisition plane** - gets the latest approved content from GitLab and custom Confluence-to-S3 page-text exports. The native Confluence connector is not used. This plane records owner, modified date, deletes, renames, and access status. There is no Jira source (D-47).
 2. **Document processing / indexing plane** - turns raw source content into documents Bedrock can index. It handles text extraction, Markdown/HTML cleanup, metadata sidecars, embeddings, exact-index records, delete markers, and Knowledge Base sync.
-3. **Retrieval strategy plane** - decides which evidence to use for a query. It owns freshness admission (operator pause only, D-75), query classification, exact-identifier `related` links (D-53), semantic retrieval, metadata filtering, deprecation rules, citation checks, answer grounding, refusal, and the temporary legacy/target selection seam. The S3 Vectors target has no reranking stage.
+3. **Retrieval strategy plane** - decides which evidence to use for a query. It owns freshness admission (operator pause only, D-75), query classification, exact-identifier `related` links (D-53), semantic retrieval, metadata filtering, deprecation rules, citation checks, answer grounding, refusal, and the temporary legacy/target selection seam. The S3 Vectors target has no reranking stage on its default path; the Converse experiment adds an optional one (D-100).
 4. **Serving / interaction plane** - exposes the controlled `/query` API. A frontend is optional and later; when added, it must call that API and must never talk directly to Bedrock or a vector store.
 
 Cross-cutting controls apply to all four planes: CDK ownership, evaluation, observability, audit, source eligibility, cost controls, and future access-control readiness.
@@ -275,18 +276,18 @@ flowchart LR
 
 ## 6. The decoupling design (so you can change things around)
 
-Answer generation goes through `AnswerGenerationPort` (D-68; it was `RetrievalPort`). **Ports** define contracts; **adapters** hold AWS specifics. There are now **two production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`) and the chosen S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33) - so `AnswerGenerationPort` is a real seam in code (ADR-0015/0017). Note the seam reverts to hypothetical when ADR-0017's cutover deletes the legacy adapter.
+Answer generation goes through `AnswerGenerationPort` (D-68; it was `RetrievalPort`). **Ports** define contracts; **adapters** hold AWS specifics. There are now **three production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`), the chosen S3 Vectors engine (`S3VectorsRetrieval`, RetrieveAndGenerate) and the Converse experiment (`ConverseGeneration`, `src/adapters/bedrock/converse-generation.ts`, D-100). `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33), picks the engine; on the S3 Vectors engine, `GENERATION_PATH` (context `generationPath`) picks between the 2 target adapters. So `AnswerGenerationPort` stays a real seam after ADR-0017's cutover deletes the legacy adapter.
 
 **Terminology (used throughout these docs and the architecture reviews):**
 - **Module** - a unit of code with an interface (what callers see) and an implementation (what it hides). A **deep** module hides a lot behind a small interface; a **shallow** module's interface is nearly as complex as its implementation (it earns little).
 - **Interface** - the surface a caller depends on: the method signatures and types, not the implementation.
 - **Port** - an interface defined in `src/core`/`src/modules` with **no AWS types**, expressing *what* the app needs (e.g. "retrieve evidence") independent of *how*. The stable contract.
 - **Adapter** - a concrete implementation of a port living in `src/adapters`, holding the AWS specifics (e.g. the `bedrock-agentic` adapter calls the verified agentic runtime operation). A **fake** adapter is a test double, not a production implementation.
-- **Seam** - a point where you can substitute one implementation for another without touching callers; a port is a seam. A seam is **real** when it has two genuine production adapters. `AnswerGenerationPort` **is now a real seam** between the Managed Knowledge Base path (`BedrockRetrieval`) and the S3 Vectors engine (`S3VectorsRetrieval`); a fake never counts as a production adapter.
+- **Seam** - a point where you can substitute one implementation for another without touching callers; a port is a seam. A seam is **real** when it has two genuine production adapters. `AnswerGenerationPort` **is now a real seam** between the Managed Knowledge Base path (`BedrockRetrieval`), the S3 Vectors engine (`S3VectorsRetrieval`) and the Converse experiment (`ConverseGeneration`, D-100); a fake never counts as a production adapter.
 - **Leverage** - how many call sites one interface change reaches. **Locality** - keeping related logic (and therefore the bugs) in one module rather than scattered across many.
 
 **Ports (stable, no AWS types in core):**
-- `AnswerGenerationPort.generate(query) -> Result<Draft, RetrievalError>` - implemented contract (D-68). A `Draft` holds the generated text, the Evidence and the retrieval trace; one adapter per engine (`S3VectorsRetrieval`, legacy `BedrockRetrieval`). `Query` carries filters, freshness/deprecation requirements, and optional `userId`; `userId` is unused in MVP because ADR-0010 excludes restricted content and ADR-0009 has no per-user auth.
+- `AnswerGenerationPort.generate(query) -> Result<Draft, RetrievalError>` - implemented contract (D-68). A `Draft` holds the generated text, the Evidence and the retrieval trace; one adapter per generation path (`S3VectorsRetrieval`, `ConverseGeneration` (D-100), legacy `BedrockRetrieval`). `Query` carries filters, freshness/deprecation requirements, and optional `userId`; `userId` is unused in MVP because ADR-0010 excludes restricted content and ADR-0009 has no per-user auth.
 - `ExactLookupPort.lookup(identifiers) -> Result<ExactMatch[], LookupError>` - DynamoDB adapter.
 - ~~`GenerationPort`~~ - **deleted (ADR-0012).** MVP uses managed generation (`generateResponse=true`), so the agentic call returns the Answer and the port had zero real adapters. Grounding + graceful Refusal live in the **`AnswerPolicy` module** (`src/modules/answering`, applies the Guardrail across all paths - §10), which is *not* a generation-backend port. Reintroduce a `GenerationPort` only when a slice sets `generateResponse=false` and synthesises locally.
 - `CostGuardPort.authorizeAgenticCall() -> Result<Allowed | Blocked{reason}, CostGuardError>` - **one domain-specific method (ADR-0007/0012)**: an atomic check-and-increment against the org-wide daily agentic query-count cap (day-one default 10 per UTC day). **Not** `reserve`/`reconcile`; every fresh execution—including a client retry—consumes an allowance. Request keys remain audit correlation, outside this domain port. DynamoDB adapter + fake (external-boundary port); `maxAgentIteration`, kill-switch + Budgets alarm sit alongside.

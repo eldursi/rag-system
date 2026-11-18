@@ -39,7 +39,9 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
 
 ## Gotchas
-- Build chat-core and chat-ui before `pnpm run backstage:install` (`backstage:install` does it); then run `pnpm run backstage:check`.
+- Run `pnpm run backstage:install` once before `pnpm run backstage:check`. The 2 Backstage plugins are their own
+  pnpm roots with their own lock files (`pnpm-workspace.yaml` says why). Without the install, the check fails with
+  "Cannot find module '@backstage/backend-plugin-api'". `backstage:install` also builds chat-core and chat-ui first.
 - Surfaces only draw: wording, badges and tones come from `answer-view.ts`.
 - `degraded` is always false and only the `agentic` lane is reachable (D-53).
 - Copy and comments name no Jira tier (D-47) and no IP allowlist (D-48).
