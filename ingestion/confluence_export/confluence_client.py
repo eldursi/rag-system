@@ -3,7 +3,12 @@ GitLab client). Read-only (ticket 18, D-77):
 
 - ``space_id``: ``GET /wiki/api/v2/spaces?keys=<key>`` (once per space; the adapter keeps the id);
 - ``list_space``: ``GET /wiki/api/v2/spaces/<id>/pages?status=current&limit=250``, no bodies,
-  following the cursor in the ``Link`` header; never a partial set (raises ``SpaceUnreadable``);
+  following the cursor in the ``Link`` header; never a partial set (raises ``SpaceUnreadable``).
+  Then the space's labels, ``GET /wiki/api/v2/spaces/<id>/content/labels`` (1 call), and, only
+  when a ``deprecated`` label is in use there, ``GET /wiki/api/v2/labels/<label id>/pages?space-id=<id>``
+  (1 more): each listed page carries its ``deprecated`` label, because adding a label does not
+  bump the page version (D-101). The v2 page listing has no ``include-labels`` parameter (checked
+  against the v2 OpenAPI spec, 2026-11-18). Scopes: ``read:space:confluence``, ``read:page:confluence``;
 - ``read_page``: ``GET /wiki/api/v2/pages/<id>?body-format=storage&include-labels=true`` (labels
   give the ``deprecated`` flag).
 
@@ -13,8 +18,8 @@ Base URL, either form, with Basic auth (email + API token):
 
 [VERIFY at first live run]: Basic auth with a scoped service-account token on the gateway form;
 the ``Link`` header path form on the gateway; ``_links.base`` on a page read (the site URL used
-for citations); that adding a label does not bump the page version (a label-only change is not
-seen until the page's next edit).
+for citations); that adding a label does not bump the page version (the label listing above
+covers either case); that ``content/labels`` returns global labels such as ``deprecated``.
 """
 from __future__ import annotations
 
@@ -81,30 +86,53 @@ class ConfluenceHttpSource:
             raise SpaceUnreadable(str(exc)) from exc
 
     def list_space(self, space: str, space_id: str) -> list[PageSummary]:
-        """Every current page of one space, without bodies, or raise: never a partial set."""
-        pages: list[PageSummary] = []
+        """Every current page of one space, without bodies, each with its ``deprecated`` label, or
+        raise: never a partial set."""
+        sid = urllib.parse.quote(space_id, safe="")
         query = urllib.parse.urlencode({"status": "current", "limit": _PAGE_LIMIT})
-        url: str | None = f"{self._base}/wiki/api/v2/spaces/{urllib.parse.quote(space_id, safe='')}/pages?{query}"
         try:
-            for _ in range(_MAX_PAGES // _PAGE_LIMIT):
-                payload, headers = self._get_json(url)
-                for item in _require_results(payload, f"page listing for space {space}"):
-                    pages.append(PageSummary(
-                        space=space,
-                        page_id=str(item["id"]),
-                        version=int(item["version"]["number"]),
-                        parent_id=str(item.get("parentId") or ""),
-                        title=str(item.get("title", "")),
-                    ))
-                url = self._next(headers.get("Link"))
-                if url is None:
-                    return pages
-            # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
-            # would tombstone every page beyond the guard - fail closed instead (D-50).
-            raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
+            items = self._all(f"{self._base}/wiki/api/v2/spaces/{sid}/pages?{query}", f"space {space}")
+            deprecated = self._deprecated_ids(space, sid)
+            return [
+                PageSummary(
+                    space=space,
+                    page_id=str(item["id"]),
+                    version=int(item["version"]["number"]),
+                    parent_id=str(item.get("parentId") or ""),
+                    title=str(item.get("title", "")),
+                    deprecated=str(item["id"]) in deprecated,
+                )
+                for item in items
+            ]
         except _READ_ERRORS as exc:
             log.error("cannot list Confluence space %s after retries: %s", space, exc)
             raise SpaceUnreadable(str(exc)) from exc
+
+    def _deprecated_ids(self, space: str, sid: str) -> frozenset[str]:
+        """The ids of the space's pages labelled ``deprecated`` (D-101): the space's content labels
+        (1 call), then that label's pages in the space (1 more call, only when the label is used)."""
+        limit = urllib.parse.urlencode({"limit": _PAGE_LIMIT})
+        labels = self._all(f"{self._base}/wiki/api/v2/spaces/{sid}/content/labels?{limit}", f"labels of space {space}")
+        ids = [str(lbl["id"]) for lbl in labels if str(lbl.get("name", "")).lower() == "deprecated"]
+        pages: set[str] = set()
+        for label_id in ids:
+            query = urllib.parse.urlencode({"space-id": sid, "limit": _PAGE_LIMIT})
+            url = f"{self._base}/wiki/api/v2/labels/{urllib.parse.quote(label_id, safe='')}/pages?{query}"
+            pages |= {str(item["id"]) for item in self._all(url, f"deprecated pages of space {space}")}
+        return frozenset(pages)
+
+    def _all(self, url: str | None, what: str) -> list:
+        """Every result of a paginated v2 listing, following the ``Link`` header, or raise."""
+        items: list = []
+        for _ in range(_MAX_PAGES // _PAGE_LIMIT):
+            payload, headers = self._get_json(url)
+            items.extend(_require_results(payload, what))
+            url = self._next(headers.get("Link"))
+            if url is None:
+                return items
+        # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it would
+        # tombstone every page beyond the guard - fail closed instead (D-50).
+        raise RuntimeError(f"{what} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
 
     def read_page(self, page: PageSummary) -> ConfluencePage | None:
         query = urllib.parse.urlencode({"body-format": "storage", "include-labels": "true"})

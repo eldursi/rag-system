@@ -186,7 +186,9 @@ class TestSidecarOverCap(unittest.TestCase):
             result = gitlab_run(api, store)
         self.assertEqual(store.objects[GOOD_KEY], b"# good v2\n")  # other documents sync
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # its stored body stays
-        self.assertEqual(store.objects[engine.sidecar_key(BAD_KEY)], old_sidecar)  # never written
+        # The over-cap sidecar is never written; the old one only turns deprecated (D-101).
+        self.assertEqual(store.objects[engine.sidecar_key(BAD_KEY)],
+                         old_sidecar.replace(b'"booleanValue":false', b'"booleanValue":true'))
         self.assertEqual((result.quarantined, result.tombstoned), (1, 0))
         self.assertTrue(result.export_complete)
         record = stored_manifest(store).quarantined[BAD_KEY]

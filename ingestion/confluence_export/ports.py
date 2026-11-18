@@ -20,8 +20,9 @@ class ConfluenceSource(Protocol):
         ...
 
     def list_space(self, space: str, space_id: str) -> list[PageSummary]:
-        """Every current page of the space, without bodies. Never a partial set: raises
-        ``SpaceUnreadable`` when any listing page fails after retries (ticket 07)."""
+        """Every current page of the space, without bodies, each with its ``deprecated`` label
+        (D-101). Never a partial set: raises ``SpaceUnreadable`` when any listing page, or the
+        label listing, fails after retries (ticket 07)."""
         ...
 
     def read_page(self, page: PageSummary) -> ConfluencePage | None:

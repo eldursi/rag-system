@@ -24,12 +24,22 @@ KB metadata budget (``check_sidecar_cap``) raises it in the engine before any wr
 quarantines the document (``SyncState.quarantined``, keyed by the change token in
 ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and skips
 ``fetch`` while that token is unchanged. A quarantined document does not make the run incomplete.
+When the quarantined document has a stored object, that object is an older version the source
+has replaced (D-101): the engine sets ``deprecated: true`` in its stored sidecar, so the retrieval
+filter drops it, and deletes its exact rows; the next readable version is written as usual.
 Nothing is ever Tombstoned because it could not be read. When one GitLab project or Confluence
 space cannot be listed, the adapter reports it in ``Changes.stale_scopes`` and puts its stored
 keys in ``seen_keys``; the engine records it in ``SyncState.stale`` with its last good sync, logs
 one ``RAG_INGEST_PROJECT_STALE`` line, and still reports the run complete (``export_summary``
 reports ``stale``, so the commit records ``partial = true``). When every scope is stale the
 adapter raises ``SourceUnavailable`` (``fail_closed_when_every_scope_is_stale``).
+
+Confirmed deletions (D-101). A deletion the source confirmed - a stored key that a listed scope
+no longer reports (a GitLab compare ``deleted`` or rename, a path missing from a walked tree, a
+Confluence page id missing from every configured space) - is Tombstoned in the run's first
+checkpoint, even when the run is incomplete for that scope (another document unread, a time-budget
+stop): completeness withholds the cursor and the watermark, never a confirmed Tombstone. Only a
+stale scope, which could not be listed, keeps its keys.
 
 Change-only (D-77). An adapter lists only what changed since the stored sync state. A key in
 ``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so nothing is
@@ -54,9 +64,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol
+
+from common.metadata import typed_attributes
 
 log = logging.getLogger(__name__)
 
@@ -546,6 +558,7 @@ class _Run:
         self.documents: list[Document] = []
         self.unread: set[str] = set()
         self.quarantined = dict(prior.quarantined)
+        self.superseded: set[str] = set()  # quarantined in this step: their stored version is withdrawn (D-101)
         self.totals = dict.fromkeys(("written", "sidecars", "unchanged", "puts", "deletes", "conflicts", "tombstoned"), 0)
 
     def fetch(self, keys) -> None:
@@ -560,6 +573,7 @@ class _Run:
                     check_sidecar_cap(doc)  # never write a sidecar that fails the ingestion job
             except PermanentDocumentError as exc:
                 self.quarantined[key] = _quarantine(self.adapter.name, key, version or exc.version, exc)
+                self.superseded.add(key)
                 continue
             if doc is None:
                 self.unread.add(key)
@@ -608,8 +622,21 @@ class _Run:
         t["conflicts"] += plan.conflicts
         t["tombstoned"] += len(plan.tombstones)
 
+        # D-101: a stored document whose newer version is quarantined keeps its object (D-61), but
+        # its sidecar says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
+        withdrawn = {}
+        for key in sorted(self.superseded & set(self.state.entries) & seen):
+            entry = self.state.entries[key]
+            for ident in entry.identifiers:
+                self.exact.delete_identifier(ident)
+            t["deletes"] += len(entry.identifiers)
+            sha = self._mark_deprecated(key)
+            withdrawn[key] = replace(entry, identifiers=(), sidecar_sha=sha or entry.sidecar_sha)
+        self.superseded = set()
+
         # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
         state = next_state(plan, self.state, seen, not held and not self.stale)
+        state.entries.update(withdrawn)
         state.quarantined = self.quarantined
         state.stale = self.stale
         state.cursors = _cursors(changes.cursors, self.prior_cursors, held)
@@ -618,6 +645,21 @@ class _Run:
             self.store.put(self.adapter.state_key, encoded)
             self.raw_state = encoded
         self.state, self.documents = state, []
+
+    def _mark_deprecated(self, key: str) -> str | None:
+        """Set ``deprecated: true`` in the stored sidecar of ``key``; return the SHA of the sidecar
+        now stored, or None when there is none. Unchanged bytes are not rewritten (I1)."""
+        raw = self.store.get(sidecar_key(key))
+        if raw is None:
+            return None
+        text = raw.decode("utf-8")
+        sidecar = json.loads(text)
+        sidecar.setdefault("metadataAttributes", {})["deprecated"] = typed_attributes({"deprecated": True})["deprecated"]
+        marked = json.dumps(sidecar, sort_keys=True, separators=(",", ":"))  # as ``serialize_sidecar``
+        if marked != text:
+            self.store.put(sidecar_key(key), marked.encode("utf-8"))
+            self.totals["sidecars"] += 1
+        return content_sha(marked)
 
 
 def _cursors(new: Mapping[str, Mapping[str, str]], prior: Mapping[str, dict[str, str]], unread) -> dict[str, dict[str, str]]:

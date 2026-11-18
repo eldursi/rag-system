@@ -461,7 +461,7 @@ class TestConfluenceChangeOnly(unittest.TestCase):
 
 
 class ConfluenceApi:
-    """Answers the 3 v2 requests and records every URL."""
+    """Answers the 5 v2 requests and records every URL."""
 
     def __init__(self):
         self.urls: list[str] = []
@@ -472,6 +472,11 @@ class ConfluenceApi:
         path = urllib.parse.urlparse(url).path
         if path.endswith("/api/v2/spaces"):
             return _resp({"results": [{"id": "99", "key": "ENG"}]})
+        if path.endswith("/api/v2/spaces/99/content/labels"):  # D-101: the space's labels
+            return _resp({"results": [{"id": "7", "name": "deprecated", "prefix": "global"},
+                                      {"id": "8", "name": "howto", "prefix": "global"}]})
+        if path.endswith("/api/v2/labels/7/pages"):  # D-101: the space's pages with that label
+            return _resp({"results": [{"id": "41", "title": "A", "spaceId": "99", "version": {"number": 3}}]})
         if path.endswith("/api/v2/spaces/99/pages"):
             query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             if "cursor" not in query:
@@ -510,9 +515,16 @@ class TestConfluenceClient(unittest.TestCase):
                     f"{api_root}/spaces?keys=ENG",
                     f"{api_root}/spaces/99/pages?status=current&limit=250",
                     f"{api_root}/spaces/99/pages?cursor=c2&status=current&limit=250",  # the Link header cursor
+                    f"{api_root}/spaces/99/content/labels?limit=250",  # D-101: label-only changes
+                    f"{api_root}/labels/7/pages?space-id=99&limit=250",
                     f"{api_root}/pages/41?body-format=storage&include-labels=true",
                     f"{api_root}/pages/42?body-format=storage&include-labels=true",
                 ])
+
+    def test_the_listing_reports_the_pages_labelled_deprecated(self):
+        _urls, store = self._run("https://acme.atlassian.net")
+        stored = ConfluenceAdapter(None).decode_state(store.objects[confluence_content.MANIFEST_KEY])
+        self.assertEqual(stored.cursors[f"{confluence_content.PAGE_PREFIX}ENG/"], {"spaceId": "99", "deprecated": "41"})
 
     def test_a_fetched_page_carries_its_site_url_version_time_and_deprecated_label(self):
         _urls, store = self._run("https://api.atlassian.com/ex/confluence/c0ffee-1d")

@@ -2,14 +2,16 @@
 
 ``list_changes`` lists each allowlisted space's current pages without bodies (REST v2). A page is
 fetched only when it has no stored entry under its key (new, or moved from another space: the key
-holds the space) or its version, parent or title differs from the stored one. A stored key that no
-configured space listed (deleted, trashed, archived, restricted or moved to an unconfigured space)
-is Tombstoned by the engine. The space id is resolved once and kept as the space's cursor.
+holds the space) or its version, parent or title differs from the stored one, or its ``deprecated``
+label was added or removed since the last listing (D-101: a label change keeps the version). A
+stored key that no configured space listed (deleted, trashed, archived, restricted or moved to an
+unconfigured space) is Tombstoned by the engine. The space id is resolved once and kept as the
+space's cursor, with the ids of its pages labelled ``deprecated`` (absent when there are none).
 
 Sync state (``content.MANIFEST_KEY``, format version 2)::
 
     {"version": 2,
-     "spaces": {"<space key>": {"spaceId": "..."}},
+     "spaces": {"<space key>": {"spaceId": "...", "deprecated": "<page id>,<page id>"}},
      "pages": {"confluence/<space key>/<page id>.md":
                {"version": "3", "parentId": "...", "title": "...", "sha": "...", "sidecar_sha": "..."}},
      "quarantined": {...}, "stale": {...}}   # absent when empty (D-61, D-74)
@@ -88,6 +90,10 @@ class ConfluenceAdapter:
                 if not isinstance(c.get("spaceId"), str) or not c["spaceId"]:
                     raise ValueError("space record has no id")
                 cursors[_prefix(space)] = {"spaceId": c["spaceId"]}
+                if "deprecated" in c:
+                    if not isinstance(c["deprecated"], str):
+                        raise ValueError("space record has an invalid deprecated list")
+                    cursors[_prefix(space)]["deprecated"] = c["deprecated"]
             quarantined, stale = decode_side_records(parsed, content.PAGE_PREFIX)
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise _corrupt("has an invalid entry") from exc
@@ -126,7 +132,11 @@ class ConfluenceAdapter:
                 if prior:
                     cursors[prefix] = prior
                 continue
-            cursors[prefix] = {"spaceId": space_id}
+            # D-101: a label added or removed without an edit keeps the version, so compare the
+            # labelled ids with the last listing's and fetch every page that flipped.
+            labelled = sorted({p.page_id for p in pages if p.deprecated})
+            cursors[prefix] = {"spaceId": space_id, **({"deprecated": ",".join(labelled)} if labelled else {})}
+            flipped = set(labelled) ^ set(filter(None, (prior or {}).get("deprecated", "").split(",")))
             for page in pages:
                 key = content.page_key(page)
                 seen.add(key)
@@ -134,7 +144,7 @@ class ConfluenceAdapter:
                 entry = state.entries.get(key)
                 if entry is None or (entry.version, entry.parent, entry.label) != (
                     str(page.version), page.parent_id, page.title
-                ):
+                ) or page.page_id in flipped:
                     refs[key] = page
         fail_closed_when_every_scope_is_stale(self._source.spaces, stale)
         return Changes(

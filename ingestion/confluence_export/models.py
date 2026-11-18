@@ -14,6 +14,7 @@ class PageSummary:
     version: int
     parent_id: str  # "" for a page at the top of its space
     title: str
+    deprecated: bool = False  # the page carries the 'deprecated' label (the space's label listing, D-101)
 
 
 @dataclass(frozen=True)
