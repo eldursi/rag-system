@@ -86,6 +86,8 @@ export interface QueryApiConstructProps {
   // Access logs need the Region's API Gateway CloudWatch role, so this also creates that
   // account-level setting (AWS::ApiGateway::Account).
   readonly tracingAndAccessLogs?: boolean;
+  // Ticket 20 (D-51): the GET / query console is a dev tool. False (prod) omits UiFn and the GET method.
+  readonly queryConsole: boolean;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -354,23 +356,25 @@ export class QueryApiConstruct extends Construct {
       });
     }
 
-    // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
-    // the SAME API, so it shares one URL and one protection switch with /query (ADR-0019). No AWS
-    // SDK, no data access.
-    const uiFn = new LambdaFunction(this, 'UiFn', {
-      runtime: Runtime.NODEJS_24_X,
-      code: Code.fromAsset(UI_DIR),
-      handler: 'handler.handler',
-      timeout: Duration.seconds(10),
-      memorySize: 128,
-      logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention (design Part 4)
-      environment: {
-        ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
-      },
-    });
-    api.root.addMethod('GET', new LambdaIntegration(uiFn), {
-      authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
-    });
+    // The query console (GET /), dev only (ticket 20, D-51): a static, self-contained page served by a
+    // stdlib-only Lambda from the SAME API, so it shares one URL and one protection switch with /query
+    // (ADR-0019). No AWS SDK, no data access. The production template has neither UiFn nor GET /.
+    if (props.queryConsole) {
+      const uiFn = new LambdaFunction(this, 'UiFn', {
+        runtime: Runtime.NODEJS_24_X,
+        code: Code.fromAsset(UI_DIR),
+        handler: 'handler.handler',
+        timeout: Duration.seconds(10),
+        memorySize: 128,
+        logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention (design Part 4)
+        environment: {
+          ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
+        },
+      });
+      api.root.addMethod('GET', new LambdaIntegration(uiFn), {
+        authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
+      });
+    }
 
     // Ops alarms (design Part 4) → ops-alerts topic, separate from the cost topic. Only created
     // when a topic is supplied (the new RetrievalStack); the legacy RagStack ships without them.

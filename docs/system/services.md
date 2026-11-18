@@ -18,7 +18,6 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine — corpus, exporters, **S3 Vectors KB**, sync workflow, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine — `/query` + `/feedback`, cost guard, guardrail, audit |
 | `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
-| `RagWebStack` | `infra/web-stack.ts` | Standalone chat SPA (added only by `--context webStack=true`; needs `frontend/apps/standalone/dist`) |
 
 ---
 
@@ -88,7 +87,7 @@ Removed (D-71). No construct, grant or setting uses it.
 |---|---|---|
 | `CorpusBucket` | `RagStack` (`infra/app.ts`), `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev |
 | `SeedCorpus` | both, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
-| `Site/Bucket` | `RagDocsStack`, `RagWebStack` (`infra/constructs/static-site-construct.ts`) | Private origin buckets for the docs site and the SPA |
+| `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
 ### 6. Amazon S3 Vectors
 See §1 — `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
@@ -108,7 +107,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
-| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL |
+| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template (ticket 20) |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
@@ -122,7 +121,7 @@ construct, deliberately — so logical IDs of the stateful DLQ/log groups never 
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
 `rag-query-api-<backend>` (`rag-query-api-managed-kb` / `rag-query-api-s3-vectors`), stage `prod`,
 throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
-table is supplied), `GET /` (console). CORS is **off by default**. When `allowedOrigins` contains
+table is supplied), `GET /` (console, dev only: not in the production template, ticket 20). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
 enforces the same origin list, including `x-idempotency-key`; wildcard origins are rejected.
 There is **no access control** on the API: no resource policy, no IP allowlist (removed, ADR-0019;
@@ -211,8 +210,8 @@ project in the account. `tests/fitness/wiring.fitness.test.ts` asserts the filte
 ### 18. Amazon CloudFront + AWS Certificate-free default domain
 `infra/constructs/static-site-construct.ts`: `Site/Distribution` with
 `S3BucketOrigin.withOriginAccessControl(bucket)` (OAC, no public bucket, no OAI),
-`REDIRECT_TO_HTTPS`, `defaultRootObject: index.html`. `RagWebStack` adds SPA rewrites (403/404 → 200
-`/index.html`); `RagDocsStack` does not. `Site/Deploy` uploads and invalidates `/*` on every deploy.
+`REDIRECT_TO_HTTPS`, `defaultRootObject: index.html`, used only by `RagDocsStack` (the CloudFront chat
+app, `RagWebStack`, was removed by ticket 20). `Site/Deploy` uploads and invalidates `/*` on every deploy.
 The distribution domain is emitted as the `Site/Url` stack output.
 
 ### 19. AWS IAM
@@ -228,7 +227,7 @@ is used for the managed-KB lifecycle. Production safety is `--context env=prod` 
 `RemovalPolicy.RETAIN` + stack `terminationProtection`.
 
 ### 21. AWS STS (tooling only)
-`scripts/deploy-dev.sh` and `scripts/deploy-web.sh` call `aws sts get-caller-identity` to fail early
+`scripts/deploy-dev.sh` calls `aws sts get-caller-identity` to fail early
 on unresolvable credentials. Not a runtime dependency.
 
 ---
@@ -272,14 +271,13 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
   failure. The pipeline is **AWS-credential-free** by design. Deploy stages exist only as a commented
   sketch (laptop → dev; prod → GitLab CI behind manual approval). No GitHub Actions workflows exist.
 - **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, auto-detects the
-  caller CIDR, diffs by default, deploys with `--deploy`) and `scripts/deploy-web.sh` (reads the live
-  `/query` endpoint, bakes it into the Vite bundle, asserts it landed, then deploys `RagWebStack`).
+  caller CIDR, diffs by default, deploys with `--deploy`).
 - **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.
-- **App hosting**: `RagWebStack` — same S3 + CloudFront OAC shape, with SPA rewrites.
+- **App hosting**: none. The standalone chat app is a local dev harness only (ticket 20, D-51).
 
 ---
 
@@ -337,7 +335,7 @@ no spend and never fires.
 `rag-system` is **not alone in its AWS account**. The `project-agent` project
 (github.com/eldursi/project-agent) deploys into the **same account, same region** (decision-log
 **D-21**). That is why every stack here carries the `Rag*` prefix — `RagStack`,
-`RagIngestionStack`, `RagRetrievalStack`, `RagDocsStack`, `RagWebStack`: without it, rag-system's
+`RagIngestionStack`, `RagRetrievalStack`, `RagDocsStack`: without it, rag-system's
 `IngestionStack` template would have been applied by CloudFormation as an **update to
 project-agent's live `IngestionStack`**.
 

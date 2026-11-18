@@ -1,12 +1,16 @@
-// Ticket 20 / D-51: the optional static stacks (RagDocsStack, RagWebStack) are added only by an
-// explicit context flag, never by the presence of a build folder. A stray `site/` or `dist/` must
-// not change what `cdk synth` produces.
+// Ticket 20 / D-51: the optional docs stack (RagDocsStack) is added only by an explicit context flag,
+// never by the presence of a build folder. A stray `site/` or standalone `dist/` must not change what
+// `cdk synth` produces. The CloudFront chat app (RagWebStack) is removed: no synth contains it.
 import { describe, it, expect, afterEach } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildApp } from '../infra/app.js';
-import { APP_DIST_PATH, DOCS_SITE_PATH } from '../infra/web-stack.js';
+import { DOCS_SITE_PATH } from '../infra/web-stack.js';
+
+// The standalone Vite app's build folder: a local dev harness only, never a stack input.
+const STANDALONE_DIST = fileURLToPath(new URL('../frontend/apps/standalone/dist', import.meta.url));
 
 const names = (context?: Record<string, unknown>) =>
   buildApp(context)
@@ -25,11 +29,11 @@ afterEach(() => {
   while (created.length) rmSync(created.pop()!, { recursive: true, force: true });
 });
 
-describe('optional static stacks need an explicit context flag (D-51)', () => {
+describe('the optional docs stack needs an explicit context flag (D-51)', () => {
   it('synth is identical whether or not the build folders exist', () => {
     const without = names();
     fakeBuild(DOCS_SITE_PATH);
-    fakeBuild(APP_DIST_PATH);
+    fakeBuild(STANDALONE_DIST);
     expect(names()).toEqual(without);
     expect(without).not.toContain('RagDocsStack');
     expect(without).not.toContain('RagWebStack');
@@ -42,11 +46,13 @@ describe('optional static stacks need an explicit context flag (D-51)', () => {
     expect(n).not.toContain('RagWebStack');
   });
 
-  it('webStack=true adds RagWebStack only', () => {
-    fakeBuild(APP_DIST_PATH);
-    const n = names({ webStack: 'true' });
-    expect(n).toContain('RagWebStack');
-    expect(n).not.toContain('RagDocsStack');
+  it('no synth contains a CloudFront chat stack, even with the old webStack flag (ticket 20)', () => {
+    fakeBuild(DOCS_SITE_PATH);
+    fakeBuild(STANDALONE_DIST);
+    for (const context of [undefined, { webStack: 'true' }, { docsStack: 'true', webStack: 'true' }]) {
+      expect(names(context)).not.toContain('RagWebStack');
+    }
+    expect(names({ webStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack', 'RagStack']);
   });
 
   it('a flag with no build folder fails with a clear message, not a silent skip', () => {

@@ -33,6 +33,8 @@ export interface RetrievalStackProps extends StackProps {
   readonly modelArn?: string;
   // Optional cheaper model for the answerability judge (context `answerabilityModelArn`); unset = modelArn.
   readonly answerabilityModelArn?: string;
+  // GET / query console (ticket 20, D-51). Default true (dev); buildRetrievalStack passes false in prod.
+  readonly queryConsole?: boolean;
 }
 
 export class RetrievalStack extends Stack {
@@ -111,6 +113,7 @@ export class RetrievalStack extends Stack {
       opsTopic: props.opsTopic,
       apiProtection: this.node.tryGetContext('apiProtection'),
       tracingAndAccessLogs: true,
+      queryConsole: props.queryConsole ?? true,
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,
@@ -150,5 +153,6 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     freshnessTable: ingestion.freshnessTable,
     freshnessSources: ingestion.freshnessSources,
     opsTopic: ingestion.opsTopic, // one shared ops-alerts topic across both stacks
+    queryConsole: !isProd,
   });
 }

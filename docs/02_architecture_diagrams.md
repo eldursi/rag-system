@@ -26,7 +26,7 @@
 - **Plane 1 - Source sync:** read only what changed in approved GitLab Markdown and Confluence page text (D-77).
 - **Plane 2 - Processing and indexing:** one shared engine writes S3 evidence, sidecars, exact identifiers and Tombstones, then the Knowledge Base on S3 Vectors indexes it (D-50).
 - **Plane 3 - Query pipeline:** freshness gate, cost guard, exact lookup, generate, Answer policy, one outcome (D-69).
-- **Plane 4 - Serving:** the public `/query` API for the chat SPA, the Backstage plugin and the console; every response carries `index` (D-75).
+- **Plane 4 - Serving:** the public `/query` API for the Backstage plugin (the local chat SPA and the console are dev only, ticket 20); every response carries `index` (D-75).
 
 Key terms:
 - **Metadata** means facts about a document, such as source URL, modified date and deprecation status.
@@ -512,7 +512,7 @@ owner's cutover decision (`ready-for-human`).
 ```mermaid
 flowchart LR
     NOW[Now: 3 stacks<br/>RagIngestionStack · RagRetrievalStack · RagStack legacy]
-    FLAGS[+ RagDocsStack, RagWebStack<br/>only with docsStack=true or webStack=true]
+    FLAGS[+ RagDocsStack<br/>only with docsStack=true]
     GATE{{Cutover spot check - owner go or no-go}}
     AFTER[After ticket 25: 2 stacks<br/>RagIngestionStack · RagRetrievalStack]
     NOW -.context flags.-> FLAGS

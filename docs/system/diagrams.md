@@ -32,7 +32,7 @@ boundary.
 ```mermaid
 graph TD
     subgraph people["People"]
-        EMP["Employee - Backstage, chat SPA or console"]
+        EMP["Employee - Backstage, or chat SPA and console in dev only"]
         OPS["Platform owner and on-call"]
     end
 
@@ -172,8 +172,8 @@ graph LR
 *As of 2026-11-18, D-80.* AWS resources and the one-way stack dependency. `RagRetrievalStack`
 imports five values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
 (freshness, pause, lease), the configured source list and the shared OpsAlerts topic. `cdk synth`
-gives 3 stacks; `RagDocsStack` and `RagWebStack` are added only by `--context docsStack=true` and
-`webStack=true` (D-51). Every compute unit is Lambda or Step Functions.
+gives 3 stacks; `RagDocsStack` is added only by `--context docsStack=true` (D-51). There is no chat-app
+stack, and `UiFn` (the `GET /` console) exists only in dev (ticket 20). Every compute unit is Lambda or Step Functions.
 
 ```mermaid
 graph TD
@@ -193,7 +193,7 @@ graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
         APIGW["API Gateway REST - public, apiProtection none, throttle 20 per s, X-Ray, access logs"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
-        UIFN["Lambda UiFn - query console on GET /"]
+        UIFN["Lambda UiFn - query console on GET /, dev only"]
         GR["Bedrock Guardrail - contextual grounding only, used by ApplyGuardrail"]
         MOD["eu. application inference profile - modelArn context, tagged project"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
@@ -208,9 +208,8 @@ graph TD
         LEG["Managed KB custom resource, own exporters, QueryApi on managed-kb"]
     end
 
-    subgraph web["RagDocsStack and RagWebStack - only by context flag"]
+    subgraph web["RagDocsStack - only by context flag"]
         CFD["CloudFront plus private S3 - MkDocs site"]
-        CFW["CloudFront plus private S3 - chat SPA"]
     end
 
     SFN -->|"Export, commit, release"| LGL
@@ -228,7 +227,6 @@ graph TD
     SFN -.->|"failed, no heartbeat"| OPS
     DLQ -.-> OPS
 
-    CFW -->|"browser calls"| APIGW
     APIGW --> QFN
     APIGW --> UIFN
     QFN -->|"RetrieveAndGenerate"| KB

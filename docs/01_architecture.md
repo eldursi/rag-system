@@ -22,8 +22,8 @@ The four planes are source sync, document/index processing, retrieval strategy, 
 
 `RagStack` is a legacy, single-stack Managed-KB path retained in code for the ADR-0017 cutover
 process. The selected target is the `RagIngestionStack` + `RagRetrievalStack` S3 Vectors path. A
-bare synth creates those three stacks; `RagDocsStack` and `RagWebStack` are optional and appear only
-when their pre-built asset directories exist.
+bare synth creates those three stacks; `RagDocsStack` is optional and appears only with
+`--context docsStack=true` (D-51). There is no chat-app stack (ticket 20).
 
 ## AWS services and their justification
 
@@ -34,7 +34,7 @@ when their pre-built asset directories exist.
 | AWS Lambda | Node query/API functions and Python source exporters | Fits bounded request/export tasks without an always-on service. Query Lambda is intentionally capped at 25 seconds and reserves time for auditing. |
 | AWS Step Functions Standard | The sole configured-source sync owner: export → ingestion job → terminal poll → commit source (the exporter Lambda's `commit`/`release` actions hold the lease and the watermark, D-70) | Durable orchestration and four-hour polling exceed Express limits. It prevents overlapping source writers; it does not make an incomplete export fresh. |
 | Amazon DynamoDB | Exact identifiers, source watermark/pause/lease control, daily cost guard, and feedback | Pay-per-request state with conditional/transactional operations protects precise lookups, withdrawal pause, overlap exclusion and spend admission. Exact reads are strongly consistent; only agentic requests consume the daily cap. |
-| API Gateway REST | `POST /query`, `POST /feedback`, and same-origin `GET /` diagnostic UI | One controlled browser boundary with no IP allowlist (D-48, ADR-0019). Cross-origin browser access is off unless exact trusted origins are configured; this is not SSO. |
+| API Gateway REST | `POST /query`, `POST /feedback`, and same-origin `GET /` diagnostic UI (dev only, ticket 20) | One controlled browser boundary with no IP allowlist (D-48, ADR-0019). Cross-origin browser access is off unless exact trusted origins are configured; this is not SSO. |
 | CloudWatch Logs/metrics + SNS | One-month audit/operational retention and operations notifications | Makes request outcomes and failures observable. The freshness heartbeat is published only after the durable source watermark write. Some alarm coverage remains a documented follow-up. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged daily cost backstop that latches the DynamoDB kill switch | A second, independent spend limit. The topic policy and breaker validate the source; the kill switch requires an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |

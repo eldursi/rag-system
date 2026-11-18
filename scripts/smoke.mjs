@@ -1,6 +1,7 @@
 // Smoke test for a DEPLOYED rag-system /query endpoint. Hits the live REST API and asserts the
-// end-to-end contract: the UI console serves, a grounded question returns a cited answer, an
-// out-of-corpus question is honestly refused, and a request without an idempotency key is rejected.
+// end-to-end contract: a grounded question returns a cited answer, an out-of-corpus question is
+// honestly refused, and a request without an idempotency key is rejected. It does not probe the
+// GET / query console: that route is dev-only (ticket 20, D-51) and absent from production.
 // Node stdlib only (no deps), matching the ingestion package's zero-dependency ethos.
 //
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
@@ -106,11 +107,7 @@ const runId = `smoke-${Date.now()}`;
 console.log(`Grounded question:      ${GROUNDED_Q}`);
 console.log(`Out-of-corpus question: ${OUT_OF_CORPUS_Q}\n`);
 
-// 1. UI console serves.
-const ui = await fetch(base);
-check('GET / (query console) returns 200', ui.status === 200, `status=${ui.status}${diagnose(ui.status) ? ` - ${diagnose(ui.status)}` : ''}`);
-
-// 2. Grounded question -> cited answer, not refused, with the response v2 envelope.
+// 1. Grounded question -> cited answer, not refused, with the response v2 envelope.
 const grounded = await post(GROUNDED_Q, `${runId}-grounded`);
 check('grounded /query returns 200', grounded.status === 200,
   `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded.status) ? ` - ${diagnose(grounded.status)}` : ''}`);
@@ -129,16 +126,16 @@ check('response v2 envelope present (lane/latencyMs/traceId)',
   typeof grounded.body.lane === 'string' && typeof grounded.body.latencyMs === 'number' && typeof grounded.body.traceId === 'string',
   `lane=${grounded.body.lane} latencyMs=${grounded.body.latencyMs}`);
 
-// 3. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
+// 2. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
 const refused = await post(OUT_OF_CORPUS_Q, `${runId}-refusal`);
 check('out-of-corpus /query is honestly refused', refused.body.refused === true,
   `refused=${refused.body.refused} status=${refused.status}${diagnose(refused.status) ? ` - ${diagnose(refused.status)}` : ''}`);
 
-// 4. Missing idempotency key -> 400 (the cost-cap guard requires it; invariant B1/ADR-0007).
+// 3. Missing idempotency key -> 400 (the cost-cap guard requires it; invariant B1/ADR-0007).
 const noKey = await post(GROUNDED_Q, undefined);
 check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey.status) ? ` - ${diagnose(noKey.status)}` : ''}`);
 
-// 5. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
+// 4. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
 if (typeof grounded.body.traceId === 'string') {
   let fb;
   try {

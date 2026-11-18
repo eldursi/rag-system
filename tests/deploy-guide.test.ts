@@ -88,8 +88,8 @@ describe('current docs carry no live account id or endpoint', () => {
 
 describe('deploy guide: the expected smoke result is the real one', () => {
   // A deploy with no sources: the query Lambda fails at cold start (compose.ts, tested in
-  // src/compose.test.ts), so API Gateway answers 502 on every POST. The console Lambda is separate
-  // and serves GET / with 200.
+  // src/compose.test.ts), so API Gateway answers 502 on every POST. The smoke script no longer
+  // probes GET / (the console is dev-only, ticket 20).
   it('matches what scripts/smoke.mjs prints against that API', async () => {
     const server = createServer((req, res) => {
       req.resume();

@@ -36,7 +36,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
 
 ## Live (dev) endpoints
 
-Dev URLs change on each recreate, so none is recorded here. Read them from the stack outputs: `QueryApiEndpoint` (public `/query`) on `RagRetrievalStack`, and the CloudFront URLs on `RagDocsStack` (this site) and `RagWebStack` (chat app).
+Dev URLs change on each recreate, so none is recorded here. Read them from the stack outputs: `QueryApiEndpoint` (public `/query`) on `RagRetrievalStack`, and the CloudFront URL on `RagDocsStack` (this site).
 
 ## How it works, in one picture
 

@@ -86,7 +86,7 @@ true once scoped, so read them as three different questions:
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | ADR-0016, ADR-0017, `infra/app.ts` |
-| **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only by `--context docsStack=true` / `webStack=true` (D-51), and each flag needs its built assets | §3.3, `infra/app.ts` |
+| **Four** | The full synthesizable set: the three above **plus** `RagDocsStack`, appended only by `--context docsStack=true` (D-51), which needs the built `site/`. The CloudFront chat stack (`RagWebStack`) was removed (ticket 20) | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission reads it to
 block on the operator pause and to report the index age. A missing, stale or partial watermark answers and
@@ -152,8 +152,8 @@ so `Code.fromAsset` zips the source directly with no Docker step
 
 ### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `pnpm exec tsx infra/app.ts`)
 
-`infra/app.ts` `buildApp()` synthesizes **up to five** stacks — the two-stack application
-split of §2d, the legacy stack it is replacing, and two optional static-site stacks (see the
+`infra/app.ts` `buildApp()` synthesizes **up to four** stacks — the two-stack application
+split of §2d, the legacy stack it is replacing, and one optional docs-site stack (see the
 stack-count table in §2d):
 
 1. `RagStack` (`infra/app.ts`) — the legacy single stack: Managed KB + its custom-resource
@@ -162,17 +162,17 @@ stack-count table in §2d):
    two exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
 3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
-4. `RagDocsStack` and 5. `RagWebStack` (`infra/web-stack.ts,51`) — CloudFront + private S3 static
-   sites, added **only by** `--context docsStack=true` / `webStack=true` (`infra/app.ts`, D-51), so a
-   build folder never changes `cdk synth`.
+4. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`) — CloudFront + private S3 static docs
+   site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
+   changes `cdk synth`. There is no chat-app stack (ticket 20).
 
 Twelve constructs in `infra/constructs/` plus two Lambdas in `infra/lambdas/` (the managed-KB custom
-resource and the Budgets circuit breaker) and the static query console in `infra/ui/`.
+resource and the Budgets circuit breaker) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
 `INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`).
 
 **Public surface.** `buildApp()`, `buildIngestionStack(app, isProd)`, `buildRetrievalStack(app,
-ingestion, isProd)`, `buildDocsStack`, `buildWebStack` — all exported so fitness tests can build
+ingestion, isProd)`, `buildDocsStack` — all exported so fitness tests can build
 stacks cheaply without a full synth.
 
 ### 3.4 `frontend/` — three delivery surfaces (separate pnpm workspace)
@@ -415,13 +415,13 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 
 | Where | What | Evidence |
 |---|---|---|
-| **Browser** | Standalone Vite SPA on CloudFront (`RagWebStack`) | `infra/web-stack.ts` |
+| **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted (ticket 20) | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both | `infra/constructs/query-api-construct.ts` |
-| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /`, stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
+| **Browser (dev only)** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both. The production template has no `GET /` and no `UiFn` (ticket 20, `tests/query-console.test.ts`) | `infra/constructs/query-api-construct.ts` |
+| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | None. The API is public and unauthenticated; there is no IP allowlist (ADR-0019, [D-48](../decision-log.md#d-48)). `apiProtection` context holds one mode, `none` (D-63) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
-| **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB | `infra/constructs/query-api-construct.ts` |
+| **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
@@ -666,12 +666,12 @@ Do not use this historical list to override the current sections.
 6. ~~**"TWO stacks" vs "THREE" vs up to five.**~~ **— The old `CLAUDE.md` reconciled 2026-09-11,
    `infra/app.ts` fixed 2026-09-24.** ADR-0016/0017 describe a *two*-stack application
    split, the old `CLAUDE.md` carried the same reconciliation as §2d (three by default, up to five), and
-   `infra/app.ts` now says "THREE stacks by default … and up to FIVE" rather than a bare three;
-   `infra/app.ts` adds `RagDocsStack` and `RagWebStack` only by explicit context flags (D-51; originally when their built
-   assets existed) — the README's live-endpoints table (`README.md`) lists both as deployed.
+   `infra/app.ts` now says "THREE stacks by default … and up to FOUR" rather than a bare three;
+   `infra/app.ts` adds `RagDocsStack` only by an explicit context flag (D-51; originally when its built
+   assets existed); `RagWebStack` was removed (ticket 20, 2026-11-18), so the full set is now four.
    The three numbers answer three different questions and are reconciled in the table in §2d:
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
-   `RagStack`), five is the full synthesizable set. The wording in the sources is what drifts, not
+   `RagStack`), four is the full synthesizable set. The wording in the sources is what drifts, not
    the code.
 7. ~~**`Tier` has four arms, the classifier emits two.**~~ **— fixed 2026-09-24.** The gap was real
    and had reached a consumer. `classifier.ts` has exactly two `tier:` returns and the Router passes

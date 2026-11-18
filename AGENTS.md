@@ -92,8 +92,8 @@ mkdocs build --strict                                # the only check of documen
 ```
 Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`,
 plus `pnpm run backstage:check` for the plugin. A build folder (`site/`,
-`frontend/apps/standalone/dist`) no longer changes `cdk synth`: `RagDocsStack` and `RagWebStack` need
-`--context docsStack=true` / `webStack=true` (D-51).
+`frontend/apps/standalone/dist`) does not change `cdk synth`: `RagDocsStack` needs
+`--context docsStack=true` (D-51). There is no chat-app stack; the standalone app is a local dev harness.
 
 Gotchas:
 - Read the vitest **test count**. "no tests" is a broken install (`pnpm install --frozen-lockfile` fixes it), not a pass.

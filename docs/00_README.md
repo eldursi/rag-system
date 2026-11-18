@@ -28,7 +28,7 @@ The short version: the two-stack **S3 Vectors engine** is now live in dev and fu
 ## Live endpoints (dev)
 
 Dev URLs and ids change on each recreate; they are not recorded here. Read them from the stack outputs:
-`QueryApiEndpoint` on `RagRetrievalStack`, and the CloudFront URLs on `RagDocsStack` and `RagWebStack`. `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary.
+`QueryApiEndpoint` on `RagRetrievalStack`, and the CloudFront URL on `RagDocsStack` when deployed. `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary.
 
 ```bash
 aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-west-1 \
