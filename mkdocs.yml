@@ -74,6 +74,7 @@ nav:
       - Non-Functional Requirements: system/non-functional-requirements.md
       - Dependencies: system/dependencies.md
       - Services: system/services.md
+      - Failure Modes: system/failure-modes.md
   - Planning & Status:
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md

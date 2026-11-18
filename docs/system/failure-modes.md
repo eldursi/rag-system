@@ -1,0 +1,427 @@
+# Failure Modes
+
+Where the system can fail, why, who notices, and how to probe each failure on the dev deployment.
+Written 2026-11-18 from the code at the seams and from the dev deploy of the same day
+(account 284455008985, eu-west-1, Haiku 4.5).
+
+## How to read this page
+
+- One table per stage. The document path runs schedule → lease → list → fetch → write → ingestion
+  job → commit. The question path runs client → API Gateway → edge → freshness gate → cost guard →
+  exact lookup → generation → Answer policy → audit → response. Deploy-time, cost, security and
+  operations stages follow.
+- **Failure** names what breaks and why, with the `file:line` that decides it.
+- **Blast radius** names who notices and what the user sees: the error `kind` and the HTTP status.
+- **Detection** is what catches it today: an alarm, a test, the preflight, or none.
+- **Probe** is a command or fixture for the dev deployment. `R<n>` points to a recipe in
+  [Probe recipes](#probe-recipes). A probe that mutates state ends with its restore step.
+- **Gap** is `none`, `test missing`, `alarm missing`, `doc` or `design`, then a severity and the
+  ticket or decision that would close it. "new ticket" means no ticket owns it yet.
+- **LIVE** marks a fact seen on the dev deploy on 2026-11-18. **(inferred)** marks a conclusion
+  read from code or AWS documentation and not yet observed. `[VERIFY]` marks a fact nobody has proved.
+
+Severity:
+
+- **High**: likely in the first months, or it withholds answers from the whole organisation, or a
+  control fails silently.
+- **Medium**: real, but it needs an unusual trigger or its effect is bounded.
+- **Low**: rare, cosmetic, or owner-accepted with a compensating control.
+
+## Document path
+
+### D1. Schedule (EventBridge → Step Functions)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D1.1 | EventBridge cannot start the state machine (missing permission, missing target). AWS does not retry that class; the event goes to `SyncTargetDlq` (`infra/constructs/sync-workflow-construct.ts:222-243`). | No sync runs. Users see `index.updatedAt` grow older; after 48 h every answer carries `index.stale: true`. | `SyncTargetDlqAlarm` (`sync-workflow-construct.ts:246-251`), then `SourceFreshnessAlarm-<source>`. | No safe trigger on the shared account. After 03:00 or 15:00 UTC read the DLQ depth: `aws sqs get-queue-attributes` on the `SyncTargetDlq` queue. | none |
+| D1.2 | The execution hits the 4 h machine timeout (an ingestion job that never ends). A top-level timeout is not catchable in the machine, so no `NotifyFailure` runs and the lease stays until it expires (`sync-workflow-construct.ts:41`, `:165-172`). | Source not refreshed this run. A manual re-run inside the 4 h lease reports `sourceLocked`. | `SyncTimedOutExecutionsAlarm`. | No practical trigger on dev. | none |
+| D1.3 | An operator stops an execution. The lease and the old watermark stay (`sync-workflow-construct.ts:173`). | As D1.2. | `SyncAbortedExecutionsAlarm`. | R5, then `aws stepfunctions stop-execution --execution-arn <arn>`; a second start inside 4 h must report `sourceLocked`. | none |
+| D1.4 | A failed branch ends the execution. `NotifyFailure → ReleaseLockOnFailure → SyncFailed` is a `Fail` state (`sync-workflow-construct.ts:265-291`), and GitLab is the first branch (`infra/ingestion-stack.ts:181-187`). So a GitLab failure skips the Confluence branch for that run (inferred from the wiring). | Confluence stops refreshing while GitLab fails. After 48 h both sources mark answers stale. | `SyncFailedExecutionsAlarm`, then `SourceFreshnessAlarm-confluence`. | R4 with both sources configured; then `aws dynamodb get-item --table-name "$FRESH" --key '{"pk":{"S":"source#confluence"}}'` shows an unchanged `indexedAt`. | design, **Medium**: new ticket (a failed branch hands on to the next one; ticket 35 fan-out is `wontfix`). |
+
+### D2. Lease
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D2.1 | A second execution finds the lease held. The exporter returns `sourceLocked: true` and exports nothing (`ingestion/common/handler.py:57-66`, `ingestion/common/lease.py:54`, `:118-145`). The branch publishes `NotifyConflict` and the execution succeeds (`sync-workflow-construct.ts:293-307`, `:513-515`). | Ops gets an email. No user effect. | `NotifyConflict` SNS message; the freshness alarm if it repeats. Tests: `ingestion/tests/test_source_record.py`. | R5 (concurrent workflow executions). | none |
+| D2.2 | A dead run leaves an expired lease. The acquire condition `leaseExpiresAt <= :now` lets the next run take it (`lease.py:54`). | None. | Tests: `test_source_record.py`. | R6 (expired lease). | none |
+| D2.3 | The control table fails at acquire (throttle, outage). The error propagates; the exporter does not export without ownership (`lease.py:138-143`). | Source not refreshed this run. | `ExportErrorsAlarm` (`infra/constructs/python-export-lambda.ts:93-100`), `NotifyFailure`. | No safe trigger on dev. | none |
+| D2.4 | The run lost the lease before its commit (a later run took it). The commit transaction cancels and raises `LeaseLost`; nothing is written (`lease.py:174-184`, `sync-workflow-construct.ts:369-380`). | No watermark from that run. | `NotifyFailure`, `SyncFailedExecutionsAlarm`. LIVE: commit as another owner raised `LeaseLost`. | Put `lock#gitlab` with `leaseOwner` `X` and a future `leaseExpiresAt`, then `aws lambda invoke --function-name "$GITLAB_FN" --cli-binary-format raw-in-base64-out --payload '{"action":"commit","owner":"Y","jobId":"probe","export":{"exportComplete":true,"quarantined":0,"stale":0,"snapshotCapturedAt":"2026-11-18T03:00:00Z"}}' out.json`. Restore: delete `lock#gitlab`. | none |
+| D2.5 | The release after a failed or incomplete run fails. The lease lapses after 4 h (`sync-workflow-construct.ts:274-284`, `:425-428`). | A manual re-run inside 4 h is skipped. The next scheduled run is 12 h later and is not affected. | none (by design). | None needed. | none, Low |
+
+### D3. List (source inventory)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D3.1 | A bad, expired or revoked token returns 401 on `head()`. Every project becomes stale, the adapter raises `SourceUnavailable`, the exporter errors, and the workflow alerts and releases the lease (`ingestion/gitlab_export/gitlab_client.py:103-115`, `ingestion/common/engine.py:248-251`, `ingestion/gitlab_export/adapter.py:77`). | Nothing changes for users until the watermark passes 48 h; then every answer shows the stale warning. D1.4 also applies. | `ExportErrorsAlarm`, `SyncFailedExecutionsAlarm`, `NotifyFailure`. LIVE: 401, `NotifyFailure → ReleaseLockOnFailure`, lease released, watermark kept. | R4 (bad token). | none for detection; see P6 for the deploy side. |
+| D3.2 | One allowlisted project or space cannot be listed (404, 403 for that project only). It goes stale and keeps its documents; the run completes with `partial: true` (`adapter.py:66-72`, `engine.py:494-497`, D-74). | Answers carry `index.partial: true` and the UI warning. That project's old content keeps answering. | `StaleProjectAlarm` every run (`python-export-lambda.ts:131-142`). Tests: `test_project_isolation.py`. | Deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not-exist`, run R5 once, read `RAG_INGEST_PROJECT_STALE` in the exporter log. | none |
+| D3.3 | A GitLab project is renamed or moved. Object keys hold the project path (`ingestion/gitlab_export/content.py:119-123`). [VERIFY] whether the GitLab API follows the old path. If it returns 404, the project is stale (D3.2) until the allowlist changes; then the new path is fetched in full and the old keys are Tombstoned (inferred). | Old citations stay until the allowlist is updated. | `StaleProjectAlarm` (if 404). | Rename a test project, run R5, read the exporter log. | test missing, Low: ticket 00f (live proof). |
+| D3.4 | GitLab `compare` fails, times out (`compare_timeout`) or the stored SHA was force-pushed away. The adapter walks the whole tree and fetches only files whose blob id changed (`gitlab_client.py:117-144`, `adapter.py:82-95`). | More GitLab calls; no user effect. | Warning log only. Tests: `test_change_only_sync.py`. | Force-push a test branch, run R5. | none |
+| D3.5 | A large source does not finish inside the exporter's 10 min timeout (`infra/constructs/ingestion-construct.ts:78`). The retry budget allows 180 s of waits per run (`ingestion/common/retry.py:19-23`, `:66-70`). A timed-out run saves no state, so the next run starts the same work again (inferred). | The source never refreshes; stale warning after 48 h. | `ExportErrorsAlarm`, `NotifyFailure`. | No dev fixture of real size. Read `REPORT Duration` in the exporter log after the first real run. | test missing, **Medium**: ticket 34 (production sizing). |
+| D3.6 | A Confluence page moves between spaces. The old key is not listed and is Tombstoned; the new key is fetched if the new space is allowlisted, else the page leaves the index (`ingestion/confluence_export/adapter.py:3-7`, `:130-138`). | Correct behaviour; citations change URL. | Tests: `test_change_only_sync.py`, `test_confluence_sync.py`. | Move a page between 2 allowlisted test spaces, run R5, list `confluence/` in the corpus bucket. | none |
+| D3.7 | A Confluence label change (for example `deprecated`) may not bump the page version, so the page is not fetched again until its next edit (`ingestion/confluence_export/confluence_client.py:14-17` [VERIFY], D-77). | A deprecated page keeps answering. | none | Add the `deprecated` label to a test page, run R5, read its sidecar in S3. | design, **Medium**: ticket 18's open [VERIFY on real sites] items. |
+| D3.8 | The stored sync state is corrupt. The engine stops before it asks the source anything (`engine.py:440-441`, `confluence_export/adapter.py:38-41`, `:56-69`). | The source never refreshes until the state object is fixed. | `ExportErrorsAlarm`, `NotifyFailure`. | Upload `{` to `ingestion-state/confluence-manifest.json` in a scratch copy of the bucket, not the live one. | none, Low |
+
+### D4. Fetch
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D4.1 | A file over 1 MB raises `PermanentDocumentError`; the engine quarantines it and keeps its stored object (`engine.py:54`, `:72-73`, `:454-456`, D-61). | A new document is never indexed. A changed document keeps its old indexed version. Answers carry `index.partial: true`. | `QuarantineAlarm` (`python-export-lambda.ts:113-125`). Tests: `test_error_policy.py`. | R11 (a 1 MB file). | none |
+| D4.2 | A file that is not UTF-8 is quarantined the same way (`engine.py:74-77`). | As D4.1. | `QuarantineAlarm`. | R11 (a non-UTF-8 file). | none |
+| D4.3 | One file still fails after retries, or its response has no valid base64 `content`. `fetch` returns `None`, the document is kept, and the run is incomplete (`gitlab_client.py:176-185`, `engine.py:457-458`, `:499`). The workflow withholds the watermark and the execution **succeeds** (`sync-workflow-construct.ts:438-451`). | Stale warning after 48 h. | `NotifyIncomplete` SNS, then `SourceFreshnessAlarm`. `ExecutionsFailed` stays 0. Tests: `test_error_policy.py`. | No safe dev trigger; covered by the unit tests. | none |
+| D4.4 | A quarantined document is skipped while its version is unchanged (`engine.py:449-451`), so its log line, and the alarm, fire once. | An unfixed quarantine is silent after the first page. | `QuarantineAlarm` once. | R11, run R5 twice; the second run logs no quarantine line. | alarm missing, Low: new ticket (count open quarantines per run). |
+
+### D5. Write (S3 objects, sidecars, exact index)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D5.1 | A sidecar over the 1 KB / 35-key metadata cap. The title comes from front matter with no length bound (`content.py:171-180`); nothing checks the sidecar size at run time (`ingestion/tests/test_sidecar_size_budget.py` pins realistic sizes only). S3 accepts it; Bedrock then fails the document or the job (D-25, D-44). The verdict needs `NumberOfDocumentsFailed = 0`, so the branch alerts and fails every run (`sync-workflow-construct.ts:453-475`), and D1.4 skips later branches. | One author can stop the watermark for the whole source and for Confluence. Stale warning after 48 h. | `NotifyFailure`, `SyncFailedExecutionsAlarm`, freshness alarm. | R11 (a 1,100-character front-matter title). | design, **High**: new ticket (quarantine an over-budget sidecar at write time; extends D-44 and D-61). |
+| D5.2 | The exporter dies mid-write (timeout). Objects and exact rows are written before the state; the next run applies the same idempotent puts again (`engine.py:434-437`, `:505-507`). | None. | `ExportErrorsAlarm`. Tests: `test_sync.py`. | None needed. | none |
+| D5.3 | Two documents claim one identifier. Neither is indexed; the existing row stays (`engine.py:365-371`). | No `related` link for that identifier. | none (the summary counts `conflicts`). | R11 with 2 files that claim `PROBE-1`. | none, Low |
+| D5.4 | An exact-index row without `exactEvidenceVersion: 1` or without `text` fails the lookup (`src/adapters/dynamo/dynamo-exact-lookup.ts:102-111`). The Router surfaces it after the cost guard has spent an allowance (`src/modules/router/router.ts:104-117`). | Every question that names that identifier gets 502 `lookup/backend-unavailable`, although the link is only decoration (D-53). | `Api5xxAlarm` at 5 per 5 min. Tests: `dynamo-exact-lookup.test.ts`. | R10 (unversioned exact row). | design, **Medium**: new ticket (a lookup failure drops `related` and audits it), against D-53's stance. |
+
+### D6. Ingestion job
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D6.1 | `StartIngestionJob` returns `ConflictException` (another job on the knowledge base). The state retries 5 times from 60 s with backoff 2, about 31 min, then alerts (`sync-workflow-construct.ts:496-508`). | Delay only. | `NotifyFailure` after the retries. | R5 with both sources configured. | none |
+| D6.2 | The job ends `FAILED` or `STOPPED`, or `COMPLETE` with document failures or without statistics (`sync-workflow-construct.ts:453-475`). | No watermark this run. | `NotifyFailure`, `SyncFailedExecutionsAlarm`. | D5.1 fixture. | none |
+| D6.3 | The job reports a status the Choice does not know. The loop polls until the 4 h timeout (`sync-workflow-construct.ts:476-477`). | As D1.2. | `SyncTimedOutExecutionsAlarm`. | No trigger. | none |
+| D6.4 | The vector index or knowledge base is deleted or replaced. The sync fails at `StartIngestionJob`, and `/query` maps the error to `retrieval/permanent` or `retrieval/invalid-query` (`src/adapters/bedrock/retrieval-error-map.ts:21-29`) (inferred). Index settings are a one-way door (D-22). | Every question gets 502. | `Api5xxAlarm`, `NotifyFailure`. | Never on the shared dev account. Use a scratch stack only. | test missing, Medium: ticket 51 (index mode) owns the next index change. |
+| D6.5 | `ClientToken` constraints on `StartIngestionJob` are unproven (`sync-workflow-construct.ts:489-491` [VERIFY]). | A state retry could start a second paid job (inferred). | none | Read `ListIngestionJobs` after R5. | test missing, Low: ticket 00f. |
+
+### D7. Commit (Source Watermark)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| D7.1 | The commit transaction fails without a condition failure (throttle). The Lambda's default retries run; the commit is idempotent (`lease.py:174-176`, `sync-workflow-construct.ts:367-368`). | Delay only. | `NotifyFailure` if retries run out. | No trigger. | none |
+| D7.2 | `PutMetricData` fails after the commit. 3 retries, then `NotifyFailure`; the watermark stands (`sync-workflow-construct.ts:414-418`). | None for users. | `NotifyFailure`; later `SourceFreshnessAlarm`. | No trigger. | none |
+| D7.3 | The watermark is older than 48 h. The gate answers and marks it stale (`src/adapters/dynamo/dynamo-freshness-gate.ts:110-121`, D-75). | Every answer shows `index.stale: true`. | `SourceFreshnessAlarm` fires before 48 h (`FRESHNESS_ALARM_WINDOW_HOURS`, `sync-workflow-construct.ts:106-107`; `tests/doc-drift.test.ts`). | R7 (stale watermark older than 48 h). | none |
+| D7.4 | The watermark is missing, invalid, in the future, or has no `jobId`. The age is unknown and reads as stale (`dynamo-freshness-gate.ts:107-114`). | `index.updatedAt: null`, `stale: true`. | Tests: `dynamo-freshness-gate.test.ts`. | R7 with `snapshotCapturedAt` set to a future date. | none |
+
+## Question path
+
+### Q1. Client (`@rag/chat-core`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q1.1 | The client waits 35 s (`frontend/packages/rag-chat-core/src/errors.ts:18`); API Gateway stops at 29 s and the Lambda at 25 s (D-89). A network drop returns `network_error`; the client never rejects (`client.ts:81-145`). | User sees "timeout" or "network" copy. | Tests: `rag-chat-core/test/client.test.ts`. | Browser devtools offline mode. | none |
+| Q1.2 | A 401 or 403 without a JSON body maps to `not_allowed` ("Access refused") (`client.ts:129-131`, `:297-306`). | Correct for the Backstage proxy. | Tests: `client.test.ts`. | None needed. | none |
+| Q1.3 | `related` links are on the wire but `toRagAnswer` does not parse them (D-89). | Users never see exact-lookup links. | none | Ask a question with an indexed identifier; the UI shows no link. | design, Low: D-89 open item. |
+
+### Q2. API Gateway
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q2.1 | The stage throttle (20 rps, burst 40) rejects the excess before the Lambda (`infra/constructs/query-api-construct.ts:36-38`, `:322-328`). | Caller gets 429 with an API Gateway body and no `kind`; the client shows `unknown_error`. No audit record. | API 4xx graph on the dashboard; no alarm. | R1 (100-question burst). | alarm missing, Low: new ticket. |
+| Q2.2 | Reserved concurrency 20 is full (`query-api-construct.ts:35`, `:194`). The Lambda throttles. [VERIFY] the status API Gateway returns for a throttled proxy integration. | Excess callers get an API Gateway error, not a typed one. No audit record. | `QueryFnThrottlesAlarm` (`query-api-construct.ts:404-413`). | R1. | none |
+| Q2.3 | Anyone with the URL reaches the Lambda: no resource policy, no authorizer (`query-api-construct.ts:304-319`, ADR-0019). | See S1 and S2. | Tests: `tests/fitness/query-api.fitness.test.ts` pins this state. | `curl` from any network without an `Origin` header. | See S1. |
+
+### Q3. Edge (`src/adapters/serving/lambda-handler.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q3.1 | A browser `Origin` that is not trusted gets 403 `request/disallowed-origin` before parsing (`lambda-handler.ts:128-130`). A request without `Origin` passes, by design (D-86). | Blocks untrusted web pages, not other callers. | Tests: `lambda-handler.test.ts`. | R9 (bad origin). | none |
+| Q3.2 | A content type other than `application/json` gets 415 `request/unsupported-media-type` (`lambda-handler.ts:131-133`). | Caller error. | Tests. | R9. | none |
+| Q3.3 | A malformed body gets 400 `request/malformed` ("invalid JSON body" or "body must be a JSON object"), audited best effort as `rejected` (`lambda-handler.ts:135-136`, `:214-231`). | Caller error. | Tests; audit record `outcome: rejected`. | R9 (malformed body). | none |
+| Q3.4 | A question over 4,000 characters gets 400 "text exceeds 4000 characters"; the audit keeps the first 4,000 (`lambda-handler.ts:75`, `:142-145`). The limit counts UTF-16 units (JavaScript `length`). | Caller error. | Tests. | R9 (a 5 kB question). | none |
+| Q3.5 | A missing or over-long (> 256) idempotency key gets 400 (`lambda-handler.ts:150-159`). | Caller error. | Tests. | R9. | none |
+| Q3.6 | The best-effort audit write for a rejected request fails. The 400 stays a 400; the edge logs `audit-delivery-failed` (`lambda-handler.ts:85-98`). | None for the caller. | `AuditDeliveryFailedAlarm` (`infra/constructs/observability-construct.ts:62-68`, `:139-144`). | No safe trigger. | none |
+| Q3.7 | Configuration is wrong at cold start: a missing variable, an empty `FRESHNESS_REQUIRED_SOURCES`, or a custom prompt without its placeholders. `createProductionApp` throws during module init (`src/adapters/serving/entry.ts:9`, `src/compose.ts:71`, `:140-145`, `src/adapters/bedrock/s3-vectors-retrieval.ts:61-71`). | Every request gets an API Gateway 502 with no `kind` and no audit record. LIVE: a deploy with no source gave 6 of 7 smoke checks 502. | `QueryFnErrorsAlarm` and `Api5xxAlarm` at 5 per 5 min; `pnpm run smoke`. | Deploy without `gitlabProjects`, then `pnpm run smoke`. | none (documented in the new-account guide, D-72). |
+
+### Q4. Freshness gate (`src/adapters/dynamo/dynamo-freshness-gate.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q4.1 | The operator pause is on. The request stops before any paid work (`router.ts:96-101`, gate `:83-88`). | Every user gets 503 `freshness/paused` ("Answering is paused while the document index is being updated"). LIVE: 503. | none: a pause is intended. | R8 (paused index). | none |
+| Q4.2 | The pause item has a non-boolean `engaged`. The gate blocks, because it cannot prove the pause is off (`dynamo-freshness-gate.ts:80-82`). | As Q4.1. | none | R8 with `"engaged":{"S":"yes"}`. | alarm missing, Low: new ticket (alarm while answering is paused, so a pause is not forgotten). |
+| Q4.3 | The gate read fails or returns unprocessed keys (`dynamo-freshness-gate.ts:66-68`, `:90-92`). | 503 `freshness/backend-unavailable`. No allowance spent. | `Api5xxAlarm` at 5 per 5 min. | No safe trigger. | none |
+
+### Q5. Cost guard (`src/adapters/dynamo/dynamo-cost-guard.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q5.1 | The daily counter reaches the cap. The transaction's condition fails (`dynamo-cost-guard.ts:81-89`, `:108-110`). The cap is 10 in dev and in `deployment/production.json:9`. The day is the UTC day (`:52`). | Every user gets 429 `cost/over-cap` ("The daily query allowance ... resets tomorrow") until 00:00 UTC. LIVE: 429 at 10. | none. The audit `Errors` metric counts it, but no alarm reads it (`observability-construct.ts:54`). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | alarm missing, **High**: new ticket (alarm on `errorKind = cost/over-cap`); the cap value is an owner decision (ADR-0007, ticket 34). |
+| Q5.2 | The kill-switch item is engaged (`dynamo-cost-guard.ts:71-77`, `:105-107`). | Every user gets 429 `cost/kill-switch` ("paused by an operator"). | `KillSwitchEngagedAlarm` when the breaker engaged it (C2); none for a manual engage. | R3. | none |
+| Q5.3 | The cost table call fails for any other reason. One SDK attempt only (`src/adapters/aws-client-config.ts:10`), so one throttle is one failure (`dynamo-cost-guard.ts:112`). | 502 `cost/backend-unavailable`. | `Api5xxAlarm` at 5 per 5 min. | No safe trigger. | none (deliberate, ADR-0007) |
+| Q5.4 | A replayed idempotency key is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts:147-149`, `dynamo-cost-guard.ts:78-79`). | A user retry after a 502 or 504 costs 1 more of the 10. | Tests: `dynamo-cost-guard.test.ts`. | R9 (idempotency replay). | none (deliberate, ADR-0007) |
+| Q5.5 | The allowance is spent before the work that can still fail: exact lookup, generation, grounding, timeout and the audit write all run after the increment (`router.ts:104-121`, `src/modules/serving/handler.ts:287-288`). | With a cap of 10, 3 failed retries use 30 % of the organisation's day (inferred). | none | R10, then count the counter item. | design, **Medium**: ADR-0007 (refund or count only answered requests). |
+
+### Q6. Exact lookup (`src/adapters/dynamo/dynamo-exact-lookup.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q6.1 | The batch read fails or returns unprocessed keys (`dynamo-exact-lookup.ts:85-88`, `:118-121`). | 502 `lookup/backend-unavailable`, after the allowance is spent. | `Api5xxAlarm` at 5 per 5 min. | No safe trigger. | See D5.4. |
+| Q6.2 | A bad exact row (D5.4). | 502 for that identifier. | As D5.4. | R10. | See D5.4. |
+| Q6.3 | The `service-repo` pattern matches any `word/word` text (`src/modules/router/classifier.ts:14`), so many ordinary questions run a lookup and take on Q6.1's risk. | Wider exposure to Q6.1 (inferred). | none | `q '{"text":"How do I set up ci/cd?"}'` and read the audit record. | none, Low |
+
+### Q7. Generation (`src/adapters/bedrock/s3-vectors-retrieval.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q7.1 | The model is marked Legacy, or access to it is removed. Bedrock refuses; the map returns `retrieval/permanent` (`retrieval-error-map.ts:11-28`, D-86). | Every question gets 502 `retrieval/permanent`. LIVE: Sonnet 4.5 refused as Legacy. | The preflight probe catches it at deploy only (P2). At run time, `Api5xxAlarm` needs 5 errors in 5 min; at 10 questions a day it may not fire (inferred). | Unit test `retrieval-error-map.test.ts`; re-run `./scripts/deploy-dev.sh --preflight` on a schedule. | alarm missing, **High**: new ticket (alarm on any `errorKind = retrieval/permanent`). |
+| Q7.2 | Bedrock throttles `RetrieveAndGenerate`. One attempt, no retry (`aws-client-config.ts:10`, `retrieval-error-map.ts:31-33`). The quota is shared with the other project in the account (architecture §6, decision 6). | 502 `retrieval/backend-unavailable`. | `BedrockThrottlesAlarm` (`observability-construct.ts:79-89`, `:126-131`); [VERIFY] that `RetrieveAndGenerate` counts in `InvocationThrottles`. | R1 with `--context dailyCap=200` (costs model tokens). | test missing, **Medium**: ticket 00f (live proof of the throttle metric). |
+| Q7.3 | Generation passes the request deadline (remaining time minus 4 s, `lambda-handler.ts:59`, `:166`). The Router returns a typed timeout (`router.ts:79-88`). | 504 `retrieval/timeout`, audited, allowance spent. | `QueryFnDurationAlarm` at p95 over 20 s (`query-api-construct.ts:414-420`). | Deploy with `QUERY_DECOMPOSITION=on` context and ask a long compound question (inferred trigger). | none |
+| Q7.4 | Generation returns text with no references. The adapter returns an empty Draft and the Answer policy refuses (`s3-vectors-retrieval.ts:163-166`). A custom prompt template causes this for every question (`:51-58`, D-58). | 200 `refused: true`. | `RefusalRateAlarm` (≥ 50 % with ≥ 5 queries per hour, `observability-construct.ts:20-23`, `:132-138`). | Ask a question the corpus cannot answer. | See O3. |
+| Q7.5 | The response has neither text nor citations (`s3-vectors-retrieval.ts:159-162`). | 502 `retrieval/backend-unavailable`. | `Api5xxAlarm`. | No trigger. | none |
+
+### Q8. Answer policy (`src/modules/answering/answer-policy.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q8.1 | The guardrail returns no GROUNDING filter (wrong id or version, filter off). The adapter fails closed (`src/adapters/bedrock/guardrails-grounding.ts:128-134`). | Every answer gets 502 `grounding/backend-unavailable`. | `Api5xxAlarm`. Tests: `guardrails-grounding.test.ts`, `tests/fitness/guardrail-version.fitness.test.ts`. | No safe trigger. | none |
+| Q8.2 | `ApplyGuardrail` throttles or fails (`guardrails-grounding.ts:151-156`). | 502 `grounding/backend-unavailable` after paid generation. | `Api5xxAlarm`. | No safe trigger. | none |
+| Q8.3 | An answer over 5,000 characters. Only the first 5,000 reach the grounding check (`guardrails-grounding.ts:44`, `:82`), but the full text ships (`answer-policy.ts:93`). The `input-truncated` trace is returned only on a refusal, so a passed answer leaves no record of the clamp (inferred). | An ungrounded tail can reach the user unchecked. | none | Ask for a long procedure with `generationMaxTokens` unset; compare the `answer` length with 5,000. | design, **Medium**: new ticket (refuse or cap when the answer is clamped; `generationMaxTokens`, D-57; D-32 covers only the question clamp). |
+| Q8.4 | A question over 1,000 characters is judged on its first 1,000 (`guardrails-grounding.ts:43`, D-32). | A question whose intent is in the tail may be refused. | Trace `grounding:input-truncated` on the refusal. | R9 with a 3,000-character question. | none (accepted, D-32) |
+| Q8.5 | The answerability judge fails. It fails open (`answer-policy.ts:87-92`); an unclear verdict reads as answered (`src/adapters/bedrock/bedrock-answerability.ts:54`). | A grounded non-answer can ship. | Tests: `answer-policy.test.ts`. | No safe trigger. | none (rule 5). |
+| Q8.6 | The grounding threshold 0.7 is not calibrated (`query-api-construct.ts:31`, `deployment/production.json:15`, ADR-0008). | Wrong refusals or wrong answers. | `RefusalRateAlarm` (see O3). | Run the eval golden set through `/query` (D-83). | design, **Medium**: ticket 13 (`needs-info`). |
+
+### Q9. Audit (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`)
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q9.1 | The audit write fails or is rejected for a routed request. The answer is withheld (`handler.ts:169`, `:248-256`, `:287-288`; adapter `:41-67`, `:73-86`). | 502 `audit/backend-unavailable` after paid work. | `Api5xxAlarm` only. `AuditDeliveryFailed` counts rejected requests only (`lambda-handler.ts:120`). | Unit test `handler.test.ts`; a live probe needs an IAM change. | alarm missing, Low: new ticket. |
+| Q9.2 | The audit record stores the full question and the source IP for 1 month (`infra/retrieval-stack.ts:89-90`). | Personal data in a question is kept 1 month. | none | `aws logs tail /rag/audit-retrieval --since 10m`. | See S8. |
+
+### Q10. Response
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| Q10.1 | Error copy is fixed per kind and never echoes the detail (`handler.ts:96-132`, D-36). An unknown kind becomes `unknown_error` in the client (`client.ts:275-283`). | Safe copy; the detail is only in the audit `errorDetail`. | Tests: `handler.test.ts`, `tests/fitness/query-response-contract.fitness.test.ts`. | Any error probe; compare body and audit record. | none |
+| Q10.2 | An answer without an index status reports `updatedAt: null, stale: true` (`handler.ts:61`, `:205`). | The UI shows a stale warning. | Tests. | R7. | none |
+
+## Deploy-time
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| P1 | `cdk deploy` waits at the IAM approval prompt with no TTY. LIVE: attempt 1 stopped there. The script passes `any-change` unless `--yes` is given (`scripts/deploy-dev.sh:255-258`). The new-account guide does not mention `--yes`. | An agent deployer hangs or stops. | none | `./scripts/deploy-dev.sh --deploy` from a non-interactive shell. | doc, **Medium**: ticket 00f. |
+| P2 | A Legacy model passes the availability check. LIVE: attempt 2. The preflight now sends a 1-token probe and fails on a refusal (`deploy-dev.sh:133-150`, D-67 amendment). | Prevented at deploy. | Preflight. | `MODEL_PROFILE_ID=<legacy profile> ./scripts/deploy-dev.sh --preflight`. | none; run time is Q7.1. |
+| P3 | The account already holds its 1 AWS-services Cost Anomaly monitor. LIVE: the retrieval stack rolled back. The preflight now fails and names the fix (`deploy-dev.sh:183-193`); `anomalyMonitorArn` subscribes to the existing monitor (`infra/constructs/cost-control-construct.ts:233-243`, D-84). | Prevented at deploy. If `ce:GetAnomalyMonitors` is denied, the check is only a WARN. | Preflight. | `./scripts/deploy-dev.sh --preflight` without `anomalyMonitorArn`. | none, Low |
+| P4 | Reserved concurrency 20 (`query-api-construct.ts:194`) can exceed a new account's unreserved concurrency floor; [VERIFY] the account limit (new accounts can start at 10). The preflight does not check it. | The retrieval stack fails to create (inferred). | none | R14 (account concurrency). | preflight missing, **Medium**: ticket 00f. |
+| P5 | No source configured: the query Lambda refuses to start (Q3.7). | Every `/query` 502. LIVE. | Smoke. | See Q3.7. | none (D-72) |
+| P6 | The GitLab secret holds a generated placeholder after deploy (`infra/ingestion-stack.ts:117-122`), and its description says `read_repository` (`:118`) while the exporter needs `read_api` (`docs/17_secrets_and_tokens.md`). The preflight does not test the token. | The deploy looks healthy; the first run at 03:00 or 15:00 UTC fails with 401 or 403 (D3.1). LIVE: 401. | `ExportErrorsAlarm` at the first run. | R4. | doc and preflight missing, **Medium**: new ticket (a token check in the preflight; fix the secret description). |
+| P7 | A change to chunking, index dimension, metric or `nonFilterableMetadataKeys` replaces the data source or index; the fixed KB name then fails with 409 (AGENTS.md one-way doors, D-22). | Failed deploy, or an empty index. | `cdk diff` in preview mode shows the replacement. | `./scripts/deploy-dev.sh` (preview) after the change. | none (process) |
+| P8 | The production pipeline has never run. The project URL is a placeholder (`.gitlab-ci.yml:7-8`) and the deploy jobs need `DEPLOYMENT_ENABLED` (`:125-169`). | The production path is unproven. | none | None on dev. | design, **High** for go-live: ticket 34. |
+| P9 | CI installs pnpm by piping `get.pnpm.io/install.sh` to `sh`; the version is pinned, the script is not (`.gitlab-ci.yml:22-25`). | A changed installer runs in the deploy job (inferred). | none | None. | design, Low: new ticket. |
+| P10 | A non-EU model ARN. Synth throws (`infra/config.ts:54-57`). | Prevented. | `tests/fitness/region.fitness.test.ts`, `model-residency.test.ts`. | `MODEL_ARN=<us. profile> ./scripts/deploy-dev.sh`. | none |
+
+## Cost
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| C1 | The `project` cost-allocation tag is not active. Both budgets filter on it (`cost-control-construct.ts:164-168`), so they match nothing and never notify or trip. | The money backstop is off. The query cap still bounds spend. | Preflight WARN only (`deploy-dev.sh:176-180`). | `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`. | design, **Medium**: ticket 02 (`ready-for-human`). |
+| C2 | The monthly budget reaches 100 % ACTUAL. The breaker engages the kill-switch (`cost-control-construct.ts:175-190`); the item has no TTL and stays across the month boundary until reset (`docs/RUNBOOK.md:67-79`). | Every user gets 429 `cost/kill-switch`. | `KillSwitchEngagedAlarm` (`cost-control-construct.ts:136-153`). | R3 (a Budgets notification). | none, Low |
+| C3 | AWS changes the Budgets message wording. The breaker cannot identify it, declines, and logs `budget-notification-not-engaged` (`infra/lambdas/circuit-breaker/index.ts:93-110`, `:154-160`). No alarm reads that line. | The money backstop does not trip. | none | R3 with a message that lacks "AWS Budget Notification". | alarm missing, **Medium**: new ticket (metric filter and alarm on `budget-notification-not-engaged`). |
+| C4 | Budgets data updates up to 3 times a day (`cost-control-construct.ts:5-6`). | Spend can pass the limit before the trip. Bounded by the query cap. | none | None. | none, Low |
+| C5 | Failed requests still spend allowance (Q5.5). | See Q5.5. | none | R10. | See Q5.5. |
+| C6 | Bedrock throughput and Lambda concurrency are per account and shared with the other project (architecture §6, decision 6). `BedrockThrottlesAlarm` counts every model in the Region (`observability-construct.ts:79-89`), so it can page for the other project (inferred). | Shared throttling; noisy alarm. | `BedrockThrottlesAlarm`. | None. | none, Low |
+
+## Security
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| S1 | The API is public and unauthenticated. Anyone who learns the URL can read the approved corpus through answers and citations (ADR-0019, D-48). | Corpus exposed to non-employees. The URL is in Backstage config, browser traffic and logs. | none (owner-accepted). | `curl` the endpoint from outside the company network without `Origin`. | design, **High** (accepted): ADR-0019 options (shared secret header) through the `apiProtection` switch (D-63). |
+| S2 | Anyone can use up the organisation's daily allowance. 10 requests from any caller (Q5.1) block everyone until 00:00 UTC. | Denial of service for all employees. | none (Q5.1). | R1 (100-question burst). | design, **High**: ADR-0019 shared secret header plus the Q5.1 alarm. |
+| S3 | The `Origin` check is not access control: a caller that omits `Origin` passes (`lambda-handler.ts:124-130`, D-86). | None beyond S1. | Tests. | R9. | none (documented) |
+| S4 | Prompt injection through an indexed document. Anyone who can commit to an allowlisted project or edit an allowlisted space can place instructions in retrieved text. Grounding checks support, not intent (inferred). No input or prompt-attack filter is configured. | Steered answers with real citations. | none | Commit a test page with an instruction sentence; ask a question that retrieves it. | design, **Medium**: ticket 15 (input filters). |
+| S5 | No document-level ACL. A page readable by the Confluence service account but restricted for most employees is still indexed (AGENTS.md rule 7, ADR-0010). | Restricted text reaches every caller. | none | Restrict a test page for a group but not for the service account; run R5; ask about it. | design, **Medium**: process control on the service account's access (ADR-0010). |
+| S6 | `POST /feedback` accepts any `traceId` and any verdict without auth (`src/modules/serving/feedback-handler.ts:36-37`). | Spam can poison eval harvesting (ADR-0002). | none | `curl` `/feedback` with a made-up `traceId`. | design, Low: ticket 13. |
+| S7 | Any principal with `lambda:InvokeFunction` on an exporter can send `action: release` or `commit` (`ingestion/common/handler.py:41-44`). A commit needs the current lease owner's name (`lease.py:270-290`). | Bounded by IAM. | none | None. | none, Low |
+| S8 | The audit log keeps question text and source IP for 1 month (Q9.2). | Personal data retention. | none | `aws logs tail /rag/audit-retrieval`. | design, Low: ticket 33 (data-flow inventory). |
+| S9 | Budgets topic confused deputy. Closed by `aws:SourceAccount` and `aws:SourceArn` conditions and by message validation (`cost-control-construct.ts:115-126`, breaker `index.ts:116-140`). | None. | Tests: `tests/circuit-breaker.test.ts`, `tests/fitness/cost-controls.fitness.test.ts`. | R3 with a wrong `TopicArn`: the breaker declines. | none |
+
+## Operations
+
+| # | Failure | Blast radius | Detection | Probe | Gap |
+|---|---|---|---|---|---|
+| O1 | The ops email subscription is not confirmed (`infra/ingestion-stack.ts:60-65`). Every alarm, `NotifyFailure`, `NotifyIncomplete` and budget alert goes to nobody. LIVE: `PendingConfirmation`. | Every other detection on this page is silent. | none | R12 (SNS subscription check). | alarm missing, **High**: ticket 00f; new ticket (the smoke test fails while the subscription is pending). |
+| O2 | A fresh stack holds `SourceFreshnessAlarm` in ALARM until the first good sync (`TreatMissingData.BREACHING`, `sync-workflow-construct.ts:190-194`). | Expected noise after every new deploy. | The alarm itself. | R13 after a deploy. | none, Low |
+| O3 | Alarm thresholds do not fit the traffic. `Api5xxAlarm` and `QueryFnErrorsAlarm` need 5 errors in 5 min (`query-api-construct.ts:41`); `RefusalRateAlarm` needs 5 queries in an hour (`observability-construct.ts:22`). With a cap of 10 questions a day these rarely fire (inferred). | Q7.1, Q7.4 and Q8.6 go unseen. | none | R13 after R2 shows the alarms stay OK. | alarm missing, **Medium**: new ticket (alarm per `errorKind` from the audit record; the code marks the thresholds `[VERIFY]`). |
+| O4 | Docs say a daily 50 USD budget trips the kill-switch (`docs/system/architecture.md:434`, `docs/system/services.md:189`, `docs/system/functional-requirements.md:137`, `docs/system/non-functional-requirements.md:89`). The code trips on the monthly budget and the daily one only alerts (D-84). | On-call reads the wrong control. | none | Compare with `cost-control-construct.ts:175-202`. | doc, **Medium**: D-84 follow-up (D-82 audit). |
+| O5 | The kill-switch and the pause are reset by hand (`docs/RUNBOOK.md:67-79`; `scripts/freshness-control.ts` resume needs 3 verification flags). | Answering stays off until an operator acts. | `KillSwitchEngagedAlarm` for a breaker trip only. | R3, R8. | none, Low |
+| O6 | The index mode (ticket 51) is unproven: `GetIndex` showed no `indexMode` field in CLI 2.36.43. | Unknown. | none | `aws s3vectors get-index` with a newer CLI. | test missing, Low: ticket 51. |
+
+## Top 10 most likely real-world failures
+
+The order is an inference from today's live facts, the cap of 10, and the public URL.
+
+1. **The daily allowance runs out.** Any caller, or 3 failed retries, uses the org-wide cap of 10; everyone then gets 429 `cost/over-cap` until 00:00 UTC, and no alarm fires (Q5.1, Q5.5, S2). Probe: R2 or R1.
+2. **Alerts reach nobody.** The ops email subscription is pending, so every alarm on this page is silent (O1). Probe: R12.
+3. **The GitLab token is wrong, expired or has the wrong scope.** The sync fails, the Confluence branch is skipped, and answers go stale after 48 h (D3.1, D1.4, P6). Probe: R4.
+4. **The model goes Legacy or loses access.** Every question gets 502 `retrieval/permanent`; the 5xx alarm needs 5 errors in 5 min (Q7.1, O3). Probe: `./scripts/deploy-dev.sh --preflight`, and R13 after 1 failed question.
+5. **One oversized sidecar.** A long front-matter title fails the ingestion job and withholds the watermark for that source and the next branch (D5.1). Probe: R11.
+6. **The URL leaks.** Non-employees read the corpus (S1). Probe: `curl` from outside without `Origin`.
+7. **Bedrock throttles under shared account quota.** One attempt, no retry: 502 `retrieval/backend-unavailable` (Q7.2). Probe: R1 with a raised cap.
+8. **The cost tag is not active.** The monthly budget never trips (C1). Probe: `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`.
+9. **A deploy to a new account fails.** The approval prompt with no TTY or the concurrency floor (P1, P4). Probe: R14 and a non-interactive `--deploy`.
+10. **The grounding threshold is wrong for the corpus.** Wrong refusals, and the refusal alarm rarely has enough traffic to fire (Q8.6, O3). Probe: the golden set through `/query`.
+
+## Probe recipes
+
+Run these against the **dev** account only. Every answered question costs model tokens and 1 of
+the daily allowance.
+
+**R0. Setup.** Run once per shell.
+
+```bash
+export AWS_REGION=eu-west-1
+res() { aws cloudformation describe-stack-resources --stack-name "$1" \
+  --query "StackResources[?ResourceType=='$2' && starts_with(LogicalResourceId,'$3')].PhysicalResourceId | [0]" --output text; }
+API="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
+  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)"
+FRESH="$(res RagIngestionStack AWS::DynamoDB::Table FreshnessTable)"
+EXACT="$(res RagIngestionStack AWS::DynamoDB::Table ExactIndexTable)"
+COST="$(res RagRetrievalStack AWS::DynamoDB::Table CostTable)"
+GITLAB_FN="$(res RagIngestionStack AWS::Lambda::Function IngestionExportFn)"
+GITLAB_SECRET="$(res RagIngestionStack AWS::SecretsManager::Secret GitlabToken)"
+SYNC_SM="$(res RagIngestionStack AWS::StepFunctions::StateMachine SyncWorkflowSyncMachine)"
+OPS_TOPIC="$(res RagIngestionStack AWS::SNS::Topic OpsAlerts)"
+BREAKER_FN="$(res RagRetrievalStack AWS::Lambda::Function CostControlCircuitBreaker)"
+BUDGET_TOPIC="$(res RagRetrievalStack AWS::SNS::Topic CostControlBudgetAlarmTopic)"
+ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+TODAY="$(date -u +%F)"
+# One question: $1 is the JSON body, the rest goes to curl. KEY=<value> pins the idempotency key.
+q() { local body="$1"; shift; curl -sS -w ' HTTP %{http_code}\n' -X POST "${API}query" \
+  -H 'content-type: application/json' -H "x-idempotency-key: ${KEY:-$(uuidgen)}" -d "$body" "$@"; }
+audit() { aws logs tail /rag/audit-retrieval --since 10m --format short; }
+```
+
+**R1. 100-question burst.** Shows the stage throttle, reserved concurrency and the cap.
+
+```bash
+seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${API}query" \
+  -H 'content-type: application/json' -H 'x-idempotency-key: burst-{}' \
+  -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
+```
+
+Expected: at most 10 `200`, then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
+
+**R2. DynamoDB conditional failure on a seeded counter.**
+
+```bash
+aws dynamodb put-item --table-name "$COST" --item "{\"pk\":{\"S\":\"count#$TODAY\"},\"count\":{\"N\":\"10\"}}"
+q '{"text":"How do I request annual leave?"}'      # 429, kind cost/over-cap
+aws dynamodb delete-item --table-name "$COST" --key "{\"pk\":{\"S\":\"count#$TODAY\"}}"   # restore
+```
+
+**R3. A Budgets notification.** Direct invoke of the breaker with a synthetic SNS record.
+
+```bash
+printf '{"Records":[{"EventSource":"aws:sns","Sns":{"TopicArn":"%s","Message":"AWS Budget Notification November 18, 2026\\nAWS Account %s\\nYou have exceeded the budgeted amount for budget: probe."}}]}' \
+  "$BUDGET_TOPIC" "$ACCOUNT" > budget-event.json
+aws lambda invoke --function-name "$BREAKER_FN" --cli-binary-format raw-in-base64-out \
+  --payload file://budget-event.json breaker-out.json
+q '{"text":"How do I request annual leave?"}'      # 429, kind cost/kill-switch; KillSwitchEngagedAlarm
+aws dynamodb delete-item --table-name "$COST" --key '{"pk":{"S":"killswitch"}}'   # restore (RUNBOOK)
+```
+
+For C3, replace `AWS Budget Notification` with other text: the breaker declines and logs
+`budget-notification-not-engaged`. For S9, replace the topic ARN: the breaker declines.
+
+**R4. A bad token.** Write the bad value to a file; never put it on the command line.
+
+```bash
+umask 077; printf '{"token":"glpat-invalid-probe"}' > bad-token.json
+aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://bad-token.json
+rm -P bad-token.json
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-badtoken-$(date +%s)"
+```
+
+Expected: `NotifyFailure-gitlab`, `ReleaseLockOnFailure-gitlab`, a failed execution, no
+Confluence branch, and `lock#gitlab` absent afterwards. Restore: put the real token with the
+`read -rs` procedure in `docs/17_secrets_and_tokens.md`.
+
+**R5. Concurrent workflow executions.**
+
+```bash
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-a-$(date +%s)"
+sleep 10
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b-$(date +%s)"
+```
+
+Expected: run B reports `sourceLocked: true` for each source run A holds and publishes
+`NotifyConflict`.
+
+**R6. An expired lease.**
+
+```bash
+aws dynamodb put-item --table-name "$FRESH" --item \
+  '{"pk":{"S":"lock#gitlab"},"leaseOwner":{"S":"probe-dead"},"leaseExpiresAt":{"S":"2026-01-01T00:00:00Z"}}'
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)"
+```
+
+Expected: the export runs (it takes the lapsed lease). Repeat with `leaseExpiresAt` 1 hour in the
+future: the run reports `sourceLocked`. Restore: delete `lock#gitlab` if it is still `probe-dead`.
+
+**R7. A stale watermark older than 48 h.**
+
+```bash
+aws dynamodb get-item --table-name "$FRESH" --key '{"pk":{"S":"source#gitlab"}}' > watermark-backup.json
+aws dynamodb put-item --table-name "$FRESH" --item \
+  '{"pk":{"S":"source#gitlab"},"snapshotCapturedAt":{"S":"2026-11-15T03:00:00Z"},"indexedAt":{"S":"2026-11-15T03:30:00Z"},"jobId":{"S":"probe"},"partial":{"BOOL":false}}'
+q '{"text":"How do I request annual leave?"}'      # 200, index.stale true
+```
+
+Restore: put the item from `watermark-backup.json` back, or let the next good sync overwrite it.
+
+**R8. A paused index.**
+
+```bash
+pnpm run freshness:control pause --table "$FRESH" --operator probe --reason "failure-mode probe"
+q '{"text":"How do I request annual leave?"}'      # 503, kind freshness/paused
+```
+
+Restore: `pnpm run freshness:control resume` with the 3 verification flags and a reference
+(`scripts/freshness-control.ts:39-41`).
+
+**R9. Edge probes.**
+
+```bash
+q '{"text":"hi"}' -H 'Origin: https://evil.example'             # 403 request/disallowed-origin
+curl -sS -X POST "${API}query" -H 'content-type: text/plain' -d 'hi'   # 415
+q '{bad'                                                           # 400 invalid JSON body
+q "{\"text\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}"           # 400 text exceeds 4000 characters
+curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":"hi"}'   # 400 missing idempotency key
+KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # idempotency replay: run twice
+KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
+audit
+```
+
+**R10. An unversioned exact row.**
+
+```bash
+aws dynamodb put-item --table-name "$EXACT" --item '{"pk":{"S":"jira-key#PROBE-1"},"text":{"S":"probe"}}'
+q '{"text":"What is PROBE-1?"}'                    # 502, kind lookup/backend-unavailable
+aws dynamodb delete-item --table-name "$EXACT" --key '{"pk":{"S":"jira-key#PROBE-1"}}'   # restore
+```
+
+**R11. GitLab content fixtures.** These need a real allowlisted test project and a valid token,
+which dev did not have on 2026-11-18. Commit each file, then run R5.
+
+```bash
+head -c 1100000 /dev/urandom | base64 > big.md                       # over 1 MB: quarantined (D4.1)
+printf '# Caf\xe9\n\nLatin-1 body.\n' > latin1.md                     # not UTF-8: quarantined (D4.2)
+{ printf -- '---\ntitle: '; head -c 1100 /dev/zero | tr '\0' t; printf '\n---\n# Long title\n'; } > long-title.md   # sidecar over 1 KB (D5.1)
+```
+
+**R12. SNS subscription check.**
+
+```bash
+aws sns list-subscriptions-by-topic --topic-arn "$OPS_TOPIC" \
+  --query 'Subscriptions[].[Protocol,SubscriptionArn]' --output text
+```
+
+`PendingConfirmation` in place of an ARN means no alarm reaches anyone (O1).
+
+**R13. Alarm state.**
+
+```bash
+aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].AlarmName' --output text
+```
+
+**R14. Account concurrency.**
+
+```bash
+aws lambda get-account-settings --query 'AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]'
+```
+
+The query Lambda reserves 20. [VERIFY] that the account keeps its unreserved minimum after that.
