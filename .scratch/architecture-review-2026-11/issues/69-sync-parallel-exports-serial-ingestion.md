@@ -50,3 +50,51 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
 ## Comments
 - 2026-11-18: the one-job-per-KB rule is from the Bedrock quotas page; that `ConflictException` is
   what a busy KB returns is inferred from today's retry comment, to confirm in the live proof.
+
+## Build handoff (2026-11-18, for a fresh agent)
+
+Written 2026-11-18 by the chief-of-staff session for a fresh agent. Read this page, then the files it
+names, in order. Do not start building until step 0 is done.
+
+### What you are building, in 5 lines
+Today one Step Functions machine runs the GitLab export, then the Confluence export, one after the
+other, and both branches share one run. The owner wants 2 machines split by stage: `ExportAll`
+runs both exports at the same time (a Parallel state; every branch ends in an outcome, never an
+abort) and then starts `IngestAll` without waiting; `IngestAll` runs one Knowledge Base ingestion
+job at a time over the usable sources (a Map with MaxConcurrency 1), then commits the source record
+and publishes the watermark per source. The exporters, the lease, the commit transaction, the
+watermark heartbeat and the S3 layout do not change.
+
+### Read, in this order
+1. `AGENTS.md` (rules; the green checkpoint commands), `infra/AGENTS.md`, `ingestion/AGENTS.md`, `tests/AGENTS.md`.
+2. `.scratch/architecture-review-2026-11/issues/69-sync-parallel-exports-serial-ingestion.md` (the ticket, the owner's decision and the open points).
+3. `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v2.md` (the design of record: states, ASL decisions, lease rules, IAM, alarms, failure modes, migration, tests, rollback, and the build plan 69a-69f). v1 and the 3 reviews are history: `design-69-sync-shape-c.md`, `.claude/reports/design-69-review-{aws,architecture,resiliency}-2026-11-18.md`, `design-69-review-summary.md`.
+4. The Codex review of v2 when it exists: `.claude/reports/codex-design-69-review-2026-11-18.md`. Its Blockers and Highs go into the design before 69b starts.
+5. The picture the owner approved or will approve: `docs/diagrams/sync-redesign-proposal-2026-11-18.png` (redraw it for v2 if Codex changed the shape; the owner approves the picture before 69b).
+6. Today's code you replace or touch: `infra/constructs/sync-workflow-construct.ts`, `infra/ingestion-stack.ts` (the `branches` array), `infra/constructs/ingestion-construct.ts`, `confluence-ingestion-construct.ts`, `ingestion/common/lease.py`, `ingestion/common/engine.py`, `tests/fitness/sync-alarms.fitness.test.ts` (the D-98 simulator), `tests/fitness/alarm-names.fitness.test.ts`, `docs/RUNBOOK.md` (alarm table), `docs/system/failure-modes.md`, `docs/system/diagrams.md`, `presentation/slidev/` (the state-machine slide and `sync-states-notes.md`).
+7. Facts: `docs/research/kb-ingestion-orchestration-2026-11-18.md` (AWS quota: 1 concurrent ingestion job per KB and per data source, 5 per account; none adjustable).
+
+### Step 0: gates before any code
+- Codex approved v2 (or its Blockers/Highs are folded into the design and re-reviewed).
+- The owner approved the diagram.
+- The owner answered the 4 open questions (v2 Part 5 has the recommendations): an all-skipped run succeeds; a partial export failure fails ExportAll; lease 4 h (6 h if a measured job runs over 60 min); build 69a-69c now, 69d-69f after the deployer's first real sync.
+- `./scripts/doctor.sh` and the green checkpoint pass on `main` before you start (`pnpm run check`, both Python suites, `mkdocs build --strict`).
+
+### The build, in order (from v2 Part 3; sizes are the architect's estimates)
+- **69a (1.5 d)** shared construct helpers (notify → release → mark-failed path; named retry settings with jitter), the simulator moved to `tests/support/asl-simulator.ts`, every fitness test names its rule. Done when: `cdk synth` produces an identical template to before (diff the JSON), all tests green.
+- **69b (1.25 d)** `infra/constructs/export-all-construct.ts` + tests: the Parallel state, the outcomes (`ok | incomplete | skipped | failed`) built with ResultSelector, SNS tasks with retry and catch, the Parallel catch that ends in `ExportFailed` without releasing a live writer's lease, `AnyExportUsable?`, `StartIngestAll` (`states:startExecution`, no wait, input = the versioned outcomes document, the execution name = ExportAll's name), the name-collision catch that releases leases and alerts. Not wired yet.
+- **69c (2 d)** `infra/constructs/ingest-all-construct.ts` + tests: the Map (MaxConcurrency 1) over the usable sources; `WaitForKbSlot` via `ListIngestionJobs` that degrades to the conflict retry on any error and has a counter; `StartIngestionJob` with `clientToken` = SHA-256(execution name + source), retries on Throttling, Conflict and ServiceQuotaExceeded with jitter; the poll loop with its own counter and `StopIngestionJob` on give-up; `IsPresent` guards on every field AWS does not promise; commit → publish on `ok`, notify-incomplete → release on `incomplete`, notify-failure → release → mark-failed on a job failure; `AnyFailed?` guarded by `IsPresent`. Not wired yet.
+- **69d (0.75 d)** the input contract: `source` in every exporter payload and the Lambda refuses a mismatch with `SOURCE_NAME` (`ingestion/common/lease.py` / engine); the document version field; the glossary terms (outcome, usable, slot) in `CONTEXT.md`; no `ReleaseLock*`/`IngestedPartial`/`ExportComplete` names. Deployable on today's machine.
+- **69e (1.5 d)** wiring: the schedule targets `ExportAll`; delete `sync-workflow-construct.ts`; alarms 27 → 30 (2 execution-failed alarms, the renamed ones listed in v2), the runbook alarm table, the alarm-name fitness pin, the failure-modes rows from v2 section 6 and the resiliency review's S14-S22, `docs/system/diagrams.md`, the state-machine slide and `sync-states-notes.md`, decision-log entries (D-118.. provisional), `DEPLOYER.md` section 5 check 2 (start `ExportAll`, wait for the `IngestAll` run with the same name) and `scripts/try-it.sh` step 9.
+- **69f (1 d)** the live proof in dev, inside the deploy window from v2 section 7 (`DeleteStateMachine` stops running executions): a run with both sources; a forced GitLab 401 that still indexes Confluence; the live tests the reviews require: what a busy KB returns to a second start, whether `STOPPING` holds the slot, how long Bedrock remembers a `clientToken`, the error name of the optimised `startExecution` on a name collision (`TestState`), a Choice on an indexed path. Record results in `docs/verification-<date>.md` and close the `[VERIFY]` marks.
+
+### Rules that apply to every step
+- Test first; never weaken an assertion; a fitness test changes only with a decision-log entry.
+- Commit per ticket with the attribution lines in the session's system reminder; the chief of staff (or the owner) merges; do not push.
+- Deploy to dev only through `./scripts/deploy-dev.sh` (preview first), never to the company account.
+- Plain language in docs and comments; every decision with alternatives, evidence and why.
+- Rollback: redeploy the commit before 69e inside the deploy window; 69a-69d can stay.
+
+### Owner facts you need
+Dev account 284455008985, eu-west-1; the dev GitLab token is a placeholder (401 is the expected export outcome until a real token exists); daily cap 40 in dev; SNS email confirmed; the deployer agent, not this one, deploys to the company account.
+
