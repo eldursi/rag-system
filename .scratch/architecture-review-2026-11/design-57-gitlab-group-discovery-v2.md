@@ -1,7 +1,7 @@
 # Design 57 v2: GitLab discovery by group, opt-in by annotation
 
 Status: draft v2 for owner review (2026-11-18). Not built. Replaces
-`design-57-gitlab-group-discovery.md` (v1), which the Codex review rejected
+`design-57-gitlab-group-discovery.md` (v1, archived to `docs/archive/designs/` in D-110), which the Codex review rejected
 (`.claude/reports/codex-design-57-review-2026-11-18.md`: 4 Blocker, 7 High, 5 Medium, 2 Low).
 Facts about the GitLab API come from `docs/research/gitlab-discovery-api-2026-11-18.md`
 ("the research" below). A fact marked `[VERIFY]` is not confirmed by a primary source or a live run.

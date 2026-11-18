@@ -3,7 +3,7 @@
 Everything you must supply to stand up the RAG system on a **new AWS account / new machine** - what
 each value is, where to get it, its scope, and how to set it. Nothing here is baked into the code;
 it's all account-level toggles, deploy-time CDK **context**, or **Secrets Manager** values you
-populate after the first deploy. Companion to `12_production_deployment.md` (the deploy steps) and
+populate after the first deploy. Companion to `manual-cdk-deployment.md` (the production deploy steps) and
 `13_connecting_data_sources.md` (per-source detail).
 
 > **Golden rule:** never put a token in `cdk.json`, a context flag, an env var in code, or git. Tokens

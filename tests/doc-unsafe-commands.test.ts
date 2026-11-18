@@ -34,7 +34,7 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
   // `--require-approval never` applies IAM and security-group changes without showing them or
   // asking. docs/RUNBOOK.md had drifted to it for the two target stacks, in the one document people
   // follow under incident pressure - where a silent security change is worst - while DEPLOY.md,
-  // scripts/deploy-dev.sh, package.json's `deploy` and docs/12 all use `any-change`.
+  // scripts/deploy-dev.sh and package.json's `deploy` all use `any-change` (docs/12 did too; archived, D-110).
   //
   // The subject here is narrow on purpose, because `never` is CORRECT in two other places and
   // writing this guard is what surfaced them:

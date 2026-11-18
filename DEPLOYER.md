@@ -688,4 +688,4 @@ work around a refusal.
 - [docs/live-proof-2026-11-18.md](docs/live-proof-2026-11-18.md): the first dev deploy and its 4 lessons.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): each alarm, what it means and the first action.
 - [bruno/README.md](bruno/README.md): the Bruno collection and what each request proves.
-- [.scratch/architecture-review-2026-11/deployer-questions.md](.scratch/architecture-review-2026-11/deployer-questions.md): the open questions about the company account.
+- [deployment/deployer-questions.md](deployment/deployer-questions.md): the open questions about the company account.

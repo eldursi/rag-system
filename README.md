@@ -35,7 +35,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `deployment/` | The reviewed production context (`production.json`, no secrets) |
 | `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
-| `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
+| `docs/` | Full documentation set (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
 
 ## Quick start
@@ -66,7 +66,7 @@ the count with the last green checkpoint, not with a number written here.
 - **New dev account from a laptop:** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 - **What the first dev deploy proved:** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
 - **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
-- **Production:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) and [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
+- **Production:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) (the 1 production page, D-110).
 - **Backstage install (both plugins):** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
@@ -77,7 +77,7 @@ the count with the last green checkpoint, not with a number written here.
 
 ## Documentation
 
-Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). Key entry points:
+Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, what is live, and the reading map). Key entry points:
 
 - [`docs/requirements.md`](docs/requirements.md) - the functional and non-functional requirements, each with its evidence.
 - [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.

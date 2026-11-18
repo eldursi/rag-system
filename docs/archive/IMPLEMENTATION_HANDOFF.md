@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record; it describes the plan as it was on 2026-09-22. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # RAG implementation handoff
 
 **Owner:** Hiba Eldursi. **Planning status:** final and explicitly confirmed on 22 September 2026.
@@ -12,12 +14,12 @@ Baseline originally reviewed: `73a4189`. This file and the repository evidence b
 
 ## Read in this order
 
-1. [Current next-agent handoff](docs/archive/NEXT_AGENT_HANDOFF.md): exact current state, validation and remaining work.
-2. [AGENTS.md](AGENTS.md) (`CLAUDE.md` only imports it): repository rules, one-slice-per-session workflow and validation requirements.
-3. [Final improvements plan](docs/archive/plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
-4. [ADR-0002](docs/adr/0002-defer-eval-harness-keep-week-one-smoke-test.md) and [ADR-0007](docs/adr/0007-cost-control-mechanism-query-count-cap.md): read the **2026-09-22 amendments**. Older prose about a small-only pilot or retry idempotency does not override them. Read other ADRs referenced by the slice before changing that boundary.
-5. [Decision log D-26](docs/decision-log.md#d-26), [project board](docs/archive/PROJECT-PLAN.md) and [glossary](CONTEXT.md).
-6. [Evidence bundle](review-evidence/2026-09-22/README.md), especially the [offline reproductions](review-evidence/2026-09-22/reproductions/README.md). Earlier independent recommendations are historical inputs; the final plan resolves their disagreements.
+1. [Current next-agent handoff](NEXT_AGENT_HANDOFF.md): exact current state, validation and remaining work.
+2. `AGENTS.md` (`CLAUDE.md` only imports it): repository rules, one-slice-per-session workflow and validation requirements.
+3. [Final improvements plan](plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
+4. [ADR-0002](../adr/0002-defer-eval-harness-keep-week-one-smoke-test.md) and [ADR-0007](../adr/0007-cost-control-mechanism-query-count-cap.md): read the **2026-09-22 amendments**. Older prose about a small-only pilot or retry idempotency does not override them. Read other ADRs referenced by the slice before changing that boundary.
+5. [Decision log D-26](../decision-log.md#d-26), [project board](PROJECT-PLAN.md) and glossary (`CONTEXT.md`).
+6. Evidence bundle (`review-evidence/2026-09-22/README.md`), especially the offline reproductions (`review-evidence/2026-09-22/reproductions/README.md`). Earlier independent recommendations are historical inputs; the final plan resolves their disagreements.
 
 ## Confirmed decisions — do not repeat the owner interview
 

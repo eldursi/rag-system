@@ -28,6 +28,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
 | I want to… | Go to |
 |---|---|
 | **Deploy this on a fresh AWS account** | [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) → [Secrets & tokens](17_secrets_and_tokens.md) |
+| **Deploy to production** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |
 | **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) |
 | **Operate it: alarms and first actions** | [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md) |
 | **Install it in Backstage** | `frontend/packages/backstage-plugin-rag/README.md` (in the repo, both plugins) |
@@ -105,14 +106,54 @@ Use this status model while reading the rest of the docs:
 
 The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy stack and its custom-resource Lambda were deleted on 2026-11-18 (D-109). The `managed-kb` engine value in `src/compose.ts` is still code only, deployed by no stack (ticket 61 decides its removal). Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
 
-## Main links
+## Document map
 
-- [Documentation index](00_README.md) - the full map, with verified facts
-- [Requirements](requirements.md) - what the system must do and how we know it does
-- [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
-- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) · [Live proof](live-proof-2026-11-18.md) · [Dev deploy reference](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md)
-- [GitLab CI pipeline](ci-pipeline.md) · [Data-flow inventory](system/data-flow-inventory.md) · [System architecture (code-grounded)](system/architecture.md)
-- [Build plan](archive/03_build_plan.md) · [Implementation tickets](archive/08_tickets.md) · [Glossary](CONTEXT.md)
-- [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md)
+This is the full list of current pages. It replaces the old `00_README.md` index (archived, D-110).
+Dated history lives in the [archive](archive/index.md).
 
-*The Markdown documentation is the source of truth for architecture. The [visual architecture review](archive/architecture-review-2026-07-12/index.html) is a point-in-time static report.*
+**Start and status**
+
+- [Requirements](requirements.md) - what the system must do, and how we know it does.
+- [Decision log](decision-log.md) - every numbered decision. Current status lives here and in the ticket `Status:` lines under `.scratch/`.
+- [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) - the architecture decision records. An ADR wins when it conflicts with other prose.
+- [RAG quality roadmap](14_rag_quality_roadmap.md) - the planned answer-quality improvements.
+- [Feature plans](plans/README.md) - proposals that are not built yet.
+
+**Architecture**
+
+- [Core architecture](01_architecture.md) - the 4 planes, the ports and the query pipeline.
+- [System architecture (code-grounded)](system/architecture.md) - the reference that cites files by symbol.
+- [Diagrams and data flows](02_architecture_diagrams.md) · [System diagrams](system/diagrams.md) · [AWS architecture diagram](aws-architecture.html)
+- [Glossary](CONTEXT.md) - the meaning of each term. [Domain model](04_domain_model.md) - who owns each concept, and the rules the tests check.
+- [Services](system/services.md) · [Dependencies](system/dependencies.md) · [Failure modes](system/failure-modes.md) · [Data-flow inventory](system/data-flow-inventory.md)
+
+**Deploy and operate**
+
+- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) - the dev deploy, step by step. Start here.
+- [Production path and launch gate](manual-cdk-deployment.md) - the 1 production page: GitLab CI, `env=prod`, first sync and the proof needed before trial traffic.
+- [Secrets and tokens](17_secrets_and_tokens.md) · [Connecting data sources](13_connecting_data_sources.md) · [Dev deploy reference](DEPLOY.md)
+- [GitLab CI pipeline](ci-pipeline.md) · [Operations runbook](RUNBOOK.md)
+- [Live proof 2026-11-18](live-proof-2026-11-18.md) · [Verification of deploy 8](verification-2026-11-18.md) - dated evidence from the dev account.
+
+**In the repository, not on this site**
+
+- `AGENTS.md` - the rules for agents and the map of the code. `CLAUDE.md` only imports it.
+- `DEPLOYER.md` - the 1-page handbook for the person who deploys to the company account. Its open questions are in `deployment/deployer-questions.md`.
+- `contracts/query-lambda-env.contract.json` - every query Lambda environment variable (D-104).
+- `frontend/packages/backstage-plugin-rag/README.md` (Backstage install) and `bruno/README.md` (call the API by hand).
+
+## Still to prove in the target account
+
+Do not treat these as finished:
+
+- Confluence spaces, permissions and delete behaviour. Attachments are not exported (D-71).
+- The S3 Vectors create, update and delete lifecycle, its pricing, and the Knowledge Base behaviour in that account.
+- The metadata sidecar fits the Knowledge Base cap of 1 KB and 35 keys per vector (D-25). A sidecar is a small JSON file next to each document that holds its metadata.
+- Residency: an `eu.` inference profile routes across EU Regions. Check this if you need strict eu-west-1 residency.
+- The real bill, reconciled in Cost Explorer, before the budget is approved.
+
+## Conventions
+
+- eu-west-1 only. No OpenSearch. CDK in TypeScript; ingestion in Python.
+- `/query` is a REST API in mode `none` (public, ADR-0019) or `secret-header` (ADR-0020). There is no IP allowlist and no per-user sign-in. A new ADR is needed to add either.
+- Diagrams are Mermaid. The Markdown docs are the source of truth for architecture. The [visual architecture review](archive/architecture-review-2026-07-12/index.html) is a point-in-time report.

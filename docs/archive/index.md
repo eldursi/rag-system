@@ -15,6 +15,7 @@ The files below keep their original wording. Tests skip this folder (`HISTORICAL
 | [PROJECT-PLAN.md](PROJECT-PLAN.md) | 2026-09-24 | Progress board that stops before D-45; tickets in `.scratch/` and the decision log replace it. |
 | [review-log.md](review-log.md) | 2026-09-27 | Verbatim review rows, 2026-09-25 to 2026-09-27. |
 | [STEP0_CONSOLE_GATE.md](STEP0_CONSOLE_GATE.md) | July 2026 | Evidence from the July 2026 live gate checks. |
+| [IMPLEMENTATION_HANDOFF.md](IMPLEMENTATION_HANDOFF.md) | 2026-09-22 | Planning handoff kept for provenance; it was at the repo root until D-110. |
 
 ## Plans and build designs
 
@@ -32,6 +33,11 @@ The files below keep their original wording. Tests skip this folder (`HISTORICAL
 | [plans/post-review-remediation-plan.md](plans/post-review-remediation-plan.md) | 2026-09 | Phase 0 built; the rest is a stale proposal. |
 | [plans/shadcn-query-console-plan.md](plans/shadcn-query-console-plan.md) | 2026-09 | Unbuilt proposal. |
 | [plans/sidecar-metadata-cap-plan.md](plans/sidecar-metadata-cap-plan.md) | 2026-09 | Option A built (D-44); option B is a record of the choice. |
+| [designs/design-57-gitlab-group-discovery.md](designs/design-57-gitlab-group-discovery.md) | 2026-11-18 | Design 57 version 1, rejected by review; version 2 in `.scratch/` replaces it (D-110). |
+| [fragments/cost-controls.md](fragments/cost-controls.md) | 2026-09-23 | Unfiled decision draft, from the old root `.fragments/` folder (D-110). |
+| [fragments/frontend-abort.md](fragments/frontend-abort.md) | 2026-09-23 | Unfiled decision draft; its proposed `D-36` now names another decision. |
+| [fragments/guardrail-version.md](fragments/guardrail-version.md) | 2026-09-23 | Unfiled decision draft. |
+| [fragments/sync-alarms.md](fragments/sync-alarms.md) | 2026-09-23 | Unfiled decision draft; its proposed `D-36` now names another decision. |
 
 ## Reviews and one-off prompts
 
@@ -42,3 +48,13 @@ The files below keep their original wording. Tests skip this folder (`HISTORICAL
 | [CLAUDE_CRITICAL_REVIEW_PROMPT.md](CLAUDE_CRITICAL_REVIEW_PROMPT.md) | mid 2026 | One-off review prompt. |
 | [07_architecture_review_2026_07_12.html](07_architecture_review_2026_07_12.html) | 2026-07-12 | Single-page review; predates ADR-0017. |
 | [architecture-review-2026-07-12/index.html](architecture-review-2026-07-12/index.html) | 2026-07-12 | Visual review (7 pages: index, current, options, planes, sources, target, technology). |
+| [06_prompting_playbook.md](06_prompting_playbook.md) | mid 2026 | Cursor Composer build playbook; the repo now works through `AGENTS.md` and the tickets (D-110). |
+| [overview.html](overview.html) | 2026-11-18 | Single-page explainer refreshed in D-81; no page linked to it (D-110). |
+| [architecture-diagram.html](architecture-diagram.html) | 2026-11-18 | Standalone two-stack diagram refreshed in D-81; no page linked to it (D-110). |
+
+## Pages replaced by a merge (D-110)
+
+| File | Date | Why it is history |
+|---|---|---|
+| [00_README.md](00_README.md) | 2026-11-18 | Second start page; merged into the docs home, `docs/index.md`. |
+| [12_production_deployment.md](12_production_deployment.md) | 2026-11-18 | Second production page; its still-true steps moved to `docs/manual-cdk-deployment.md`. |
