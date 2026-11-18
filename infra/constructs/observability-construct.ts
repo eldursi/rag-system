@@ -1,6 +1,7 @@
 // ObservabilityConstruct (ticket 22, D-76; GenAI Lens GENOPS02-BP01/BP02, GENOPS03-BP02): metrics
 // derived from the /query audit record, one dashboard, and the alarms the query-API construct does
-// not already own (Bedrock throttles, Refusal rate, audit-delivery failures). The audit record is
+// not already own (Bedrock throttles, Refusal rate, audit-delivery failures, and since D-94 the
+// first `cost/over-cap` and `retrieval/permanent` record). The audit record is
 // the source: each metric filter reads a JSON field `handler.ts` writes, so a metric and the audit
 // trail cannot disagree. The index-age metric and stale-index alarm belong to the freshness work
 // (ticket 09), not here.
@@ -24,6 +25,9 @@ const REFUSAL_RATE_ALARM_PERCENT = 50;
 // Bedrock throttles per 5-minute period before ops is paged. Not calibrated: [VERIFY] after the
 // first weeks of real traffic.
 const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
+// D-94: these error kinds stop every question, and at a cap of 10 questions a day the 5xx alarm
+// (5 per 5 min) rarely fires, so one audit record in 5 minutes pages ops.
+const STOP_EVERY_QUESTION_ALARM_THRESHOLD = 1;
 
 export interface ObservabilityConstructProps {
   readonly auditLogGroup: ILogGroup;
@@ -55,6 +59,9 @@ export class ObservabilityConstruct extends Construct {
     const latency = fromAudit('Latency', FilterPattern.exists('$.latencyMs'), '$.latencyMs');
     const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists('$.contextUsagePercent'), '$.contextUsagePercent');
     fromAudit('QueriesByTier', FilterPattern.exists('$.tier'), '1', { Tier: '$.tier' });
+    // D-94: the error kinds that stop every question, read from `errorKind` in the audit record.
+    const capReached = fromAudit('CapReached', FilterPattern.stringValue('$.errorKind', '=', 'cost/over-cap'));
+    const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', FilterPattern.stringValue('$.errorKind', '=', 'retrieval/permanent'));
 
     // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
     // the fitness test pins the two together) when a best-effort rejected-request audit write
@@ -141,6 +148,18 @@ export class ObservabilityConstruct extends Construct {
         metric: auditDeliveryFailed,
         threshold: 1,
         alarmDescription: 'Rejected-request audit records not delivered (best-effort audit write failed)',
+      });
+      opsAlarm(this, 'CapReachedAlarm', {
+        topic,
+        metric: capReached,
+        threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
+        alarmDescription: 'cost/over-cap: the org-wide daily query allowance is spent; every user gets 429 until 00:00 UTC',
+      });
+      opsAlarm(this, 'PermanentRetrievalErrorsAlarm', {
+        topic,
+        metric: permanentRetrievalErrors,
+        threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
+        alarmDescription: 'retrieval/permanent: Bedrock refuses every question (Legacy or revoked model, or a wrong KB id); every user gets 502',
       });
     }
   }
