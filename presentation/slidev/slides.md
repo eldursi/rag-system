@@ -288,7 +288,7 @@ clicks: 4
 <ArchDiagram scene="operate" :step="$clicks" />
 
 <!--
-[min 15.5] 4 clicks. Same diagram, same place. Opens on focus 6, operate and pay: alarms, cap and budget. Click 1: 26 CloudWatch alarms publish to one SNS topic, OpsAlerts (verification check 7a); the runbook gives each one a first action.
+[min 15.5] 4 clicks. Same diagram, same place. Opens on focus 6, operate and pay: alarms, cap and budget. Click 1: 27 CloudWatch alarms publish to one SNS topic, OpsAlerts (verification check 7a); the runbook gives each one a first action.
 Click 2: the daily cap, default 10 questions for the whole organisation, then HTTP 429 cost/over-cap until 00:00 UTC; live, it blocked past 10 (live proof).
 Click 3: a 50 USD monthly budget, scoped to the project cost tag, trips a kill switch in DynamoDB. A 20 USD daily budget and a 10 USD anomaly monitor only alert (D-84).
 Cost per question is not measured yet: tagged spend is not proven (verification check 11). Say that plainly.
