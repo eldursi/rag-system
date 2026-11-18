@@ -43,6 +43,14 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-58"></a>
+### D-58 🟢 Custom generation prompts need both `$search_results$` and `$output_format_instructions$`; stay `off` *(2026-11-18, ticket 05)*
+AWS requires `$output_format_instructions$` in a custom `promptTemplate` for Citations to work. D-23 named only
+`$search_results$`, so a template with that alone passed validation and could still lose citations. Both
+`resolveGenerationPromptTemplate` (cold start) and `parseDeploymentConfig` now refuse a custom template
+missing either placeholder. The default stays `off` (Bedrock's own prompt). **Reverses if:** a live Citation proof
+shows a template with both placeholders returns populated `retrievedReferences`; only then may one be switched on.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
@@ -897,7 +905,8 @@ with **empty `retrievedReferences`** - Bedrock's built-in prompt returns them po
 app requires a citable reference per answer (C1), the custom template made **every** grounded query
 refuse. **Fix:** `resolveGenerationPromptTemplate` now defaults to `undefined` (Bedrock's own prompt);
 the custom template is retained but unwired and must not be used until a citation-preserving one is
-found. Also found: RetrieveAndGenerate with an `eu.` inference-profile ARN needs
+found. *(Corrected 2026-11-18, [D-58](#d-58): a custom template must contain both `$search_results$` and
+`$output_format_instructions$`, and stays off until a live Citation proof.)* Also found: RetrieveAndGenerate with an `eu.` inference-profile ARN needs
 `bedrock:GetInferenceProfile`. `/query` grounded-answer + honest-refusal both live-verified.
 **Related:** Claude **Haiku 4.5 model access is not enabled**, so generation runs on the enabled
 **Sonnet 4.5** until the owner enables Haiku (then swap `MODEL_ARN`). **Reverses if:** AWS fixes

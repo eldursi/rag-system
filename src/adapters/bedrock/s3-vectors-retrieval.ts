@@ -71,12 +71,15 @@ const DEFAULT_NUMBER_OF_RESULTS = 12;
 // is still accepted (must contain the SDK-required $search_results$) but currently loses citations -
 // do NOT use one until a citation-preserving template is found.
 //  - unset / blank / 'off' -> undefined (Bedrock default prompt)
-//  - custom -> used as-is if it contains $search_results$, else THROW at cold start (fail fast)
+//  - custom -> used as-is if it has $search_results$ and $output_format_instructions$, else THROW at cold start (fail fast)
 export function resolveGenerationPromptTemplate(raw: string | undefined): string | undefined {
   if (raw === undefined || raw.trim() === '') return undefined;
   if (raw.trim().toLowerCase() === 'off') return undefined;
   if (!raw.includes('$search_results$')) {
     throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $search_results$ placeholder (Bedrock requirement), or be 'off'");
+  }
+  if (!raw.includes('$output_format_instructions$')) {
+    throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $output_format_instructions$ placeholder (AWS requires it for Citations), or be 'off'");
   }
   return raw;
 }

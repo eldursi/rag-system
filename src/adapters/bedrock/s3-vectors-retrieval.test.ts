@@ -330,10 +330,13 @@ describe('resolveGenerationPromptTemplate (slice 6 override validation)', () => 
     expect(resolveGenerationPromptTemplate('  OFF  ')).toBeUndefined();
   });
   it('passes a valid custom template through unchanged', () => {
-    const t = 'Use $search_results$ to answer $query$.';
+    const t = 'Use $search_results$ to answer $query$. $output_format_instructions$';
     expect(resolveGenerationPromptTemplate(t)).toBe(t);
   });
   it('throws on a custom template missing $search_results$ (fail fast, not a guaranteed 502)', () => {
     expect(() => resolveGenerationPromptTemplate('answer the $query$ please')).toThrow(/\$search_results\$/);
+  });
+  it('throws on a custom template missing $output_format_instructions$ (AWS requires it for Citations)', () => {
+    expect(() => resolveGenerationPromptTemplate('use $search_results$ for $query$')).toThrow(/\$output_format_instructions\$/);
   });
 });
