@@ -1,0 +1,99 @@
+# Q&A preparation and rehearsal plan
+
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 12 questions a principal or
+platform engineer is most likely to ask, each with a 3-sentence answer and the page that backs it.
+Read the page before the talk; quote its numbers, not these.
+
+## The 12 hardest questions
+
+1. **Where does our data go? Is it really in the EU?**
+   Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
+   the `eu.` inference profile, which routes inside the EU geography (6 Regions), and the deploy
+   refuses any other geography. Nothing leaves the EU; prompts are not logged by Bedrock.
+   Backing: `docs/system/data-flow-inventory.md`, D-45, D-56.
+
+2. **Why is there no per-user authorisation?**
+   The corpus rule replaces it: only sources a source owner has attested as readable by every
+   employee are indexed (ADR-0010). The API is reached through Backstage's backend plugin, and in
+   the company account the shared-secret mode keeps other callers out (ADR-0020). Restricted
+   content is a new architecture, not a setting.
+   Backing: ADR-0010, ADR-0019, ADR-0020, `docs/owner-checklist.md` row 2.1.
+
+3. **How do you stop hallucinations?**
+   Every answer passes one grounding gate: a Bedrock guardrail checks the answer against the
+   retrieved passages and the question, and anything below the threshold becomes a refusal with
+   no citations. A second guardrail blocks prompt attacks on the way in and masks PII on the way
+   out. The audit record keeps the trace, so a wrong answer is traceable.
+   Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
+
+4. **What does a question cost, and what stops a runaway bill?**
+   About 1 cent of model tokens per question on Haiku 4.5 at list price, which is roughly 77 USD a
+   month at 9,000 questions. A DynamoDB counter stops the day at the daily cap (429), a monthly
+   budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
+   Backing: `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
+
+5. **What happens when GitLab or Confluence is down?**
+   The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
+   the other source still runs. Answers keep coming from the last index, marked `index.partial` or,
+   after 48 hours, `index.stale`, and an alarm pages the on-call. Nothing is deleted on a failure.
+   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75.
+
+6. **Why not fine-tune a model or just use a huge context window?**
+   The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
+   cite. A huge context costs per question what retrieval costs per month, and it still cannot say
+   which page an answer came from. Retrieval with citations is the cheapest design that can refuse.
+   Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
+
+7. **Why S3 Vectors and not OpenSearch?**
+   S3 Vectors is a managed vector store with no cluster to run and a fraction of the cost at this
+   size; the Knowledge Base does chunking, embedding and retrieval on top of it. OpenSearch
+   Serverless would add a minimum hourly cost and an index to operate. The index mode is ENHANCED,
+   verified live.
+   Backing: `docs/research/managed-services-review-2026-11-18.md`, ADR-0011, D-106.
+
+8. **Why write your own exporters instead of the native connectors?**
+   AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
+   2026-09-30, and GitLab has no connector at all. The exporters are one engine with one adapter
+   per source: change-only sync with a hash gate, tombstones for deleted pages, and the
+   `deprecated` label rule, none of which a connector offers.
+   Backing: `docs/research/managed-services-review-2026-11-18.md`, D-50, D-77, D-101.
+
+9. **How does a withdrawn page disappear from answers?**
+   A deleted page is tombstoned at the next sync (at most 12 hours); a page labelled `deprecated`
+   in Confluence is re-read and hidden by the retrieval filter; a quarantined newer version marks
+   the old one deprecated. For an urgent case the runbook's pause returns 503 to every question
+   until the operator resumes.
+   Backing: `docs/RUNBOOK.md` (withdrawal), D-101, `docs/system/failure-modes.md` section D4.
+
+10. **What is not proven yet?**
+    A full sync against a real company GitLab project and Confluence space (the dev token is a
+    placeholder), the GitLab CI pipeline's first run, tagged spend in Cost Explorer, and the 48-hour
+    stale warning. Everything else in the verification page ran live on 2026-11-18.
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why".
+
+11. **What comes next?**
+    Group discovery with a `catalog-info.yaml` opt-in (a reviewed proposal, not built), images and
+    architecture diagrams in the corpus (a research spike first), the Converse generation path A/B,
+    the shared-secret mode in production, and a Budgets action in place of the breaker Lambda.
+    Backing: tickets 57, 62, 21, 55, 60.
+
+12. **How does my team get its docs in?**
+    Today: the source owner attests the repo or space is readable by every employee, and the
+    deployer adds the project path or space key to the settings; the next sync indexes it.
+    Next phase: one annotation line in the repo's `catalog-info.yaml`.
+    Backing: ADR-0010, `DEPLOYER.md` section 3, design 57 v3.
+
+## Rehearsal plan
+
+1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
+   press the presenter key named in its README): read every note aloud, note the time at slides
+   6, 12 and 18 against the marks in the notes.
+2. Run-through 2, standing, with a timer: cut what pushed you past the marks; the 2 slides marked
+   "skip if behind" go first.
+3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
+   build.
+4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what
+   would you have done differently?" before the trade-off slides.
+5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop; the 45-second
+   demo is a recording made with `scripts/try-it.sh` while deploy 9 is live, never a live call.
+6. After the talk: write the questions you did not expect into this file.
