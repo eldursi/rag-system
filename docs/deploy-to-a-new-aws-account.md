@@ -225,11 +225,19 @@ aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --
 ./scripts/deploy-dev.sh --preflight
 ```
 
-It reads the inputs from Step 5 and Step 7. It is read-only. It prints one `PASS`, `FAIL` or `WARN` line
-per check, with a `fix:` line under each FAIL.
+It reads the inputs from Step 5 and Step 7. It prints one `PASS`, `FAIL` or `WARN` line per check, with
+a `fix:` line under each FAIL. All checks are reads except 1 model probe per model:
 
-**Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. One `WARN`
-for the cost-allocation tag is expected before the first deploy. Step 14 clears it.
+- The lifecycle check reads `aws bedrock get-foundation-model` for each base model. A `LEGACY` model
+  is a FAIL: Bedrock can refuse it even when its availability says `AVAILABLE`. The fix is to choose
+  an ACTIVE model and deploy with `MODEL_PROFILE_ID=eu.<model>`.
+- The probe sends 1 `aws bedrock-runtime converse` call with `maxTokens` 1 to the inference profile.
+  It costs about 1 output token. A refused call is a FAIL that shows the Bedrock message.
+- If the account forbids model calls, set `PREFLIGHT_SKIP_MODEL_PROBE=1`. The probe line is then a `WARN`.
+
+**Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
+shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
+tag is expected before the first deploy. Step 14 clears it.
 
 ### Step 10: Preview
 

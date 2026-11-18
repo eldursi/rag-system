@@ -50,7 +50,7 @@ describe('deploy guide: commands match the scripts', () => {
   });
 
   it('names every input the preflight reads, as the script spells it', () => {
-    for (const name of ['expectedAccountId', 'opsAlertEmail', 'EXPECTED_ACCOUNT_ID', 'OPS_ALERT_EMAIL', 'MODEL_PROFILE_ID', 'MODEL_ARN']) {
+    for (const name of ['expectedAccountId', 'opsAlertEmail', 'EXPECTED_ACCOUNT_ID', 'OPS_ALERT_EMAIL', 'MODEL_PROFILE_ID', 'MODEL_ARN', 'PREFLIGHT_SKIP_MODEL_PROBE']) {
       expect(GUIDE, name).toContain(name);
       expect(DEPLOY_SCRIPT, name).toContain(name);
     }

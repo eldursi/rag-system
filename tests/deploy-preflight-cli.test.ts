@@ -1,5 +1,5 @@
-// `scripts/deploy-dev.sh --preflight` (ticket 00d, D-67): read-only account checks with one fix line
-// per failure. These tests spawn the real script with a FAKE `aws` first on PATH that returns canned
+// `scripts/deploy-dev.sh --preflight` (ticket 00d, D-67): account checks with one fix line per
+// failure. All calls are reads except 1 opt-out model probe (D-67 amendment, 2026-11-18). These tests spawn the real script with a FAKE `aws` first on PATH that returns canned
 // JSON per call and logs every call, so nothing here reaches AWS.
 // Own file with a 30 s timeout: the residency check spawns tsx (see tests/deploy-script-cli.test.ts).
 import { describe, it, expect, vi } from 'vitest';
@@ -28,6 +28,11 @@ case "$1 $2" in
     echo '{"inferenceProfileArn":"${PROFILE_ARN}","type":"SYSTEM_DEFINED","models":[{"modelArn":"arn:aws:bedrock:eu-west-1::foundation-model/anthropic.fake-v1:0"},{"modelArn":"arn:aws:bedrock:eu-central-1::foundation-model/anthropic.fake-v1:0"}]}' ;;
   "bedrock get-foundation-model-availability")
     echo "{\\"modelId\\":\\"anthropic.fake-v1:0\\",\\"authorizationStatus\\":\\"AUTHORIZED\\",\\"entitlementAvailability\\":\\"AVAILABLE\\",\\"regionAvailability\\":\\"\${FAKE_REGION_AVAIL:-NOT_AVAILABLE}\\",\\"agreementAvailability\\":{\\"status\\":\\"\${FAKE_AGREEMENT:-AVAILABLE}\\"}}" ;;
+  "bedrock get-foundation-model")
+    echo "{\\"modelDetails\\":{\\"modelId\\":\\"anthropic.fake-v1:0\\",\\"modelLifecycle\\":{\\"status\\":\\"\${FAKE_LIFECYCLE:-ACTIVE}\\"}}}" ;;
+  "bedrock-runtime converse")
+    if [ "\${FAKE_PROBE:-ok}" = ok ]; then echo '{"output":{"message":{"role":"assistant","content":[{"text":"H"}]}},"stopReason":"max_tokens","usage":{"inputTokens":8,"outputTokens":1,"totalTokens":9}}'
+    else printf '\\nAn error occurred (ResourceNotFoundException) when calling the Converse operation: Access denied. This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days. Please upgrade to an active model on Amazon Bedrock\\n' >&2; exit 254; fi ;;
   "bedrock get-use-case-for-model-access") echo '{"formData":"e30="}' ;;
   "ce list-cost-allocation-tags") echo "{\\"CostAllocationTags\\":[{\\"TagKey\\":\\"project\\",\\"Status\\":\\"\${FAKE_COST_TAG:-Active}\\"}]}" ;;
   *) echo "fake aws: unexpected $*" >&2; exit 99 ;;
@@ -60,7 +65,7 @@ const GOOD = ['--preflight', '--context', `expectedAccountId=${ACCOUNT}`, '--con
 const fixLines = (out: string) => out.split('\n').filter((l) => l.trim().startsWith('fix:'));
 
 describe('deploy-dev.sh --preflight', () => {
-  it('passes when every input is right, and makes only read calls', async () => {
+  it('passes when every input is right, and makes only read calls plus 1 model probe', async () => {
     const { code, stdout, calls } = await preflight(GOOD);
     expect(stdout).toContain('preflight: all checks passed');
     expect(code).toBe(0);
@@ -68,7 +73,42 @@ describe('deploy-dev.sh --preflight', () => {
     // Residency (D-56) runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model residency: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
-    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|ce list-cost-allocation-tags)$/);
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags)$/);
+  });
+
+  it('passes the lifecycle check and the 1-token probe of the profile ARN', async () => {
+    const { code, stdout, calls } = await preflight(GOOD);
+    expect(code).toBe(0);
+    expect(stdout).toContain('PASS modelArn: anthropic.fake-v1:0 lifecycle ACTIVE');
+    expect(stdout).toMatch(/PASS modelArn: probe of \S+ answered \(cost about 1 output token/);
+    expect(calls).toContain('bedrock get-foundation-model --model-identifier anthropic.fake-v1:0');
+    const probes = calls.split('\n').filter((l) => l.startsWith('bedrock-runtime converse'));
+    expect(probes).toHaveLength(1);
+    expect(probes[0]).toContain(`--model-id ${PROFILE_ARN}`);
+    expect(probes[0]).toContain('"maxTokens":1');
+  });
+
+  it('skips the probe with PREFLIGHT_SKIP_MODEL_PROBE=1', async () => {
+    const { code, stdout, calls } = await preflight(GOOD, { PREFLIGHT_SKIP_MODEL_PROBE: '1' });
+    expect(code).toBe(0);
+    expect(calls).not.toContain('bedrock-runtime');
+    expect(stdout).toContain('WARN modelArn: model probe skipped (PREFLIGHT_SKIP_MODEL_PROBE=1)');
+  });
+
+  it('fails on a LEGACY base model with the fix to choose an ACTIVE model', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_LIFECYCLE: 'LEGACY' });
+    expect(code).toBe(1);
+    expect(stdout).toContain('FAIL modelArn: anthropic.fake-v1:0 is LEGACY');
+    expect(stdout).toContain('fix: choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>');
+    expect(stdout).toContain('preflight: 1 failed');
+  });
+
+  it('fails with the service message when the probe call is refused', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_PROBE: 'denied' });
+    expect(code).toBe(1);
+    expect(stdout).toContain(`FAIL modelArn: probe of ${PROFILE_ARN} refused: An error occurred (ResourceNotFoundException)`);
+    expect(stdout).toContain('Access denied. This Model is marked by provider as Legacy');
+    expect(stdout).toContain('preflight: 1 failed');
   });
 
   it('does not fail on regionAvailability, it only reports it', async () => {
