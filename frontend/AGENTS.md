@@ -45,3 +45,4 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - Surfaces only draw: wording, badges and tones come from `answer-view.ts`.
 - `degraded` is always false and only the `agentic` lane is reachable (D-53).
 - Copy and comments name no Jira tier (D-47) and no IP allowlist (D-48).
+- Why 4 packages, why the backend plugin exists, shadcn, which repo, context management: `docs/why-the-frontend-is-shaped-this-way.md`.
