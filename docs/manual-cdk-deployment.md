@@ -36,7 +36,7 @@ The production target is exactly these 2 stacks. A stack is one group of AWS res
 RagIngestionStack  -> corpus S3, text exporters, exact index, S3 Vectors KB,
                       sync workflow, source-control watermarks, OpsAlerts
 RagRetrievalStack  -> /query and /feedback API, cost guard, audit, freshness/
-                      withdrawal pause, AnswerPolicy, query console
+                      withdrawal pause, AnswerPolicy, tagged model profile
 ```
 
 `RagRetrievalStack` depends on `RagIngestionStack`. CDK puts them in the right order when you name
@@ -47,11 +47,11 @@ you deploy:
 
 - the destination AWS account ID, and a person or CI identity that can deploy in `eu-west-1`;
 - access to the model, and the real `eu.` Bedrock inference-profile ARN (the full AWS name of the
-  model profile);
+  model profile). CDK makes the tagged copy of it (D-107);
 - the GitLab projects and Confluence spaces that all employees can read and that their owners approved;
 - real GitLab and Confluence credentials, stored only in the Secrets Manager secrets that the deploy creates;
-- the exact browser origin (the web address that the chat page loads from);
-- a real operations email address that Hiba monitors;
+- the API protection mode (`none` or `secret-header`), which the owner decides (`DEPLOYER.md`, section 2);
+- a real operations email address that a named person monitors;
 - the activation of the `project` AWS cost-allocation tag, after the first tagged resources exist.
 
 Never put credentials, tokens, or passwords in `deployment/production.json`, CDK context, shell
@@ -98,14 +98,16 @@ the pipeline, but the protected manual job is clicked only after a written human
 
 1. In a reviewed commit, replace all non-secret placeholders in `deployment/production.json`. The
    placeholders are the account ID, the model profile ARN, the approved GitLab and Confluence scope,
-   the Backstage origin, the base URLs, the daily cap and the operations email.
-2. Check the file on your own machine. Neither command performs an AWS action:
+   the base URLs and the operations email. Set the daily cap from the owner's answer.
+   `allowedOrigins` stays `[]`: only the Backstage backend calls the API.
+2. Check the file. `validate` makes no AWS call. `review` calls STS and Bedrock and runs `cdk diff`,
+   so it needs an AWS session for the account and `--review-output`:
 
    ```bash
    # shape only - schema, key set, ARN formats. Exits 0 on the checked-in template.
    pnpm run deploy:validate --config deployment/production.json
    # readiness - names every field still holding a placeholder, all in one pass.
-   pnpm run deploy:review --config deployment/production.json
+   pnpm run deploy:review --config deployment/production.json --review-output deployment-review.json
    ```
 
    Run both. A pass from `validate` does **not** mean that the configuration is ready to deploy. It
@@ -114,8 +116,8 @@ the pipeline, but the protected manual job is clicked only after a written human
 
 3. Set up 5 things in the real GitLab project: the runner (the machine that runs the jobs), a
    protected branch, a protected `production` environment, a short-lived AWS identity, and the
-   protected variable `DEPLOYMENT_ENABLED=true`. The checked-in GitLab URL is a placeholder that
-   does not route anywhere. This is intentional. Replace it in the real project configuration.
+   protected variable `DEPLOYMENT_ENABLED=true`. The GitLab URL in the `.gitlab-ci.yml` header is a
+   comment that does not route anywhere. GitLab ignores it. Do not edit it.
 4. Push the reviewed commit. Let the `deployment:review` job check the AWS identity with STS (the
    AWS Security Token Service) and produce the CDK diff artifact (the list of changes that CDK would
    make). Review that exact artifact.
