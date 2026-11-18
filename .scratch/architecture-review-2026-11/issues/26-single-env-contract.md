@@ -29,3 +29,8 @@ is not configurable. The deploy residency check does not yet resolve the reranke
 Checks: `pnpm run check` vitest 818 passed + 1 todo in 85 files (1 spawn timeout in
 `tests/static-stacks.test.ts` under load; passed alone, 4/4); eval gate 16/16; synth OK;
 `mkdocs build --strict` OK. Python suites not run (no Python change).
+
+2026-11-18 (doc review B): Status and decision log agree: D-104 is merged, so `done` stays. Mismatch
+noted: `Blocked by: 42` is not done (ticket 42 is `ready-for-agent`). D-104 made `ANSWERABILITY_CHECK`
+settable by context and left the keep-or-delete choice to ticket 42, so the contract did not need 42
+first. The blocker line is kept as a record.

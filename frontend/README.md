@@ -1,16 +1,20 @@
 # Frontend
 
-This folder is its own pnpm workspace (a set of packages that share one install) with 4 packages.
+This folder is its own pnpm workspace (a set of packages that share one install). It holds 5 packages.
+The workspace lists 3 of them (`pnpm-workspace.yaml`). The 2 Backstage plugins each have their own pnpm root and lock file.
 The rules and entry points are in `frontend/AGENTS.md`.
 
 - `packages/rag-chat-core` - the API client (`src/client.ts`), the types for data sent over the network (`src/types.ts`),
   and the answer view-model (`src/answer-view.ts`, D-60). The view-model turns an API answer into the text and badges the page shows. React hooks are in `@rag/chat-core/react`.
-- `packages/rag-chat-ui` - React components and scoped CSS for the standalone page.
-- `packages/backstage-plugin-rag` - the Backstage page (Material UI v4). It has its own pnpm root and lock file.
+- `packages/rag-chat-ui` - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it.
+- `packages/backstage-plugin-rag` - the Backstage frontend plugin: a floating widget and an optional page (Material UI v4). Both render `<RagChat>` from `rag-chat-ui`. It has its own pnpm root and lock file.
+- `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
 
-To check your work, run `pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`, then
-then run `pnpm run backstage:install && pnpm run backstage:check` for the plugin.
+To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then
+run `pnpm run backstage:install && pnpm run backstage:check` for the plugins.
+Run `build` first. The packages resolve through `dist/`, which is not committed, so on a clean checkout
+`typecheck` fails without a build (see the `frontend` job in `.gitlab-ci.yml`).
 
 ## Rendered and exercised in a browser (2026-09-24)
 

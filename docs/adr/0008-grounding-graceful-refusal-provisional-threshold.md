@@ -60,3 +60,6 @@ The limits for grounding in eu-west-1 are:
 - response: 5,000 characters.
 
 The ApplyGuardrail call clamps the inputs to these limits. The thresholds are still provisional. We must still calibrate the value 0.7 on the Standard tier (ticket 13/14 work). So `classic` stays the default until the owner calibrates.
+
+**Amendment (2026-11-18, [D-106](../decision-log.md#d-106)): the `[VERIFY]` above is now a fact.**
+CloudFormation's `ContextualGroundingPolicyConfig` has only `FiltersConfig`. It has no tier setting. The Bedrock API has `tierConfig`, but CloudFormation does not. So on `guardrailTier=standard` the grounding filter stays on the Classic tier. Source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, section 1.1.

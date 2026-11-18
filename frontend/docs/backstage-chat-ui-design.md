@@ -1,6 +1,6 @@
 # Ask the docs in Backstage: UX design
 
-Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91. Tickets: 19, 53.
+Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91. Ticket: 19 (built, `Status: done`). There is no ticket 53 in `.scratch/architecture-review-2026-11/issues/`.
 Copy source: the D-89 versions of `@rag/chat-core` and `@rag/chat-ui`, plus the D-91 change below.
 
 ## 1. Purpose and scope
@@ -162,7 +162,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 
 ### 3.8 Paused by operator
 
-- Driven by: `toErrorView(error)`, tone `paused` (`freshness/paused`, HTTP 503).
+- Driven by: `toErrorView(error)`, tone `paused` (`freshness/paused`, HTTP 503; also `freshness/backend-unavailable`).
 - Title: "Answering is paused". Message: the API's sentence.
 - `ErrorView.index` adds the index line and warnings when the error body has `index`.
 
@@ -172,7 +172,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 - Message: the API's sentence. The backend plugin adds 2 of its own:
   - API unreachable or non-JSON (502): "Backstage could not reach Ask the docs. Try again in a few minutes."
   - No answer in 35 s (504): "Ask the docs did not answer in time. Try again."
-- Tone `rejected` (`request/*`, `lookup/not-found`, `retrieval/invalid-query`): title "Couldn't answer that".
+- Tone `rejected` (`request/malformed`, `request/unsupported-media-type`, `request/disallowed-origin`, `retrieval/invalid-query`): title "Couldn't answer that". `request/forbidden` is tone `blocked` (section 3.11). `lookup/not-found` no longer exists (D-86).
 
 ### 3.10 Client timeout and Stop
 
@@ -184,6 +184,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 
 - Driven by: `toErrorView(error)`, kind `not_allowed`, tone `blocked`.
 - A 401 or 403 with no `{error: string}` body maps here (D-89). Backstage's own 401 body fits this case.
+- The API's own 403 `request/forbidden` (mode `secret-header`, ADR-0020) also has tone `blocked` (`errorTone` in `@rag/chat-core` `src/types.ts`).
 - Title: "Access refused".
 - Message: "A proxy in front of the docs service refused this request. If you use Backstage, sign in
   again and retry. If it still fails, ask your Backstage administrators to check access to Ask the docs."

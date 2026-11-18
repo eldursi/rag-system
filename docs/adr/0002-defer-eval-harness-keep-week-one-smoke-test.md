@@ -55,3 +55,11 @@ This amendment replaces one sentence above: "A 28-hour freshness breach or urgen
 - `partial` is true when any source recorded projects, spaces or documents that it could not update.
 
 The per-source freshness alarm still pages ops before the index turns stale. The 28-hour constant and the `freshness/stale-or-unknown` error kind are deleted. The Refusal and Grounding logic does not change.
+
+## Amendment - 2026-11-18 - what the harness is today (D-83)
+
+The 2-gate rule above stands. The text above stays as written. Two of its statements are out of date.
+
+- **The harness calls `/query` only.** The line "it must also learn to call the agentic path" no longer applies. Every case goes through the deployed `/query` API, so the scores describe what a user gets (D-83). The direct-Retrieve runner is deleted.
+- **What exists.** The offline scorer (`eval/score.py`), an optional LLM judge (`eval/judge.py`), a CI job that proves the gate can fail (`eval-gate` in `.gitlab-ci.yml`) and an opt-in scheduled run (context `evalSchedule`, off by default). See `eval/AGENTS.md`.
+- **What is still open.** The owner golden set and calibrated bars (ticket 13). The values in `eval/bars.json` are placeholders. So Gate 2 has not passed.

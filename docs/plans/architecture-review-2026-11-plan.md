@@ -1,6 +1,16 @@
 # Implementation plan: architecture review recommendations (2026-11)
 
-**Status:** proposal, not yet built (except R0, done 2026-11-18).
+**Status:** mostly built (updated 2026-11-18, doc review B, from the ticket `Status:` lines in
+`.scratch/architecture-review-2026-11/issues/` and `docs/decision-log.md`; the tickets stay authoritative).
+
+- Done: R0 (D-45), R1 code (ticket 01, D-56), R2 (04, D-84), R3 (03, D-57), R5 (09, 10), R6 (06), R7 (07),
+  R8 (18), R10 (11, 52), R11 (19, 50), R12 (20), R13 code (12, D-83), R15 (15, D-99), R16 (22), R17 "now" (24),
+  R18 (26, D-104), R19 (27, 40), R20 (28, 29), R22 as an experiment (16, 47, D-100), R24a and R24c (30, 32),
+  R27 tickets 00a to 00e.
+- Dropped: R9 (ticket 35, `wontfix`).
+- Open: R1 proof (02, human), R4 (14), R13 golden set and bars (13, owner), R14 (21), R17 delete (25, human),
+  R21 (17, then 36), R23 (23, owner), R24b (31), R25 (33, owner), R26 parts (39, 42; 41 is `wontfix`),
+  R27 ticket 00f (deployer).
 
 **Scope:** IN - the 27 recommendations (R26 added 2026-11-18 for simplicity, R27 for agent readiness) from the 2026-11-18 review (AWS Generative AI Lens, AWS RAG
 blogs, ADR fact-check, sync, frontend and boundary reviews, and an independent Codex review), each

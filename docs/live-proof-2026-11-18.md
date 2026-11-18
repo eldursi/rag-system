@@ -64,8 +64,8 @@ The 4 lessons are:
 | Item | What unlocks it |
 |---|---|
 | A real GitLab or Confluence sync | A source token in Secrets Manager (see [17_secrets_and_tokens.md](17_secrets_and_tokens.md)) and owner approval of the source. |
-| The `ENHANCED` index mode | A check that reads it. The CLI 2.36.43 `GetIndex` has no `indexMode` field (ticket 51). |
-| Tagged spend in Cost Explorer | Activating the `project` cost-allocation tag, then up to 24 hours of waiting (ticket 02). |
+| The `ENHANCED` index mode | A check that reads it. The CLI 2.36.43 `GetIndex` has no `indexMode` field (ticket 51). Update 2026-11-18: proven later the same day. The raw `GetIndex` and `GetVectorBucket` bodies show `ENHANCED`, and ticket 51 is closed ([D-106](decision-log.md#d-106)). |
+| Tagged spend in Cost Explorer | Activating the `project` cost-allocation tag, then up to 48 hours of waiting (ticket 02; [ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md) amendment). |
 | The stale-index warning after 48 hours | A completed sync, then an index whose watermark is over 48 hours old ([D-75](decision-log.md#d-75)). |
 | The circuit breaker on a budget notification | A budget notification that reaches the breaker topic. It has not fired. |
 | Alert email delivery | The owner clicks the SNS confirmation link (step 8 below). |
@@ -167,4 +167,5 @@ Run all steps from the repository root. Set `AWS_PROFILE` for the development ac
    run the collection. On 2026-11-18 it passed 6/6 requests and 13/13 assertions against this
    deployment (grounded question, out-of-corpus refusal, identifier question, 400 on a missing
    idempotency key, feedback with the captured `traceId`, the dev console). Each query request
-   spends 1 of the 10 daily questions. See `bruno/README.md`.
+   spends 1 of the 10 daily questions. See `bruno/README.md`. The collection now has 8 requests: a
+   wrong-proxy-secret request (skipped in mode `none`) and a prompt-attack request were added after this run.
