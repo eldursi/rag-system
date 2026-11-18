@@ -17,7 +17,7 @@
 // a fake client and zero live AWS (ADR-0013); the Lambda export is a thin wrapper.
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { ACCOUNT_ID, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
+import { ACCOUNT_ID, BREAKER_UNRECOGNISED_LOG_EVENT, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
 
 export interface DocClient {
   send(command: unknown): Promise<unknown>;
@@ -153,7 +153,7 @@ export async function handleBudgetEvent(
 ): Promise<BreakerOutcome> {
   const check = identifyBudgetNotification(event, config.expected);
   if (!check.ok) {
-    console.warn(JSON.stringify({ event: 'budget-notification-not-engaged', reason: check.reason }));
+    console.warn(`${BREAKER_UNRECOGNISED_LOG_EVENT} ${JSON.stringify({ event: 'budget-notification-not-engaged', reason: check.reason })}`);
     return { engaged: false, reason: check.reason };
   }
   await engageKillSwitch(client, config.killSwitch);

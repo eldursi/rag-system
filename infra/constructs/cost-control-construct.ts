@@ -18,7 +18,13 @@ import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
-import { COST_TAG_FILTER, COST_TAG_KEY, COST_TAG_VALUE, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../config.js';
+import {
+  BREAKER_UNRECOGNISED_LOG_EVENT,
+  COST_TAG_FILTER,
+  COST_TAG_KEY,
+  COST_TAG_VALUE,
+  KILL_SWITCH_ENGAGED_LOG_EVENT,
+} from '../config.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
@@ -150,6 +156,24 @@ export class CostControlConstruct extends Construct {
         threshold: 1,
         alarmDescription:
           'Cost kill-switch ENGAGED - every agentic /query call is now refused until it is manually reset',
+      });
+
+      // A delivery the breaker cannot parse returns success: the errors alarm below stays OK and the
+      // kill-switch never trips (D-97). The breaker logs BREAKER_UNRECOGNISED_LOG_EVENT instead.
+      const unrecognised = new MetricFilter(this, 'BreakerUnrecognisedFilter', {
+        logGroup: breakerLogs,
+        filterPattern: FilterPattern.literal(`"${BREAKER_UNRECOGNISED_LOG_EVENT}"`),
+        metricNamespace: 'RagCostControl',
+        metricName: 'BreakerUnrecognisedMessage',
+        metricValue: '1',
+        defaultValue: 0,
+      });
+      opsAlarm(this, 'BreakerUnrecognisedAlarm', {
+        topic: props.opsTopic,
+        metric: unrecognised.metric({ statistic: 'Sum', period: Duration.minutes(1) }),
+        threshold: 1,
+        alarmDescription:
+          'Cost circuit-breaker got a message it could not identify as a Budgets notification - the kill-switch did NOT engage',
       });
 
       // If the breaker itself errors, the kill-switch may not trip on a budget breach - alarm on it.
