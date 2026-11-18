@@ -1,6 +1,6 @@
 # 19 — Backstage plugin as a thin wrapper
 
-Status: needs-info
+Status: ready-for-agent
 Blocked by: 10
 Plan row: R11
 Spec: ../spec.md
@@ -21,3 +21,4 @@ Frontend (plugin tests, `backstage:check`).
 Needs info: which Backstage frontend system the company uses (ask the deployer-side agent; see `../deployer-questions.md`). Once known, decide here whether the plugin can absorb `@rag/chat-core` and `@rag/chat-ui` and use the Backstage plugin dev harness instead of the standalone app: one consumer needs one package.
 
 ## Comments
+- 2026-11-18 (chief of staff): needs-info resolved by the owner's Backstage host brief (`../backstage-host-brief.md`): classic frontend system, MUI v4, React 18, RR6, new backend system, Azure AD SSO. The UI work (floating widget + panel, backend plugin with Backstage auth) is coordinated by a UI supervisor agent; D-90..D-93 reserved.
