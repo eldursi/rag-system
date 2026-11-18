@@ -1,10 +1,11 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 13 questions a principal or
-platform engineer is most likely to ask, each with a 3-sentence answer and the page that backs it.
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 18 questions a principal or
+platform engineer, or someone new to RAG, is most likely to ask, each with a short answer and the
+page that backs it.
 Read the page before the talk; quote its numbers, not these.
 
-## The 13 hardest questions
+## The 18 hardest questions
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
@@ -52,7 +53,7 @@ Read the page before the talk; quote its numbers, not these.
    a month at this size, while OpenSearch Serverless bills by the hour even when idle and Aurora
    pgvector adds a cost floor and a database to run. The price we accept is semantic-only search and
    our own exporters; the index mode is ENHANCED, verified live.
-   Backing: deck slides 16, 17 and 22; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
+   Backing: deck slides 18, 19 and 22; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
    AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
@@ -73,7 +74,7 @@ Read the page before the talk; quote its numbers, not these.
     placeholder), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
     and the 48-hour stale warning. Tagged spend is not proven either: on 2026-11-18 the `project` cost
     tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 25.
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 24.
 
 11. **What comes next?**
     Soon: turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
@@ -105,17 +106,41 @@ Read the page before the talk; quote its numbers, not these.
     It would add questions that need several sources at once, a retry with a rewritten query before
     a refusal, and draft fixes a human approves, but each step is another paid model call and
     another way to fail, inside the same daily cap.
-    Backing: deck slide 27; Amazon Bedrock Agents user guide, "Augment response generation for your
+    Backing: deck slide 26; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
+
+15. **I am new to RAG. Is this the same as training the model on our docs?**
+    No. The model learns nothing from our pages. For each question we search our pages first and give
+    the model only the passages we found, with an instruction to answer from them and cite them.
+    Delete a page, and after the next sync it can no longer be cited.
+    Backing: deck slide 3; `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`, section 1.
+
+16. **What exactly does a guardrail block, and what does the user see?**
+    Guardrail 1 blocks prompt attacks and 5 harmful-content types in the question, and masks 10 types
+    of personal data in the answer. Guardrail 2 scores whether the passages support the answer; below
+    0.7 it blocks. A blocked question or answer reaches the user as "I couldn't find a grounded answer
+    in the docs." with no citations.
+    Backing: deck slides 16 and 17; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108.
+
+17. **What is the system prompt?**
+    In production we send none of our own: Bedrock's built-in knowledge-base prompt is used, because a
+    custom template returned empty citations on 2026-07-28. Our own prompt exists for the switched-off
+    Converse path. A custom template must contain `$search_results$` and `$output_format_instructions$`.
+    Backing: deck slide 15; `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100.
+
+18. **Who owns this after the owner leaves at the end of the year?**
+    The plan is the platform team: service accounts for GitLab, Confluence and Jira so no token
+    belongs to a person, and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
+    Backing: deck slide 25; `DEPLOYER.md`.
 
 ## Rehearsal plan
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
    press the presenter key named in its README): read every note aloud, note the time at slides
-   6, 12 and 18 against the marks in the notes (min 5.5, 13.5 and 19.5).
-2. Run-through 2, standing, with a timer: cut what pushed you past the marks; the 2 slides marked
-   "skip if behind" go first.
+   5, 12 and 18 against the marks in the notes (min 5.5, 13.5 and 19.5).
+2. Run-through 2, standing, with a timer: cut what pushed you past the marks. If behind, say
+   slides 13 and 14 in 1 sentence each and skip slide 23.
 3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
    build.
 4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what

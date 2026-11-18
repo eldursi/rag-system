@@ -24,7 +24,7 @@ pnpm run dev
 
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
-projector. The timer counts down from 29 minutes (`duration` and `timer` at the top of
+projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
 `slides.md`). The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
@@ -66,41 +66,43 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   between 2 `---` lines (for example `clicks: 3`).
 - The speaker note of a slide is the HTML comment (`<!-- ... -->`) at the end of that slide. Keep
   the time mark (`[min 12.5]`) at its start, and name the page each number comes from.
-- The architecture diagram is 1 component, `components/ArchDiagram.vue`, used by slides 6 to 11
-  and 14. Each slide passes a scene name and its click count. The table `scenes` in that file says,
-  per click, which arrows, boxes and badges are in focus and which callout (at most 8 words)
-  appears. Change a step there, and every slide that uses it stays consistent.
-- Spotlight rule (owner, 2026-11-18): the diagram stays at the same size and place on every slide
-  (slides 6 to 10 fade into the next one). Only the focus is in colour, with a soft glow;
-  everything else is greyed out. Slide 12 does the same for the sync state machine with
-  `components/StateSpotlight.vue` over `public/sync-state-machine.svg` (7 clicks, 1 per phase).
+- The diagrams follow the AWS architecture-blog style: white background, thin lines, flat official
+  icons with the name under each icon, open arrowheads, black numbered circles on the arrows,
+  left-to-right flow. The rules and their sources are in
+  `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`.
+- `components/ArchDiagram.vue` is the architecture diagram, used by slides 5 to 9. Each slide
+  passes a scene name and its click count. The table `scenes` in that file says, per click, which
+  boxes and arrows are in focus and which caption appears under the diagram.
+- Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline, and
+  everything else drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom. The first
+  time a diagram appears (slide 5, slide 12) it is shown whole, with nothing dimmed.
+- `components/StateMachine.vue` draws the sync state machine (slides 12 to 14). It shows the
+  GitLab branch in full and the Confluence branch as 1 box, because the Confluence branch is the
+  same 15 states. `public/sync-state-machine.svg` is the same drawing saved as a file; the old
+  console-style graph is `public/sync-state-machine.v1.svg`.
+- `components/MiniFlow.vue` draws the small left-to-right flows (slides 3, 10, 11 and 17).
 - The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-18.svg`
-  (AWS Architecture Icons, package 07312026). The full diagram is in `public/` too.
-- Type sizes live in `style.css`. Do not go below 17 px for any text on the 980 px canvas: that
-  is 24 pt when projected at 1920 px.
+  (AWS Architecture Icons, package 07312026).
+- Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
+  the 980 px canvas, and below 24 px for diagram labels projected at 1920 px.
 
 ## The slides
 
 | # | Slide | Ends at |
 |---|---|---|
-| 1 | Cover | min 1 |
-| 2 | Six requirements | min 2 |
-| 3 | The 6 keys in `deployment/production.json` | min 3 |
-| 4 | The env contract (skip if behind) | min 3.5 |
-| 5 | The 2 guardrails (code) | min 4.5 |
-| 6-11 | The architecture diagram: overview, ask (3 slides), sync (2 slides) | min 10.5 |
-| 12 | The sync state machine, 7 phases | min 13.5 |
-| 13 | TypeScript and Python, and the libraries | min 14.5 |
-| 14 | Operate and pay (diagram) | min 15.5 |
-| 15 | Resilience patterns for Bedrock | min 16.5 |
-| 16-20 | What we considered: the KB, the vector store, the call and the model, the guardrails, the cost | min 21.5 |
-| 21 | The 2 cron rules (skip if behind) | min 22 |
-| 22 | Our own exporters, twice a day | min 23 |
-| 23 | The evidence: 4 numbers | min 24 |
-| 24 | The chat UI | min 25 |
-| 25 | What remains: soon | min 26.5 |
-| 26 | What remains: later | min 28 |
-| 27 | What agentic RAG opens up: today, next, then | min 29 |
+| 1 | Cover | min 0.5 |
+| 2-4 | What RAG is: the problem; index, retrieve, generate; citations and refusal | min 4 |
+| 5 | What we built: the full architecture diagram | min 5.5 |
+| 6-9 | The question path (6, 7) and the sync path (8, 9) on the same diagram | min 10 |
+| 10-11 | How we connect to GitLab and to Confluence | min 12 |
+| 12-14 | The sync state machine: whole, then the success path, then the other paths | min 15.5 |
+| 15 | The system prompt | min 16.5 |
+| 16-17 | Guardrails: the policy types, then our 2 guardrails | min 18.5 |
+| 18-22 | Considerations 1 to 5: knowledge base, vector store and search, call and model, cost, sync | min 23.5 |
+| 23 | The evidence: 4 numbers | min 24.5 |
+| 24 | The current setup | min 25.5 |
+| 25-26 | What comes next: soon, later | min 27.5 |
+| 27 | Questions | min 28 |
 
 ## Design rules this deck follows
 
@@ -108,7 +110,8 @@ From `docs/research/architecture-presentation-practices-2026-11-18.md` and the o
 
 - At most 25 words of body text per slide; the rest is in the notes.
 - Every title is a sentence that states the point.
-- 1 diagram for the whole talk. Each click lights the next arrow in the order the request or the
-  document travels, dims the rest and shows 1 numbered callout. The note uses the same numbers.
+- 1 architecture diagram for the whole talk. Each click outlines the next step in the order the
+  request or the page travels and shows its caption under the diagram. The note uses the same
+  numbers (1 to 7) and letters (A to F).
 - Every effect lasts under 0.5 s and runs once. With "reduce motion" on in the operating system,
   the effects are off.

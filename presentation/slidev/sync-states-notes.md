@@ -1,6 +1,10 @@
 # Sync state machine: state table and speaker script
 
-Picture: `public/sync-state-machine.svg` (PNG: `public/sync-state-machine.png`).
+Picture: `public/sync-state-machine.svg`, the AWS-style redraw of 2026-11-18. It is saved from
+`components/StateMachine.vue` (slides 12 to 14), so the file and the slides show the same drawing.
+The first version, a console-style graph, is kept as `public/sync-state-machine.v1.svg` and `.v1.png`.
+On the slides, the speaker script below uses 6 numbered parts: 1 lease and export, 2 Knowledge Base
+job, 3 commit and publish, 4 incomplete export, 5 failure path, 6 next source and the end of the run.
 
 Source of the state list: the synthesized `RagIngestionStack` template in `cdk.out/` (built 2026-11-18 21:03).
 The live definition was not read: `aws stepfunctions list-state-machines` failed with "Your session has expired".

@@ -43,89 +43,84 @@ html.dark {
 /* Cover */
 .slidev-layout.cover h1 { font-size: 40px; line-height: 1.15; }
 .chips { display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; margin-top: 1.6rem; }
-.chip { border: 2px solid var(--deck-line); border-radius: 999px; padding: 0.35rem 1rem; font-size: 18px; }
+.chip { border: 1px solid var(--deck-line); border-radius: 999px; padding: 0.35rem 1rem; font-size: 18px; }
 
-/* Requirement tiles */
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; margin-top: 3rem; }
-.tile { background: var(--deck-card); border-radius: 14px; padding: 1.6rem 1rem; display: flex; align-items: center; gap: 0.9rem; font-size: 21px; font-weight: 600; }
-.tile .ico { font-size: 34px; width: 44px; text-align: center; }
+/* Slide 2: the problem, 3 numbered lines */
+.problem { display: grid; gap: 1rem; margin-top: 2.6rem; }
+.pr { display: flex; align-items: center; gap: 1rem; font-size: 24px; font-weight: 600; background: var(--deck-card); border-radius: 10px; padding: 0.9rem 1.2rem; }
+.pi { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 999px; background: #232F3E; color: #fff; font-size: 19px; font-weight: 700; flex: none; }
 
-/* Options considered: option | 1-line verdict | 1 number */
+/* Slide 3: 1 definition under the flow */
+.def { text-align: center; font-size: 20px; margin-top: 1.4rem; }
+
+/* Slide 4: screenshot and 2 points */
+.cite { display: grid; grid-template-columns: 430px 1fr; gap: 2rem; align-items: center; margin-top: 1.4rem; }
+.cite img { width: 100%; border-radius: 8px; border: 1px solid var(--deck-line); }
+.cite-pts p { font-size: 22px; margin: 0 0 1.4rem; }
+
+/* Slides 10 and 11: 2 facts under the flow */
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: 1.6rem; }
+.facts p { font-size: 20px; margin: 0; border-left: 3px solid var(--deck-accent); padding: 0.2rem 0 0.2rem 0.8rem; }
+
+/* Slide 15: 3 numbered callouts under the code */
+.callouts { display: grid; gap: 0.5rem; margin-top: 0.9rem; }
+.callouts p { font-size: 19px; margin: 0; display: flex; align-items: center; gap: 0.7rem; }
+.cn { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 999px; background: #232F3E; color: #fff; font-size: 16px; font-weight: 700; flex: none; }
+html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
+
+/* Slide 16: the 6 guardrail policy types, the ones we run outlined */
+.policies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin-top: 2rem; }
+.pol { border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.8rem 1rem; display: grid; gap: 0.3rem; opacity: 0.6; }
+.pol b { font-size: 20px; }
+.pol span { font-size: 18px; color: var(--deck-muted); }
+.pol em { font-style: normal; font-size: 17px; font-weight: 700; color: var(--deck-muted); }
+.pol.on { opacity: 1; border-color: var(--deck-accent); }
+.pol.on em { color: var(--deck-accent); }
+
+/* Slide 17: the refusal line */
+.refusal { text-align: center; font-size: 20px; margin-top: 1.4rem; }
+
+/* Considerations: option | 1-line verdict | 1 value */
 .opts { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
 .opt { display: grid; grid-template-columns: 15rem 1fr 8.5rem; align-items: center; gap: 1rem;
-  background: var(--deck-card); border: 3px solid transparent; border-radius: 14px; padding: 0.75rem 1rem;
+  background: var(--deck-card); border: 1px solid transparent; border-radius: 10px; padding: 0.75rem 1rem;
   transition: opacity .35s ease, border-color .35s ease; }
 .opt b { font-size: 20px; display: flex; align-items: center; gap: 0.6rem; }
 .opt b img { width: 40px; height: 40px; }
 .opt span { font-size: 19px; color: var(--deck-text); }
-.opt em { font-style: normal; font-size: 26px; font-weight: 800; text-align: right; color: var(--deck-muted); }
+.opt em { font-style: normal; font-size: 24px; font-weight: 800; text-align: right; color: var(--deck-muted); }
 .opt.win.decided { border-color: var(--deck-good); }
 .opt.win.decided em { color: var(--deck-good); }
 .opt.lose.decided { opacity: 0.45; }
-
-/* Evidence: 4 big numbers */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 6rem; text-align: center; }
-.stat strong { display: block; font-size: 64px; line-height: 1; color: var(--deck-accent); font-weight: 800; }
-.stat span { display: block; margin-top: 0.6rem; font-size: 18px; color: var(--deck-text); }
-
-/* Limit -> next rows */
-.rows { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
-.row { display: grid; grid-template-columns: 1fr 2.5rem 1fr; align-items: center; font-size: 21px; }
-.row .from { background: var(--deck-card); border-radius: 12px; padding: 0.6rem 1rem; }
-.row .arrow { text-align: center; color: var(--deck-accent); font-weight: 800; font-size: 26px; }
-.row .to { border: 2px solid var(--deck-accent); border-radius: 12px; padding: 0.55rem 1rem; }
-
-/* Proposal tag */
-.tag { display: inline-block; border: 2px solid var(--deck-amber); color: var(--deck-amber); border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
-
-/* UI screenshot with callouts */
-.shot { position: relative; width: 470px; margin: 0 auto; }
-.shot img { width: 100%; border-radius: 12px; border: 2px solid var(--deck-line); }
-.pin { position: absolute; background: var(--deck-accent); color: #fff; border-radius: 999px; padding: 0.15rem 0.8rem; font-size: 17px; font-weight: 700; white-space: nowrap; }
-
-/* First line of a consideration slide: what we chose */
+.opts.tight { margin-top: 1.4rem; }
+.opts.four { gap: 0.6rem; }
+.opts.four .opt { padding: 0.55rem 1rem; }
 .chose { font-size: 22px; font-weight: 600; margin: 0.2rem 0 0; }
 
-/* "What we considered": the options grid sits higher, and 1 verdict line follows it */
-.opts.tight { margin-top: 1.4rem; }
-.verdict { margin-top: 1.2rem; font-size: 20px; border-left: 5px solid var(--deck-good); padding: 0.3rem 0 0.3rem 0.9rem; }
-.verdict b { color: var(--deck-good); }
+/* Evidence: 4 numbers, each with its source */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 5rem; text-align: center; }
+.stat strong { display: block; font-size: 60px; line-height: 1; color: var(--deck-accent); font-weight: 800; }
+.stat span { display: block; margin-top: 0.6rem; font-size: 19px; color: var(--deck-text); }
+.stat small { display: block; margin-top: 0.3rem; font-size: 17px; color: var(--deck-muted); }
 
-/* Before -> after: 3 cards in a row, joined by arrows */
-.steps { display: grid; grid-template-columns: 1fr 2rem 1fr 2rem 1fr; align-items: stretch; margin-top: 2rem; }
-.step { background: var(--deck-card); border: 3px solid transparent; border-radius: 14px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.step em { font-style: normal; font-size: 17px; font-weight: 800; color: var(--deck-muted); }
-.step b { font-size: 20px; line-height: 1.3; }
-.step.now { border-color: var(--deck-good); }
-.steps .arrow { align-self: center; text-align: center; color: var(--deck-accent); font-weight: 800; font-size: 26px; }
+/* Current setup: proven | not proven */
+.now { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; margin-top: 2.2rem; }
+.now .col { border: 1px solid var(--deck-line); border-radius: 10px; padding: 1rem 1.4rem; }
+.now h3 { font-size: 22px; font-weight: 800; margin: 0 0 0.6rem; }
+.now p { font-size: 20px; margin: 0.45rem 0; }
+.now .yes { border-color: var(--deck-good); } .now .yes h3 { color: var(--deck-good); }
+.now .no h3 { color: var(--deck-amber); }
 
-/* Two columns: TypeScript | Python */
-.langs { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; margin-top: 3rem; }
-.lang { background: var(--deck-card); border-radius: 14px; padding: 1.6rem 1.5rem; }
-.lang h3 { font-size: 26px; font-weight: 800; margin: 0 0 0.6rem; color: var(--deck-accent); }
-.lang p { font-size: 20px; margin: 0.45rem 0; }
-
-/* Resilience patterns: done / partly / not yet */
-.res { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 2.6rem; }
-.ri { background: var(--deck-card); border-radius: 12px; padding: 1.1rem 0.9rem; display: flex; align-items: center; gap: 0.7rem; font-size: 20px; font-weight: 600; border-left: 6px solid var(--deck-line); }
-.ri i { font-style: normal; font-weight: 800; font-size: 22px; width: 1.2rem; text-align: center; }
-.ri.yes { border-left-color: var(--deck-good); } .ri.yes i { color: var(--deck-good); }
-.ri.part { border-left-color: var(--deck-amber); } .ri.part i { color: var(--deck-amber); }
-.ri.no { border-left-color: var(--deck-muted); opacity: 0.8; } .ri.no i { color: var(--deck-muted); }
-.legend { margin-top: 1rem; }
-
-/* What remains: 1 line per item, with its state as a tag */
+/* What comes next: 1 line per item, with its state as a tag */
+.tag { display: inline-block; border: 1px solid var(--deck-amber); color: var(--deck-amber); border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
 .road { display: grid; gap: 0.75rem; margin-top: 1.8rem; }
-.ritem { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.9rem; background: var(--deck-card); border-radius: 12px; padding: 0.6rem 1rem; font-size: 21px; }
-.ritem .n { width: 2.1rem; height: 2.1rem; border-radius: 999px; background: var(--deck-accent); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
-html.dark .ritem .n { color: #0d1117; }
-
-/* Ladder: the same rows, each 1 step further right, with an AWS icon in place of the number */
-.road.ladder { margin-top: 2.6rem; }
-.road.ladder .ritem:nth-child(2) { margin-left: 3.5rem; }
-.road.ladder .ritem:nth-child(3) { margin-left: 7rem; }
-.road.ladder .ritem img { width: 40px; height: 40px; }
+.ritem { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.9rem; background: var(--deck-card); border-radius: 10px; padding: 0.6rem 1rem; font-size: 21px; }
+.ritem .n { width: 2.1rem; height: 2.1rem; border-radius: 999px; background: #232F3E; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
+html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
 
 @media (prefers-reduced-motion: reduce) {
   .opt { transition: none; }
 }
+
+/* Last slide: centred */
+.slidev-layout.center h1, .slidev-layout.center p { text-align: center; }
