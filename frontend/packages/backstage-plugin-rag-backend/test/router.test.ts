@@ -1,0 +1,412 @@
+import { createHash } from 'node:crypto';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import type { ErrorRequestHandler } from 'express';
+import type {
+  BackstageCredentials,
+  HttpAuthService,
+  LoggerService,
+  UserInfoService,
+} from '@backstage/backend-plugin-api';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createRouter, type RagRouterConfig } from '../src/router';
+
+// --- A fake RAG API: a real HTTP server on port 0, under the `/prod` stage path. ---------------
+
+interface Seen {
+  method: string;
+  path: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+interface FakeApi {
+  baseUrl: string;
+  seen: Seen[];
+  close(): Promise<void>;
+}
+
+type Reply = { status: number; body: string; contentType?: string } | 'hang';
+
+async function startFakeApi(reply: (seen: Seen) => Reply): Promise<FakeApi> {
+  const seen: Seen[] = [];
+  const server: Server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+    req.on('end', () => {
+      const entry = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body };
+      seen.push(entry);
+      const r = reply(entry);
+      if (r === 'hang') return; // never answers; the plugin must time out
+      res.writeHead(r.status, { 'content-type': r.contentType ?? 'application/json' });
+      res.end(r.body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    baseUrl: `http://127.0.0.1:${port}/prod`,
+    seen,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+// --- A Backstage-like host around the router. ----------------------------------------------------
+// The fake httpAuth mirrors DefaultHttpAuthService.credentials in @backstage/backend-defaults:
+// no credential -> AuthenticationError (401); a principal type outside `allow` -> NotAllowedError
+// (403). The error handler mirrors MiddlewareFactory.error: status by error name, body
+// `{ error: { name, message } }`. Test credentials ride in `x-test-principal`: `user:<ref>` or
+// `service:<subject>`.
+
+function backstageError(name: string, message: string): Error {
+  const e = new Error(message);
+  e.name = name;
+  return e;
+}
+
+const fakeHttpAuth = {
+  async credentials(req: express.Request, options?: { allow?: string[] }) {
+    const raw = req.header('x-test-principal');
+    if (!raw) throw backstageError('AuthenticationError', 'Missing credentials');
+    const [type, id] = raw.split(/:(.*)/s) as [string, string];
+    const principal = type === 'user' ? { type, userEntityRef: id } : { type, subject: id };
+    if (options?.allow && !options.allow.includes(type)) {
+      throw backstageError('NotAllowedError', `This endpoint does not allow '${type}' credentials`);
+    }
+    return { $$type: '@backstage/BackstageCredentials', principal };
+  },
+} as unknown as HttpAuthService;
+
+const fakeUserInfo: UserInfoService = {
+  async getUserInfo(credentials: BackstageCredentials) {
+    const p = credentials.principal as { userEntityRef: string };
+    return { userEntityRef: p.userEntityRef, ownershipEntityRefs: [p.userEntityRef] };
+  },
+};
+
+interface LogLine {
+  level: string;
+  message: string;
+  meta?: unknown;
+}
+
+function recordingLogger(lines: LogLine[]): LoggerService {
+  const logger: LoggerService = {
+    error: (message, meta) => lines.push({ level: 'error', message, meta }),
+    warn: (message, meta) => lines.push({ level: 'warn', message, meta }),
+    info: (message, meta) => lines.push({ level: 'info', message, meta }),
+    debug: (message, meta) => lines.push({ level: 'debug', message, meta }),
+    child: () => logger,
+  };
+  return logger;
+}
+
+const STATUS_BY_NAME: Record<string, number> = { AuthenticationError: 401, NotAllowedError: 403 };
+const backstageErrorHandler: ErrorRequestHandler = (err: Error, _req, res, _next) => {
+  res.status(STATUS_BY_NAME[err.name] ?? 500).json({ error: { name: err.name, message: err.message } });
+};
+
+function fakeConfig(values: Record<string, unknown>): RagRouterConfig {
+  return {
+    getString: (key) => {
+      const v = values[key];
+      if (typeof v !== 'string') throw new Error(`Missing required config value at '${key}'`);
+      return v;
+    },
+    getOptionalString: (key) => values[key] as string | undefined,
+    getOptionalNumber: (key) => values[key] as number | undefined,
+  };
+}
+
+interface Host {
+  url: string;
+  logs: LogLine[];
+  close(): Promise<void>;
+}
+
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function startHost(config: Record<string, unknown>): Promise<Host> {
+  const logs: LogLine[] = [];
+  const router = await createRouter({
+    httpAuth: fakeHttpAuth,
+    userInfo: fakeUserInfo,
+    logger: recordingLogger(logs),
+    config: fakeConfig(config),
+  });
+  const app = express();
+  app.use('/api/rag', router);
+  app.use(backstageErrorHandler);
+  const server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const { port } = server.address() as AddressInfo;
+  const host = {
+    url: `http://127.0.0.1:${port}/api/rag`,
+    logs,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+  cleanups.push(host.close);
+  return host;
+}
+
+async function withApi(reply: (seen: Seen) => Reply, extraConfig: Record<string, unknown> = {}) {
+  const api = await startFakeApi(reply);
+  cleanups.push(api.close);
+  const host = await startHost({ 'rag.apiBaseUrl': api.baseUrl, ...extraConfig });
+  return { api, host };
+}
+
+const USER_REF = 'user:default/jane.doe';
+const USER_HASH = createHash('sha256').update(USER_REF).digest('hex');
+const QUESTION = 'How do I rotate the payments-api TLS certificate?';
+const ANSWER = JSON.stringify({ answer: 'Use the runbook.', citations: [], lane: 'agentic', traceId: 'trace-123' });
+
+function post(host: Host, path: string, body: unknown, headers: Record<string, string>) {
+  return fetch(`${host.url}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+// --- Tests -------------------------------------------------------------------------------------
+
+describe('POST /query', () => {
+  it('forwards a signed-in user\'s question to {apiBaseUrl}/query and returns the answer unchanged', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+      origin: 'https://backstage.example.com',
+      cookie: 'session=abc',
+      authorization: 'Bearer backstage-token',
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(ANSWER);
+    expect(api.seen).toHaveLength(1);
+    const call = api.seen[0]!;
+    expect(call.method).toBe('POST');
+    expect(call.path).toBe('/prod/query');
+    expect(JSON.parse(call.body)).toEqual({ text: QUESTION });
+    expect(call.headers['content-type']).toBe('application/json');
+    expect(call.headers['x-idempotency-key']).toBe('key-1');
+    expect(call.headers['x-rag-user']).toBe(USER_HASH);
+    expect(call.headers['x-rag-user']).toMatch(/^[0-9a-f]{64}$/);
+    expect(call.headers.origin).toBeUndefined();
+    expect(call.headers.cookie).toBeUndefined();
+    expect(call.headers.authorization).toBeUndefined();
+  });
+
+  it('sends no idempotency key when the caller sent none (absent stays absent)', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    await post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${USER_REF}` });
+
+    expect(api.seen[0]!.headers['x-idempotency-key']).toBeUndefined();
+  });
+});
+
+describe('POST /feedback', () => {
+  it('forwards to {apiBaseUrl}/feedback with the hashed user and no idempotency key', async () => {
+    const accepted = JSON.stringify({ ok: true });
+    const { api, host } = await withApi(() => ({ status: 202, body: accepted }));
+    const feedback = { traceId: 'trace-123', verdict: 'up', comment: 'helpful' };
+
+    const res = await post(host, '/feedback', feedback, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+      origin: 'https://backstage.example.com',
+      cookie: 'session=abc',
+      authorization: 'Bearer backstage-token',
+    });
+
+    expect(res.status).toBe(202);
+    expect(await res.text()).toBe(accepted);
+    const call = api.seen[0]!;
+    expect(call.path).toBe('/prod/feedback');
+    expect(JSON.parse(call.body)).toEqual(feedback);
+    expect(call.headers['x-rag-user']).toBe(USER_HASH);
+    expect(call.headers['x-idempotency-key']).toBeUndefined();
+    expect(call.headers.origin).toBeUndefined();
+    expect(call.headers.cookie).toBeUndefined();
+    expect(call.headers.authorization).toBeUndefined();
+  });
+});
+
+describe('credentials', () => {
+  for (const route of ['/query', '/feedback']) {
+    it(`${route}: no credential gets 401 and the RAG API is not called`, async () => {
+      const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+      const res = await post(host, route, { text: QUESTION }, { 'x-idempotency-key': 'key-1' });
+
+      expect(res.status).toBe(401);
+      expect(api.seen).toHaveLength(0);
+    });
+
+    // Backstage's httpAuth throws NotAllowedError (403) for a principal type outside `allow`; only a
+    // missing credential is an AuthenticationError (401). See DefaultHttpAuthService.credentials in
+    // @backstage/backend-defaults.
+    it(`${route}: a service-only credential is refused with 403 and the RAG API is not called`, async () => {
+      const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+      const res = await post(host, route, { text: QUESTION }, {
+        'x-test-principal': 'service:plugin:catalog',
+        'x-idempotency-key': 'key-1',
+      });
+
+      expect(res.status).toBe(403);
+      expect(api.seen).toHaveLength(0);
+    });
+  }
+});
+
+describe('API errors pass through unchanged', () => {
+  // Odd spacing on purpose: the body must arrive byte-equal, not re-serialised.
+  const cases = [
+    {
+      name: '429 cost/over-cap',
+      status: 429,
+      body: '{"error":"The daily question limit is reached. Try again tomorrow.",  "kind":"cost/over-cap"}',
+    },
+    {
+      name: '503 freshness/paused with index',
+      status: 503,
+      body: '{"error":"Answering is paused while the index is repaired.","kind":"freshness/paused","index":{"updatedAt":"2026-11-17T08:00:00Z","stale":false,"partial":true}}',
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      const { host } = await withApi(() => ({ status: c.status, body: c.body }));
+
+      const res = await post(host, '/query', { text: QUESTION }, {
+        'x-test-principal': `user:${USER_REF}`,
+        'x-idempotency-key': 'key-1',
+      });
+
+      expect(res.status).toBe(c.status);
+      expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+      expect(await res.text()).toBe(c.body);
+    });
+  }
+});
+
+describe('failures of the plugin itself use contract kinds', () => {
+  const UNREACHABLE = {
+    error: 'Backstage could not reach Ask the docs. Try again in a few minutes.',
+    kind: 'serving/unexpected',
+  };
+
+  it('RAG API unreachable: 502 serving/unexpected', async () => {
+    const api = await startFakeApi(() => ({ status: 200, body: ANSWER }));
+    await api.close(); // nothing listens on this port any more
+    const host = await startHost({ 'rag.apiBaseUrl': api.baseUrl });
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual(UNREACHABLE);
+  });
+
+  it('a non-JSON body from the API: 502 with the unreachable body', async () => {
+    const { host } = await withApi(() => ({ status: 502, body: '<html>Bad Gateway</html>', contentType: 'text/html' }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual(UNREACHABLE);
+  });
+
+  it('no answer within rag.timeoutMs: 504 retrieval/timeout', async () => {
+    const { host } = await withApi(() => 'hang', { 'rag.timeoutMs': 100 });
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({
+      error: 'Ask the docs did not answer in time. Try again.',
+      kind: 'retrieval/timeout',
+    });
+  });
+});
+
+describe('rag.apiProtection.mode', () => {
+  it('an unknown mode fails at init and names the allowed modes', async () => {
+    await expect(
+      startHost({ 'rag.apiBaseUrl': 'http://127.0.0.1:9/prod', 'rag.apiProtection.mode': 'sigv4' }),
+    ).rejects.toThrow(/rag\.apiProtection\.mode.*"sigv4".*allowed: none/);
+  });
+
+  it('mode none forwards as usual', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.apiProtection.mode': 'none' });
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(200);
+    expect(api.seen).toHaveLength(1);
+  });
+});
+
+describe('logging', () => {
+  it('logs the hashed user, route, status and traceId, never the question or the entity ref', async () => {
+    const { host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(host.logs).toContainEqual(
+      expect.objectContaining({
+        meta: expect.objectContaining({ user: USER_HASH, route: '/query', status: 200, traceId: 'trace-123' }),
+      }),
+    );
+    const everything = JSON.stringify(host.logs);
+    expect(everything).not.toContain(QUESTION);
+    expect(everything).not.toContain(USER_REF);
+    expect(everything).not.toContain('jane.doe');
+  });
+
+  it('logs a failed call without the question or the entity ref', async () => {
+    const { host } = await withApi(() => ({ status: 200, body: 'not json' }));
+
+    await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(host.logs).toContainEqual(
+      expect.objectContaining({ meta: expect.objectContaining({ user: USER_HASH, route: '/query', status: 502 }) }),
+    );
+    const everything = JSON.stringify(host.logs);
+    expect(everything).not.toContain(QUESTION);
+    expect(everything).not.toContain('jane.doe');
+  });
+});

@@ -1,7 +1,7 @@
 /**
  * @packageDocumentation
- * Backstage frontend plugin for the RAG chat UI. See the README for how to
- * install `RagPage` into a Backstage app (route + sidebar + proxy config).
+ * Backstage frontend plugin for the RAG chat UI. `RagChatWidget` is the floating "Ask the docs"
+ * button and panel for the app root; `RagPage` is the optional routable page. See the README.
  */
-export { ragPlugin, RagPage } from './plugin.js';
+export { ragPlugin, RagChatWidget, RagPage } from './plugin.js';
 export { rootRouteRef } from './routes.js';

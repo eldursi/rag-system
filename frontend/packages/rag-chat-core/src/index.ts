@@ -1,3 +1,6 @@
+// The base `@rag/chat-core` entry point: client, wire types and answer view-model, with no React.
+// Must stay one of only 2 entry points (with `./react`): the plugin vendors chat-core by rewriting
+// exactly those 2 specifiers (D-30).
 export { toAnswerView, toCitationView, toErrorView, toIndexView } from './answer-view.js';
 export type {
   AnswerViewModel,
@@ -8,8 +11,10 @@ export type {
   IndexView,
   RefusalView,
 } from './answer-view.js';
-export { formatFreshness,isHttpUrl, previewSnippet } from './citation-view.js';
+export { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
 export { RagClient } from './client.js';
+export { isSubmitKey } from './submit-key.js';
+export type { SubmitKeyInput } from './submit-key.js';
 export type { RagClientOptions, RagQueryOptions, RagRequestOptions } from './client.js';
 export {
   RAG_CANCEL_ABORT_REASON,

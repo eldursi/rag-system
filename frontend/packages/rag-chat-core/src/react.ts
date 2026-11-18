@@ -22,8 +22,8 @@ export interface UseRagQueryResult {
 /**
  * Drives a single `RagClient.query()` call and tracks its loading/result state.
  *
- * This hook is the only loading-state owner for both render surfaces (the standalone `<RagChat>`
- * and the Backstage `<AskDocs>`), so the three things that can go wrong with an in-flight request
+ * This hook is the only loading-state owner for `<RagChat>`, which both surfaces render (the
+ * standalone page and the Backstage plugin, D-90), so the three things that can go wrong with an in-flight request
  * are handled once, here:
  *
  * 1. **It never comes back.** Every call carries a `timeoutMs` deadline, after which the request

@@ -6,8 +6,8 @@ import { useRagFeedback, useRagQuery } from '@rag/chat-core/react';
 
 /**
  * `useRagQuery` lives in `@rag/chat-core/react` and is the single loading-state owner for BOTH
- * legs (the standalone `<RagChat>` and the Backstage `<AskDocs>`), so the abort behaviour is
- * pinned once, here, against the hook itself rather than twice against two component trees.
+ * surfaces (both render `<RagChat>`: the standalone page and the Backstage plugin, D-90), so the
+ * abort behaviour is pinned once, here, against the hook itself.
  *
  * The package hosting these tests is `@rag/chat-ui` only because it is the one workspace that
  * already carries a DOM test environment; `@rag/chat-core` is a node-env package with no
@@ -21,7 +21,7 @@ function answer(text: string, traceId: string): RagAnswer {
     refused: false,
     degraded: false,
     contextUsagePercent: 1,
-    lane: 'exact',
+    lane: 'agentic',
     latencyMs: 10,
     traceId,
   };
@@ -172,7 +172,7 @@ describe('useRagQuery cancellation', () => {
 
   /**
    * Cancelling in the window between `ask()` and the actual `fetch` is a real case, not a
-   * contrived one: the Backstage leg resolves its base URL through `discoveryApi.getBaseUrl()`,
+   * contrived one: the Backstage surface resolves its base URL through `discoveryApi.getBaseUrl()`,
    * an async round-trip. The request must not go out at all, and the caller must still be told.
    */
   it('cancels a request that has not reached fetch yet, without sending it', async () => {

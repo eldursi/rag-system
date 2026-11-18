@@ -29,7 +29,7 @@ const sampleAnswer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 1,
-  lane: 'exact',
+  lane: 'agentic',
   latencyMs: 10,
   traceId: 't-1',
 };
