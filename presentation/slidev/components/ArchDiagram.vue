@@ -76,7 +76,7 @@ const TOP: [number, number] = [0, 8]
 const BOTTOM: [number, number] = [0, 752]
 const scenes: Record<string, Step[]> = {
   overview: [
-    { say: 'One system, two lanes, one meeting point', at: TOP },
+    { say: 'One system, two lanes, two meeting points', at: TOP },
     { lane: 'query', edge: ['q1', 'q2', 'q3', 'q4', 'vec', 'q6', 'q7'], nodes: ['backstage', 'apigw', 'lambda', 'dynamo', 'bedrock', 'vectors'], badges: ['gin', 'gground'], say: 'Ask a question: solid arrows, seconds', at: TOP },
     { lane: 'sync', edge: ['s1', 's2', 's3', 's4', 's5', 'vec'], nodes: ['sync', 'sources', 'export', 'corpus', 'dynamo', 'bedrock', 'vectors'], say: 'Keep it fresh: dashed arrows, twice a day', at: BOTTOM },
   ],
