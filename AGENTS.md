@@ -25,6 +25,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
+  Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
+  Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
+  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -34,8 +37,17 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Eval harness** → `eval/AGENTS.md`
 - **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it saves the state per
   scope and stops on a time budget, D-96); one adapter per source in `ingestion/<source>_export/adapter.py`;
-  HTTP, config and retries in `ingestion/common/{http,config,retry}.py`; alarms and per-source Lambdas in
-  `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
+  HTTP, config and retries in `ingestion/common/{http,config,retry}.py`. Per-source Lambdas and alarms:
+  `infra/constructs/ingestion-construct.ts` (GitLab) and `confluence-ingestion-construct.ts`.
+  A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`) and a data
+  source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
+  Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
+  `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
+- **Alarms** → defined in 6 files in `infra/constructs/`: `observability-construct.ts`,
+  `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
+  `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts`. Full table:
+  `docs/system/architecture.md`, "CloudWatch alarms". `tests/fitness/alarm-names.fitness.test.ts` pins
+  the alarm list and the `docs/RUNBOOK.md` names (D-114); a new or renamed alarm updates both.
 - **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
 - **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-to-a-new-aws-account.md` (laptop, dev account only).
   What the first dev deploy proved (dated record): `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
@@ -51,6 +63,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    `assertEuModelArn` (`infra/config.ts`) refuses other geographies.
 2. **Models are configuration.** Read model ARNs from CDK context (`modelArn`,
    `answerabilityModelArn`, `embeddingModelArn`, `rerankerModelArn`); write no model ID into code.
+   Where to set them: dev = env `MODEL_ARN` for `scripts/deploy-dev.sh`; production = `context.modelArn`
+   in `deployment/production.json`. Validators: `parseDeploymentConfig` (`infra/deployment-config.ts`)
+   and `assertEuModelArn` (`infra/config.ts`). `./scripts/deploy-dev.sh --preflight` and
+   `pnpm run deploy:review` run the model Region check (`infra/model-residency.ts`).
 3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
    nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
@@ -58,7 +74,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    (D-49). Contextual grounding needs all 3 inputs: source, query, answer. The code-only agentic path
    (managed-kb, ticket 61) sets `maxAgentIteration` to 2 or 3.
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
-   filter, and no per-team cost logic exists. Cost-reducing options win ties.
+   filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
+   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 `TransactWriteItems`). `statusForError`
+   (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/kill-switch` to 429. The cap
+   value: context `dailyCap` → env `DAILY_CAP` (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
    content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
    `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.

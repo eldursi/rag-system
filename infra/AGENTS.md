@@ -29,6 +29,12 @@ Rules: see the root AGENTS.md.
 - Infra to the query Lambda: environment variables only. Each one is listed in `../contracts/query-lambda-env.contract.json`;
   `queryLambdaEnvironment` (`constructs/query-api-construct.ts`) writes them from that list (D-104).
   Pinned by `../tests/fitness/env-contract.fitness.test.ts`.
+- New env variable on the query Lambda, in this order: (1) a row in the contract JSON; (2) the read in
+  `readConfig` (`../src/compose.ts`); (3) the value in the `queryLambdaEnvironment` call
+  (`constructs/query-api-construct.ts`); (4) a construct prop there, set from `retrieval-stack.ts`, which
+  parses the context key with a parser from `config.ts` (example: `dailyCap` → `DAILY_CAP`); (5) run
+  `../tests/fitness/env-contract.fitness.test.ts`. A production setting also needs `deployment-config.ts`
+  and a row in `../DEPLOYER.md`.
 - Sync workflow to exporter: the Lambda payload `action: commit` or `action: release` (D-70).
 
 ## Tests that pin the rules
