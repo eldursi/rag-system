@@ -9,7 +9,7 @@
 // a change here lands on both.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import { Runtime, Function as LambdaFunction, Code, Tracing } from 'aws-cdk-lib/aws-lambda';
+import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
 import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { apiProtectionProps, parseApiProtection } from '../api-protection.js';
+import { apiProtection, parseApiProtection } from '../api-protection.js';
 import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../config.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
@@ -179,6 +179,11 @@ export class QueryApiConstruct extends Construct {
     // https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
     const queryTimeout = Duration.seconds(25);
     const observed = props.tracingAndAccessLogs === true;
+    // API PROTECTION SWITCH (ticket 52, D-63; modes in infra/api-protection.ts). Resolved before the
+    // Lambda because `secret-header` (ADR-0020, D-95) adds a secret the Lambda reads at cold start.
+    const protectionMode = parseApiProtection(props.apiProtection);
+    const protection = apiProtection(protectionMode, this);
+    const proxySecret = protection.proxySecret;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
       ...(observed ? { tracing: Tracing.ACTIVE } : {}),
@@ -194,7 +199,11 @@ export class QueryApiConstruct extends Construct {
       reservedConcurrentExecutions: QUERY_RESERVED_CONCURRENCY,
       bundling: { externalModules: [] },
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
+      // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
+      // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
+      ...(proxySecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
       environment: {
+        ...(proxySecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: proxySecret.secretArn } : {}),
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
         COST_TABLE_NAME: props.costTable.tableName,
@@ -236,6 +245,7 @@ export class QueryApiConstruct extends Construct {
     freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable?.grantWriteData(queryFn); // PutItem for /feedback verdicts (when enabled)
+    proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
     if (backend === 'managed-kb') {
       // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
@@ -303,17 +313,16 @@ export class QueryApiConstruct extends Construct {
       );
     }
 
-    // REST API, public and unauthenticated (ADR-0019). Cost and abuse are bounded by the stage
-    // throttle below, the Lambda reserved concurrency and the daily cost cap; confidentiality is not
-    // bounded at all - anyone with the URL can read the approved corpus through answers and citations.
+    // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
+    // below, the Lambda reserved concurrency and the daily cost cap. In mode `none` confidentiality is
+    // not bounded at all - anyone with the URL can read the approved corpus through answers and
+    // citations. In mode `secret-header` the query Lambda refuses a request without the proxy's
+    // header before any paid work (ADR-0020, D-95).
     //
-    // API PROTECTION SWITCH (ticket 52, D-63): the mode's RestApi props (policy, endpoint type) are
-    // spread in below. Modes live in infra/api-protection.ts; only `none` exists, so no `policy` is
-    // set and the API is open.
-    const protection = apiProtectionProps(parseApiProtection(props.apiProtection), this);
-
+    // The mode's RestApi props (policy, endpoint type) are spread in below. Neither mode sets any,
+    // so no `policy` is set and API Gateway itself admits every request.
     const api = new RestApi(this, 'QueryApi', {
-      ...protection,
+      ...protection.restApi,
       // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
       // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
       // would let each stack's 5xx alarm aggregate the OTHER engine's errors -

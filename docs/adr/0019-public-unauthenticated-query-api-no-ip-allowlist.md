@@ -76,6 +76,11 @@ Not considered: per-user authentication (SSO). It remains out of scope (owner de
   behaviour. A second mode is a follow-up ticket. The switch can enable one of
   the rejected options above. It needs its own ADR and changes the fitness test
   `tests/fitness/query-api.fitness.test.ts`, which pins "no resource policy" today.
+- **Amended by [ADR-0020](0020-api-protection-modes-none-and-secret-header.md) (D-95,
+  2026-11-18):** the shared secret header above is now the `apiProtection` mode `secret-header`.
+  The default stays `none`, which is this ADR's behaviour. In `secret-header` mode a `403
+  request/forbidden` comes from the Lambda itself, and the query-api fitness test pins both modes.
+  The resource-policy pin is unchanged: the check lives in the Lambda, not in a policy.
 - **Reversal:** adding either control later does not change the application code path for answers.
 - The `query-api` fitness test now asserts that the REST API has no resource policy and that no
   `allowedCidrs` or `aws:SourceIp` text remains in `infra/`, `src/`, `scripts/` or `deployment/`.

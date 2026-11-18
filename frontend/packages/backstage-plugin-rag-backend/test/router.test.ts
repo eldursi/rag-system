@@ -374,6 +374,35 @@ describe('rag.apiProtection.mode', () => {
   });
 });
 
+// The API's secret-header mode (ADR-0020, D-95): the plugin is the trusted proxy, so it sends the
+// secret from `rag.proxySecret` (a Backstage secret) on every call, and never logs it.
+describe('rag.proxySecret', () => {
+  const SECRET = 'proxy-secret-from-app-config';
+
+  it('sends x-rag-proxy-secret on /query and /feedback when set, and never logs it', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.proxySecret': SECRET });
+    const headers = { 'x-test-principal': `user:${USER_REF}`, 'x-idempotency-key': 'key-1' };
+
+    await post(host, '/query', { text: QUESTION }, headers);
+    await post(host, '/feedback', { traceId: 'trace-123', verdict: 'up' }, headers);
+
+    expect(api.seen.map((s) => s.headers['x-rag-proxy-secret'])).toEqual([SECRET, SECRET]);
+    expect(JSON.stringify(host.logs)).not.toContain(SECRET);
+  });
+
+  it('sends no secret header when unset, even if the browser supplies one', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+      'x-rag-proxy-secret': 'from-the-browser',
+    });
+
+    expect(api.seen[0]!.headers).not.toHaveProperty('x-rag-proxy-secret');
+  });
+});
+
 describe('logging', () => {
   it('logs the hashed user, route, status and traceId, never the question or the entity ref', async () => {
     const { host } = await withApi(() => ({ status: 200, body: ANSWER }));

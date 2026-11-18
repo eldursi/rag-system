@@ -219,8 +219,8 @@ Severity:
 
 | # | Failure | Blast radius | Detection | Probe | Gap |
 |---|---|---|---|---|---|
-| S1 | The API is public and unauthenticated. Anyone who learns the URL can read the approved corpus through answers and citations (ADR-0019, D-48). | Corpus exposed to non-employees. The URL is in Backstage config, browser traffic and logs. | none (owner-accepted). | `curl` the endpoint from outside the company network without `Origin`. | design, **High** (accepted): ADR-0019 options (shared secret header) through the `apiProtection` switch (D-63). |
-| S2 | Anyone can use up the organisation's daily allowance. 10 requests from any caller (Q5.1) block everyone until 00:00 UTC. | Denial of service for all employees. | none (Q5.1). | R1 (100-question burst). | design, **High**: ADR-0019 shared secret header plus the Q5.1 alarm. |
+| S1 | The API is public and unauthenticated. Anyone who learns the URL can read the approved corpus through answers and citations (ADR-0019, D-48). | Corpus exposed to non-employees. The URL is in Backstage config, browser traffic and logs. | none (owner-accepted). | `curl` the endpoint from outside the company network without `Origin`; in secret-header mode expect 403 `request/forbidden`. | design, **High** (accepted): mitigated by secret-header mode, D-95, when enabled (`apiProtection: secret-header`, ADR-0020). Default mode `none` keeps the risk. |
+| S2 | Anyone can use up the organisation's daily allowance. 10 requests from any caller (Q5.1) block everyone until 00:00 UTC. | Denial of service for all employees. | `CapReachedAlarm` (Q5.1, D-94). | R1 (100-question burst); in secret-header mode a burst without the header gets 403 `request/forbidden` and the counter does not move. | design, **High**: mitigated by secret-header mode, D-95, when enabled: the edge rejects a request without `x-rag-proxy-secret` before the cost guard (ADR-0020). Default mode `none` keeps the risk. |
 | S3 | The `Origin` check is not access control: a caller that omits `Origin` passes (`lambda-handler.ts:124-130`, D-86). | None beyond S1. | Tests. | R9. | none (documented) |
 | S4 | Prompt injection through an indexed document. Anyone who can commit to an allowlisted project or edit an allowlisted space can place instructions in retrieved text. Grounding checks support, not intent (inferred). No input or prompt-attack filter is configured. | Steered answers with real citations. | none | Commit a test page with an instruction sentence; ask a question that retrieves it. | design, **Medium**: ticket 15 (input filters). |
 | S5 | No document-level ACL. A page readable by the Confluence service account but restricted for most employees is still indexed (AGENTS.md rule 7, ADR-0010). | Restricted text reaches every caller. | none | Restrict a test page for a group but not for the service account; run R5; ask about it. | design, **Medium**: process control on the service account's access (ADR-0010). |
@@ -244,12 +244,12 @@ Severity:
 
 The order is an inference from today's live facts, the cap of 10, and the public URL.
 
-1. **The daily allowance runs out.** Any caller, or 3 failed retries, uses the org-wide cap of 10; everyone then gets 429 `cost/over-cap` until 00:00 UTC; `CapReachedAlarm` pages since D-94 (Q5.1, Q5.5, S2). Probe: R2 or R1.
+1. **The daily allowance runs out.** Any caller, or 3 failed retries, uses the org-wide cap of 10; everyone then gets 429 `cost/over-cap` until 00:00 UTC; `CapReachedAlarm` pages since D-94 (Q5.1, Q5.5, S2). This is the adversarial review's Blocker: mitigated by secret-header mode, D-95, when enabled (anonymous callers then get 403 before the cost guard). Probe: R2 or R1.
 2. **Alerts reach nobody.** The ops email subscription is pending, so every alarm on this page is silent (O1). Probe: R12.
 3. **The GitLab token is wrong, expired or has the wrong scope.** The sync fails, the Confluence branch is skipped, and answers go stale after 48 h (D3.1, D1.4, P6). Probe: R4.
 4. **The model goes Legacy or loses access.** Every question gets 502 `retrieval/permanent`; `PermanentRetrievalErrorsAlarm` pages on the first one since D-94 (Q7.1, O3). Probe: `./scripts/deploy-dev.sh --preflight`, and R13 after 1 failed question.
 5. **One oversized sidecar.** A long front-matter title fails the ingestion job and withholds the watermark for that source and the next branch (D5.1). Probe: R11.
-6. **The URL leaks.** Non-employees read the corpus (S1). Probe: `curl` from outside without `Origin`.
+6. **The URL leaks.** Non-employees read the corpus (S1); mitigated by secret-header mode, D-95, when enabled. Probe: `curl` from outside without `Origin`.
 7. **Bedrock throttles under shared account quota.** One attempt, no retry: 502 `retrieval/backend-unavailable` (Q7.2). Probe: R1 with a raised cap.
 8. **The cost tag is not active.** The monthly budget never trips (C1). Probe: `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`.
 9. **A deploy to a new account fails.** The approval prompt with no TTY or the concurrency floor (P1, P4). Probe: R14 and a non-interactive `--deploy`.

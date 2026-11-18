@@ -83,6 +83,13 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect(() => createProductionApp(env)).not.toThrow();
   });
 
+  // ADR-0020 (D-95): secret-header mode adds API_PROTECTION and API_PROTECTION_SECRET_ARN. Both
+  // halves must agree on the names, or the Lambda fails at cold start (or, worse, serves openly).
+  it('composes the production app in secret-header mode, with the proxy secret wired', () => {
+    const env = asDeployedEnv(queryLambdaEnv({ apiProtection: 'secret-header' }));
+    expect(createProductionApp(env).proxySecret).toBeTypeOf('function');
+  });
+
   // The engine gate. `compose.ts` requires MODEL_ARN on the s3-vectors path in TWO places (the
   // retrieval adapter and the answerability judge), while infra only sets it when the modelArn
   // prop is present. That conditional is invisible from the application side.

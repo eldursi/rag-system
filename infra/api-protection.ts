@@ -1,17 +1,34 @@
 // API protection modes for the /query REST API (ticket 52, D-63). This registry is the ONE place a
 // mode is added: the construct, the stack context reader and the deployment-config validator all
-// derive from it. Only `none` exists today (the public API of ADR-0019); the target account's mode
-// is unknown until the deployer-side answers arrive, so a second mode is a follow-up ticket.
+// derive from it. Two modes exist (ADR-0020, D-95):
+//   - `none` (default): the public API of ADR-0019;
+//   - `secret-header`: the query Lambda accepts a request only when `x-rag-proxy-secret` equals a
+//     Secrets Manager secret this mode creates; the operator sets the value in AWS and in the
+//     Backstage backend plugin (`rag.proxySecret`). It is the control for anonymous cap exhaustion.
+// The target account's own pattern (for example IAM or a private API) may still need a third mode.
 import type { RestApiProps } from 'aws-cdk-lib/aws-apigateway';
+import { Secret, type ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 
-// What a mode contributes to the RestApi. A mode that needs an authorizer, a resource policy or a
-// private endpoint type returns it here (given the construct scope for any helper resources).
-type ApiProtection = (scope: Construct) => Partial<RestApiProps>;
+// What a mode contributes. `restApi`: an authorizer, a resource policy or a private endpoint type
+// for the RestApi. `proxySecret`: a secret the query Lambda must find in `x-rag-proxy-secret`; the
+// construct wires its ARN, the read grant and the secrets extension (given the construct scope).
+export interface ApiProtection {
+  readonly restApi: Partial<RestApiProps>;
+  readonly proxySecret?: ISecret;
+}
 
 const MODES = {
-  none: () => ({}), // no policy, no authorizer: public by owner decision (ADR-0019)
-} as const satisfies Record<string, ApiProtection>;
+  none: () => ({ restApi: {} }), // no policy, no authorizer: public by owner decision (ADR-0019)
+  'secret-header': (scope: Construct) => ({
+    restApi: {},
+    // Logical id `ProxySecret`. CDK fills it with a random value; the operator may keep that value
+    // or replace it with put-secret-value, then sets the same value as `rag.proxySecret` in Backstage.
+    proxySecret: new Secret(scope, 'ProxySecret', {
+      description: 'RAG API proxy secret: the x-rag-proxy-secret header value (apiProtection secret-header, ADR-0020)',
+    }),
+  }),
+} as const satisfies Record<string, (scope: Construct) => ApiProtection>;
 
 export type ApiProtectionMode = keyof typeof MODES;
 export const API_PROTECTION_MODES = Object.keys(MODES) as ApiProtectionMode[];
@@ -24,6 +41,6 @@ export function parseApiProtection(value: unknown, name = 'apiProtection'): ApiP
   throw new Error(`${name} ${JSON.stringify(value)} is not an allowed mode (allowed: ${API_PROTECTION_MODES.join(', ')})`);
 }
 
-export function apiProtectionProps(mode: ApiProtectionMode, scope: Construct): Partial<RestApiProps> {
-  return (MODES as Record<ApiProtectionMode, ApiProtection>)[mode](scope);
+export function apiProtection(mode: ApiProtectionMode, scope: Construct): ApiProtection {
+  return (MODES as Record<ApiProtectionMode, (scope: Construct) => ApiProtection>)[mode](scope);
 }

@@ -53,6 +53,8 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
   const apiBaseUrl = config.getString('rag.apiBaseUrl').replace(/\/+$/, '');
   const timeoutMs = config.getOptionalNumber('rag.timeoutMs') ?? DEFAULT_TIMEOUT_MS;
   const protection = parseApiProtectionMode(config.getOptionalString('rag.apiProtection.mode'));
+  // The API's secret-header mode (ADR-0020, D-95). A Backstage secret: never logged.
+  const proxySecret = config.getOptionalString('rag.proxySecret');
   const doFetch = options.fetch ?? fetch;
 
   async function forward(route: Route, req: express.Request, res: express.Response): Promise<void> {
@@ -66,7 +68,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     const idempotencyKey = req.header('x-idempotency-key');
     if (route === '/query' && idempotencyKey !== undefined) headers['x-idempotency-key'] = idempotencyKey;
 
-    const outcome = await callApi(route, protectRequest(protection, headers), req.body);
+    const outcome = await callApi(route, protectRequest(protection, headers, proxySecret), req.body);
     // Never the question text and never the entity ref in clear.
     logger.info('rag request forwarded', {
       user,
