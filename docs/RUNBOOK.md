@@ -53,7 +53,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
 
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`):** `backend`, `ingestion`, `eval-harness`,
-`documentation`, `frontend`, `backstage-plugin`. Each one can be run by hand with the command in its job.
+`eval-gate`, `documentation`, `frontend`, `backstage-plugin`. Each one can be run by hand with the command in its job.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
 **The gate itself was fault-injected on 2026-09-27**, before any deploy existed to test it against -

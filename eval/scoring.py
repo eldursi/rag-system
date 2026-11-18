@@ -1,18 +1,25 @@
-"""Pure scoring logic for the eval harness (ticket #15 scaffold) - no AWS, fully unit-testable.
+"""Offline scorer for /query evaluation runs (D-83) - pure, no AWS, fully unit-testable.
 
-The harness scores two things DETERMINISTICALLY today (runnable without an LLM judge):
-  - retrieval accuracy: did the expected source document appear in the top-k retrieved results?
-  - refusal correctness: did an unanswerable/out-of-corpus query refuse (R1) rather than answer?
+It scores the observations file the live runner (`run_live_eval.mjs`) writes: one entry per golden
+case with the /query response (refused flag, answer, citations, traceId) and the audit record read
+by traceId. Evaluation runs only through /query, so it measures what users get.
 
-Answer-quality (faithfulness/correctness) needs an LLM-as-judge and is the next layer (ADR-0002):
-the case schema already carries `expectAnswerContains` hooks for it, but judging is out of scope
-for this deterministic scaffold. Per-category accuracy is compared against configurable bars; the
-runner exits non-zero when a category is below its bar. The starter bars are not a CI/promotion
-gate until P8b supplies a harvested real-query set, calibration and an approved gate record.
+  - Citation recall: an answerable case passes when the answer cites its expected source.
+  - Refusal correctness: a `shouldRefuse` case passes when /query refused it.
+  - LLM judge (optional, `judge.py`): faithfulness and relevance per answered case, reported as
+    per-category means. They gate only where `bars.json` carries a `judge` bar (owner input).
+
+A case without an answer (HTTP error, timeout, missing from the file, or no judge verdict) is
+INCONCLUSIVE, never a failure: an outage or an exhausted daily cap is not answer quality.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable, Sequence
+
+from judge import JudgeError, JudgeScore
+
+Judge = Callable[[str, str, Sequence[str]], JudgeScore]
 
 
 @dataclass(frozen=True)
@@ -21,37 +28,42 @@ class CaseResult:
     category: str
     passed: bool
     detail: str
-
-
-def retrieval_hit(expect_source: str, retrieved_uris: list[str]) -> bool:
-    """True if the expected source doc (a path suffix like 'services/checkout-api.md') appears in
-    any retrieved result URI. Suffix match so the golden set is bucket/prefix-agnostic."""
-    return any(uri.rstrip("/").endswith(expect_source) for uri in retrieved_uris)
+    judge: JudgeScore | None = None
 
 
 @dataclass(frozen=True)
 class Observation:
-    """What the runner observed for one case (from live AWS or a fake)."""
+    """What /query returned for one case."""
 
-    retrieved_uris: tuple[str, ...] = ()
-    refused: bool | None = None  # None = the full /query path wasn't exercised for this case
+    cited_uris: tuple[str, ...] = ()
+    refused: bool | None = None
 
 
-def score_case(case: dict, obs: Observation) -> CaseResult:
+def citation_hit(expect_source: str, cited_uris: Sequence[str]) -> bool:
+    """True if the expected source doc (a path suffix like 'services/checkout-api.md') is cited.
+    Suffix match so the golden set is bucket/prefix-agnostic."""
+    return any(uri.rstrip("/").endswith(expect_source) for uri in cited_uris)
+
+
+def score_case(case: dict, obs: Observation, judge: JudgeScore | None = None) -> CaseResult:
     cid, cat = case["id"], case["category"]
     if case.get("shouldRefuse"):
-        if obs.refused is None:
-            return CaseResult(cid, cat, False, "refusal case not exercised (no /query result)")
         return CaseResult(cid, cat, obs.refused is True, f"refused={obs.refused} (want True)")
-    # retrieval case
+    if obs.refused:
+        return CaseResult(cid, cat, False, "refused an answerable question", judge)
     expect = case["expectSource"]
-    hit = retrieval_hit(expect, list(obs.retrieved_uris))
-    return CaseResult(cid, cat, hit, f"expected {expect} {'found' if hit else 'MISSING'} in top-k")
+    hit = citation_hit(expect, obs.cited_uris)
+    return CaseResult(cid, cat, hit, f"expected {expect} {'cited' if hit else 'NOT cited'}", judge)
 
 
-def aggregate(results: list[CaseResult], bars: dict[str, float]) -> dict:
-    """Per-category accuracy + overall pass/fail against bars. A category with no bar must still be
-    reported but does not gate (explicit: don't silently pass an unbarred category)."""
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 3) if values else None
+
+
+def aggregate(results: list[CaseResult], bars: dict) -> dict:
+    """Per-category accuracy (and judge means) against bars. A category with no bar is reported
+    but does not gate (explicit: don't silently pass an unbarred category)."""
+    judge_bars = bars.get("judge") or {}
     by_cat: dict[str, list[CaseResult]] = {}
     for r in results:
         by_cat.setdefault(r.category, []).append(r)
@@ -61,8 +73,47 @@ def aggregate(results: list[CaseResult], bars: dict[str, float]) -> dict:
         passed = sum(1 for r in rs if r.passed)
         acc = passed / len(rs)
         bar = bars.get(cat)
+        bar = bar if isinstance(bar, (int, float)) else None
         cat_ok = bar is None or acc >= bar
-        if bar is not None and not cat_ok:
+        means = {
+            metric: _mean([getattr(r.judge, metric) for r in rs if r.judge is not None])
+            for metric in ("faithfulness", "relevance")
+        }
+        for metric, mean in means.items():
+            if mean is not None and metric in judge_bars and mean < judge_bars[metric]:
+                cat_ok = False
+        if not cat_ok:
             gating_passed = False
-        categories[cat] = {"passed": passed, "total": len(rs), "accuracy": round(acc, 3), "bar": bar, "ok": cat_ok}
+        categories[cat] = {
+            "passed": passed, "total": len(rs), "accuracy": round(acc, 3), "bar": bar, "ok": cat_ok, **means,
+        }
     return {"categories": categories, "passed": gating_passed}
+
+
+def score_run(observations: dict, golden: dict, bars: dict, judge: Judge | None = None) -> dict:
+    """Score a live run's observations file against the golden set and bars."""
+    by_id = {o["id"]: o for o in observations.get("cases", [])}
+    results: list[CaseResult] = []
+    inconclusive: list[str] = []
+    for case in golden["cases"]:
+        o = by_id.get(case["id"])
+        if o is None or o.get("httpStatus") != 200:
+            inconclusive.append(case["id"])
+            continue
+        citations = o.get("citations") or []
+        obs = Observation(
+            cited_uris=tuple(c.get("sourceUri", "") for c in citations if c.get("sourceUri")),
+            refused=o.get("refused"),
+        )
+        verdict = None
+        if judge is not None and not case.get("shouldRefuse") and obs.refused is False:
+            try:
+                verdict = judge(case["query"], o.get("answer", ""), [c.get("snippet", "") for c in citations])
+            except JudgeError:
+                inconclusive.append(case["id"])
+                continue
+        results.append(score_case(case, obs, verdict))
+    report = aggregate(results, bars)
+    report["results"] = results
+    report["inconclusive"] = inconclusive
+    return report

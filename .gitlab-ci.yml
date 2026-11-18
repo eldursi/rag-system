@@ -47,19 +47,29 @@ ingestion:
     - cd ingestion
     - python -m unittest discover -s tests -t .
 
-# The eval harness's own tests. These were enforced only by someone remembering the command in
-# eval/README.md: `pnpm run check` runs `eval:gate:test` (the general-use-gate suite) and nothing
-# else under eval/, and the `ingestion` job above only covers ingestion/. So the PYTHON half of
-# contracts/retrieval-parameters.contract.json - the half that stops the harness from scoring a
-# different system than users hit (D-43) - could be deleted and the pipeline would stay green.
-# A separate job rather than extra steps in `ingestion`, so a failure names the eval harness
-# directly, matching how the backstage-plugin job is split out.
+# The evaluation harness's own tests (offline scorer and LLM-judge scorer, with fakes). `pnpm run
+# check` runs only the general-use-gate suite under eval/, and the `ingestion` job covers only
+# ingestion/, so without this job the scorer could break and the pipeline would stay green.
 eval-harness:
   stage: validate
   image: python:3.14
   script:
     - cd eval
     - python -m unittest discover -s tests -t .
+
+# The quality gate (D-83): the offline scorer fails when any category is below its bar. It needs no
+# AWS. First it proves the gate trips on a below-bar fixture (a gate that cannot fail is not a
+# gate). Then, when EVAL_OBSERVATIONS names a live run's observations file (written by
+# run_live_eval.mjs or logged by the scheduled runner), it scores that run against the real
+# golden set and bars and fails the pipeline below bar. Cases and bars are owner inputs (ticket 13).
+eval-gate:
+  stage: validate
+  image: python:3.14
+  script:
+    - cd eval
+    # Exit 1 is "measured and below bar"; 0 (passed) or 2 (inconclusive) means the gate is broken.
+    - status=0; python score.py --golden fixtures/golden.json --bars fixtures/bars.json --observations fixtures/observations-below-bar.json || status=$?; if [ "$status" -ne 1 ]; then echo "expected exit 1 on the below-bar fixture, got $status"; exit 1; fi
+    - if [ -n "$EVAL_OBSERVATIONS" ]; then python score.py --observations "$EVAL_OBSERVATIONS"; fi
 
 # Build the MkDocs-visible project record strictly, rather than treating source Markdown as proof.
 documentation:

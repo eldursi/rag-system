@@ -11,6 +11,7 @@ import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct } from './constructs/observability-construct.js';
+import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -135,6 +136,16 @@ export class RetrievalStack extends Stack {
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
     new CostControlConstruct(this, 'CostControl', { costTable, opsTopic: props.opsTopic });
+
+    // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.
+    const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
+    if (evalSchedule !== undefined) {
+      new EvaluationScheduleConstruct(this, 'EvaluationSchedule', {
+        scheduleExpression: String(evalSchedule),
+        api: queryApi.api,
+        auditLogGroup,
+      });
+    }
   }
 }
 

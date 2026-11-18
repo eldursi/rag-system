@@ -6,26 +6,33 @@ not calibrated real-query evidence. ADR-0002 allows an experimental trial before
 from that trial requires a calibrated LLM judge, human-label evidence, approved category bars,
 harvested regressions and an explicit owner decision.
 
-## What it scores (today, deterministic - no LLM judge needed)
-- **Retrieval accuracy** - does the expected source doc appear in the top-k `Retrieve` results?
+## What it scores (D-83: only through `/query`)
+Every case goes through the deployed `/query` API, so the scores describe what users get.
+- **Citation recall** - does the answer cite the expected source document?
 - **Refusal correctness (R1)** - does an out-of-corpus query refuse (our `refused` flag) rather than answer?
+- **LLM judge** (optional, needs an `eu.` judge model) - faithfulness (do the cited sources support
+  the answer's claims?) and relevance (does it answer the question?), 0-1, as per-category means.
+  They gate only where `bars.json` has a `judge` bar, for example
+  `"judge": {"faithfulness": 0.8, "relevance": 0.8}`. None is set: bars are owner inputs (ticket 13).
 
-## What's deferred to the judge layer (ADR-0002, needs model access)
-- **Answer faithfulness/quality** - the case schema carries `expectAnswerContains` hooks, but judging
-  the synthesized answer needs an LLM-as-judge. Not in this deterministic scaffold.
-- **Refusal nuance** - the binary `refused` flag misses "answered with an inline *I don't have that*",
-  which a judge would score as a correct decline. So the deterministic refusal score is a rough lower
-  bound, not the final measure.
+The runner reads each request's audit record by `traceId` from CloudWatch Logs, with IAM credentials.
+The record carries the retrieval trace (keys, scores where available, cited flags; D-76), which the
+public API never returns. The binary `refused` flag still misses "answered with an inline *I don't
+have that*", so the refusal score is a lower bound.
 
 ## Files
 - `golden_set.json` - categorized cases (factual / exact-identifier / multi-hop / refusal) over
-  `sample-corpus/`. **Starter** - expand to ~100–150 real-corpus cases with an owner.
-- `bars.json` - per-category minimum accuracy. **Placeholders** - calibrate against measured baselines.
-- `scoring.py` - pure scoring logic (unit-tested, zero AWS).
-- `run_eval.py` - the live runner (boto3): `Retrieve` for retrieval cases, query-Lambda invoke for
-  refusal cases; exits non-zero if any category is below its starter bar (a diagnostic only until
-  P8b evidence/configuration exists).
-- `tests/` - `scoring` unit tests (stdlib unittest, zero AWS).
+  `sample-corpus/`. **Starter** - expand to ~100–150 real-corpus cases with an owner (ticket 13).
+- `bars.json` - per-category minimum pass rate. **Placeholders** - calibrate against measured baselines.
+- `live-runner.mjs` - the live runner: `/query` per case, audit record by `traceId`, per-category
+  report, observations document. Used by `run_live_eval.mjs` (CLI) and the scheduled runner Lambda
+  (`infra/lambdas/eval-runner`, `--context evalSchedule=rate(7 days)`, off by default).
+- `score.py` / `scoring.py` - the offline scorer and gate over an observations document (zero AWS
+  without a judge). Exit 0 at bar, 1 below bar, 2 inconclusive.
+- `judge.py` - the LLM-as-judge scorer; Bedrock Converse on the configured `eu.` profile.
+- `fixtures/` - a small golden set, bars and two observations documents (at bar, below bar) for the
+  scorer's tests and the CI `eval-gate` job. Not owner inputs.
+- `tests/` - scorer and judge unit tests (stdlib unittest, fake model, zero AWS).
 - `general-use-gate.mjs` - small fail-closed validator for the P8b evidence record. It validates
   references and retention declarations; it does **not** claim the referenced judge or human work
   happened.
@@ -37,12 +44,13 @@ harvested regressions and an explicit owner decision.
 # unit tests (no AWS)
 cd eval && python3 -m unittest discover -s tests -t .
 
-# live gate (needs AWS creds + boto3); --query-fn enables refusal cases
-# --backend is required: the two engines take different requests, and the wrong one
-# silently scores a different system than the one users hit.
-python3 eval/run_eval.py --kb-id <KB_ID> --backend s3-vectors --region eu-west-1 \
-  --query-fn <queryLambdaName>
-# --top-k overrides retrieval breadth; omit it to use the serving path's own value.
+# live run through /query (each case spends one daily-cap unit); the audit read needs
+# logs:FilterLogEvents on the audit log group
+RAG_BASE_URL=".../prod/" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval \
+  EVAL_OBSERVATIONS_OUT=run.json pnpm run eval:live
+
+# offline gate over that run, with the LLM judge (needs boto3 and bedrock:InvokeModel)
+python3 eval/score.py --observations run.json --judge-model-arn <eu. inference profile ARN>
 
 # P8b only: this test protects the fail-closed evidence-record contract.
 pnpm run eval:gate:test

@@ -20,6 +20,7 @@ import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { cloudWatchAuditReader, runLiveEval } from '../eval/live-runner.mjs';
 
 // Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
 // subprocess. The first one also pays interpreter start-up, so it is the one that tips over: its
@@ -176,6 +177,21 @@ describe('live eval: a complete run still scores', () => {
     });
   });
 
+  it('fails when ONE category drops below its bar, and names it', async () => {
+    // Every case answers correctly except the refusal cases, which answer instead of refusing.
+    await withStub(
+      (call) => (GOLDEN.cases[call - 1]?.shouldRefuse
+        ? { status: 200, body: { refused: false, answer: 'a guess', citations: [] } }
+        : answerFor(call)),
+      async (baseUrl) => {
+        const { code, out } = await runEval(baseUrl);
+        expect(out).toMatch(/refusal: 0\/\d+ +bar=1 +BELOW BAR/);
+        expect(out).toContain('expected refusal, got an answer');
+        expect(code).toBe(1);
+      },
+    );
+  });
+
   it('still fails below the bar - a wrong answer is a real result, unlike an outage', async () => {
     await withStub(
       () => ({ status: 200, body: { refused: false, answer: 'unrelated', citations: [] } }),
@@ -185,5 +201,72 @@ describe('live eval: a complete run still scores', () => {
         expect(code).toBe(1); // 1 = measured and below bar; 2 = could not measure
       },
     );
+  });
+});
+
+// The runner module itself, with a fake /query and a fake audit log (D-83).
+describe('live eval: the audit record is read by traceId', () => {
+  const cases = [
+    { id: 'f1', category: 'factual', query: 'how long are logs kept?', expectSource: 'security/data-classification.md' },
+    { id: 'r1', category: 'refusal', query: 'the CEO home address?', shouldRefuse: true },
+  ];
+  const replies: Record<string, unknown> = {
+    'how long are logs kept?': {
+      traceId: 'trace-f1',
+      refused: false,
+      answer: '90 days.',
+      citations: [{ sourceUri: 's3://corpus/gitlab/security/data-classification.md', snippet: 'Logs: 90 days.' }],
+    },
+    'the CEO home address?': { traceId: 'trace-r1', refused: true, answer: '', citations: [] },
+  };
+  const fakeFetch = (async (_url: string, init: { body: string }) => {
+    const { text } = JSON.parse(init.body) as { text: string };
+    return new Response(JSON.stringify(replies[text]), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  it('attaches each request\'s audit record, with its retrieval trace, to the observations', async () => {
+    const asked: string[] = [];
+    const record = (traceId: string) => ({ traceId, retrievalTrace: [{ key: 'gitlab/security/data-classification.md', cited: true }] });
+    const { exitCode, observations } = await runLiveEval({
+      baseUrl: 'https://api.test/',
+      cases,
+      bars: { factual: 1, refusal: 1 },
+      fetchImpl: fakeFetch,
+      log: () => {},
+      readAuditRecord: async (traceId) => {
+        asked.push(traceId);
+        return record(traceId);
+      },
+    });
+    expect(exitCode).toBe(0);
+    expect(asked).toEqual(['trace-f1', 'trace-r1']);
+    expect(observations.cases[0]).toMatchObject({
+      id: 'f1',
+      httpStatus: 200,
+      refused: false,
+      answer: '90 days.',
+      citations: [{ sourceUri: 's3://corpus/gitlab/security/data-classification.md', snippet: 'Logs: 90 days.' }],
+      auditRecord: record('trace-f1'),
+    });
+  });
+
+  it('queries CloudWatch Logs for exactly that traceId and retries until the record lands', async () => {
+    const calls: { logGroupName: string; filterPattern: string }[] = [];
+    const read = cloudWatchAuditReader(
+      async (params) => {
+        calls.push(params);
+        return calls.length < 2 ? { events: [] } : { events: [{ message: JSON.stringify({ traceId: 'trace-9' }) }] };
+      },
+      '/rag/audit-retrieval',
+      { startTime: 0, delayMs: 0 },
+    );
+    expect(await read('trace-9')).toEqual({ traceId: 'trace-9' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ logGroupName: '/rag/audit-retrieval', filterPattern: '{ $.traceId = "trace-9" }' });
+  });
+
+  it('reports a record that never lands as missing instead of failing the run', async () => {
+    const read = cloudWatchAuditReader(async () => ({ events: [] }), '/g', { attempts: 2, delayMs: 0 });
+    expect(await read('trace-x')).toBeNull();
   });
 });
