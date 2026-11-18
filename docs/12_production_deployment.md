@@ -58,7 +58,7 @@ pnpm exec cdk bootstrap aws://<PROD_ACCOUNT_ID>/eu-west-1
 ```
 Then, in the **prod account console**, enable Bedrock model access (eu-west-1): **Titan Text
 Embeddings V2** (the KB embeds with it - KB creation fails without it) and your generation model
-(**Claude Haiku 4.5** or **Sonnet 4.5**) via its `eu.` inference profile. Read the exact ARN live:
+(the model you set as `modelArn`; models are configuration, D-45) via its `eu.` inference profile. Read the exact ARN live:
 ```bash
 aws bedrock list-inference-profiles --region eu-west-1 \
   --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku') || contains(inferenceProfileId,'sonnet')].[inferenceProfileId,inferenceProfileArn]" --output table
@@ -78,7 +78,7 @@ FLAGS="--context env=prod \
 pnpm exec cdk diff  RagIngestionStack RagRetrievalStack $FLAGS
 pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change $FLAGS
 ```
-> **Prod deploys belong in CI, not a laptop** (CLAUDE.md workflow rule). Wire the above into the
+> **Prod deploys belong in CI, not a laptop** (`AGENTS.md`, Commands: Deploys). Wire the above into the
 > GitLab pipeline behind a **manual-approval gate that shows `cdk diff`** (`.gitlab-ci.yml` has the
 > commented `deploy_prod` stage as a starting point). The laptop path above is for the first
 > bring-up / break-glass only.

@@ -37,8 +37,8 @@ requirements file itself.
 | Node (Lambda runtime) | `Runtime.NODEJS_20_X` | `infra/constructs/query-api-construct.ts`, `managed-kb-construct.ts`, `cost-control-construct.ts` |
 | Python (Lambda runtime) | `Runtime.PYTHON_3_12` | `infra/constructs/python-export-lambda.ts` |
 | TypeScript | `^5.6.0` → **5.9.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
-| Test runner | Vitest `^2.1.0` → **2.1.9**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
-| Linter | ESLint 9 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
+| Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
+| Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
 | IaC | AWS CDK v2 — library `aws-cdk-lib` **2.260.0**, CLI `aws-cdk` **2.1128.0**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
 | Docs generator | MkDocs + Material theme, `docs_dir: docs`, mermaid via `pymdownx.superfences` | `mkdocs.yml`, `requirements-docs.txt` |
@@ -67,15 +67,14 @@ deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `aws-cdk-lib` | `^2.260.0` | 2.260.0 | All infra constructs (24 service modules imported — see `services.md`) |
-| `aws-cdk` | `^2.160.0` | **2.1128.0** | The `cdk` CLI (`synth`/`diff`/`deploy`/`bootstrap` npm scripts) |
+| `aws-cdk` | `^2.160.0` | **2.1128.0** | The `cdk` CLI (`synth`/`diff`/`deploy`/`bootstrap` package scripts) |
 | `constructs` | `^10.3.0` | 10.6.0 | CDK construct base classes |
-| `typescript` | `^5.6.0` | 5.9.3 | `pnpm run typecheck` (`tsc --noEmit`) |
-| `tsx` | `^4.19.0` | 4.22.4 | Runs `infra/app.ts` directly as the CDK app |
-| `vitest` | `^2.1.0` | 2.1.9 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts` enforce region/no-AWS-in-core) |
-| `eslint` | `^9.13.0` | 9.39.4 | Flat-config lint |
-| `@eslint/js` | *(not declared)* | 9.39.4 | ESLint's own JS config package. **Transitive, via `eslint`** - no manifest in this repo declares it, so the range column would be fiction. |
-| `typescript-eslint` | `^8.10.0` | 8.61.1 | TS parser + plugin for the flat config |
-| `@types/node` | `^22.7.0` | 22.20.0 | `types: ["node"]` in `tsconfig.json` (node:net, node:fs, node:url, node:path are used in infra) |
+| `typescript` | `^6.0.3` | 6.0.3 | `pnpm run typecheck` (`tsc --noEmit`) |
+| `tsx` | `^4.23.15` | 4.23.15 | Runs `infra/app.ts` directly as the CDK app |
+| `vitest` | `^5.1.1` | 5.1.1 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts` enforce region/no-AWS-in-core) |
+| `eslint` | `^10.15.0` | 10.15.0 | Flat-config lint |
+| `typescript-eslint` | `^8.73.0` | 8.73.0 | TS parser + plugin for the flat config |
+| `@types/node` | `^24.19.2` | 24.19.2 | `types: ["node"]` in `tsconfig.json` (node:net, node:fs, node:url, node:path are used in infra) |
 
 ---
 
@@ -204,13 +203,12 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    pinning it,
    and both internal packages `@rag/chat-core` / `@rag/chat-ui` are `0.1.0`. The contract types for
    `/query` and `/feedback` live in a 0.x package consumed by two independent UIs.
-7. **Node version spread: build on 24, run on 20.** CI builds and tests on `node:24`, the frontend
-   floor is `>=20`, and every Node Lambda is pinned to `NODEJS_20_X`. Bundling happens on the CI/laptop
-   Node, so a Node-24-only syntax or API that esbuild passes through will only fail at Lambda cold
-   start, not in `pnpm run check`.
-8. **Vitest 2.x.** The repo is on `vitest 2.1.9` in *all three* npm surfaces while the toolchain
-   around it (TypeScript 5.9, Node 24, Vite 8 in the standalone app) has moved on — Vitest 2 predates
-   both Vite 6 and Node 24. This is an upgrade that will eventually be forced by the Vite 8 dependency.
+7. **Node version spread: build and run on 24, frontend floor 20.** CI builds and tests on `node:24`, the frontend
+   floor is `>=20`, and every Node Lambda is pinned to `NODEJS_24_X`. Bundling happens on the CI/laptop
+   Node, so a Node API missing from the Lambda runtime would only fail at cold start, not in `pnpm run check`.
+8. **Frontend is on older tooling than the root.** The root is on `vitest 5.1.1` and TypeScript 6.0.3 (D-66). The two
+   frontend surfaces (`frontend/` and the Backstage plugin) are still on `vitest 2.1.9` and TypeScript 5.9.3, while the
+   standalone app builds with Vite 8 and runs on Node 24; D-66 left `frontend/` to a follow-up.
 9. **Every Lambda bundles its own AWS SDK.** `bundling: { externalModules: [] }` on the query Lambda,
    the managed-KB custom resources and the circuit breaker forces the six pinned `@aws-sdk/*` clients
    *into* each artifact instead of using the runtime's copy. Deliberate and documented (the Managed-KB /

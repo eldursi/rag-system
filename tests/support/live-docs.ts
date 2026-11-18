@@ -27,6 +27,8 @@ const HISTORICAL = [
   // a `nightly` the cadence change later made wrong. This file's own failure message names this fix.
   'docs/review-log.md',
   '.fragments/',
+  // Archived 2026-11-18 (D-80): every file there is a dated record of how the system was.
+  'docs/archive/',
   // Planning and ticket history: written before the change, read as a record of the plan.
   'docs/03_build_plan.md',
   'docs/08_tickets.md',

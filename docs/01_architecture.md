@@ -6,8 +6,8 @@
 running in an AWS account.** The current branch is locally verified only; it does not authorise a
 deployment. Historical dev-deployment notes elsewhere remain evidence to re-check in the intended
 account, not a substitute for destination acceptance. See
-[`NEXT_AGENT_HANDOFF.md`](NEXT_AGENT_HANDOFF.md) for the exact current status and
-[`PROJECT-PLAN.md`](PROJECT-PLAN.md) for work remaining.
+[`docs/decision-log.md`](decision-log.md) for the exact current status and the tickets under
+`.scratch/` for work remaining.
 
 The system is a serverless, `eu-west-1` internal RAG service over approved GitLab Markdown and
 Confluence page text. It accepts a question at `/query` and returns grounded citations or a refusal.
@@ -32,9 +32,9 @@ when their pre-built asset directories exist.
 | Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking, embedding, vector retrieval and answer generation over the S3 corpus | Avoids operating a vector cluster and keeps the chosen S3 evidence spine. S3 Vectors is semantic-only and has no in-region reranker; exact lookup and grounding are compensating controls. |
 | Amazon S3 | Private corpus of normalised Markdown and typed metadata sidecars | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
 | AWS Lambda | Node query/API functions and Python source exporters | Fits bounded request/export tasks without an always-on service. Query Lambda is intentionally capped at 25 seconds and reserves time for auditing. |
-| AWS Step Functions Standard | The sole configured-source sync owner: lease → export → ingestion job → terminal poll → watermark decision | Durable orchestration and four-hour polling exceed Express limits. It prevents overlapping source writers; it does not make an incomplete export fresh. |
+| AWS Step Functions Standard | The sole configured-source sync owner: export → ingestion job → terminal poll → commit source (the exporter Lambda's `commit`/`release` actions hold the lease and the watermark, D-70) | Durable orchestration and four-hour polling exceed Express limits. It prevents overlapping source writers; it does not make an incomplete export fresh. |
 | Amazon DynamoDB | Exact identifiers, source watermark/pause/lease control, daily cost guard, and feedback | Pay-per-request state with conditional/transactional operations protects precise lookups, withdrawal pause, overlap exclusion and spend admission. Exact reads are strongly consistent; only agentic requests consume the daily cap. |
-| API Gateway REST | `POST /query`, `POST /feedback`, and same-origin `GET /` diagnostic UI | One controlled browser boundary with an IP resource policy. Cross-origin browser access is off unless exact trusted origins are configured; this is not SSO. |
+| API Gateway REST | `POST /query`, `POST /feedback`, and same-origin `GET /` diagnostic UI | One controlled browser boundary with no IP allowlist (D-48, ADR-0019). Cross-origin browser access is off unless exact trusted origins are configured; this is not SSO. |
 | CloudWatch Logs/metrics + SNS | One-month audit/operational retention and operations notifications | Makes request outcomes and failures observable. The freshness heartbeat is published only after the durable source watermark write. Some alarm coverage remains a documented follow-up. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged daily cost backstop that latches the DynamoDB kill switch | A second, independent spend limit. The topic policy and breaker validate the source; the kill switch requires an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |
@@ -48,18 +48,18 @@ when their pre-built asset directories exist.
 - Export Lambdas: Python 3.14, ten minutes.
 - API: public and unauthenticated (ADR-0019; the IP allowlist was removed). CORS is emitted only for configured exact
   trusted origins; no wildcard origin is configured by default.
-- Freshness: every configured source must have a complete-export, successful-index watermark no
-  older than 28 hours. A pause, missing watermark, or stale watermark blocks every answer lane.
-- Cost: the default shared agentic cap is **10 per UTC day**. Exact Match does not consume it; the
-  kill switch still protects the controlled query path.
+- Freshness: a stale, missing or partial watermark does not refuse; the answer carries
+  `index: { updatedAt, stale, partial }` (D-75; the 28-hour refusal was removed). Only the operator pause blocks every answer.
+- Cost: the default shared agentic cap is **10 per UTC day**. Every question is generated and capped
+  (D-53); the kill switch still protects the controlled query path.
 
 ## What remains unproven or unfinished
 
 The destination account still needs model access, approved source configuration, protected GitLab
 CI execution, Backstage-host proof and the documented operational drills. The highest-value local
 reliability follow-up is a deliberately offset second sync schedule: the current 24-hour schedule
-plus the four-hour workflow limit has no slack inside the 28-hour freshness limit. See
-`NEXT_AGENT_HANDOFF.md` for the complete, current list.
+plus the four-hour workflow limit gives a worst-case index age near 28 hours; a second schedule would shorten it (the warning threshold is `indexWarnAfterHours`, D-75). See
+`docs/decision-log.md` for the current list.
 
 ## Historical deployment evidence
 
@@ -77,7 +77,7 @@ These details are low-level, but they matter because they came from live deploym
 - The ingestion operation is `StartIngestionJob`.
 - The agentic runtime operation is `AgenticRetrieveStream`.
 - The IAM action is `bedrock:AgenticRetrieveStream`, and it must be granted on `*` because it has no resource-level support.
-- The public API documents `policyConfiguration.bedrockGuardrailConfiguration`; the repo's live proof found `AgenticRetrieveStream` with `foundationModelType: MANAGED` rejects in-call Guardrails. Re-test this in the target account. The default grounding path is post-retrieval `AnswerPolicy` and `ApplyGuardrail`.
+- The public API documents `policyConfiguration.bedrockGuardrailConfiguration`; the repo's live proof found `AgenticRetrieveStream` with `foundationModelType: MANAGED` rejects in-call Guardrails. Re-test this in the target account. The grounding path is post-retrieval `AnswerPolicy` and `ApplyGuardrail`; no adapter attaches an in-call guardrail (D-49).
 - `ApplyGuardrail` contextual grounding needs the grounding source, the query, and the content being checked.
 - `Retrieve` on a managed Knowledge Base rejects `vectorSearchConfiguration`; use the managed default search configuration.
 - `MANAGED` agentic retrieval does not require customer model access.
@@ -88,9 +88,9 @@ These details are low-level, but they matter because they came from live deploym
 
 AWS documentation confirms these architecture-shaping facts:
 
-- Bedrock Knowledge Bases documents S3, Confluence, SharePoint, Salesforce, Web Crawler, and Custom data sources; it does not list GitLab or Jira. GitLab needs custom export, and Jira should stay live lookup unless curated snapshots are exported.
-- Multimodal content is supported with S3 and custom data sources. Other connector types skip multimodal files during ingestion, so diagram-heavy Confluence content must use a custom Confluence-to-S3 path.
-- Bedrock Data Automation can convert multimedia into text representations for Knowledge Base retrieval.
+- Bedrock Knowledge Bases documents S3, Confluence, SharePoint, Salesforce, Web Crawler, and Custom data sources; it does not list GitLab or Jira. GitLab needs custom export. There is no Jira tier (D-47).
+- Multimodal content is supported with S3 and custom data sources (an AWS fact, dated 2026-07). This system does not ingest multimodal content: attachments and BDA were deleted (D-71).
+- Bedrock Data Automation can convert multimedia into text (an AWS fact). It is not used here (D-71).
 - S3 Vectors is a managed vector storage option with similarity queries, metadata filtering, and Bedrock Knowledge Bases integration.
 
 Facts re-verified against current AWS documentation on **2026-07-13** (sources in §12):
@@ -99,8 +99,8 @@ Facts re-verified against current AWS documentation on **2026-07-13** (sources i
 - **Native provisioning shapes exist end to end:** CloudFormation `AWS::Bedrock::KnowledgeBase` accepts `Type: S3_VECTORS` + `S3VectorsConfiguration`, and the `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0 (installed in this repo). Live lifecycle behavior still needs target-account proof.
 - **Bedrock KB on S3 Vectors is semantic-only** (hybrid search is documented as OpenSearch-Serverless-only) and caps custom metadata at **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24), with no `startsWith`/`stringContains` filters and float32 embeddings only.
 - **No Bedrock reranking in eu-west-1:** Amazon Rerank 1.0 and Cohere Rerank 3.5 do not list Ireland, while the legacy Managed Knowledge Base includes a built-in managed reranker - an accepted handicap of the chosen S3 Vectors engine (ADR-0015/0017).
-- **The Managed Knowledge Base documents 7 native connectors** (S3, SharePoint, Confluence, Web Crawler, Google Drive, OneDrive, Custom) with a built-in multimodal parser; the OpenSearch-Serverless tie applies to the *classic* Confluence connector, not the managed one. Verify the managed connector's multimodal behavior before building a custom Confluence exporter.
-- **Bedrock Data Automation (standalone) is GA in eu-west-1**, but the Bedrock KB built-in BDA *parser option* is us-west-2 preview only - multimodal processing must run standalone BDA writing text back to S3.
+- **The Managed Knowledge Base documents 7 native connectors** (S3, SharePoint, Confluence, Web Crawler, Google Drive, OneDrive, Custom) with a built-in multimodal parser; the OpenSearch-Serverless tie applies to the *classic* Confluence connector, not the managed one. The custom Confluence page-text exporter is the chosen path (D-50, D-71).
+- **Bedrock Data Automation (standalone) is GA in eu-west-1** (AWS fact, 2026-07). The system does not use it (D-71).
 - **Titan Text Embeddings V2 is supported for KB embeddings in eu-west-1**, and Claude Haiku 4.5 is reachable via the `eu.` cross-region inference profile (which routes across EU regions - see the residency item above).
 - **Agentic Retrieval pricing verified verbatim:** $4.00 per 1,000 Agentic Retrieve API calls + $1.00 per 1,000 underlying Retrieve calls (managed LLM); $1.00 per 1,000 underlying Retrieve calls + model tokens (bring-your-own-LLM); storage $5.00/GB of raw data/month.
 - Bedrock pricing distinguishes managed Knowledge Bases, standard retrieval, managed agentic retrieval, and custom model usage. Reconcile the final estimate with Cost Explorer or the first real bill.
@@ -210,7 +210,7 @@ Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstr
 | CDK shape | One broad stack. | One deployed `RagStack`. | Split into `IngestionStack` and `RetrievalStack`. |
 | Chunking / embedding / vector store | Custom chunking, embedding, and vector store. | Managed Knowledge Base baseline is live. | Keep Managed Knowledge Base baseline; test S3 Vectors engine on the same evidence. |
 | Hybrid search / reranking | Not available cheaply. | Historical Managed-KB capability. | S3 Vectors remains semantic-only; use Exact Match, metadata filters and evaluation as compensating controls. |
-| Retrieval orchestration | Custom merge. | `Retrieve` and `AgenticRetrieveStream` are proven in the current proof. | Centralize retrieval policy behind `RetrievalPort`; use Managed KB baseline and S3 Vectors engine adapters. |
+| Retrieval orchestration | Custom merge. | `Retrieve` and `AgenticRetrieveStream` are proven in the current proof. | Put generation behind `AnswerGenerationPort` (D-68); the S3 Vectors engine adapter is the default and the legacy Managed KB adapter goes in ticket 25. |
 | Confluence ingestion | Custom Python crawler. | Not fully proven in the current deployed proof. | Use custom Confluence-to-S3 export for diagram-heavy or multimodal spaces. Treat native text-heavy Confluence as a proof spike only, not the default implementation path, while its documented path depends on OpenSearch Serverless. |
 | GitLab ingestion | Custom Python crawler. | GitLab export to S3 is proven. | Keep it, but slim it to source sync and evidence writing; Step Functions owns downstream sync. |
 | Exact-identifier lookup | DynamoDB entity index. | Proven and worth keeping. | Keep DynamoDB exact lookup because vector retrieval is weak on exact IDs, flags, routes, and error codes. |
@@ -227,9 +227,9 @@ Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstr
 
 The architecture is easiest to understand as **four core planes**. A plane is a major part of the system with a clear job. These planes should stay visible in code, CDK stacks, diagrams, and reviews:
 
-1. **Source sync / acquisition plane** - gets the latest approved content from GitLab and custom Confluence-to-S3 exports for diagram-heavy or multimodal spaces. Native text-heavy Confluence is a proof-only candidate while its documented connector path requires OpenSearch Serverless. This plane records owner, modified date, deletes, renames, and access status. Jira is secondary: live lookup for changing tickets, optional curated snapshots only for stable postmortems/runbooks.
-2. **Document processing / indexing plane** - turns raw source content into documents Bedrock can index. It handles text extraction, Markdown/HTML cleanup, image/table/diagram processing, metadata sidecars, embeddings, exact-index records, delete markers, and Knowledge Base sync.
-3. **Retrieval strategy plane** - decides which evidence to use for a query. It owns freshness admission, query classification, exact-match priority, semantic retrieval, metadata filtering, deprecation rules, citation checks, answer grounding, refusal, and the temporary legacy/target selection seam. The S3 Vectors target has no reranking stage.
+1. **Source sync / acquisition plane** - gets the latest approved content from GitLab and custom Confluence-to-S3 page-text exports. The native Confluence connector is not used. This plane records owner, modified date, deletes, renames, and access status. There is no Jira source (D-47).
+2. **Document processing / indexing plane** - turns raw source content into documents Bedrock can index. It handles text extraction, Markdown/HTML cleanup, metadata sidecars, embeddings, exact-index records, delete markers, and Knowledge Base sync.
+3. **Retrieval strategy plane** - decides which evidence to use for a query. It owns freshness admission (operator pause only, D-75), query classification, exact-identifier `related` links (D-53), semantic retrieval, metadata filtering, deprecation rules, citation checks, answer grounding, refusal, and the temporary legacy/target selection seam. The S3 Vectors target has no reranking stage.
 4. **Serving / interaction plane** - exposes the controlled `/query` API. A frontend is optional and later; when added, it must call that API and must never talk directly to Bedrock or a vector store.
 
 Cross-cutting controls apply to all four planes: CDK ownership, evaluation, observability, audit, source eligibility, cost controls, and future access-control readiness.
@@ -247,7 +247,7 @@ data flows), and the detail for each plane is in the prose above.
 ```mermaid
 flowchart LR
     subgraph P1["1 · Source sync"]
-        SRC[GitLab · Confluence<br/>Jira]
+        SRC[GitLab · Confluence]
     end
 
     subgraph P2["2 · Processing & indexing"]
@@ -274,18 +274,18 @@ flowchart LR
 
 ## 6. The decoupling design (so you can change things around)
 
-Retrieval candidate and lane selection go through `RetrievalPort`. **Ports** define contracts; **adapters** hold AWS specifics. There are now **two production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`) and the chosen S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33) - so `RetrievalPort` is a real seam in code (ADR-0015/0017). Note the seam reverts to hypothetical when ADR-0017's cutover deletes the legacy adapter.
+Answer generation goes through `AnswerGenerationPort` (D-68; it was `RetrievalPort`). **Ports** define contracts; **adapters** hold AWS specifics. There are now **two production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`) and the chosen S3 Vectors engine (`S3VectorsRetrieval`), selected by `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33) - so `AnswerGenerationPort` is a real seam in code (ADR-0015/0017). Note the seam reverts to hypothetical when ADR-0017's cutover deletes the legacy adapter.
 
 **Terminology (used throughout these docs and the architecture reviews):**
 - **Module** - a unit of code with an interface (what callers see) and an implementation (what it hides). A **deep** module hides a lot behind a small interface; a **shallow** module's interface is nearly as complex as its implementation (it earns little).
 - **Interface** - the surface a caller depends on: the method signatures and types, not the implementation.
 - **Port** - an interface defined in `src/core`/`src/modules` with **no AWS types**, expressing *what* the app needs (e.g. "retrieve evidence") independent of *how*. The stable contract.
 - **Adapter** - a concrete implementation of a port living in `src/adapters`, holding the AWS specifics (e.g. the `bedrock-agentic` adapter calls the verified agentic runtime operation). A **fake** adapter is a test double, not a production implementation.
-- **Seam** - a point where you can substitute one implementation for another without touching callers; a port is a seam. A seam is **real** when it has two genuine production adapters. `RetrievalPort` **is now a real seam** between the Managed Knowledge Base path (`BedrockRetrieval`) and the S3 Vectors engine (`S3VectorsRetrieval`); a fake never counts as a production adapter.
+- **Seam** - a point where you can substitute one implementation for another without touching callers; a port is a seam. A seam is **real** when it has two genuine production adapters. `AnswerGenerationPort` **is now a real seam** between the Managed Knowledge Base path (`BedrockRetrieval`) and the S3 Vectors engine (`S3VectorsRetrieval`); a fake never counts as a production adapter.
 - **Leverage** - how many call sites one interface change reaches. **Locality** - keeping related logic (and therefore the bugs) in one module rather than scattered across many.
 
 **Ports (stable, no AWS types in core):**
-- `RetrievalPort.retrieve(query, strategy) -> Result<Evidence, RetrievalError>` - implemented contract. `strategy` selects the retrieval candidate and lane: Managed Knowledge Base simple `Retrieve`, Managed Knowledge Base agentic `AgenticRetrieveStream`, or S3 Vectors engine `RetrieveAndGenerate` / retrieve path. `Query` carries filters, freshness/deprecation requirements, and optional `userId`; `userId` is unused in MVP because ADR-0010 excludes restricted content and ADR-0009 has no per-user auth.
+- `AnswerGenerationPort.generate(query) -> Result<Draft, RetrievalError>` - implemented contract (D-68). A `Draft` holds the generated text, the Evidence and the retrieval trace; one adapter per engine (`S3VectorsRetrieval`, legacy `BedrockRetrieval`). `Query` carries filters, freshness/deprecation requirements, and optional `userId`; `userId` is unused in MVP because ADR-0010 excludes restricted content and ADR-0009 has no per-user auth.
 - `ExactLookupPort.lookup(identifiers) -> Result<ExactMatch[], LookupError>` - DynamoDB adapter.
 - ~~`GenerationPort`~~ - **deleted (ADR-0012).** MVP uses managed generation (`generateResponse=true`), so the agentic call returns the Answer and the port had zero real adapters. Grounding + graceful Refusal live in the **`AnswerPolicy` module** (`src/modules/answering`, applies the Guardrail across all paths - §10), which is *not* a generation-backend port. Reintroduce a `GenerationPort` only when a slice sets `generateResponse=false` and synthesises locally.
 - `CostGuardPort.authorizeAgenticCall() -> Result<Allowed | Blocked{reason}, CostGuardError>` - **one domain-specific method (ADR-0007/0012)**: an atomic check-and-increment against the org-wide daily agentic query-count cap (day-one default 10 per UTC day). **Not** `reserve`/`reconcile`; every fresh execution—including a client retry—consumes an allowance. Request keys remain audit correlation, outside this domain port. DynamoDB adapter + fake (external-boundary port); `maxAgentIteration`, kill-switch + Budgets alarm sit alongside.
@@ -300,7 +300,7 @@ Retrieval candidate and lane selection go through `RetrievalPort`. **Ports** def
 src/
   core/        result/ entities/ errors/ (+ assertNever)
   modules/     router/ answering/ agentic/ serving/ ports/
-  adapters/    bedrock/ (retrieval + guardrails) dynamo/ (exact + cost) cloudwatch/ jira/ serving/ fake/
+  adapters/    bedrock/ (retrieval + guardrails) dynamo/ (exact + cost) cloudwatch/ serving/ fake/
                aws-send-client.ts (shared AwsSendClient `send(command)` shape used by all 6 adapters)
   compose.ts   # composition root (fake + production wiring)
 infra/         app.ts + constructs/ (ManagedKbConstruct, QueryApiConstruct, IngestionConstruct,
@@ -315,7 +315,7 @@ ingestion/     # Python: gitlab_export/ + confluence_export/ + common/ + tests/
                content.py, sync.py, handler.py.
 ```
 > The earlier sketch grouped retrieval as `bedrock-kb`/`bedrock-agentic` and exact/cost as separate
-> dirs; both `Retrieve` and agentic live in one `bedrock/bedrock-retrieval.ts` behind `RetrievalPort`,
+> dirs; both `Retrieve` and agentic live in one `bedrock/bedrock-retrieval.ts` behind `AnswerGenerationPort`,
 > and exact + cost share `dynamo/`. GitLab ingestion is the Python `ingestion/` tree, not `adapters/gitlab`.
 
 **Target ownership after the split:** infrastructure should make ingestion and retrieval separately deployable. Source credentials, source manifests, S3 evidence, document processing, exact index, and candidate index sync belong to `IngestionStack`. API Gateway, Query Lambda, retrieval strategy, guardrails, audit, cost guard, and user-facing serving belong to `RetrievalStack`.
@@ -328,22 +328,13 @@ ingestion/     # Python: gitlab_export/ + confluence_export/ + common/ + tests/
 
 Route each query to the path best suited to it. AWS's Well-Architected agentic guidance still recommends explicit iteration limits; `maxAgentIteration` is the API parameter enforcing that, and remains a sensible bound.
 
-This is the **designed** taxonomy. Only two of the four are reachable in v1 - see the `In v1?`
-column, and `reachableLanes` in `contracts/query-response.contract.json`, which is what the
-response's `lane` field can actually carry.
+Every question takes **one lane** (D-53): it is generated, grounded by `AnswerPolicy`, and counted by the cost guard. The earlier tier taxonomy (Simple, Exact, Live) is not reachable: the exact lane was removed, and identifier hits become `related` links on the answer. The `Tier` union in `src/core/entities/entities.ts` still names `simple`, `exact`, `agentic` and `live`, but nothing routes to the others. The Jira tier was deleted (D-47).
 
-| Tier | Trigger | Path | Why this tier | In v1? |
-|---|---|---|---|---|
-| **1 - Simple** | Single-source, factual, no identifiers | `Retrieve` + cheap model | Lower latency; agentic decomposition adds nothing | **No** - classifier never selects it |
-| **2 - Exact** | Query contains identifiers (Jira key, route, flag, error code, service/repo) | DynamoDB exact lookup **+** `Retrieve` | Deterministic precision on exact strings | **Yes** |
-| **3 - Agentic** | Multi-hop, cross-source, why/how, multi-team | Verified agentic runtime operation, `maxAgentIteration`=2–3 | Multi-hop reasoning + sufficiency; worth the latency here | **Yes** (the default) |
-| **Live** | References a live Jira ticket | Jira live tool (+ any tier) | Live data, not indexable | **Not as a lane.** The Jira overlay IS wired (`router.ts:150`), but it enriches the *exact* tier rather than reporting itself as a tier, so `lane` never reads `live` |
+| Lane | Trigger | Path | In v1? |
+|---|---|---|---|
+| **Agentic (answer)** | Every question | Generation through `AnswerGenerationPort`, `maxAgentIteration`=2-3 on the agentic call | **Yes**, the only lane |
 
-*(The Simple row previously read ``Retrieve` (hybrid)`. Hybrid search describes the legacy Managed
-KB, which is deleted at cutover - the target S3 Vectors engine has none, an accepted handicap under
-ADR-0015/0017. See §10 item 1.)*
-
-**Classification** happens before invocation (deterministic identifier rules + a small complexity classifier). Don't over-engineer the classifier. **Provisional v1 scope:** start *agentic-by-default + exact-lookup tier for identifiers* (2 lanes), reversible behind the port. Whether the cheap **simple lane** is needed depends on the FM side-by-side test (ADR-0004/0006): on **`MANAGED`** (flat API pricing; current estimate about `$0.006/query` only at about two underlying retrieves) the simple lane is mainly a *latency* tweak and likely unnecessary for MVP; on **`CUSTOM`-capable** (token-metered) it becomes a real **cost** lever worth adding before launch. Decide from the smoke-test accuracy-and-cost numbers, not up front.
+**Classification** happens before invocation (deterministic identifier rules + a small complexity classifier). Don't over-engineer the classifier. **Provisional v1 scope:** start *agentic-by-default* with exact-identifier hits shown as `related` links (one lane, D-53), reversible behind the port. Whether the cheap **simple lane** is needed depends on the FM side-by-side test (ADR-0004/0006): on **`MANAGED`** (flat API pricing; current estimate about `$0.006/query` only at about two underlying retrieves) the simple lane is mainly a *latency* tweak and likely unnecessary for MVP; on **`CUSTOM`-capable** (token-metered) it becomes a real **cost** lever worth adding before launch. Decide from the smoke-test accuracy-and-cost numbers, not up front.
 
 ---
 
@@ -351,7 +342,7 @@ ADR-0015/0017. See §10 item 1.)*
 - **[VERIFY] A - Confluence connector + managed vector store in eu-west-1 - managed vector store now PROVEN LIVE; Confluence config still open.** A managed KB + S3 data source were created live in eu-west-1 (no self-managed OpenSearch/Aurora/Pinecone). Amazon S3/Confluence/Custom connectors are documented by AWS and visible in-console. **Still open:** the native **Confluence** connector with selected spaces/auth/attachments/deletes is not exercised yet. AWS also marks the Confluence connector as preview and says it does not support multimodal data; if the selected native Confluence path requires OpenSearch Serverless, it conflicts with the cost decision and should not be used for the target. Document-level ACL behavior for the selected Confluence configuration remains target-account verification. Low impact while ADR-0010 keeps the corpus employee-readable.
 - **[VERIFY] B - multimodal is connector-dependent - RESOLVED (confirmed).** AWS docs: *"Multimodal … is only supported with Amazon S3 and custom data sources. Other data source types will skip multimodal files during ingestion."* The native **Confluence connector skips images/diagrams/tables.** **Decision:** diagram-heavy Confluence spaces use the **custom export → S3 → S3 connector** path (same as GitLab); text-only spaces can use the native connector.
 - **[VERIFY] C - CDK/CloudFormation coverage - PARTLY UPDATED (again 2026-07-13).** The current proof used `ManagedKbConstruct` as a Lambda-backed custom resource and successfully created/destroyed the KB + S3 data source with async `CREATING→ACTIVE` polling. Current CloudFormation docs include `ManagedKnowledgeBaseConnectorConfiguration` for data sources and `S3_VECTORS` storage for vector Knowledge Bases, and the `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0 (installed) - so the S3 Vectors engine's native provisioning path is doc- and type-confirmed and now built in code. **Still open:** the live `S3_VECTORS` KB create/update/delete lifecycle in the target account, and whether native CDK/CloudFormation fully covers the *managed*-KB workflow (or keep the custom resource inside `ManagedKbConstruct`).
-- **[VERIFY] D - pricing, models, and runtime behavior - runtime RESOLVED LIVE; pricing/accuracy still open.** Runtime is proven: `Retrieve` + `AgenticRetrieveStream` (MANAGED) work, **need no customer model access**, the IAM action is `bedrock:AgenticRetrieveStream`, the event-stream returns results/citations/trace, and `StartIngestionJob` indexes. **Resolved by the first dev deploy (2026-07-28, `docs/STEP0_CONSOLE_GATE.md`):** the live S3 Vectors KB create/update/delete lifecycle and the `eu.` inference-profile wiring (generation currently on **Sonnet 4.5**; Haiku 4.5 awaits model access). **Still open:** the qualitative cutover go/no-go (ADR-0017) and reconciling the pricing baseline against a real bill.
+- **[VERIFY] D - pricing, models, and runtime behavior - runtime RESOLVED LIVE; pricing/accuracy still open.** Runtime is proven: `Retrieve` + `AgenticRetrieveStream` (MANAGED) work, **need no customer model access**, the IAM action is `bedrock:AgenticRetrieveStream`, the event-stream returns results/citations/trace, and `StartIngestionJob` indexes. **Resolved by the first dev deploy (2026-07-28, `docs/archive/STEP0_CONSOLE_GATE.md`):** the live S3 Vectors KB create/update/delete lifecycle and the `eu.` inference-profile wiring (generation currently on **Sonnet 4.5**; Haiku 4.5 awaits model access). **Still open:** the qualitative cutover go/no-go (ADR-0017) and reconciling the pricing baseline against a real bill.
 
 **Lock-in note (conscious trade):** if text-heavy Confluence spaces use the native connector, that content goes straight into the managed index and does **not** land in the S3 spine. Diagram-heavy spaces should use the custom Confluence-to-S3 export so the evidence can be replayed, processed, and compared across retrieval candidates.
 
@@ -365,10 +356,10 @@ ADR-0015/0017. See §10 item 1.)*
 
 **Target Confluence ingestion:** use two paths:
 
-- Native Confluence connector only for text-heavy spaces where skipped multimodal content is acceptable.
-- Custom Confluence-to-S3 export for diagram-heavy spaces, attachments, screenshots, tables, PDFs, audio, and video, because AWS documents multimodal support for S3 and custom data sources.
+- Native Confluence connector: not used.
+- Custom Confluence-to-S3 export of page text. Attachments are not exported (D-71).
 
-**Jira ingestion rule:** changing tickets are not indexed. Jira is fetched live at query time, time-boxed, cached, fail-soft, and read-only. Curated stable Jira postmortems or runbooks may be exported as snapshots only when they behave like documentation.
+**Jira rule:** there is no Jira tier and no Jira ingestion (D-47).
 
 **Source eligibility (ADR-0010):** only employee-readable spaces/repos/prefixes are indexed. Restricted content is made employee-readable upstream or excluded; the MVP does not mirror source permissions.
 
@@ -377,9 +368,9 @@ ADR-0015/0017. See §10 item 1.)*
 ## 10. Accuracy stack
 1. **Semantic (vector) retrieval** - the chosen S3 Vectors engine has **no hybrid/keyword search and no reranker** (Amazon/Cohere Rerank are absent in eu-west-1). Both are **accepted handicaps** recorded in ADR-0015 (2026-07-13 amendment) and ADR-0017 (accepted risks 1-2), not gaps awaiting a fix. The in-region levers are a larger top-k plus prompt-side ordering, and item 3 below (the deterministic exact-lookup tier) is the mandatory compensating control. *(Hybrid search + managed reranking describe the legacy Managed KB path, which is deleted at cutover - do not read them as properties of the target.)*
 2. **Agentic retrieval** for complex queries - multi-hop + per-step sufficiency, visible via `traceEvent`.
-3. **Exact-lookup tier** - deterministic coverage of identifiers.
+3. **Exact lookup** - deterministic coverage of identifiers, returned as `related` links (D-53).
 4. **Guardrails contextual grounding** - this is a live-finding area, so re-test it in the target account. The public API documents `policyConfiguration.bedrockGuardrailConfiguration`; the repo's live proof found in-call guardrails work only on `CUSTOM` and that `AgenticRetrieveStream` rejects them on `MANAGED`. On the default `MANAGED` path, grounding is applied **post-retrieval** by the Answer Policy (`ApplyGuardrail`), exactly like the simple/exact paths. Contextual grounding requires **all three** inputs: `grounding_source` (evidence) + **`query`** + `guard_content` (answer).
-5. **Single Answer Policy across all paths (the actual grounding mechanism, live-verified)** - every answer-producing path (simple/exact/agentic/live) runs through one `AnswerPolicy` module that calls `ApplyGuardrail` with the query+evidence+answer and returns a **graceful refusal** when ungrounded. Live: a grounded query returns a cited answer; an out-of-corpus query returns `refused:true` ("I couldn't find a grounded answer in the docs"). This single post-retrieval gate (not the in-call guardrail) is what guarantees no path ships ungrounded on `MANAGED`.
+5. **Single Answer Policy across all paths (the actual grounding mechanism, live-verified)** - every answer runs through one `AnswerPolicy` module (the one lane, D-53) that calls `ApplyGuardrail` with the query+evidence+answer and returns a **graceful refusal** when ungrounded. Live: a grounded query returns a cited answer; an out-of-corpus query returns `refused:true` ("I couldn't find a grounded answer in the docs"). This single post-retrieval gate (not the in-call guardrail) is what guarantees no path ships ungrounded on `MANAGED`.
 
 Citations are thin pointers (index spans → result references → source URL/title).
 

@@ -69,6 +69,7 @@ describe('pnpm replaces npm', () => {
     // History (ADRs, decision log, review logs, handoffs, plans) keeps the wording of its day.
     const history = [
       'docs/adr',
+      'docs/archive',
       'docs/decision-log.md',
       'docs/review-log.md',
       'docs/HANDOFF.md',

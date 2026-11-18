@@ -20,8 +20,8 @@
 > [`diagrams.md`](diagrams.md).
 >
 > This page describes the **current repository shape**, not a claim that an AWS account contains
-> those resources. Authoritative current status is [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md);
-> decisions live in `docs/adr/`, and detailed progress is in `docs/PROJECT-PLAN.md`.
+> those resources. Authoritative current status is [`docs/decision-log.md`](../decision-log.md);
+> decisions live in `docs/adr/`, and progress is in the ticket `Status:` lines under `.scratch/`.
 
 ---
 
@@ -622,7 +622,7 @@ as unresolved are now done: the **second sync schedule** landed
 (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`) and
 **source-age alarm coverage** is per-source
 (`SourceFreshnessAlarm-${branch.name}`, same file, line 239). What remains genuinely unresolved is
-**destination acceptance** and **evaluation** (ADR-0002, parked); see `NEXT_AGENT_HANDOFF.md`.
+**destination acceptance** and **evaluation** (ADR-0002, parked); see `docs/decision-log.md`.
 Do not use this historical list to override the current sections.
 
 1. ~~**`frontend/` source is missing from the working tree.** 30 files tracked in `HEAD` are shown
@@ -632,7 +632,7 @@ Do not use this historical list to override the current sections.
    `frontend/**/src/` are present, `git status frontend/` is clean, and the whole gate runs green
    from a fresh `pnpm install --frozen-lockfile`: build, lint, typecheck and test, 4+2 test files. It was an iCloud sync
    eviction, exactly as this item guessed - the same failure mode that emptied
-   `node_modules/vite/dist/client/` twice in two days (see `NEXT_AGENT_HANDOFF.md`). The disclaimer
+   `node_modules/vite/dist/client/` twice in two days (see `docs/archive/NEXT_AGENT_HANDOFF.md`). The disclaimer
    above already said "frontend sources are now present"; this item had not been struck to match,
    so the register contradicted its own header - §3.4 no longer needs reconstructing from
    `git show`.
@@ -703,11 +703,11 @@ Do not use this historical list to override the current sections.
    the design throughout refers to "`eu.` Haiku". Owner-gated, tracked, not a code defect.
    *(2026-09-11: the unqualified "Haiku" assertions in the old `CLAUDE.md`, `AGENTS.md`,
    `docs/00_README.md` and `docs/01_architecture.md` now say Sonnet 4.5 is
-   what is deployed. The older planning pages — `docs/09`, `docs/10`, `docs/11`, `docs/HANDOFF.md`
+   what is deployed. The older planning pages — `docs/09`, `docs/10`, `docs/11`, `docs/archive/HANDOFF.md`
    — still describe the intended Haiku design and are left as design documents.)*
 10. **Unverifiable from this repository [unverified].** Whether the deployed stacks currently match
     this code, the live endpoint IDs in `README.md`, the account number, the outcome of
     the ADR-0017 cutover spot check, and **whether the `project` cost-allocation tag has been
     activated in the Billing console** — which decides whether the tag-scoped daily Budget
     (ADR-0018) is protecting anything or is silently inert. Nothing in the tree can confirm live
-    AWS state — these are documented from `docs/STEP0_CONSOLE_GATE.md` evidence, not from code.
+    AWS state — these are documented from `docs/archive/STEP0_CONSOLE_GATE.md` evidence, not from code.

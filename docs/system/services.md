@@ -8,7 +8,7 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 
 > **Current-state boundary.** This inventory is read from the current CDK/runtime source. It does
 > not prove that any named resource exists in an AWS account. Deployment status and remaining
-> acceptance work are in [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md).
+> acceptance work are in [`docs/decision-log.md`](../decision-log.md).
 
 ## Stacks
 
@@ -149,7 +149,7 @@ Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS to
 aborted alarms, the EventBridge target-DLQ alarm, `CircuitBreakerErrorsAlarm`, and the
 kill-switch-engaged alarm. The current blind spots — synchronous workflow invocations do not use an
 export Lambda DLQ, and execution outcome alarms do not detect a successful-but-incomplete export —
-are tracked in `NEXT_AGENT_HANDOFF.md`.
+were open items in the archived `docs/archive/NEXT_AGENT_HANDOFF.md` (2026-09-28); recheck them against the code.
 
 ### 12. Amazon SNS
 | Logical ID | File | Purpose |
@@ -369,5 +369,5 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 Recorded so nobody adds them by assumption: **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
 Pinecone/Neptune/RDS vector store**, **no reranking model**, **no Cognito or SSO on `/query`** (IP
 none, ADR-0019), **no WAF**, **no KMS CMK**
-(S3-managed encryption today; a CMK is an SRA follow-up in `docs/16_aws_architecture_review.md`), **no
+(S3-managed encryption today; a CMK is an SRA follow-up in `docs/archive/16_aws_architecture_review.md`), **no
 VPC/PrivateLink**.

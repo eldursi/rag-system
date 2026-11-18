@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Step 0 - Console Gate Checklist (Ticket #1)
 
 ## Ingestion-path prep (2026-07-29) - Confluence credential + target VERIFIED (read-only)

@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-06-23. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # RAG System - Implementation Tickets
 
 > Vertical tracer-bullet issues for the build, dependency-ordered. Derived from `03_build_plan.md` (execution order + slices) and the ADRs. Vocabulary follows `CONTEXT.md`; decisions follow `docs/adr/`. Not yet published to a tracker (no GitHub/GitLab remote configured) - this file is the source list.

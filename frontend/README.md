@@ -2,6 +2,9 @@
 
 ## Rendered and exercised in a browser (2026-09-24)
 
+> Dated evidence. Since D-53 every answer takes one lane, so the lane label in the rows below (`Exact match`) is
+> no longer produced for answers; the scenarios and the repeat steps still hold.
+
 The frontend had unit tests but had never been **built and rendered locally**. The two defects
 previous reviews found here were both render-time — a partial `/query` body white-screening both
 surfaces (D-30), and a cap, a pause and an outage being indistinguishable to a user (D-37/D-38) —
@@ -29,7 +32,7 @@ Two things worth recording because they are easy to mistake for bugs:
   than throw — but it means a stub or a mock with the wrong shape will mislead you.
 
 Also confirmed live: `modifiedAt` renders as **"Updated 24 Sept 2025"** from epoch *seconds*, so
-the ×1000 fix holds end to end (it previously showed 21 Jan 1970), and `lane` renders as
+the ×1000 fix holds end to end (it previously showed 21 Jan 1970), and (on 2026-09-24) `lane` rendered as
 "Exact match" rather than the raw `exact` — the contract's `laneLabel` mapping reaching the DOM.
 
 Repeat it with:

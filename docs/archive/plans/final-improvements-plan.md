@@ -1,10 +1,12 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-09-23. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Implementation plan: RAG correctness, architecture and deployment improvements
 
 **Status (updated 2026-09-23):** the **scope** below remains authoritative and owner-confirmed. The
 **implementation is no longer pending** - most slices are built and locally proven on branch
 `fix/final-review-findings`. This document deliberately does not track per-slice status;
 [`docs/PROJECT-PLAN.md`](../PROJECT-PLAN.md) is the live board, and
-[`docs/decision-log.md`](../decision-log.md) D-27 to D-35 records the contracts the work
+[`docs/decision-log.md`](../../decision-log.md) D-27 to D-35 records the contracts the work
 established. Nothing has been deployed: no AWS call has been made, so every slice still owes its
 destination evidence. Original status line: Hiba Eldursi confirmed the scope and shared understanding on 22 September 2026. Ready for principal-engineer review; implementation and destination-account verification remain pending.
 **Scope:** strengthen evidence integrity, query admission, browser access, operational guarantees and repeatable deployment of the existing S3 Vectors system into a dedicated AWS account. Owner-approved first release: an optional all-employee experimental trial with GitLab and Confluence text in the destination account. Calibrated evaluation gates later promotion to endorsed general use, following the explicit ADR-0002 amendment. One engineer delivers it without a fixed deadline. Attachments/BDA and live Jira are deferred. Backstage is required at pilot launch; production deployment remains through GitLab CI. No SLA is required for this internal service. Preserve the existing application architecture unless a change closes a demonstrated gap. New retrieval engines, unrestricted corpus access, broad framework adoption and application feature expansion are outside this proposal.

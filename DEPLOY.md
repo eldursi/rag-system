@@ -25,7 +25,7 @@
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
 | **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, in the shared dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
-| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (the dev default model is Claude Sonnet 4.5, AWS Legacy; `modelArn` is configuration, D-45, D-52). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
@@ -88,7 +88,7 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 
 4. **Enable Bedrock model access and the Anthropic use case** (an account toggle the API and CDK
    cannot set). A human does this in the console: **Bedrock → Model catalog**, region **eu-west-1**,
-   for **Claude Sonnet 4.5** and **Amazon Titan Text Embeddings V2**. The new-account guide
+   for the Claude model you set as `MODEL_PROFILE_ID` (default **Claude Sonnet 4.5**, D-45, D-52) and **Amazon Titan Text Embeddings V2**. The new-account guide
    ([deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), Steps 6 and 7) has the check
    commands and the tagged application inference profile that `modelArn` must use.
    > The legacy `RagStack` needs no customer model access. The S3 Vectors engine does: without
@@ -100,8 +100,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 
 6. **GitLab / Confluence tokens** - put into the secrets CDK creates, *after* deploy (see below).
    A dev deploy can be done without them, but it will not answer questions: the seeded sample
-   corpus lands in the bucket and is never indexed, and the freshness gate refuses to serve a
-   source it has no watermark for. See the dev-deploy warning below.
+   corpus lands in the bucket and is never indexed, so every question is refused for lack of evidence (a source with no
+   watermark answers with `index.stale: true`, D-75). See the dev-deploy warning below.
 
 ---
 
@@ -113,9 +113,9 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 > query Lambda gets `FRESHNESS_REQUIRED_SOURCES=''` and refuses to start (`compose.ts`, D-35) -
 > every `/query` returns **502**. Configure a source and the Lambda starts, but the seeded corpus
 > switches off (seeding is gated on `allowedProjects.length === 0`) and, with no sync run, there is
-> no watermark - so the freshness gate returns `stale-or-unknown` and refuses every question.
+> no watermark - so the answer carries `index.stale: true` (D-75) and, with nothing indexed, every question is refused.
 > Seeding requires no projects; serving requires at least one. **There is no flag combination that
-> yields a dev `/query` which answers** - tracked as an open owner decision on the board.
+> yields a dev `/query` which answers** - recorded as an open item in the decision log (D-72).
 > `docs/deploy-to-a-new-aws-account.md` is the step-by-step version of this.
 
 > ⚠️ **`RagRetrievalStack` needs `--context modelArn=…` on EVERY deploy.** The default is
@@ -144,14 +144,14 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-
   UTC) **OFF** (no exporters configured), so nothing fails on a timer.
 - This deploy was the open launch gate (ADR-0017) and it **passed on 2026-07-28**: the live S3 Vectors KB
   create/update/delete lifecycle, the profile ARN, and the sidecar-vs-metadata-cap evidence are recorded in
-  `docs/STEP0_CONSOLE_GATE.md`. **The binding cap is 1 KB custom metadata / 35 keys**, per the
+  `docs/archive/STEP0_CONSOLE_GATE.md`. **The binding cap is 1 KB custom metadata / 35 keys**, per the
   2026-09-24 amendment to D-25: 2 KB filterable / 50 keys is the *raw S3 Vectors service* limit,
   while a Bedrock Knowledge Base **on** S3 Vectors - which is what this is - binds tighter, and an
   over-limit sidecar fails the ingestion job. This line previously carried the looser figure and
   called 1 KB/35 "wrong", which errs in the dangerous direction: it claims headroom we do not have. The remaining gate **for the architecture switch** is the
   ~30-question cutover spot check. The destination-account experimental trial is a separate
-  workstream with open slices - see `docs/PROJECT-PLAN.md` and
-  `docs/plans/final-improvements-plan.md`.
+  workstream with open slices - see `docs/decision-log.md` and the archived
+  `docs/archive/plans/final-improvements-plan.md`.
 
 ## Deploy - the S3 Vectors engine, with real GitLab / Confluence ingestion
 ```bash
@@ -247,7 +247,7 @@ pnpm run deploy RagStack [--context gitlabProjects=...]
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
 
-## Workflow discipline (CLAUDE.md)
+## Workflow discipline (AGENTS.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
 - Tear down dev with `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
@@ -273,5 +273,5 @@ live shapes:
 - ✅ **Metadata sidecar** - the connector wants the **typed** `metadataAttributes`
   (`{value:{type:'STRING',stringValue:…}}`); ingestion emits that.
 
-The genuinely-open S3 Vectors items (first dev deploy, cutover) are tracked in `docs/STEP0_CONSOLE_GATE.md`
-and `docs/10_next_phase_vertical_slices.md`.
+The genuinely-open S3 Vectors items (first dev deploy, cutover) are recorded in `docs/decision-log.md` (history: `docs/archive/STEP0_CONSOLE_GATE.md`,
+`docs/archive/10_next_phase_vertical_slices.md`).

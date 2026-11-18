@@ -69,35 +69,16 @@ nav:
       - System Diagrams: system/diagrams.md
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
-      - AWS Architecture Review (best practices): 16_aws_architecture_review.md
-      - Visual Architecture Review: architecture-review-2026-07-12/index.html
   - System Reference:
       - Functional Requirements: system/functional-requirements.md
       - Non-Functional Requirements: system/non-functional-requirements.md
       - Dependencies: system/dependencies.md
       - Services: system/services.md
   - Planning & Status:
-      - Current Next-Agent Handoff: NEXT_AGENT_HANDOFF.md
-      - Production Readiness Plan: 15_production_readiness.md
-      - Project Plan (progress board): PROJECT-PLAN.md
-      - Review Log (full evidence): review-log.md
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
-      - Features Today: plans/features-today.md
       - Feature Plans: plans/README.md
-      - Final Improvements (proposal): plans/final-improvements-plan.md
-      - Post-review Remediation (proposal): plans/post-review-remediation-plan.md
-      - Frontend Chat Architecture: plans/frontend-chat-architecture-plan.md
-      - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
-      - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
-      - Sidecar Metadata Cap (proposal): plans/sidecar-metadata-cap-plan.md
       - Architecture Review 2026-11 (proposal): plans/architecture-review-2026-11-plan.md
-  - Design & Build:
-      - Build Plan: 03_build_plan.md
-      - Implementation Tickets: 08_tickets.md
-      - Implementation Action Plan: 09_implementation_action_plan.md
-      - Next-Phase Vertical Slices: 10_next_phase_vertical_slices.md
-      - S3 Vectors Build Design: 11_s3_vectors_build_design.md
   - Domain:
       - Glossary: CONTEXT.md
       - Domain Model: 04_domain_model.md
@@ -110,9 +91,6 @@ nav:
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md
       - Operations Runbook: RUNBOOK.md
-      - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
-      - Handoff: HANDOFF.md
-      - Claude Critical Review Prompt: CLAUDE_CRITICAL_REVIEW_PROMPT.md
   - ADRs:
       - ADR 0001: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
       - ADR 0002: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
@@ -133,6 +111,29 @@ nav:
       - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
       - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
       - ADR 0019: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
+  - Archive:
+      - Archive Index: archive/index.md
+      - Handoff (2026-06-23): archive/HANDOFF.md
+      - Next-Agent Handoff (2026-09-28): archive/NEXT_AGENT_HANDOFF.md
+      - Project Plan (2026-09-24): archive/PROJECT-PLAN.md
+      - Review Log: archive/review-log.md
+      - Step 0 Console Gate: archive/STEP0_CONSOLE_GATE.md
+      - Build Plan: archive/03_build_plan.md
+      - Implementation Tickets: archive/08_tickets.md
+      - Implementation Action Plan: archive/09_implementation_action_plan.md
+      - Next-Phase Vertical Slices: archive/10_next_phase_vertical_slices.md
+      - S3 Vectors Build Design: archive/11_s3_vectors_build_design.md
+      - Production Readiness Plan: archive/15_production_readiness.md
+      - AWS Architecture Review: archive/16_aws_architecture_review.md
+      - Claude Critical Review Prompt: archive/CLAUDE_CRITICAL_REVIEW_PROMPT.md
+      - Features Today: archive/plans/features-today.md
+      - Final Improvements: archive/plans/final-improvements-plan.md
+      - Post-review Remediation: archive/plans/post-review-remediation-plan.md
+      - Frontend Chat Architecture: archive/plans/frontend-chat-architecture-plan.md
+      - Multi-turn Chat Plan: archive/plans/multi-turn-chat-plan.md
+      - shadcn Query Console Plan: archive/plans/shadcn-query-console-plan.md
+      - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
+      - Visual Architecture Review (2026-07-12): archive/architecture-review-2026-07-12/index.html
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

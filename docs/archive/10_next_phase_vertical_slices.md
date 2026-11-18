@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-07-14. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Build Plan - S3 Vectors Engine, Production-First (2026-07-14, ADR-0017)
 
 > **Status: active plan.** Owner directions locked 2026-07-14: (1) **no throwaway code** -

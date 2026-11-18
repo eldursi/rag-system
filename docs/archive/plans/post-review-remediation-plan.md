@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Post-review remediation plan
 
 **Status: revised after two independent reviews. Phase 0 is BUILT; the rest is proposal.**
@@ -37,7 +39,7 @@ Everything below is *local-only* work; nothing here substitutes for destination 
 
 ## Phase 0 - repair the verification layer (BUILT, 2026-09-23)
 
-Done first because every other claim inherits it. See [D-35](../decision-log.md#d-35).
+Done first because every other claim inherits it. See [D-35](../../decision-log.md#d-35).
 
 - The required `frontend` CI job typechecked before building against a gitignored `dist/`, so it
   could not pass on a clean runner. Reproduced in a pristine worktree, fixed, re-verified there.

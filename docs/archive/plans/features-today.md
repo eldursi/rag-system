@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Features to build today
 
 A running list of features requested for near-term delivery (distinct from the longer-horizon

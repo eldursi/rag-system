@@ -113,7 +113,7 @@ describe('the metadata cap the documents budget against is the binding one', () 
   });
 });
 
-// The handoff's list of verification jobs must be the list CI defines, not a retyped copy.
+// The runbook's list (moved from the archived handoff, D-80) of verification jobs must be the list CI defines, not a retyped copy.
 //
 // That claim is the single most trusted line either document carries - a reader deciding whether
 // this branch is safe reads it and stops. It drifted anyway: both documents said "all five
@@ -123,7 +123,7 @@ describe('the metadata cap the documents budget against is the binding one', () 
 // one added specifically to catch a silent failure. Found 2026-09-28, after the same class of
 // staleness (a hand-copied count) had already been corrected once.
 //
-// Deliberately narrow: it asserts the handoff NAMES each job. Whether the job passes is what
+// Deliberately narrow: it asserts the runbook NAMES each job. Whether the job passes is what
 // running it proves, and no test in this repo can stand in for that - see the P0b row, which
 // records that this pipeline has never executed anywhere.
 describe('the documented verification surfaces are the jobs CI actually defines', () => {
@@ -143,15 +143,15 @@ describe('the documented verification surfaces are the jobs CI actually defines'
     return jobs;
   };
 
-  it('names every validate job in the handoff, so none can be quietly dropped from the list', () => {
-    const handoff = readDoc('docs/NEXT_AGENT_HANDOFF.md');
+  it('names every validate job in the runbook, so none can be quietly dropped from the list', () => {
+    const handoff = readDoc('docs/RUNBOOK.md');
     const undocumented = validateJobs().filter((job) => !handoff.includes(job));
 
     expect(
       undocumented,
-      'A validate job missing from the handoff is a surface nobody knows to run by hand - and by ' +
+      'A validate job missing from the runbook is a surface nobody knows to run by hand - and by ' +
         'the P0b row, running it by hand is currently the ONLY way it runs. Add it to the ' +
-        '"Validation actually run on this branch" section.',
+        '"CI verification jobs" paragraph under "Verify (smoke test)" in docs/RUNBOOK.md.',
     ).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 # RAG System
 
-Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence), built on an Amazon Bedrock Knowledge Base on S3 Vectors. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](./docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](./docs/04_domain_model.md).
+Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence), built on an Amazon Bedrock Knowledge Base on S3 Vectors. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](docs/04_domain_model.md).
 
 ## Language
 
@@ -49,7 +49,7 @@ The two foundation-model choices inside the agentic retrieval path. **Managed** 
 _Avoid_: architecture winner, BYO model
 
 **Smart Parsing**:
-Older Bedrock Managed Knowledge Base wording for managed multimodal parsing. The proposed target treats multimodal processing as part of the document processing plane, using S3/custom data sources and Bedrock Data Automation where useful. Native connectors that skip multimodal files are not the default for diagram-heavy Confluence spaces.
+Older Bedrock Managed Knowledge Base wording for managed multimodal parsing. The system does not do multimodal parsing: attachment capture and Bedrock Data Automation extraction were deleted (D-71). Ingestion indexes page and Markdown text only.
 
 **Evidence**:
 The retrieved passages that back an answer, with the Citations that point into them. Evidence carries no generated text (D-68).

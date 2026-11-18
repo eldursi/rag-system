@@ -8,13 +8,13 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Source sync plane:** the part of the system that gets approved content from GitLab and custom Confluence-to-S3 exports.
 
-**Document processing and indexing plane:** the part that turns source files into retrieval-ready evidence: raw S3 objects, normalized text, metadata sidecars, multimodal extraction, exact identifiers, and Knowledge Base sync.
+**Document processing and indexing plane:** the part that turns source files into retrieval-ready evidence: raw S3 objects, normalized text, metadata sidecars, exact identifiers, and Knowledge Base sync.
 
-**Retrieval strategy plane:** the part that chooses evidence for a query. It owns exact-match priority, semantic or hybrid retrieval, freshness, deprecation, reranking, grounding, citations, and refusal.
+**Retrieval strategy plane:** the part that chooses evidence for a query. It owns semantic or hybrid retrieval, exact-identifier hits (returned as `related` links, D-53), freshness, deprecation, reranking, grounding, citations, and refusal.
 
 **Serving and interaction plane:** the frontend and API path. The browser calls one controlled `/query` API; it does not call Bedrock or vector storage directly.
 
-**IngestionStack:** the CDK stack that owns source sync, S3 evidence, metadata, exact index, document processing, Bedrock Data Automation, the S3 Vectors engine (target), the legacy Managed Knowledge Base, and Step Functions sync.
+**IngestionStack:** the CDK stack that owns source sync, S3 evidence, metadata, exact index, document processing, the S3 Vectors engine (target), the legacy Managed Knowledge Base, and Step Functions sync.
 
 **RetrievalStack:** the CDK stack that owns `/query`, retrieval strategy, answer policy, audit, cost guard, and frontend/API serving.
 
@@ -38,7 +38,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Exact lookup:** deterministic lookup for identifiers such as Jira keys, error codes, service names, routes, and feature flags.
 
-**Reranking:** a second ordering step after retrieval. It should account for exact matches, freshness, deprecation, source quality, and citation quality.
+**Reranking:** a second ordering step after retrieval. It should account for freshness, deprecation, source quality, and citation quality.
 
 ## Evidence And Metadata
 

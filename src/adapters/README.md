@@ -23,8 +23,8 @@ types live only here** (invariant #2) - never in `core` or `modules`.
   support needs the query threaded through the port.
 - `dynamo/` - `DynamoExactLookup` (`ExactLookupPort`) + `DynamoCostGuard` (`CostGuardPort`). Same
   gate-override + de-risking (verified `@aws-sdk/lib-dynamodb` 3.1073.0 `BatchGet` / `TransactWrite`,
-  mock-tested, zero live calls). ExactLookup: composite key `kind#value`; a miss is omitted (Router
-  supplements with Retrieve), a backend failure returns `lookup/backend-unavailable` (Router
+  mock-tested, zero live calls). ExactLookup: composite key `kind#value`; a miss is omitted (the Router
+  does not supplement it: hits become `related` links, D-53), a backend failure returns `lookup/backend-unavailable` (Router
   hard-fails - no semantic fallback on failure). CostGuard: ONE atomic transaction (kill-switch
   ConditionCheck + capped daily counter) = org-wide query-count cap (ADR-0005/0007). Every fresh
   guarded execution consumes an allowance; a request key is audit correlation only. No per-team or
@@ -39,8 +39,7 @@ types live only here** (invariant #2) - never in `core` or `modules`.
 
 GitLab (and Confluence) ingestion has no TS port - `IngestionSourcePort` was deleted
 2026-07-17 (owner-confirmed): it had zero production adapters and no `compose.ts` wiring. Python
-owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`), with its own `KbSync`/`ObjectStore` seam in
-`ingestion/common/ports.py`.
+owns ingestion end-to-end: one engine (`ingestion/common/engine.py`) and one adapter per source (`ingestion/<source>_export/adapter.py`, D-50).
 
 `AnswerGenerationPort` (was `RetrievalPort` until D-68) has **two** production adapters -
 `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (the target S3 Vectors engine,

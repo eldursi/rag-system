@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-06-23. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Handoff - RAG System (deployed proof + target architecture plan)
 
 > Snapshot 2026-06-23 - **deployed & live-verified** in eu-west-1. Reflects the design after
@@ -83,7 +85,7 @@ live-verified, evidence in `STEP0_CONSOLE_GATE.md`. This paragraph still called 
 while the section heading two lines above already recorded the deploy, so the file contradicted
 itself; the heading was right. The KB lifecycle and the `eu.` profile are resolved, and
 **sidecar-fits-metadata-cap is now measured rather than `[VERIFY]`**: a realistic enterprise
-document sits at 70% of the 1 KB cap after [D-44](decision-log.md#d-44) dropped `repo` and `path`
+document sits at 70% of the 1 KB cap after [D-44](../decision-log.md#d-44) dropped `repo` and `path`
 (it was 95%, and one directory level deeper went over). What remains is the **~30-question cutover
 spot check**, then flip the endpoint and delete `RagStack`/`ManagedKbConstruct`. The parked eval
 harness (ADR-0002) still gates org-wide rollout.

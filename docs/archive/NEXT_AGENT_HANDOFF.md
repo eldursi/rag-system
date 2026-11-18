@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-09-28. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Current handoff — next agent
 
 **As of 2026-09-28, branch `fix/final-review-findings`: local implementation is green and
@@ -36,7 +38,7 @@ they are used as current evidence.
 | Query deadline | `812f64b` | The query handler derives a deadline before Lambda's 25-second hard stop, aborts the composed AWS clients, returns an audited typed `retrieval/timeout` response (HTTP 504), and retains time for audit. |
 | Docs/config reconciliation | `526d3b5` | The documented/default agentic cap is 10 UTC-day requests; the Backstage instructions use `discoveryApi` and include the needed proxy setting. |
 | Workflow regression | `58fff1c` | The synthesized state machine test pins `MarkFresh → PublishWatermark → ReleaseLock`. |
-| Eval measured the wrong system | `3826030` | `run_eval.py` sent no `retrievalConfiguration`, so it scored unfiltered retrieval and could pass a **deprecated** document — the class the serving path exists to withhold. Both sides now read `contracts/retrieval-parameters.contract.json`; `--backend` is required with no default ([D-43](decision-log.md#d-43)). |
+| Eval measured the wrong system | `3826030` | `run_eval.py` sent no `retrievalConfiguration`, so it scored unfiltered retrieval and could pass a **deprecated** document — the class the serving path exists to withhold. Both sides now read `contracts/retrieval-parameters.contract.json`; `--backend` is required with no default ([D-43](../decision-log.md#d-43)). |
 | Eval scored outages as bad answers | `e52ac13` | `run_live_eval.mjs` never checked `res.ok`, so a 403/429/503 scored as "source not cited". 9 golden cases against a cap of 10 means a run could exhaust the budget and score its own exhaustion as a quality collapse. A partial run now publishes **no** rate and exits 2. |
 | Seed sidecar bytes | `2178326` | The generator claimed byte-identity with the Python exporter and sorted only the outer keys; it also ran `main()` at import, so importing it rewrote all 11 sidecars. Both fixed, pinned by one `GOLDEN` literal asserted from each language. |
 | Docs stopped being code-grounded | `c018118` | The cadence changed and 26 live claims still said "nightly", including the RUNBOOK telling on-call one collision window when there are two. `tests/doc-drift.test.ts` now reads the live constants from source and fails when a document contradicts them. |
@@ -198,7 +200,7 @@ side did not, and four are now pinned:
 
 None of these was a bug: every path already behaved correctly. They were right by luck rather than
 by guard, which is the state that survives review and breaks later. The production one matters most
-— [D-22](decision-log.md#d-22) records that the knowledge base is **replaced** on an immutable index
+— [D-22](../decision-log.md#d-22) records that the knowledge base is **replaced** on an immutable index
 change, so `UpdateReplacePolicy`, not `cdk destroy`, is the realistic route to losing the corpus.
 
 Ingestion, infra and the frontend were swept the same way and needed no changes.
@@ -252,7 +254,7 @@ trust than one that says what happened to it.
   watermark-heartbeat alarm with `treatMissingData: BREACHING` catches the silent
   successful-but-incomplete case; and a per-source freshness alarm already exists. What the review
   *did* find was a defect the cadence change introduced — a 26 h heartbeat window derived from the
-  dead nightly premise — now derived from the cadence itself ([D-40](decision-log.md#d-40)).
+  dead nightly premise — now derived from the cadence itself ([D-40](../decision-log.md#d-40)).
 - ~~Run strict MkDocs in a newly created temporary virtual environment.~~ **Done** — see Validation
   above. `.venv-docs` removed rather than repaired.
 - **STILL OPEN:** decide and pin the optional docs/web stack-set behaviour (asset-dependent

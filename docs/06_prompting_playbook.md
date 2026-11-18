@@ -40,13 +40,13 @@ Rules: don't change port signatures or other slices' files; don't change tests t
 ```ts
 // src/tests/ports.fitness.test.ts  (agents must NOT edit *.fitness.test.ts)
 // Real seams: must have >=2 REAL (production) adapters. A fake does NOT count.
-const REAL_SEAMS = ['RetrievalPort'];
+const REAL_SEAMS = ['AnswerGenerationPort'];
 // External-boundary ports: must have exactly one real adapter + one fake.
-const BOUNDARY_PORTS = ['ExactLookupPort','LiveDataPort','CostGuardPort','AuditLogPort'];
+const BOUNDARY_PORTS = ['ExactLookupPort','CostGuardPort','AuditLogPort'];
 // assert each REAL_SEAM has >=2 non-fake files that `implements <PORT>`;
 // assert each BOUNDARY_PORT has exactly one non-fake adapter + one fake.
 ```
-Note: `RetrievalPort` is now a real seam in code - `BedrockRetrieval` (legacy Managed KB, `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) - it never had a production adapter; Python owns ingestion end-to-end and its seam (`KbSync`/`ObjectStore`) lives in `ingestion/common/ports.py`, outside this TS fitness test's scope.
+Note: `AnswerGenerationPort` (D-68; it was `RetrievalPort`) is a real seam in code - `BedrockRetrieval` (legacy Managed KB, `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) - it never had a production adapter; Python owns ingestion end-to-end and its seam (`KbSync`/`ObjectStore`) lives in `ingestion/common/ports.py`, outside this TS fitness test's scope.
 
 ### 3c. Region pin (fitness test)
 Synthesize the app; assert every stack `env.region === 'eu-west-1'`.
