@@ -143,8 +143,10 @@ export class RagStack extends Stack {
     }
 
     new QueryApiConstruct(this, 'QueryApi', {
+      backend: 'managed-kb',
       knowledgeBaseId: managedKb.knowledgeBaseId,
       costTable,
+      freshnessTable: costTable, // legacy: pause item only, no source watermarks
       exactTable,
       auditLogGroup,
       dailyCap,

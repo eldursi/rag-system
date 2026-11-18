@@ -15,6 +15,12 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-54"></a>
+### D-54 🟢 The query construct has no fail-open defaults *(2026-11-18, review ticket 24)*
+`QueryApiConstruct` requires an explicit `backend` (`managed-kb` or `s3-vectors`) and an explicit `freshnessTable`. The old defaults (`managed-kb`, and the cost table as freshness table) are removed, and omitting either value throws at synth. The legacy `RagStack` now passes `backend: 'managed-kb'` and `freshnessTable: costTable` itself, so the legacy choice is visible at the call site. `freshnessSources` stays optional (empty means no source watermarks are required).
+
+---
+
 ## Pilot decisions (2026-09-22)
 
 <a id="d-26"></a>
