@@ -1,8 +1,12 @@
 // Shared infra configuration parsing + constants, used by RagStack (legacy single stack) and the
 // ADR-0017 IngestionStack/RetrievalStack pair. Extracted from app.ts so both stack files validate
 // context the same way - an origin or cap accepted by one stack must never be rejected by another.
+// Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
 
-export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
+export const ENV = { region: 'eu-west-1' } as const; // AGENTS.md rule 1: eu-west-1 only
+
+// A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the breaker.
+export const ACCOUNT_ID = /^\d{12}$/;
 
 // Day-one query ceiling per day, org-wide. DELIBERATELY CONSERVATIVE, and deliberately low.
 //
@@ -40,8 +44,9 @@ export const COST_TAG_VALUE = 'rag-system';
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
 export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
-// Everything the KB data sources index. ingestion-state/ (manifests) deliberately stays OUTSIDE this list.
-export const INDEXED_PREFIXES = ['gitlab/', 'confluence/'] as const;
+export const CONFLUENCE_PREFIX = 'confluence/';
+// Everything the KB data sources index. ingestion-state/ (sync state) deliberately stays OUTSIDE this list.
+export const INDEXED_PREFIXES = [CORPUS_PREFIX, CONFLUENCE_PREFIX] as const;
 
 // Data residency for model calls: prompts carry retrieved document text. A geography-prefixed
 // inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
@@ -58,7 +63,7 @@ export function parseOptionalUnitInterval(value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : Number(String(value).trim());
   // Zero is excluded, not merely out of taste: AWS contextual grounding BLOCKS content scoring
   // BELOW the threshold, so 0 blocks nothing while the guardrail still reports action BLOCK and
-  // enabled true. The protection reads as configured and is gone - invariant #6 made vacuous by a
+  // enabled true. The protection reads as configured and is gone - AGENTS.md rule 5 made vacuous by a
   // number. `general-use-gate.mjs` already rejects a quality bar of 0 for the identical reason
   // ("an endorsement with no requirement at all"), and calls that the minimal honest tightening:
   // it refuses "no requirement" without inventing what the requirement should be. Same here - any
@@ -95,6 +100,9 @@ export function parseIndexWarnAfterHours(value: unknown): number {
 // NOT parseOptionalUnitInterval (which rejects 0 on purpose). Unset -> the documented default.
 export const DEFAULT_GENERATION_TEMPERATURE = 0.2;
 export const DEFAULT_GENERATION_MAX_TOKENS = 800;
+// The D-57 range for generationMaxTokens: an integer from 64 to 4096.
+const GENERATION_MAX_TOKENS_MIN = 64;
+const GENERATION_MAX_TOKENS_MAX = 4096;
 
 export function parseGenerationTemperature(value: unknown): number {
   if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_TEMPERATURE;
@@ -108,7 +116,7 @@ export function parseGenerationTemperature(value: unknown): number {
 export function parseGenerationMaxTokens(value: unknown): number {
   if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_MAX_TOKENS;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isInteger(n) || n < 64 || n > 4096) {
+  if (!Number.isInteger(n) || n < GENERATION_MAX_TOKENS_MIN || n > GENERATION_MAX_TOKENS_MAX) {
     throw new Error(`generationMaxTokens must be an integer from 64 to 4096 (got ${JSON.stringify(value)})`);
   }
   return n;
@@ -122,18 +130,26 @@ export function parseCsv(value: unknown): string[] {
 
 // Boolean context is opt-in: omitted means the supplied fallback. Accept only explicit boolean
 // spellings so a typo cannot silently enable a data-capture path.
-export function parseBoolean(value: unknown, fallback: boolean): boolean {
+export function parseBoolean(value: unknown, fallback: boolean, name = 'boolean config'): boolean {
   if (value === undefined || value === null || value === '') return fallback;
   if (value === true || String(value).trim().toLowerCase() === 'true') return true;
   if (value === false || String(value).trim().toLowerCase() === 'false') return false;
-  throw new Error(`boolean config must be true or false (got ${JSON.stringify(value)})`);
+  throw new Error(`${name} must be true or false (got ${JSON.stringify(value)})`);
 }
 
-export function parsePositiveInteger(value: unknown, fallback: number): number {
+// An optional `on`/`off` context switch: unset stays undefined so the code default applies.
+export function parseOnOff(value: unknown, name: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'on') return true;
+  if (value === 'off') return false;
+  throw new Error(`${name} context must be on or off (got ${JSON.stringify(value)})`);
+}
+
+export function parsePositiveInteger(value: unknown, fallback: number, name: string): number {
   if (value === undefined) return fallback;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
   if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`dailyCap config must be a positive integer (got ${JSON.stringify(value)})`);
+    throw new Error(`${name} config must be a positive integer (got ${JSON.stringify(value)})`);
   }
   return n;
 }

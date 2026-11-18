@@ -20,7 +20,7 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
   });
 
   it('provisions BOTH the KB and its S3 data source custom resources', () => {
-    // KB + data source = two Lambda-backed custom resources (invariant #9 - KB only via the construct).
+    // KB + data source = two Lambda-backed custom resources (AGENTS.md rule 12 - KB only via the construct).
     template().resourceCountIs('AWS::CloudFormation::CustomResource', 2);
   });
 
@@ -47,7 +47,7 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
   });
 
-  it('disables the nightly schedule with no GitLab projects, enables it with them (Codex Low)', () => {
+  it('disables the exporter schedule with no GitLab projects, enables it with them', () => {
     // No projects (dev seed path) → rule exists but DISABLED, so no guaranteed-failing nightly run.
     template().hasResourceProperties('AWS::Events::Rule', { State: 'DISABLED' });
     // With real projects configured → ENABLED.

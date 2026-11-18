@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Deliberate operator-only control for P6a. It is not an HTTP endpoint: the destination account's
-// operator identity performs the mutation, and resume records all three withdrawal checks.
+// Operator-only control for the urgent-withdrawal pause (D-26, D-42). It is not an HTTP endpoint:
+// the destination account's operator identity performs the mutation, and resume records all three
+// withdrawal checks. Since D-75 the operator pause is the only thing that blocks answering.
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';

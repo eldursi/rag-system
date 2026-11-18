@@ -15,8 +15,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CORPUS = join(ROOT, 'sample-corpus');
-// The seed deploys sample-corpus/<path> to s3://.../gitlab/<REPO>/<path>, so the sidecar's repo/url
-// mirror that layout (see infra SeedCorpus BucketDeployment + the gitlab/ inclusion prefix).
+// The seed deploys sample-corpus/<path> to s3://.../gitlab/<REPO>/<path>, so the sidecar `url`
+// mirrors that layout (see infra SeedCorpus BucketDeployment + the gitlab/ inclusion prefix).
 const REPO = 'meridian/handbook';
 const SEED_COMMIT = 'seed0000000000000000000000000000000000000';
 
@@ -52,13 +52,8 @@ function seededModifiedAt(relPath) {
 // Typed metadataAttributes envelope, byte-identical to common/metadata.py serialize_sidecar
 // (sorted keys, no spaces; None/undefined dropped; bool→BOOLEAN, number→NUMBER, else STRING).
 //
-// "Sorted keys" means EVERY level. Python's json.dumps(sort_keys=True) sorts recursively, so it
-// emits {"booleanValue":false,"type":"BOOLEAN"}; this sorted only the outer attribute names and
-// left the inner literals in source order ({"type":...,"booleanValue":...}). Same JSON, different
-// bytes - so the byte-identical claim above was simply false. It does not bite today (the seed and
-// the real exporter write different prefixes and nothing compares them), but the stated reason for
-// the property is I1: the sidecar SHA gates re-embedding, and "these bytes match" is exactly the
-// kind of claim that gets relied on later. Sort at every level so the comment is true.
+// "Sorted keys" means EVERY level, as Python's json.dumps(sort_keys=True) does: the sidecar SHA
+// gates re-embedding, so the bytes must match, not only the JSON.
 function sortDeep(value) {
   if (Array.isArray(value)) return value.map(sortDeep);
   if (value === null || typeof value !== 'object') return value;
@@ -115,10 +110,8 @@ function main() {
   console.log(`wrote ${count} sidecars under sample-corpus/`);
 }
 
-// Entry guard. Without it, merely IMPORTING this module rewrote every sidecar under
-// sample-corpus/ - which is how a test that only wanted `serializeSidecar` discovered it. The same
-// defect was found in scripts/deploy-production.ts this week, where `main()` at import made the
-// module untestable by construction: you could not exercise a refusal without running a deploy.
+// Entry guard: importing this module (a test wants `serializeSidecar`) must not rewrite every
+// sidecar under sample-corpus/.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main();
 }

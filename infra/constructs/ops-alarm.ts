@@ -1,4 +1,4 @@
-// Shared ops-alarm helper (design Part 4: "alarms carried into CDK, not left to later"). Wires a
+// Shared ops-alarm helper: alarms are carried in CDK, not added by hand later (D-76). Wires a
 // CloudWatch alarm to the ops-alerts SNS topic - separate from the cost/Budgets topic so their
 // subscriptions can differ. A production deployment REQUIRES `opsAlertEmail` (`deployment-config.ts`
 // validates it and rejects placeholders), which `RagIngestionStack` turns into an email subscription

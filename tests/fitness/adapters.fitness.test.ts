@@ -1,5 +1,5 @@
-// Fitness test file: tracks the ADR-0012 boundary-vs-real-seam rule for the current deployed
-// proof and the ADR-0015 challenger target.
+// Fitness test file: tracks the ADR-0012 boundary-vs-real-seam rule for the current ports: every
+// port has a fake, and AnswerGenerationPort is a real seam with 2 production adapters.
 import { describe, it, expect } from 'vitest';
 import { FakeAnswerGeneration } from '../../src/adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../src/adapters/fake/fake-exact-lookup.js';

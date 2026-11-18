@@ -1,6 +1,6 @@
-// Fitness test file: locks the design Part 4 observability guarantees - every Lambda/state-machine
+// Fitness test file: locks the observability guarantees (D-76) - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
-// (API 5xx, Query Lambda health, ingestion DLQs, sync failures) alarm to the shared ops-alerts SNS
+// (API 5xx, Query Lambda health, exporter errors, sync failures) alarm to the shared ops-alerts SNS
 // topic. The legacy RagStack is deliberately kept alarm-free (it is retired at cutover).
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
@@ -10,7 +10,7 @@ import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { RagStack } from '../../infra/app.js';
 import { AUDIT_DELIVERY_FAILED } from '../../src/adapters/serving/lambda-handler.js';
 
-describe('fitness: observability - alarms + log retention (design Part 4)', () => {
+describe('fitness: observability - alarms + log retention (D-76)', () => {
   const app = new App();
   const ingestion = buildIngestionStack(app, false);
   const retrieval = buildRetrievalStack(app, ingestion, false);
@@ -32,12 +32,13 @@ describe('fitness: observability - alarms + log retention (design Part 4)', () =
     }
   });
 
-  // Verifies each ingestion DLQ is alarmed (a DLQ message = a failed export that stops indexing),
-  // and that IngestionStack owns exactly ONE topic - the shared ops topic, no second cost topic.
-  it('IngestionStack alarms every DLQ and owns the single shared ops topic', () => {
+  // Verifies each exporter's errors are alarmed (a failed export stops indexing; the alarm watches
+  // the Lambda `Errors` metric, not DLQ depth, D-87), and that IngestionStack owns exactly ONE
+  // topic - the shared ops topic, no second cost topic.
+  it("alarms every exporter's errors and owns the single ops topic", () => {
     ingestionT.resourceCountIs('AWS::SNS::Topic', 1);
     const alarms = ingestionT.findResources('AWS::CloudWatch::Alarm');
-    expect(Object.keys(alarms).length).toBeGreaterThanOrEqual(3); // gitlab + confluence + extract DLQs
+    expect(Object.keys(alarms).length).toBeGreaterThanOrEqual(3); // gitlab + confluence export errors + KB ingestion failures
   });
 
   it('subscribes the configured operator email to the shared ops topic', () => {
@@ -64,7 +65,7 @@ describe('fitness: observability - alarms + log retention (design Part 4)', () =
 
   // Verifies EVERY Lambda in the target serving stack routes to an explicit log group (not just
   // that some explicit groups exist) - so a Lambda added without one, which would default to a
-  // never-expire group, fails here (Codex Low: the resource-level check alone let framework Lambdas
+  // never-expire group, fails here (the resource-level check alone let framework Lambdas
   // slip). Scoped to RetrievalStack: its Lambdas are all first-party; IngestionStack/RagStack carry
   // CDK-managed BucketDeployment/provider-framework Lambdas whose LoggingConfig we don't set here.
   it('every Lambda in RetrievalStack routes to an explicit (bounded-retention) log group', () => {

@@ -1,14 +1,11 @@
-// IngestionConstruct: the nightly GitLab export pipeline (ticket #11). A Python Lambda (the
-// `ingestion/` package) runs on an EventBridge schedule, exports employee-readable Markdown to the
-// corpus bucket with SHA-gated idempotent writes, tombstones removals, writes exact-lookup rows,
-// and triggers the managed KB's incremental sync.
-//
-// NO bundling step (no Docker): the Lambda is stdlib-only (urllib for GitLab) + the runtime's boto3,
-// so `Code.fromAsset` zips the source directly. See ingestion/gitlab_export/gitlab_client.py.
-//
-// Current proof: this construct is part of the deployed single RagStack. Real GitLab credentials
-// and source-owner-approved project scopes remain pre-launch configuration; StartIngestionJob is
-// live-proven for the managed KB sync path.
+// IngestionConstruct: the GitLab export Lambda (the `ingestion/` package, GitLab adapter on the
+// shared engine, D-50). It exports employee-readable Markdown (ADR-0010) to the corpus bucket with
+// SHA-gated writes, tombstones removals and writes exact-lookup rows. Two modes:
+// - legacy RagStack: its own schedule, and it starts the managed KB's ingestion job itself;
+// - RagIngestionStack: `triggerIngestion: false`, schedule off; the sync workflow invokes it and
+//   starts the job (D-28), and the engine commits or releases the source record (D-70).
+// No bundling step: the Lambda is stdlib-only plus the runtime's boto3, so `Code.fromAsset` zips
+// the source directly.
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
@@ -43,33 +40,24 @@ export interface IngestionConstructProps {
   // validates an EXACT context-key list (`assertExactKeys` in deployment-config.ts) that does not
   // include it, so narrowing by path means editing this stack, not passing --context.
   readonly allowedPathPrefixes?: readonly string[];
-  // Nightly by default (03:00 UTC). The MVP deliverable is nightly (on-merge webhook is a follow).
+  // The exporter's own schedule, used only by legacy RagStack. Default once a day at 03:00 UTC.
   readonly schedule?: Schedule;
-  // Whether the nightly schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
+  // Whether the exporter's own schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
   // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
-  // OFF - otherwise the nightly run is guaranteed to fail (no projects) and fill the DLQ.
+  // OFF - otherwise the scheduled run is guaranteed to fail (no projects) and fill the DLQ.
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
   // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
   readonly triggerIngestion?: boolean;
-  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here - a
-  // message in the DLQ means a nightly export failed and indexing silently stopped. Omitted by the
-  // legacy RagStack (being retired), so no alarm is created there.
+  // Ops-alerts topic (D-76). When provided, the export `Errors`, quarantine and stale-project
+  // alarms publish here. Omitted by the legacy RagStack, so no alarm is created there.
   readonly opsTopic?: ITopic;
-  // The control table holding the source-ownership lease (F4). The exporter takes the lease as
-  // its FIRST action, before any S3/exact/manifest mutation, so two overlapping executions can
+  // The control table holding the source-ownership lease (D-28). The exporter takes the lease as
+  // its FIRST action, before any S3/exact/sync-state write, so two overlapping executions can
   // never both write this source. Optional: a legacy/standalone stack without the sync workflow
   // simply runs unleased, exactly as before.
   readonly controlTable?: ITable;
-  // How long the lease is held. It MUST exceed this Lambda's own timeout by a wide margin, so an
-  // expired lease proves the writer is dead rather than merely slow - that is what makes handing
-  // ownership to another execution safe.
-  //
-  // REQUIRED, and deliberately un-defaulted. This used to be optional with a `?? 14400` fallback -
-  // a second, silent statement of the 4-hour window that `SOURCE_LEASE_SECONDS` already derives
-  // from `SYNC_MACHINE_TIMEOUT` eight lines from where that timeout is defined. Raising the machine
-  // timeout would have updated the derived path and left a hard-coded 4 hours behind here,
-  // reintroducing exactly the gap the derivation exists to close. Pass `SOURCE_LEASE_SECONDS`.
+  // Pass `SOURCE_LEASE_SECONDS` (D-28); it must outlive the Lambda timeout. No default on purpose.
   readonly leaseSeconds: number;
 }
 
@@ -79,7 +67,7 @@ export class IngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: IngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + schedule + Errors alarm +
     // StartIngestionJob grant) - construct IDs ('IngestionDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
@@ -111,19 +99,18 @@ export class IngestionConstruct extends Construct {
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
-      alarmDescription: 'GitLab export failed - messages in the ingestion DLQ',
+      alarmDescription: 'GitLab export failed',
     });
     this.fn = fn;
 
-    // Least-privilege grants DISTINCT to this exporter. Scope object access to the two prefixes
-    // ingestion owns (Codex Medium): the corpus content under gitlab/ and the manifest under
-    // ingestion-state/ - not the whole bucket. (ListBucket stays bucket-wide via the grant
-    // helper; tighten with an s3:prefix condition at the least-privilege DoD pass.)
+    // Least-privilege grants DISTINCT to this exporter. Object access is scoped to the two prefixes
+    // ingestion owns: the corpus content under gitlab/ and the sync state under ingestion-state/ -
+    // not the whole bucket. ListBucket stays bucket-wide: the grant helper adds no s3:prefix condition.
     props.corpusBucket.grantReadWrite(this.fn, 'gitlab/*'); // write/delete .md + sidecars
-    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the SHA manifest
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the sync state
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
-    // The source-ownership lease (F4) - one shared definition, see grantSourceLease.
+    // The source-ownership lease (D-28) - one shared definition, see grantSourceLease.
     if (props.controlTable) {
       grantSourceLease(this.fn, props.controlTable, 'gitlab');
     }

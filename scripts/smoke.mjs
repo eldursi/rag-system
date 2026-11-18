@@ -1,19 +1,9 @@
-// Smoke test for a DEPLOYED rag-system /query endpoint. Hits the live REST API and asserts the
-// end-to-end contract: a grounded question returns a cited answer, an out-of-corpus question is
-// honestly refused, and a request without an idempotency key is rejected. It does not probe the
-// GET / query console: that route is dev-only (ticket 20, D-51) and absent from production.
-// Node stdlib only (no deps), matching the ingestion package's zero-dependency ethos.
-//
+// Smoke test for a DEPLOYED rag-system /query endpoint: a grounded question returns a cited answer,
+// an out-of-corpus question is refused, and a request without an idempotency key is rejected. The
+// dev-only GET / console is not probed (D-51). Node stdlib only.
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
-// The API is public (ADR-0019), so no source-IP setup is needed. A 403 means something in front of it refuses you.
-// Exits non-zero when ANY check fails, so it can gate a deploy (like project-agent's ST-0, but
-// rag-system's own contract - grounded/refusal/response-v2, not project-agent's endpoints).
-// It does NOT stop at the first failure: every check runs, and the summary line reports the count -
-// `SMOKE FAILED (3 check(s))`. That is deliberate. This runs straight after `cdk deploy`, where the
-// realistic faults arrive together (a forgotten `modelArn` 502s every lane; a wrong
-// base URL 404s every lane), and learning all of them in one run beats fixing one, waiting
-// for another deploy, and discovering the next. So a count of 1 means exactly one check failed -
-// not that the run stopped early with more behind it.
+// The API is public (ADR-0019). Exits non-zero when ANY check fails, and runs every check before it
+// exits: the faults after a deploy arrive together, so the summary counts all of them.
 
 // Validate the RAW value, not the normalised one. This guard used to test `base` after
 // `.replace(/\/?$/, '/')` - and that expression turns '' into '/', which is TRUTHY, so the guard
@@ -95,7 +85,7 @@ function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
   if (status === 403) return 'the API refused the request (access denied) - check what sits in front of it - not a deploy failure';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged - not a deploy failure';
-  if (status === 503) return 'answering is PAUSED: the freshness gate is closed (stale/unknown watermark, or an operator pause) - not a deploy failure';
+  if (status === 503) return 'answering is paused by the operator (D-75), or the pause state could not be read (freshness/backend-unavailable) - not a deploy failure';
   if (status === 502) return 'a backend failure - check the query Lambda logs and the traceId';
   return '';
 }
