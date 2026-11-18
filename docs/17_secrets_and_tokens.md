@@ -104,21 +104,21 @@ CDK creates each secret with a random placeholder value. Replace it with the rea
 
 Populate (find the ARN via the console or `list-secrets`):
 ```bash
-GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
   --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
 
 umask 077                                  # the file below is readable only by you
 read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
 printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
 rm -P gl.json                              # BSD/macOS overwrite-then-unlink; use `shred -u` on Linux
 
-CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
   --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
 
 read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
 printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
-aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string file://cf.json
+aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json
 rm -P cf.json
 ```
 Rotating a token = another `put-secret-value` (no redeploy).

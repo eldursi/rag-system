@@ -4,7 +4,7 @@
 
 This page describes the GitLab CI pipeline. CI (continuous integration) is a set of automatic checks
 that run on every change. The pipeline is defined in `.gitlab-ci.yml` at the repo root. It has
-**not run yet**. The repo remote is GitHub. The company GitLab project is named by the owner (`DEPLOYER.md`, owner answer 10). This
+**not run yet**. The repo remote is GitHub. The company GitLab project is named by the owner (`DEPLOYER.md`, owner answer 9). This
 page states what the file defines. Only a real run can prove that the pipeline works.
 
 ## Job graph
@@ -56,7 +56,7 @@ Open item (D-87): `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTE
 | Item | Where | Notes |
 |------|-------|-------|
 | `DEPLOYMENT_ENABLED=true` | Settings > CI/CD > Variables, **protected** | Without it, no production job exists. |
-| AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer must supply a short-lived identity: protected CI/CD variables, or a role the runner already has. OIDC needs an `id_tokens` block in the YAML, which is a code change: stop and report. The rights it needs are listed in `DEPLOYER.md`, section 2, item 8. |
+| AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer must supply a short-lived identity: protected CI/CD variables, or a role the runner already has. OIDC needs an `id_tokens` block in the YAML, which is a code change: stop and report. The rights it needs are listed in `DEPLOYER.md`, section 2, item 7. |
 | `EVAL_OBSERVATIONS` | Variable (optional) | Path of an observations file from a live run. Unset: `eval-gate` checks only that the gate can fail. |
 | `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. See `deployment/README.md`. |
 | Runner | GitLab project | Docker executor with network access to `docker.io`, `get.pnpm.io`, `awscli.amazonaws.com` and the package registry. |

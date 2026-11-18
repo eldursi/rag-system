@@ -22,6 +22,18 @@ It has 8 requests.
    It exits with a non-zero code when one fails.
 4. To run one request: `bru run "Query - out of corpus.bru" --env dev`.
 
+### Against production (optional, mode `none` only)
+
+1. Copy `environments/template.bru` to `environments/prod.bru`. Set `baseUrl` to the
+   `QueryApiEndpoint` output of `RagRetrievalStack`, with the trailing slash. Leave `proxySecret`
+   empty. Do not commit the copy.
+2. From the `bruno/rag-system` folder, run `bru run --env prod`.
+3. Worked when: `Query - out of corpus`, `Query - missing idempotency key`, `Feedback - thumbs up`
+   and `Query - prompt attack blocked` pass. The run spends 4 questions of the daily cap.
+4. Expected in production: `Query console (dev only)` fails, and `Query - wrong proxy secret` is
+   skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
+   they can fail on company pages.
+
 ## The secret header (`proxySecret`)
 
 The API has 2 protection modes (`apiProtection`, ADR-0020):
