@@ -47,7 +47,7 @@ describe('shared ingestion engine: one deployment per source (ticket 27)', () =>
       it('keeps its function logical ID, handler, timeout and environment source name', () => {
         expect(fn?.Type).toBe('AWS::Lambda::Function');
         expect(fn?.Properties.Handler).toBe(e.handler);
-        expect(fn?.Properties.Timeout).toBe(600);
+        expect(fn?.Properties.Timeout).toBe(900); // D-96: the Lambda maximum, 15 minutes
         const vars = (fn?.Properties.Environment as { Variables: Record<string, unknown> }).Variables;
         expect(vars.SOURCE_NAME).toBe(e.source);
       });

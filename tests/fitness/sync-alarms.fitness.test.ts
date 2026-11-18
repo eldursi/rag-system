@@ -256,4 +256,29 @@ describe('fitness: ingestion sync alarms are the only ops signal for a stale ind
       expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
     }
   });
+
+  // 7. A first sync larger than 1 run stops before the Lambda timeout, keeps the scopes it saved and
+  // reports the run incomplete (D-96). The freshness alarm moves only after hours; the engine writes
+  // one `RAG_INGEST_BUDGET_STOP` line naming the scopes left, and a metric filter on each text
+  // exporter's log group pages OpsAlerts on the first one, so an operator learns the corpus is too
+  // large for 1 run (next step: the fan-out, ticket 35).
+  it('alarms every budget stop through a metric filter on each exporter log group', () => {
+    const t = syncedTemplate();
+    const filters = Object.values(t.findResources('AWS::Logs::MetricFilter'))
+      .map((r) => r.Properties as {
+        FilterPattern: string;
+        MetricTransformations: { MetricNamespace: string; MetricName: string; MetricValue: string }[];
+      })
+      .filter((f) => f.FilterPattern.includes('RAG_INGEST_BUDGET_STOP'));
+    expect(filters.length, 'gitlab + confluence exporters each need a budget-stop filter').toBe(2);
+    for (const f of filters) {
+      const [m] = f.MetricTransformations;
+      expect(m.MetricValue).toBe('1');
+      const alarm = alarms(t).find((a) => a.Namespace === m.MetricNamespace && a.MetricName === m.MetricName);
+      expect(alarm, `no alarm on ${m.MetricName}`).toBeDefined();
+      expect(alarm?.Statistic).toBe('Sum');
+      expect(alarm?.Threshold).toBe(1);
+      expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
+    }
+  });
 });

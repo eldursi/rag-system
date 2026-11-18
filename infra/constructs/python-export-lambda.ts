@@ -30,7 +30,6 @@ export interface PythonExportLambdaProps {
   readonly dlqId: string;
   readonly fnId: string;
   readonly handler: string;
-  readonly timeout: Duration;
   readonly environment: Record<string, string>;
   readonly schedule: Schedule;
   readonly scheduleEnabled: boolean;
@@ -48,6 +47,11 @@ export interface PythonExportLambdaResult {
 
 // Both exporters have always run at 512 MB; no caller ever overrode it.
 const EXPORT_MEMORY_MB = 512;
+// D-96: the Lambda maximum (was 10 minutes). The engine starts no new scope with less than 90 s
+// left (BUDGET_RESERVE_MS in ingestion/common/engine.py) and saves the state after each scope, so
+// a corpus too large for 1 run resumes on the next run. SOURCE_LEASE_SECONDS (4 hours) stays at
+// least 10 times this (tests/fitness/stack-ownership.fitness.test.ts).
+const EXPORT_TIMEOUT = Duration.minutes(15);
 
 export function addPythonExportLambda(scope: Construct, props: PythonExportLambdaProps): PythonExportLambdaResult {
   const stack = Stack.of(scope);
@@ -61,7 +65,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     runtime: Runtime.PYTHON_3_14,
     code: Code.fromAsset(ASSET, { exclude: ASSET_EXCLUDE }),
     handler: props.handler,
-    timeout: props.timeout,
+    timeout: EXPORT_TIMEOUT,
     memorySize: EXPORT_MEMORY_MB,
     deadLetterQueue: dlq,
     logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
@@ -138,6 +142,25 @@ export function addStaleProjectAlarm(
     event: 'RAG_INGEST_PROJECT_STALE',
     metricName: `StaleProjects-${source}`,
     alarmDescription: `${source} export could not read a project or space - see RAG_INGEST_PROJECT_STALE in its log for which`,
+  });
+}
+
+// addBudgetStopAlarm (D-96): a run that nears the Lambda timeout starts no new project or space and
+// reports the export incomplete, so the workflow withholds the watermark and the next run resumes.
+// The freshness alarm moves only hours later. The engine writes one `RAG_INGEST_BUDGET_STOP` line
+// naming the scopes left (BUDGET_STOP_LOG_EVENT); this alarm tells the operator that the corpus is
+// too large for 1 run. Repeated stops on unchanged scopes point at the per-scope fan-out (ticket 35).
+export function addBudgetStopAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'BudgetStop',
+    event: 'RAG_INGEST_BUDGET_STOP',
+    metricName: `BudgetStops-${source}`,
+    alarmDescription: `${source} export stopped before the Lambda timeout and left scopes for the next run - see RAG_INGEST_BUDGET_STOP in its log; the corpus is too large for 1 run (fan-out: ticket 35)`,
   });
 }
 

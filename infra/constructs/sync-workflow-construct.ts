@@ -35,7 +35,7 @@ import { opsAlarm } from './ops-alarm.js';
 
 // The workflow timeout doubles as the source-lease duration (D-28). Deriving both from ONE constant
 // is what makes lease expiry safe: no execution can outlive its own lease, and the exporter's
-// Lambda timeout (10 minutes) is an order of magnitude shorter still - so a lapsed lease proves
+// Lambda timeout (15 minutes, D-96) is an order of magnitude shorter still - so a lapsed lease proves
 // the writer is dead, never merely slow. Raising the timeout without raising the lease would
 // reintroduce the window where an expired owner is still writing.
 export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
