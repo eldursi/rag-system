@@ -1,7 +1,8 @@
 # Live proof: dev deployment of 2026-11-18
 
-This page records what the first dev deploy proved, what it did not prove, and how the owner can
-repeat each check. Every fact comes from the session log of 2026-11-18 and from this repository.
+This page records 3 things: what the first development deploy proved, what it did not prove, and how
+the owner can repeat each check. Every fact comes from the session log of 2026-11-18 and from this
+repository.
 
 | Item | Value |
 |---|---|
@@ -14,6 +15,8 @@ repeat each check. Every fact comes from the session log of 2026-11-18 and from 
 | Source configured | placeholder `gitlabProjects=meridian/handbook`, so the query path has a source |
 
 ## What was proven
+
+Each row names a claim and the evidence for it.
 
 | Claim | Evidence line |
 |---|---|
@@ -49,8 +52,12 @@ The deploy needed 6 attempts. Each failure produced a fix.
 | 5 | Bedrock refused the Legacy Sonnet 4.5, so Haiku 4.5 was used. The retrieval stack rolled back on the Cost Anomaly monitor limit. | The default model is now Haiku 4.5 ([D-45](decision-log.md#d-45) amendment, [D-86](decision-log.md#d-86)). The preflight checks the model lifecycle and sends 1 probe token. |
 | 6 | Added `anomalyMonitorArn` for the account's existing monitor. Success. | An account holds 1 AWS-services monitor, so the stack subscribes to it instead of creating one ([D-84](decision-log.md#d-84) amendment). The preflight flags this. |
 
-The 4 lessons: no terminal means `--yes`; a query path needs a source; a Legacy model is refused
-even when listed as available; an existing anomaly monitor needs `anomalyMonitorArn`.
+The 4 lessons are:
+
+- With no terminal, use `--yes`.
+- A query path needs a source.
+- Bedrock refuses a Legacy model, even when the account lists it as available.
+- An existing anomaly monitor needs `anomalyMonitorArn`.
 
 ## Still unproven
 
@@ -65,7 +72,7 @@ even when listed as available; an existing anomaly monitor needs `anomalyMonitor
 
 ## How to test it yourself
 
-All steps run from the repository root with `AWS_PROFILE` set for the dev account and
+Run all steps from the repository root. Set `AWS_PROFILE` for the development account, and set
 `AWS_REGION=eu-west-1`.
 
 1. Find the endpoint.
@@ -78,7 +85,8 @@ All steps run from the repository root with `AWS_PROFILE` set for the dev accoun
 
    Expected: `https://0qzntenr1c.execute-api.eu-west-1.amazonaws.com/prod/`.
 
-2. Run the smoke test. It spends 2 of the 10 daily agentic questions. Run it once per day.
+2. Run the smoke test. This is a short end-to-end check of the main paths. It spends 2 of the 10 daily
+   agentic questions. Run it once per day.
 
    ```bash
    pnpm run smoke
@@ -95,7 +103,8 @@ All steps run from the repository root with `AWS_PROFILE` set for the dev accoun
 
    Look at these fields: `refused` (false for a grounded answer), `citations` (at least 1),
    `index.stale` (true until a real sync completes), `lane`, `latencyMs` and `traceId`. Use a new
-   `idempotencyKey` for each question.
+   `idempotencyKey` for each question. (An idempotency key is a unique value that lets the system
+   spot a repeated request.)
 
 4. Read the audit record. Use the `traceId` from step 3.
 
