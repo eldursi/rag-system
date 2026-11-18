@@ -11,12 +11,12 @@ import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
-import { Duration } from 'aws-cdk-lib';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
 import {
   addPythonExportLambda,
   addQuarantineAlarm,
+  addBudgetStopAlarm,
   addStaleProjectAlarm,
   grantSourceLease,
 } from './python-export-lambda.js';
@@ -75,7 +75,6 @@ export class IngestionConstruct extends Construct {
       dlqId: 'IngestionDlq',
       fnId: 'ExportFn',
       handler: 'gitlab_export.handler.lambda_handler',
-      timeout: Duration.minutes(10),
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         EXACT_TABLE_NAME: props.exactTable.tableName,
@@ -117,6 +116,7 @@ export class IngestionConstruct extends Construct {
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'gitlab');
       addStaleProjectAlarm(this, this.fn, props.opsTopic, 'gitlab');
+      addBudgetStopAlarm(this, this.fn, props.opsTopic, 'gitlab');
     }
 
   }

@@ -25,6 +25,23 @@ alerting `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are ne
 removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
 versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
 
+### Sizing: what 1 run covers (D-96)
+- An exporter run lasts at most 15 minutes, the Lambda maximum. The engine starts no new project or
+  space with less than 90 s left, so a run reads documents for about 13.5 minutes.
+- The engine reads the documents one after the other. The documents per run therefore depend on the
+  source's API latency: at 0.3 s per document, 1 run reads about 2,700 documents (inferred; [VERIFY]
+  with `REPORT Duration` after the first real run).
+- Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
+- The first sync of a large corpus can need more than 1 run. The engine saves the sync state after
+  each project or space, and the next run continues with the projects or spaces it did not reach.
+  Until the first complete run, the source has no watermark and `BudgetStopAlarm` pages OpsAlerts.
+- The unit of progress is 1 project or space. One project or space with more documents than 1 run
+  can read never completes; the next step is ticket 35 (fan-out per scope, not built).
+- The exact-row rewrite window (after a sync-state format change) reads every document again on
+  each run until 1 run completes. On a corpus larger than 1 run, it does not close.
+- To resume sooner than the next scheduled run, start the sync state machine by hand. The
+  incomplete run released its lease.
+
 ---
 
 ## GitLab

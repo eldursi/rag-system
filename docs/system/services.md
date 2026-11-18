@@ -109,8 +109,8 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template (ticket 20) |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
-| `Ingestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
-| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
+| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
+| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
 | `ManagedKb/Kb{OnEvent,IsComplete,DsOnEvent,DsIsComplete}` + 2 `Provider` framework functions | `NODEJS_24_X` | `infra/constructs/managed-kb-construct.ts` | Managed-KB custom resources (legacy stack only) |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 

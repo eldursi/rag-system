@@ -23,6 +23,14 @@ One shared engine runs every source; each source is an adapter (D-50).
    `ingest_triggered: false`.
 6. The summary goes back to Step Functions, which commits or releases the source record.
 
+Run budget (D-96). The engine saves the sync state after each project or space, so a run that
+stops keeps the completed ones and the next run resumes. The handler passes the Lambda's remaining
+time (`context.get_remaining_time_in_millis()`); the engine starts no new project or space with
+less than 90 s left (`EXPORT_RESERVE_SECONDS` overrides it). It then logs one
+`RAG_INGEST_BUDGET_STOP` line with the scopes left, and the summary reports `exportComplete: false`,
+`incompleteReason: "time budget"` and `scopesNotReached`. The workflow withholds the watermark and
+releases the lease. The Lambda timeout is 15 minutes. Sizing: `docs/13_connecting_data_sources.md`.
+
 The workflow runs at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
 `infra/constructs/sync-workflow-construct.ts`). There is no webhook (D-77).
 

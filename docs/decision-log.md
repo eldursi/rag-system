@@ -15,6 +15,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-96"></a>
+### D-96 🟢 A first sync larger than 1 run resumes: state saved per scope, a time budget, a 15-minute exporter *(2026-11-18, adversarial system review H3)*
+- **Problem.** The exporter had a 10-minute timeout and saved the sync state only at the end. A real-size first sync (or a manifest migration) timed out every run, saved nothing, and started from zero again; the source never got a watermark.
+- **State saved per scope.** `run_sync` fetches, writes and saves the state 1 scope (GitLab project, Confluence space; a `Changes.cursors` prefix) at a time. Each step plans only that scope's documents against the state saved last; refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and their scope keeps its prior cursor. A run that stops keeps the completed scopes' entries and cursors; the next run skips them (2 calls each, D-77). *Accepted difference:* an identifier that moves between 2 scopes in 1 run behaves as if the scopes changed in 2 runs (the existing cross-run rule of [D-50](#d-50)).
+- **Time budget.** `common/handler.py` passes `context.get_remaining_time_in_millis()`; the engine starts no new scope with less than `BUDGET_RESERVE_MS` (90 s, env `EXPORT_RESERVE_SECONDS` overrides) left. The run is incomplete: the summary adds `incompleteReason` (`"time budget"` or `"unread documents"`) and `scopesNotReached`, and the workflow's existing path applies (`NotifyIncomplete`, no watermark, lease released).
+- **Timeout.** `addPythonExportLambda` owns the exporter timeout: 15 minutes, the Lambda maximum (`EXPORT_TIMEOUT`); callers no longer pass it. `SOURCE_LEASE_SECONDS` (4 h) stays at least 10 times the timeout.
+- **Alarm.** 1 `RAG_INGEST_BUDGET_STOP` line per stop names the scopes left; a metric filter per exporter (`BudgetStops-<source>`) alarms OpsAlerts on the first one. Repeated stops mean the corpus is too large for 1 run; the next step is the fan-out per scope (ticket 35, wontfix today).
+- **Limits.** One scope larger than 1 run still times out. While the exact-row rewrite window is open, the GitLab adapter walks every scope again, so on a corpus larger than 1 run the window does not close.
+- Tests: `ingestion/tests/test_run_budget.py`. Fitness test changed under this entry: `sync-alarms` (new case 7); `tests/ingestion-engine-synth.test.ts` pins `Timeout: 900`. Closes `failure-modes.md` D3.5 and D5.2.
+
 <a id="d-94"></a>
 ### D-94 🟢 Page on the first over-cap and permanent-retrieval error; the preflight checks the alert subscription *(2026-11-18, failure-mode analysis `docs/system/failure-modes.md`)*
 - **2 alarms from the audit record.** `ObservabilityConstruct` adds metric filters `CapReached` (`errorKind = cost/over-cap`) and `PermanentRetrievalErrors` (`errorKind = retrieval/permanent`) on `/rag/audit-retrieval`, and 1 alarm each to OpsAlerts: Sum ≥ 1 in 5 min, missing data not breaching. *Why 1:* each kind stops every question (429 for every user until 00:00 UTC; 502 for every question on a Legacy or revoked model or a wrong KB id), and at a cap of 10 questions a day `Api5xxAlarm` (5 in 5 min) rarely fires. Closes the alarm gaps of Q5.1 and Q7.1; pinned by `tests/fitness/observability.fitness.test.ts`.

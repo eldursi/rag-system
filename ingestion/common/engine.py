@@ -39,6 +39,15 @@ in "/") the adapter reports a cursor in ``Changes.cursors``; the engine stores i
 document under that prefix was left unread. The state is written only when its encoded bytes
 change (I1). Each adapter encodes its own persisted format and still reads the format it wrote
 before D-77; the quarantine and stale records share one encoding (``encode_side_records``).
+
+Run budget (D-96). The engine fetches, writes and saves the state 1 scope at a time, so a run that
+stops (a crash, a Lambda timeout) keeps every completed scope's entries and cursor, and the next
+run resumes from them. Each step plans only that scope's documents against the state saved last;
+refs not fetched yet count as seen and unread. Given ``remaining_ms`` (the Lambda's remaining
+time), no new scope starts with less than ``reserve_ms`` left: the run reports the scopes not
+reached (``SyncResult.scopes_not_reached``), logs one ``RAG_INGEST_BUDGET_STOP`` line and is
+incomplete, so the workflow withholds the watermark. While the exact-row rewrite window is open,
+every scope is walked again on each run, so a corpus too large for 1 run cannot close it.
 """
 from __future__ import annotations
 
@@ -47,7 +56,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Mapping, Protocol
+from typing import Callable, Mapping, Protocol
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +64,8 @@ SIDECAR_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
 QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
+BUDGET_STOP_LOG_EVENT = "RAG_INGEST_BUDGET_STOP"  # matched by the exporter's metric filter (D-96)
+BUDGET_RESERVE_MS = 90_000  # no new scope starts with less Lambda time left than this (D-96)
 # D-25 as amended: a Bedrock KB on S3 Vectors caps custom metadata per vector; over it, the whole
 # ingestion job fails. The budget keeps a margin for what Bedrock adds per vector (D-61 amendment).
 KB_METADATA_CAP_BYTES = 1024
@@ -446,104 +457,167 @@ class SyncResult:
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
     quarantined: int = 0  # documents in quarantine after this run
     stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
+    scopes_not_reached: tuple[str, ...] = ()  # scope key prefixes left for the next run (D-96)
 
 
 def run_sync(
-    adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex | None, kb: KbSync, last_sync: str = ""
+    adapter: SourceAdapter,
+    store: ObjectStore,
+    exact: ExactIndex | None,
+    kb: KbSync,
+    last_sync: str = "",
+    remaining_ms: Callable[[], int] | None = None,
+    reserve_ms: int = BUDGET_RESERVE_MS,
 ) -> SyncResult:
-    """List, fetch, plan, write, save state, trigger ingestion. Mutations happen before the state
-    is saved, so a mid-run failure leaves state behind reality and the next run re-applies the
-    same idempotent puts and deletes. ``exact`` may be None only for a source with no identifiers:
-    identifier work without an exact index raises before any write. ``last_sync`` is the last committed snapshot time, recorded for a scope that goes stale."""
+    """List, then per scope fetch, plan, write and save state; trigger ingestion. Mutations happen
+    before each state save, so a mid-run failure leaves state behind reality and the next run
+    re-applies the same idempotent puts and deletes. ``exact`` may be None only for a source with no
+    identifiers: identifier work without an exact index raises before any write. ``last_sync`` is
+    the last committed snapshot time, recorded for a scope that goes stale. ``remaining_ms`` is the
+    Lambda's remaining time (D-96): no new scope starts with less than ``reserve_ms`` left."""
     # Validate stored state before asking the source anything: corrupt state must leave every
     # external system alone, because it decides Tombstones and exact-row ownership.
     raw_state = store.get(adapter.state_key)
     prior = adapter.decode_state(raw_state)
     changes = adapter.list_changes(prior)
-
-    documents: list[Document] = []
-    unread: set[str] = set()
-    quarantined = dict(prior.quarantined)
-    for key, ref in changes.refs.items():
-        version = changes.versions.get(key)
-        held = quarantined.get(key)
-        if held is not None and held.version == version:
-            continue  # failed permanently at this version: not fetched again
-        try:
-            doc = adapter.fetch(ref)
-            if doc is not None:
-                check_sidecar_cap(doc)  # never write a sidecar that fails the ingestion job
-        except PermanentDocumentError as exc:
-            quarantined[key] = _quarantine(adapter.name, key, version or exc.version, exc)
-            continue
-        if doc is None:
-            unread.add(key)
-        else:
-            documents.append(doc)
-            quarantined.pop(key, None)
-    # An unread or quarantined document is never Tombstoned, whatever the adapter listed. A
-    # quarantine the adapter saw unchanged, or in a stale scope, is kept too.
-    in_stale_scope = {k for k, q in quarantined.items() if q.scope in changes.stale_scopes}
-    seen = changes.seen_keys | unread | (set(quarantined) & (set(changes.refs) | changes.seen_keys | in_stale_scope))
-    quarantined = {k: q for k, q in quarantined.items() if k in seen}
-    plan = plan_sync(documents, prior, seen)
-    if exact is None and (plan.identifier_puts or plan.identifier_deletes):
-        raise ValueError(f"{adapter.name} has exact-index work but no exact index")
-
-    written = sidecars = unchanged = 0
-    for d in plan.docs:
-        doc = d.document
-        if d.write_body:
-            store.put(doc.key, doc.body.encode("utf-8"))
-            written += 1
-        if d.write_sidecar:
-            store.put(sidecar_key(doc.key), doc.sidecar.encode("utf-8"))
-            sidecars += 1
-        if d.unchanged:
-            unchanged += 1
-
-    # Deletes never touch a key another document still owns.
-    for ident in plan.identifier_deletes:
-        exact.delete_identifier(ident)
-    for ident, doc in plan.identifier_puts:
-        exact.put_identifier(ident, doc.origin)
-
-    # Tombstones delete the objects only; their identifiers are already in identifier_deletes.
-    for entry in plan.tombstones:
-        store.delete(entry.key)
-        store.delete(sidecar_key(entry.key))
-
     stale = {
         scope: _stale(adapter.name, scope, reason, prior.stale[scope].last_good_sync if scope in prior.stale else last_sync)
         for scope, reason in changes.stale_scopes.items()
     }
 
-    complete = not unread
-    # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
-    state = next_state(plan, prior, seen, complete and not stale)
-    state.quarantined = quarantined
-    state.stale = stale
-    state.cursors = _cursors(changes.cursors, prior.cursors, unread)
-    encoded = adapter.encode_state(state)
-    if encoded != raw_state:  # I1: an unchanged run rewrites nothing, not even the state
-        store.put(adapter.state_key, encoded)
+    run = _Run(adapter, store, exact, changes, prior, raw_state, stale)
+    groups = _scope_groups(changes)
+    not_reached: tuple[str, ...] = ()
+    for i, (prefix, keys) in enumerate(groups):
+        if remaining_ms is not None and remaining_ms() < reserve_ms:
+            not_reached = tuple(p for p, _ in groups[i:])
+            log.warning("%s %s", BUDGET_STOP_LOG_EVENT, json.dumps(
+                {"source": adapter.name, "scopesLeft": list(not_reached), "reserveMs": reserve_ms}
+            ))
+            break
+        run.fetch(keys)
+        run.checkpoint(keys)
+    if not groups or not_reached:
+        run.checkpoint(())  # Tombstones and cursors of scopes with nothing to fetch
 
     triggered = kb.start_ingest()
 
+    t = run.totals
     return SyncResult(
-        written=written,
-        sidecars_written=sidecars,
-        tombstoned=len(plan.tombstones),
-        unchanged=unchanged,
-        identifiers_written=len(plan.identifier_puts),
-        identifiers_removed=len(plan.identifier_deletes),
-        conflicts=plan.conflicts,
+        written=t["written"],
+        sidecars_written=t["sidecars"],
+        tombstoned=t["tombstoned"],
+        unchanged=t["unchanged"],
+        identifiers_written=t["puts"],
+        identifiers_removed=t["deletes"],
+        conflicts=t["conflicts"],
         ingest_triggered=triggered,
-        export_complete=complete,
-        incomplete=len(unread),
-        quarantined=len(quarantined),
+        export_complete=not run.unread and not not_reached,
+        incomplete=len(run.unread),
+        quarantined=len(run.state.quarantined),
         stale=len(stale),
+        scopes_not_reached=not_reached,
     )
+
+
+def _scope_groups(changes: Changes) -> list[tuple[str, list[str]]]:
+    """The refs to fetch, grouped by scope (the cursor prefix that holds them), in listing order.
+    A ref under no cursor prefix goes in a last group, ``*``. Scopes with nothing to fetch are
+    left out: they are complete as listed."""
+    prefixes = sorted(changes.cursors, key=len, reverse=True)  # the longest prefix wins
+    groups: dict[str, list[str]] = {p: [] for p in changes.cursors}
+    groups["*"] = []
+    for key in changes.refs:
+        groups[next((p for p in prefixes if key.startswith(p)), "*")].append(key)
+    return [(p, keys) for p, keys in groups.items() if keys]
+
+
+class _Run:
+    """One run's progress. Each ``checkpoint`` is a complete engine step on its own: it plans the
+    documents fetched since the last one against the state saved last, writes, and saves the state
+    (D-96). Refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and
+    their scope keeps its prior cursor."""
+
+    def __init__(self, adapter, store, exact, changes: Changes, prior: SyncState, raw_state, stale) -> None:
+        self.adapter, self.store, self.exact, self.changes = adapter, store, exact, changes
+        self.prior_cursors = prior.cursors
+        self.state, self.raw_state, self.stale = prior, raw_state, stale
+        self.pending = set(changes.refs)
+        self.documents: list[Document] = []
+        self.unread: set[str] = set()
+        self.quarantined = dict(prior.quarantined)
+        self.totals = dict.fromkeys(("written", "sidecars", "unchanged", "puts", "deletes", "conflicts", "tombstoned"), 0)
+
+    def fetch(self, keys) -> None:
+        for key in keys:
+            version = self.changes.versions.get(key)
+            held = self.quarantined.get(key)
+            if held is not None and held.version == version:
+                continue  # failed permanently at this version: not fetched again
+            try:
+                doc = self.adapter.fetch(self.changes.refs[key])
+                if doc is not None:
+                    check_sidecar_cap(doc)  # never write a sidecar that fails the ingestion job
+            except PermanentDocumentError as exc:
+                self.quarantined[key] = _quarantine(self.adapter.name, key, version or exc.version, exc)
+                continue
+            if doc is None:
+                self.unread.add(key)
+            else:
+                self.documents.append(doc)
+                self.quarantined.pop(key, None)
+
+    def checkpoint(self, keys) -> None:
+        self.pending -= set(keys)
+        changes, held = self.changes, self.unread | self.pending
+        # An unread or quarantined document is never Tombstoned, whatever the adapter listed. A
+        # quarantine the adapter saw unchanged, or in a stale scope, is kept too.
+        in_stale_scope = {k for k, q in self.quarantined.items() if q.scope in changes.stale_scopes}
+        seen = changes.seen_keys | held | (
+            set(self.quarantined) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
+        )
+        self.quarantined = {k: q for k, q in self.quarantined.items() if k in seen}
+        plan = plan_sync(self.documents, self.state, seen)
+        if self.exact is None and (plan.identifier_puts or plan.identifier_deletes):
+            raise ValueError(f"{self.adapter.name} has exact-index work but no exact index")
+
+        t = self.totals
+        for d in plan.docs:
+            doc = d.document
+            if d.write_body:
+                self.store.put(doc.key, doc.body.encode("utf-8"))
+                t["written"] += 1
+            if d.write_sidecar:
+                self.store.put(sidecar_key(doc.key), doc.sidecar.encode("utf-8"))
+                t["sidecars"] += 1
+            if d.unchanged:
+                t["unchanged"] += 1
+
+        # Deletes never touch a key another document still owns.
+        for ident in plan.identifier_deletes:
+            self.exact.delete_identifier(ident)
+        for ident, doc in plan.identifier_puts:
+            self.exact.put_identifier(ident, doc.origin)
+
+        # Tombstones delete the objects only; their identifiers are already in identifier_deletes.
+        for entry in plan.tombstones:
+            self.store.delete(entry.key)
+            self.store.delete(sidecar_key(entry.key))
+        t["puts"] += len(plan.identifier_puts)
+        t["deletes"] += len(plan.identifier_deletes)
+        t["conflicts"] += plan.conflicts
+        t["tombstoned"] += len(plan.tombstones)
+
+        # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
+        state = next_state(plan, self.state, seen, not held and not self.stale)
+        state.quarantined = self.quarantined
+        state.stale = self.stale
+        state.cursors = _cursors(changes.cursors, self.prior_cursors, held)
+        encoded = self.adapter.encode_state(state)
+        if encoded != self.raw_state:  # I1: an unchanged run rewrites nothing, not even the state
+            self.store.put(self.adapter.state_key, encoded)
+            self.raw_state = encoded
+        self.state, self.documents = state, []
 
 
 def _cursors(new: Mapping[str, Mapping[str, str]], prior: Mapping[str, dict[str, str]], unread) -> dict[str, dict[str, str]]:
@@ -602,5 +676,14 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
         "incomplete": result.incomplete,
         "quarantined": result.quarantined,
         "stale": result.stale,
+        "incompleteReason": _incomplete_reason(result),
+        "scopesNotReached": list(result.scopes_not_reached),
         "snapshotCapturedAt": captured_at,
     }
+
+
+def _incomplete_reason(result: SyncResult) -> str:
+    """Why ``exportComplete`` is false, for the operator reading the NotifyIncomplete message."""
+    if result.export_complete:
+        return ""
+    return "time budget" if result.scopes_not_reached else "unread documents"

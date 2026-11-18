@@ -13,7 +13,7 @@ import os
 from dataclasses import dataclass
 from typing import Callable
 
-from .engine import ExactIndex, KbSync, ObjectStore, SourceAdapter, export_summary, run_sync, snapshot_captured_at
+from .engine import BUDGET_RESERVE_MS, ExactIndex, KbSync, ObjectStore, SourceAdapter, export_summary, run_sync, snapshot_captured_at
 from .lease import SourceLocked, lease_source, locked_summary, settle_source, workflow_will_release
 
 log = logging.getLogger()
@@ -72,11 +72,21 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
         # The last committed snapshot: recorded as the last good sync of a project that goes
         # stale this run (ticket 07). No control table means no watermark, so it stays unknown.
         last_sync = lease.last_snapshot(leased_source) if lease is not None else ""
-        result = run_sync(wiring.adapter, wiring.store, wiring.exact, wiring.kb, last_sync=last_sync)
+        # D-96: the engine starts no new scope when less than the reserve is left of the Lambda's
+        # time; the scopes it saved stay saved, and the next run resumes from them.
+        remaining = getattr(context, "get_remaining_time_in_millis", None)
+        reserve_ms = int(os.environ.get("EXPORT_RESERVE_SECONDS", BUDGET_RESERVE_MS // 1000)) * 1000
+        result = run_sync(
+            wiring.adapter, wiring.store, wiring.exact, wiring.kb,
+            last_sync=last_sync, remaining_ms=remaining, reserve_ms=reserve_ms,
+        )
         summary = export_summary(result, captured_at)
         if not result.export_complete:
             # Loud, because the workflow will refuse the watermark and the source will go stale.
-            log.error("%s export INCOMPLETE: %s documents preserved but unread", name, result.incomplete)
+            log.error(
+                "%s export INCOMPLETE (%s): %s documents preserved but unread, scopes not reached: %s",
+                name, summary["incompleteReason"], result.incomplete, list(result.scopes_not_reached),
+            )
         log.info("%s export summary: %s", name, json.dumps(summary))
         return summary
     finally:

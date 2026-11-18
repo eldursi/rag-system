@@ -3,7 +3,6 @@
 // legacy RagStack; driven by the sync workflow in RagIngestionStack (D-28, D-70).
 // Pages land under confluence/. ADR-0010: only allowlisted, employee-readable spaces sync; the
 // Lambda fails closed with zero spaces configured.
-import { Duration } from 'aws-cdk-lib';
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
@@ -14,6 +13,7 @@ import { Construct } from 'constructs';
 import {
   addPythonExportLambda,
   addQuarantineAlarm,
+  addBudgetStopAlarm,
   addStaleProjectAlarm,
   grantSourceLease,
 } from './python-export-lambda.js';
@@ -56,7 +56,6 @@ export class ConfluenceIngestionConstruct extends Construct {
       dlqId: 'ConfluenceDlq',
       fnId: 'ExportFn',
       handler: 'confluence_export.handler.lambda_handler',
-      timeout: Duration.minutes(10),
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -97,6 +96,7 @@ export class ConfluenceIngestionConstruct extends Construct {
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'confluence');
       addStaleProjectAlarm(this, this.fn, props.opsTopic, 'confluence');
+      addBudgetStopAlarm(this, this.fn, props.opsTopic, 'confluence');
     }
 
   }
