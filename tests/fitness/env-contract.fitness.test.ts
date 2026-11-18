@@ -137,6 +137,38 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
   });
 });
 
+// D-100 (ticket 16): the Converse generation experiment. Context `generationPath` reaches the Lambda
+// as GENERATION_PATH, always stated (default `retrieve-and-generate`, the rollback); the reranker ARN
+// and the bedrock:Rerank grant exist only when the path is on. Synthesised both ways.
+describe('fitness: the generation path switch (D-100)', () => {
+  const queryPolicyActions = (overrides: Record<string, unknown> = {}): string[] => {
+    const app = new App({ context: { ...PRODUCTION_CONTEXT, ...overrides } });
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const json = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+    return [...json.matchAll(/"(bedrock:[A-Za-z]+)"/g)].map((m) => m[1]!);
+  };
+  const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
+
+  it('defaults to RetrieveAndGenerate: no reranker variable and no Rerank grant', () => {
+    const vars = queryLambdaEnv();
+    expect(vars.GENERATION_PATH).toBe('retrieve-and-generate');
+    expect(vars.RERANKER_MODEL_ARN).toBeUndefined();
+    expect(queryPolicyActions()).not.toContain('bedrock:Rerank');
+  });
+
+  it('turns the Converse path on with its reranker, grants, and composes', () => {
+    const on = { generationPath: 'converse', rerankerModelArn: RERANKER };
+    const vars = queryLambdaEnv(on);
+    expect(vars).toMatchObject({ GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: RERANKER });
+    expect(queryPolicyActions(on)).toEqual(expect.arrayContaining(['bedrock:Retrieve', 'bedrock:InvokeModel', 'bedrock:Rerank']));
+    expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
+  });
+
+  it('refuses an unknown path at synth', () => {
+    expect(() => queryLambdaEnv({ generationPath: 'invoke' })).toThrow(/generationPath/);
+  });
+});
+
 // The lease duration is a DERIVED value: SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT. The lease
 // must outlive the workflow's own timeout, because that is what makes "the lease expired" mean
 // "the writer is dead" rather than "the writer is slow" - and handing ownership to another

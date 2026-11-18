@@ -15,7 +15,8 @@ import { BedrockRetrieval } from './adapters/bedrock/bedrock-retrieval.js';
 import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
-import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
+import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
+import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
 import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
@@ -148,10 +149,33 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     );
   }
 
-  // Answer generation (AnswerGenerationPort, D-68). The Converse adapter (ticket 16) is wired here,
-  // behind its own switch (default off), next to these two.
+  // Answer generation (AnswerGenerationPort, D-68). GENERATION_PATH (ticket 16, D-100) is an
+  // experiment switch on the s3-vectors engine: unset = RetrieveAndGenerate, the default and the
+  // rollback; `converse` = Retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
+  const generationPath = env.GENERATION_PATH || 'retrieve-and-generate';
+  if (generationPath !== 'retrieve-and-generate' && generationPath !== 'converse') {
+    throw new Error(`GENERATION_PATH must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(generationPath)})`);
+  }
+  if (generationPath === 'converse' && backend !== 's3-vectors') {
+    throw new Error("GENERATION_PATH 'converse' needs RETRIEVAL_BACKEND 's3-vectors'");
+  }
+  const rerankerModelArn = env.RERANKER_MODEL_ARN;
   const generation =
-    backend === 's3-vectors'
+    backend === 's3-vectors' && generationPath === 'converse'
+      ? new ConverseGeneration(
+          agentRuntime,
+          deadlineAwareClient(makeBedrockRuntimeClient()),
+          {
+            knowledgeBaseId,
+            modelArn: required('MODEL_ARN'),
+            numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
+            suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
+            generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
+            generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
+          },
+          rerankerModelArn ? { client: deadlineAwareClient(makeBedrockRerankClient()), modelArn: rerankerModelArn } : undefined,
+        )
+      : backend === 's3-vectors'
       ? new S3VectorsRetrieval(agentRuntime, {
           knowledgeBaseId,
           modelArn: required('MODEL_ARN'),

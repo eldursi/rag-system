@@ -1,6 +1,6 @@
 # 16 — Converse generation experiment with Citation contract
 
-Status: ready-for-agent
+Status: done
 Blocked by: 05, 12, 13, 15, 47
 Plan row: R22
 Spec: ../spec.md
@@ -22,3 +22,10 @@ Query behaviour (adapter + handler tests) + quality (eval).
 Main reason: one API for every Bedrock model. It is also the documented path to reranking with the eu-central-1 reranker (ticket 21 first tests whether RetrieveAndGenerate accepts that reranker directly).
 
 ## Comments
+
+### 2026-11-18 - implementer (D-100)
+- Built `src/adapters/bedrock/converse-generation.ts` (Retrieve -> optional Rerank in eu-central-1 -> Converse -> Citation markers), wired in `src/compose.ts` behind `GENERATION_PATH` (CDK context `generationPath`, default `retrieve-and-generate`), reranker on context `rerankerModelArn`. IAM adds `bedrock:Rerank` only on the converse path. `infra/model-residency.ts` already accepted a reranker in eu-central-1; unchanged.
+- Deviation: the marker parser (`parseCitationMarkers`) lives in the adapter, not in the Answer policy: the implementer's scope kept `src/modules` unchanged. The port comment in `src/modules/ports/answer-generation-port.ts` still says the Answer policy holds it. "Duplicates of nothing" is read as unknown markers; a repeated valid marker resolves once.
+- Seam suite: each adapter now states its citation span (Converse spans the text before the marker); every other assertion is shared and unchanged.
+- Not done (ticket 21): no live A/B, so the golden-set Citation resolution comparison is not recorded; the live runner does not report recall@k yet. The trace it needs (every Retrieve key with score and `cited`) is tested at the adapter (`converse-generation.test.ts`); the handler already copies `retrievalTrace` to the audit record.
+- Checks: `pnpm run check` 789 passed + 1 todo in 85 files (checkpoint 6: 761 in 84; +28 new tests, +1 file). Ingestion and eval suites not run (outside this change); `mkdocs build --strict` exit 0.

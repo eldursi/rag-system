@@ -82,6 +82,11 @@ export interface QueryApiConstructProps {
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
   readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
+  // Ticket 16 (D-100): the Converse generation experiment. -> GENERATION_PATH, always stated;
+  // default 'retrieve-and-generate' (the rollback). The reranker ARN (eu-central-1) is written
+  // only on the converse path, where it turns the Rerank step on.
+  readonly generationPath?: GenerationPath;
+  readonly rerankerModelArn?: string;
   // Ops-alerts topic (D-76), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
@@ -94,6 +99,15 @@ export interface QueryApiConstructProps {
   readonly tracingAndAccessLogs?: boolean;
   // Ticket 20 (D-51): the GET / query console is a dev tool. False (prod) omits UiFn and the GET method.
   readonly queryConsole: boolean;
+}
+
+export type GenerationPath = 'retrieve-and-generate' | 'converse';
+
+// Context `generationPath` (D-100): unset = 'retrieve-and-generate'; anything else unknown fails synth.
+export function parseGenerationPath(value: unknown): GenerationPath {
+  if (value === undefined || value === null || value === '') return 'retrieve-and-generate';
+  if (value === 'retrieve-and-generate' || value === 'converse') return value;
+  throw new Error(`generationPath must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(value)})`);
 }
 
 export class QueryApiConstruct extends Construct {
@@ -111,6 +125,7 @@ export class QueryApiConstruct extends Construct {
     const backend = props.backend;
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
+    const converse = backend === 's3-vectors' && props.generationPath === 'converse';
 
     // Guardrail: contextual grounding, BLOCK-only (AGENTS.md rule 5, ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
@@ -230,6 +245,8 @@ export class QueryApiConstruct extends Construct {
               ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
               ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
               ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
+              GENERATION_PATH: props.generationPath ?? 'retrieve-and-generate',
+              ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
             }
           : {}),
       },
@@ -311,6 +328,13 @@ export class QueryApiConstruct extends Construct {
           ],
         }),
       );
+      // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
+      // eu-central-1 through the foundation-model/* wildcard above) are already granted; Rerank is
+      // the one new action. [VERIFY] at the first dev run: bedrock:Rerank is documented without a
+      // resource type, so it is granted on '*'.
+      if (converse) {
+        queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
+      }
     }
 
     // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
