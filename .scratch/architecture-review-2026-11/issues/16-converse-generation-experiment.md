@@ -29,3 +29,8 @@ Main reason: one API for every Bedrock model. It is also the documented path to 
 - Seam suite: each adapter now states its citation span (Converse spans the text before the marker); every other assertion is shared and unchanged.
 - Not done (ticket 21): no live A/B, so the golden-set Citation resolution comparison is not recorded; the live runner does not report recall@k yet. The trace it needs (every Retrieve key with score and `cited`) is tested at the adapter (`converse-generation.test.ts`); the handler already copies `retrievalTrace` to the audit record.
 - Checks: `pnpm run check` 789 passed + 1 todo in 85 files (checkpoint 6: 761 in 84; +28 new tests, +1 file). Ingestion and eval suites not run (outside this change); `mkdocs build --strict` exit 0.
+
+### 2026-11-18 - research follow-up (D-106)
+- The Rerank `[VERIFY]` is now a fact. `bedrock:Rerank` has no resource type, so `*` is its only possible scope, and AWS's own example policy uses `*`.
+- Rerank also needs `bedrock:InvokeModel` on the reranker model in eu-central-1. The s3-vectors grant `arn:aws:bedrock:*::foundation-model/*` already covers it, so no new grant. A new test in `tests/fitness/env-contract.fitness.test.ts` pins it; it fails if the grant shrinks to eu-west-1.
+- Source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, sections 2.1 and 2.4.

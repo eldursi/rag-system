@@ -166,6 +166,22 @@ describe('fitness: the generation path switch (D-100)', () => {
     expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
   });
 
+  // D-106: Rerank also needs bedrock:InvokeModel on the reranker model, which lives in eu-central-1
+  // (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-prereq.html). An eu-west-1-only
+  // foundation-model grant would make every Rerank call fail with AccessDenied.
+  it('grants bedrock:InvokeModel on the eu-central-1 reranker model', () => {
+    const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0';
+    const app = new App({ context: { ...PRODUCTION_CONTEXT, generationPath: 'converse', rerankerModelArn: reranker } });
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    type Statement = { Action: string | string[]; Resource: unknown };
+    const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+      .flatMap((p) => (p.Properties.PolicyDocument.Statement as Statement[]))
+      .filter((s) => [s.Action].flat().includes('bedrock:InvokeModel'));
+    const covers = (resource: unknown) => typeof resource === 'string'
+      && new RegExp(`^${resource.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(reranker);
+    expect(statements.some((s) => [s.Resource].flat().some(covers))).toBe(true);
+  });
+
   it('refuses an unknown path at synth', () => {
     expect(() => queryLambdaEnv({ generationPath: 'invoke' })).toThrow(/generationPath/);
   });
