@@ -37,10 +37,10 @@ check_model_residency() {
 
 # Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
-# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-*), plus
+# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-* and get-anomaly-monitors), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
-# from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL. Models: MODEL_ARN or MODEL_PROFILE_ID, plus
+# from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (also anomalyMonitorArn / ANOMALY_MONITOR_ARN). Models: MODEL_ARN or MODEL_PROFILE_ID, plus
 # ANSWERABILITY_MODEL_ARN when set.
 pf_failed=0
 pf_pass() { printf 'PASS %s\n' "$1"; }
@@ -178,6 +178,20 @@ preflight_deploy() {
   out="$(aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --output json 2>/dev/null || true)"
   if [[ "$(pf_json CostAllocationTags.0.Status <<<"$out")" == "Active" ]]; then pf_pass "cost-allocation tag project is Active"
   else pf_warn "cost-allocation tag project is not Active" "AWS shows the tag only after tagged resources exist; activate it in Billing, Cost allocation tags (the management account in an Organization)"; fi
+
+  # 9) Cost Anomaly monitor (D-84 amendment): an account holds 1 AWS-services monitor, so a second
+  #    one fails the deploy with "Limit exceeded". CE is global. Denied CE access is a WARN: not every role may call it.
+  local anomaly_arn org_mgmt existing
+  anomaly_arn="$(pf_context anomalyMonitorArn "${ANOMALY_MONITOR_ARN:-}" "$@")"
+  org_mgmt="$(pf_context organizationManagementAccount "${ORGANIZATION_MANAGEMENT_ACCOUNT:-}" "$@")"
+  if ! out="$(aws ce get-anomaly-monitors --region us-east-1 --output json 2>/dev/null)"; then
+    pf_warn "cannot list Cost Anomaly monitors (aws ce get-anomaly-monitors denied)" "needs ce:GetAnomalyMonitors; run it yourself before the deploy: an account can hold only 1 AWS-services monitor"
+  else
+    existing="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const m=(JSON.parse(s).AnomalyMonitors??[]).find(x=>x.MonitorType==="DIMENSIONAL"&&x.MonitorDimension==="SERVICE");if(m)console.log(m.MonitorArn)}catch{}})' <<<"$out")"
+    if [[ -z "$existing" ]]; then pf_pass "no AWS-services Cost Anomaly monitor exists yet"
+    elif [[ -n "$anomaly_arn" || "$org_mgmt" == "true" ]]; then pf_pass "Cost Anomaly monitor: existing AWS-services monitor is handled (anomalyMonitorArn or organizationManagementAccount is set)"
+    else pf_fail "the account already holds an AWS-services Cost Anomaly monitor: $existing" "pass --context anomalyMonitorArn=$existing (the stack then subscribes to it instead of creating a second monitor)"; fi
+  fi
 
   if [[ $pf_failed -gt 0 ]]; then printf 'preflight: %d failed\n' "$pf_failed"; return 1; fi
   printf 'preflight: all checks passed\n'

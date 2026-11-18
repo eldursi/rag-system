@@ -234,10 +234,15 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
 - The probe sends 1 `aws bedrock-runtime converse` call with `maxTokens` 1 to the inference profile.
   It costs about 1 output token. A refused call is a FAIL that shows the Bedrock message.
 - If the account forbids model calls, set `PREFLIGHT_SKIP_MODEL_PROBE=1`. The probe line is then a `WARN`.
+- The anomaly check reads `aws ce get-anomaly-monitors`. An account holds only 1 AWS-services Cost
+  Anomaly monitor. If one exists and neither `anomalyMonitorArn` nor `organizationManagementAccount=true`
+  is set, the check is a FAIL. The fix line prints the flag to use. If the role cannot call Cost
+  Explorer, the line is a `WARN`.
 
 **Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
-tag is expected before the first deploy. Step 14 clears it.
+tag is expected before the first deploy. Step 14 clears it. The anomaly line is a `PASS` (or a `WARN`
+when Cost Explorer is denied), never a `FAIL`.
 
 ### Step 10: Preview
 
@@ -246,6 +251,9 @@ tag is expected before the first deploy. Step 14 clears it.
 ```
 
 With no flag, the script runs `cdk diff` and creates nothing.
+
+If Step 9 told you to pass an existing monitor, add it to every `deploy-dev.sh` command, for example
+`./scripts/deploy-dev.sh --deploy --context anomalyMonitorArn=arn:aws:ce::<account id>:anomalymonitor/<uuid>`.
 
 **Worked when:** it prints the model residency check, then a list of resources to create. Stop if the
 list shows a stack other than `RagIngestionStack` or `RagRetrievalStack`, or any resource it replaces

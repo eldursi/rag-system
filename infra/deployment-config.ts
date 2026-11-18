@@ -8,6 +8,7 @@ const PLACEHOLDER_ACCOUNT_ID = '000000000000';
 // A system-defined (`eu.`) profile or a tagged application inference profile (D-56). Destination
 // regions are not visible in either ARN; the deploy-time residency check resolves them.
 const MODEL_PROFILE_ARN = /^arn:aws:bedrock:eu-west-1:\d{12}:(application-)?inference-profile\/.+/;
+const ANOMALY_MONITOR_ARN = /^arn:aws:ce::\d{12}:anomalymonitor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DeploymentConfig {
   readonly schemaVersion: 2;
@@ -43,6 +44,8 @@ export interface DeploymentConfig {
     readonly dailyBudgetUsd?: number;
     readonly monthlyBudgetUsd?: number;
     readonly organizationManagementAccount?: boolean;
+    // D-84 amendment: subscribe to this existing Cost Anomaly monitor instead of creating one.
+    readonly anomalyMonitorArn?: string;
   };
 }
 
@@ -123,7 +126,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours',
-    'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount']);
+    'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount', 'anomalyMonitorArn']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -170,6 +173,13 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   if (organizationManagementAccount !== undefined && typeof organizationManagementAccount !== 'boolean') {
     throw new Error('context.organizationManagementAccount must be true or false');
   }
+  let anomalyMonitorArn: string | undefined;
+  if (context.anomalyMonitorArn !== undefined) {
+    anomalyMonitorArn = string(context.anomalyMonitorArn, 'context.anomalyMonitorArn');
+    if (!ANOMALY_MONITOR_ARN.test(anomalyMonitorArn)) {
+      throw new Error('context.anomalyMonitorArn must look like arn:aws:ce::<12 digits>:anomalymonitor/<uuid>');
+    }
+  }
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -189,6 +199,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       ...(dailyBudgetUsd !== undefined ? { dailyBudgetUsd } : {}),
       ...(monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd } : {}),
       ...(organizationManagementAccount !== undefined ? { organizationManagementAccount } : {}),
+      ...(anomalyMonitorArn !== undefined ? { anomalyMonitorArn } : {}),
       opsAlertEmail,
     },
   };
@@ -264,6 +275,7 @@ export function contextArguments(config: DeploymentConfig): string[] {
     ...(c.dailyBudgetUsd !== undefined ? ['--context', `dailyBudgetUsd=${c.dailyBudgetUsd}`] : []),
     ...(c.monthlyBudgetUsd !== undefined ? ['--context', `monthlyBudgetUsd=${c.monthlyBudgetUsd}`] : []),
     ...(c.organizationManagementAccount !== undefined ? ['--context', `organizationManagementAccount=${c.organizationManagementAccount}`] : []),
+    ...(c.anomalyMonitorArn !== undefined ? ['--context', `anomalyMonitorArn=${c.anomalyMonitorArn}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

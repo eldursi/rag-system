@@ -18,7 +18,7 @@ API is protected. Unset means `none`, which is the public API of ADR-0019, and `
 allowed value today. Any other value fails validation and synth with the list of allowed modes. A
 second mode, with its own inputs, is a follow-up ticket after the target account's pattern is known.
 
-Cost controls take 3 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
+Cost controls take 4 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
 stack defaults:
 
 - `context.monthlyBudgetUsd` (default 50): the tag-scoped monthly budget. It alerts OpsAlerts at
@@ -29,6 +29,11 @@ stack defaults:
   Otherwise it watches AWS services, and an account can hold only 1 AWS-services monitor: if the
   destination already has one, the deploy fails. Check **Billing and Cost Management → Cost Anomaly
   Detection → Cost monitors** before the first deploy.
+- `context.anomalyMonitorArn` (default unset): an `arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`
+  string. Set it when the account already holds its 1 AWS-services monitor (the first dev deploy
+  failed with "Limit exceeded" for this reason). OpsAlerts then subscribes to that monitor and the
+  stack creates none. Find the ARN with `aws ce get-anomaly-monitors`; the dev preflight
+  (`./scripts/deploy-dev.sh --preflight`) fails and prints the ARN when it is needed.
 
 Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to
 48 h. Budgets data updates up to 3 times a day, so the daily question cap stays the real-time limit.
