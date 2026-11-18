@@ -124,12 +124,15 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
   });
 
   // A row that EXISTS but is missing `text` is a corrupt index entry → fail loudly, never link an
-  // empty entry.
-  it('fails when a matched row is missing text', async () => {
+  // empty entry. D-98: the Router audits the message as `lookupFault`, so it must name the row.
+  it('fails when a matched row is missing text, naming the row', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, sourceUri: 's3://x' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('lookup/backend-unavailable');
+    if (!res.ok) {
+      expect(res.error.kind).toBe('lookup/backend-unavailable');
+      expect(res.error.message).toContain('jira-key#PROJ-1234');
+    }
   });
 
   it('rejects an unversioned legacy title-only row instead of treating it as evidence', async () => {
@@ -138,7 +141,10 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('lookup/backend-unavailable');
+    if (!res.ok) {
+      expect(res.error.kind).toBe('lookup/backend-unavailable');
+      expect(res.error.message).toContain('jira-key#PROJ-1234');
+    }
   });
 
   // Invariant #4: an SDK failure becomes a typed LookupError, never throws across the port.

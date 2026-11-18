@@ -337,8 +337,8 @@ flowchart TD
     REL[ReleaseLock-n<br/>action release]
     FAIL[NotifyFailure-n]
     RELF[ReleaseLockOnFailure-n]
-    SF[SyncFailed-n]
-    NEXT([next branch or SyncComplete])
+    MF[MarkFailed-n<br/>records n failed - D-98]
+    NEXT([next branch, or AnyBranchFailed:<br/>SyncFailed if any branch failed, else SyncComplete])
 
     EXP --> OWN
     OWN -->|sourceLocked| CONF --> NEXT
@@ -348,7 +348,7 @@ flowchart TD
     DONE -->|FAILED, STOPPED or failed documents| FAIL
     EC -->|yes| COMMIT --> PUB --> NEXT
     EC -->|no| INC --> REL --> NEXT
-    FAIL --> RELF --> SF
+    FAIL --> RELF --> MF --> NEXT
     EXP -.error.-> FAIL
 ```
 

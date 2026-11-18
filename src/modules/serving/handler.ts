@@ -240,6 +240,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     contextUsagePercent: answer ? contextUsagePercent(outcome) : undefined,
     latencyMs,
     retrievalTrace: outcome.retrievalTrace,
+    lookupFault: outcome.lookupFault,
   };
 }
 

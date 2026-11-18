@@ -63,13 +63,92 @@ function alarms(t: Template): AlarmProps[] {
 // token with a placeholder STRING yields valid JSON, so the state graph can be asserted structurally
 // (which state flows to which) instead of by substring - a substring match would pass even if the
 // metric publish were wired onto the incomplete-export path.
-function stateMachineDefinition(t: Template): { States: Record<string, Record<string, unknown>> } {
+function stateMachineDefinition(t: Template): { StartAt?: unknown; States: Record<string, Record<string, unknown>> } {
   const machines = Object.values(t.findResources('AWS::StepFunctions::StateMachine'));
   expect(machines.length, 'expected exactly one sync state machine').toBe(1);
   const def = (machines[0].Properties as { DefinitionString: unknown }).DefinitionString;
   const parts = (def as { 'Fn::Join': [string, unknown[]] })['Fn::Join'][1];
   const json = parts.map((p) => (typeof p === 'string' ? p : 'TOKEN')).join('');
   return JSON.parse(json) as { States: Record<string, Record<string, unknown>> };
+}
+
+// D-98: a small interpreter for the synthesized ASL. It follows Next, Choice and Catch with mocked
+// task results, so the test asserts the path an execution takes, not only which states exist.
+// Every task succeeds with a green result unless it is `failTask`, which raises and takes Catch[0].
+type Asl = Record<string, unknown> & {
+  Type: string; Next?: string; End?: boolean; Default?: string; ResultPath?: string | null;
+  Result?: unknown; Catch?: { Next: string; ResultPath?: string | null }[]; Choices?: Rule[];
+};
+type Rule = Record<string, unknown> & { Next?: string; Variable?: string; And?: Rule[]; Or?: Rule[] };
+
+function readPath(data: unknown, path: string): unknown {
+  let cur = data;
+  for (const key of path.replace(/^\$\.?/, '').split('.').filter(Boolean)) {
+    if (cur === null || typeof cur !== 'object' || !(key in cur)) return undefined;
+    cur = (cur as Record<string, unknown>)[key];
+  }
+  return cur;
+}
+
+function writePath(data: Record<string, unknown>, path: string | null | undefined, value: unknown): Record<string, unknown> {
+  if (path === null) return data;
+  if (path === undefined || path === '$') return value as Record<string, unknown>;
+  const keys = path.replace(/^\$\./, '').split('.');
+  const out = structuredClone(data);
+  let cur = out;
+  for (const k of keys.slice(0, -1)) cur = (cur[k] ??= {}) as Record<string, unknown>;
+  cur[keys[keys.length - 1]!] = value;
+  return out;
+}
+
+function matches(rule: Rule, data: unknown): boolean {
+  if (rule.And) return rule.And.every((r) => matches(r, data));
+  if (rule.Or) return rule.Or.some((r) => matches(r, data));
+  const v = readPath(data, rule.Variable!);
+  if ('IsPresent' in rule) return (v !== undefined) === rule.IsPresent;
+  // Step Functions raises States.Runtime on a comparison against a missing path; so does this.
+  if (v === undefined) throw new Error(`Choice reads missing path ${rule.Variable}`);
+  if ('BooleanEquals' in rule) return v === rule.BooleanEquals;
+  if ('StringEquals' in rule) return v === rule.StringEquals;
+  if ('NumericEquals' in rule) return v === rule.NumericEquals;
+  throw new Error(`unsupported Choice rule ${JSON.stringify(rule)}`);
+}
+
+function greenResult(state: string): unknown {
+  if (state.startsWith('Export-')) return { exportComplete: true, sourceLocked: false };
+  if (state.startsWith('StartIngestionJob-')) return { JobId: 'job-1' };
+  if (state.startsWith('GetIngestionJob-')) return { Job: { Status: 'COMPLETE', Statistics: { NumberOfDocumentsFailed: 0 } } };
+  return {};
+}
+
+function walk(
+  def: { States: Record<string, Record<string, unknown>>; StartAt?: unknown },
+  opts: { failTask?: string },
+): { visited: string[]; end: { state: string; type: string } } {
+  const states = def.States as Record<string, Asl>;
+  let name = def.StartAt as string;
+  let data: Record<string, unknown> = {};
+  const visited: string[] = [];
+  for (let step = 0; step < 200; step++) {
+    visited.push(name);
+    const s = states[name]!;
+    if (s.Type === 'Succeed' || s.Type === 'Fail') return { visited, end: { state: name, type: s.Type } };
+    if (s.Type === 'Choice') {
+      name = s.Choices!.find((r) => matches(r, data))?.Next ?? s.Default!;
+      continue;
+    }
+    if (s.Type === 'Task' && name === opts.failTask) {
+      const c = s.Catch![0]!;
+      data = writePath(data, c.ResultPath, { Error: 'Lambda.Unknown' });
+      name = c.Next;
+      continue;
+    }
+    if (s.Type === 'Task') data = writePath(data, s.ResultPath, greenResult(name));
+    if (s.Type === 'Pass') data = writePath(data, s.ResultPath, s.Result ?? data);
+    if (s.End) throw new Error(`${name} ends the execution without a Succeed or Fail state`);
+    name = s.Next!;
+  }
+  throw new Error(`no terminal state after 200 steps: ${visited.slice(-5).join(' -> ')}`);
 }
 
 describe('fitness: ingestion sync alarms are the only ops signal for a stale index', () => {
@@ -255,6 +334,26 @@ describe('fitness: ingestion sync alarms are the only ops signal for a stale ind
       expect(alarm?.Threshold).toBe(1);
       expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
     }
+  });
+
+  // 8. D-98: a failed branch must not starve the next source. Each branch ends its own failure
+  // path (NotifyFailure -> ReleaseLockOnFailure -> MarkFailed) and hands on; the execution fails
+  // only after every branch ran, so ExecutionsFailed still pages and Confluence still refreshes.
+  it('runs the Confluence branch after a GitLab failure, then fails the execution (D-98)', () => {
+    const { visited, end } = walk(stateMachineDefinition(syncedTemplate()), { failTask: 'Export-gitlab' });
+    expect(visited).toEqual(expect.arrayContaining([
+      'NotifyFailure-gitlab', 'ReleaseLockOnFailure-gitlab', 'MarkFailed-gitlab',
+      'Export-confluence', 'CommitSource-confluence', 'PublishWatermark-confluence',
+    ]));
+    expect(visited).not.toContain('CommitSource-gitlab');
+    expect(end).toEqual({ state: 'SyncFailed', type: 'Fail' });
+  });
+
+  it('ends an all-green run in Succeed (D-98)', () => {
+    const { visited, end } = walk(stateMachineDefinition(syncedTemplate()), {});
+    for (const s of ['gitlab', 'confluence']) expect(visited).toContain(`PublishWatermark-${s}`);
+    expect(visited.filter((s) => s.startsWith('NotifyFailure-'))).toEqual([]);
+    expect(end).toEqual({ state: 'SyncComplete', type: 'Succeed' });
   });
 
   // 7. A first sync larger than 1 run stops before the Lambda timeout, keeps the scopes it saved and

@@ -1,6 +1,8 @@
 // SyncWorkflowConstruct: the Standard Step Functions ingestion sync (D-13: Express's 5-minute cap
 // cannot cover ingestion-job polling). The only sync owner in RagIngestionStack: per source it runs
-// the exporter, starts and polls the ingestion job, then commits or releases the source.
+// the exporter, starts and polls the ingestion job, then commits or releases the source. A failed
+// branch ends on its own failure path and hands on to the next source; the execution fails only
+// after every branch ran (D-98).
 // Decisions: a source is leased before its first write and through indexing (D-28); only a
 // complete export advances the watermark (D-27); the workflow writes no DynamoDB item, the engine
 // in the exporter Lambda does (D-70); the freshness alarm window is derived from the cadence (D-40).
@@ -18,6 +20,8 @@ import {
   Condition,
   Fail,
   Succeed,
+  Pass,
+  Result,
   JsonPath,
   type IChainable,
 } from 'aws-cdk-lib/aws-stepfunctions';
@@ -144,7 +148,22 @@ export class SyncWorkflowConstruct extends Construct {
 
     // Branches run SEQUENTIALLY (parallel StartIngestionJobs on one KB just churn
     // ConflictExceptions; scheduled-run latency is irrelevant). Built back-to-front.
-    let tail: IChainable = new Succeed(this, 'SyncComplete');
+    //
+    // D-98: a failed branch records `$.<name>Outcome.failed = true` and hands on, so a GitLab
+    // outage no longer skips the Confluence refresh. After the last branch this Choice ends the
+    // execution in a Fail when any branch failed, so SyncFailedExecutionsAlarm still fires.
+    const branchFailed = props.branches.map((b) =>
+      Condition.and(
+        Condition.isPresent(`$.${b.name}Outcome.failed`),
+        Condition.booleanEquals(`$.${b.name}Outcome.failed`, true),
+      ),
+    );
+    let tail: IChainable = new Choice(this, 'AnyBranchFailed')
+      .when(
+        branchFailed.length === 1 ? branchFailed[0]! : Condition.or(...branchFailed),
+        new Fail(this, 'SyncFailed', { cause: 'At least one source branch failed - see NotifyFailure-<source>' }),
+      )
+      .otherwise(new Succeed(this, 'SyncComplete'));
     for (const branch of [...props.branches].reverse()) {
       tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, tail);
     }
@@ -262,7 +281,13 @@ export class SyncWorkflowConstruct extends Construct {
   ): IChainable {
     const n = branch.name;
 
-    const syncFailed = new Fail(this, `SyncFailed-${n}`, { cause: `${n} ingestion did not complete` });
+    // D-98: the end of this branch's failure path. It records the failure for the final
+    // AnyBranchFailed Choice and hands on to the next source instead of ending the execution.
+    const markFailed = new Pass(this, `MarkFailed-${n}`, {
+      result: Result.fromObject({ failed: true }),
+      resultPath: `$.${n}Outcome`,
+    });
+    markFailed.next(onSuccess);
 
     // Release the source lease (D-28) so a failed run does not lock the source out for the whole
     // lease window. D-70 (ticket 49): the ENGINE releases it - this invokes the exporter Lambda
@@ -280,8 +305,8 @@ export class SyncWorkflowConstruct extends Construct {
       });
 
     const releaseOnFail = releaseLease(`ReleaseLockOnFailure-${n}`);
-    releaseOnFail.addCatch(syncFailed, { resultPath: JsonPath.DISCARD });
-    releaseOnFail.next(syncFailed);
+    releaseOnFail.addCatch(markFailed, { resultPath: JsonPath.DISCARD });
+    releaseOnFail.next(markFailed);
 
     const notifyFail = new SnsPublish(this, `NotifyFailure-${n}`, {
       topic: this.opsTopic,

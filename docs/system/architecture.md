@@ -338,9 +338,10 @@ native `QUERY_DECOMPOSITION` orchestration is available but **off by default**
 
 The Router runs one lane for every question ([D-53](../decision-log.md#d-53), `src/modules/router/router.ts`
 `Router.steps`): freshness gate, cost guard, exact lookup (only when the classifier detects
-identifiers), retrieve and generate, Answer policy. An exact-lookup *backend* failure stops the
-request with `lookup/backend-unavailable`; there is no fail-soft path, so `degraded` is always
-`false`. An exact hit the answer does not cite is returned in `related` as `{ title, url }`, never as
+identifiers), retrieve and generate, Answer policy. An exact-lookup fault (a malformed exact-index
+row or a table outage) fails soft ([D-98](../decision-log.md#d-98)): the answer goes out without
+`related`, and the fault message goes to `lookupFault` on the audit record, never the response.
+`degraded` is always `false`. An exact hit the answer does not cite is returned in `related` as `{ title, url }`, never as
 a citation.
 
 ### Stage 6 — Reranking
@@ -466,7 +467,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
    authorizes free work. Blocked → `429`.
    Allowed → the exact lookup (only when step 6 found identifiers; a miss is an omission, a
-   *failure* is fatal) → `RetrieveAndGenerate`. The same kill-switch item is what the Budgets circuit breaker
+   *failure* drops `related` and is audited as `lookupFault`, D-98) → `RetrieveAndGenerate`. The same kill-switch item is what the Budgets circuit breaker
    writes — which is why that budget is tag-scoped to this project (§6, decision 6).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
 9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
@@ -488,8 +489,11 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 At 03:00 and 15:00 UTC an EventBridge rule (one per hour, `SyncSchedule03`/`SyncSchedule15`) starts the Standard state machine. Per configured branch,
 sequentially: invoke the exporter Lambda → `StartIngestionJob` with a **deterministic `ClientToken`**
 derived from the execution name, so a state retry cannot start a duplicate paid job → poll
-`GetIngestionJob` every 60 s → `COMPLETE` continues, `FAILED`/`STOPPED` publishes to `OpsAlerts` and
-fails the execution. A `ConflictException` (a job already running) is *caught* and attached to via
+`GetIngestionJob` every 60 s → `COMPLETE` continues, `FAILED`/`STOPPED` publishes to `OpsAlerts`,
+releases the lease and marks the branch failed (`MarkFailed-<source>`). A failed branch hands on to
+the next one, so a GitLab outage does not skip Confluence; after the last branch, `AnyBranchFailed`
+ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete`
+([D-98](../decision-log.md#d-98)). A `ConflictException` (a job already running) is *caught* and attached to via
 `ListIngestionJobs` rather than failing the night
 (`infra/constructs/sync-workflow-construct.ts`).
 
