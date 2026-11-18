@@ -3,7 +3,7 @@ Let the I1 / tombstone logic be exercised with zero AWS (ADR-0013)."""
 from __future__ import annotations
 
 from gitlab_export import content
-from gitlab_export.models import Identifier, SourceDoc, SourceListing
+from gitlab_export.models import FileListing, GitLabFile, Identifier, SourceDoc, SourceListing
 
 
 class FakeStore:
@@ -64,12 +64,27 @@ class FakeGitLab:
         self._extra_seen = extra_seen
         self._incomplete = incomplete
 
-    def list_documents(self) -> SourceListing:
-        seen = {content.s3_key_for(d.repo, d.path) for d in self._docs}
-        seen.update(self._extra_seen)
-        seen.update(self._incomplete)
-        return SourceListing(
-            docs=tuple(self._docs),
-            seen_keys=frozenset(seen),
-            incomplete_keys=frozenset(self._incomplete),
-        )
+    def list_files(self) -> FileListing:
+        # Every doc is listed with a content-derived blob id; an ``incomplete`` key is listed too
+        # (split back into repo and path - any split recomposes to the same key) but reads as None.
+        files = [GitLabFile(d.repo, d.path, content.content_sha(d.content)) for d in self._docs]
+        files += [GitLabFile(*key.split("/", 2)[1:], "unread") for key in self._incomplete]
+        seen = {content.s3_key_for(f.repo, f.path) for f in files} | set(self._extra_seen)
+        return FileListing(files=tuple(files), seen_keys=frozenset(seen))
+
+    def read_file(self, file: GitLabFile) -> SourceDoc | None:
+        return next((d for d in self._docs if (d.repo, d.path) == (file.repo, file.path)), None)
+
+
+def read_listing(source) -> SourceListing:
+    """List then read every file, as the GitLab client did in one call before D-61: the shape the
+    client tests assert on (read docs, seen keys, and the unread files as incomplete keys)."""
+    listing = source.list_files()
+    docs, incomplete = [], set()
+    for f in listing.files:
+        doc = source.read_file(f)
+        if doc is None:
+            incomplete.add(content.s3_key_for(f.repo, f.path))
+        else:
+            docs.append(doc)
+    return SourceListing(tuple(docs), listing.seen_keys, frozenset(incomplete))

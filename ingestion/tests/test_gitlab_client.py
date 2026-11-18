@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from gitlab_export.gitlab_client import GitLabHttpSource
+from tests.fakes import read_listing
 
 
 def _resp(body, headers=None):
@@ -65,7 +66,7 @@ class TestGitLabHttpSource(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            listing = self._source().list_documents()
+            listing = read_listing(self._source())
         self.assertEqual(sorted(d.path for d in listing.docs), ["a.md", "b.md"])  # both pages crawled
         self.assertEqual(len(listing.seen_keys), 2)
 
@@ -80,7 +81,7 @@ class TestGitLabHttpSource(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            listing = self._source().list_documents()
+            listing = read_listing(self._source())
         self.assertEqual(listing.docs, ())  # omitted, not an empty doc
         self.assertEqual(len(listing.seen_keys), 1)  # still seen → won't be tombstoned
 
@@ -92,7 +93,7 @@ class TestGitLabHttpSource(unittest.TestCase):
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
             with self.assertRaises(GitLabEnumerationError):
-                self._source().list_documents()
+                read_listing(self._source())
 
     def test_consumes_only_dot_md_excludes_markdown_and_others(self):
         # Owner constraint (2026-07-16): ONLY `.md` is consumed. A `.markdown` file (the long-form
@@ -114,7 +115,7 @@ class TestGitLabHttpSource(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            listing = self._source().list_documents()
+            listing = read_listing(self._source())
         self.assertEqual([d.path for d in listing.docs], ["keep.md"])  # only the .md file
         # non-.md blobs are never even "seen" (so they can't be tombstoned or indexed).
         self.assertEqual(set(listing.seen_keys), {"gitlab/team/repo/keep.md"})
@@ -145,7 +146,7 @@ class TestAllowedPathPrefixes(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            return self._list_paths(self._source_with(prefixes).list_documents())
+            return self._list_paths(read_listing(self._source_with(prefixes)))
 
     @staticmethod
     def _list_paths(listing):
@@ -194,7 +195,7 @@ class TestAllowedPathPrefixes(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            listing = self._source_with(("docs",)).list_documents()
+            listing = read_listing(self._source_with(("docs",)))
         self.assertEqual(set(listing.seen_keys), {"gitlab/team/repo/docs/in.md"})
 
     def test_no_prefixes_means_the_whole_repo_which_is_the_documented_default(self):

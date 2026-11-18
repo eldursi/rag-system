@@ -13,6 +13,8 @@ import json
 import urllib.parse
 import urllib.request
 
+from common.retry import RetryPolicy
+
 from .models import ConfluenceAttachment, ConfluencePage
 
 _PAGE_LIMIT = 50
@@ -30,7 +32,10 @@ def _require_results(payload: dict, what: str) -> list:
 
 
 class ConfluenceHttpSource:
-    def __init__(self, *, base_url: str, email: str, api_token: str, spaces: list[str]) -> None:
+    def __init__(
+        self, *, base_url: str, email: str, api_token: str, spaces: list[str], retry: RetryPolicy | None = None
+    ) -> None:
+        self._retry = retry or RetryPolicy()  # one policy per run: it holds the run's retry budget
         if not spaces:
             raise ValueError("Confluence export requires at least one allowlisted space (ADR-0010: closed by default)")
         base = base_url.rstrip("/")
@@ -128,9 +133,15 @@ class ConfluenceHttpSource:
         )
 
     def _get_json(self, path: str) -> dict:
-        with urllib.request.urlopen(self._request(path), timeout=30) as resp:  # noqa: S310 - https API
-            return json.loads(resp.read().decode("utf-8"))
+        return json.loads(self._get(path, 30).decode("utf-8"))
 
     def _get_bytes(self, path: str) -> bytes:
-        with urllib.request.urlopen(self._request(path), timeout=60) as resp:  # noqa: S310 - https API
-            return resp.read()
+        return self._get(path, 60)
+
+    def _get(self, path: str, timeout: int) -> bytes:
+        # Transient errors (5xx, 429, timeouts, resets) are retried first (D-61).
+        def once() -> bytes:
+            with urllib.request.urlopen(self._request(path), timeout=timeout) as resp:  # noqa: S310 - https API
+                return resp.read()
+
+        return self._retry.call(once)

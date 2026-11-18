@@ -39,6 +39,7 @@ import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
@@ -128,6 +129,32 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   return { fn, dlq };
 }
 
+
+// addQuarantineAlarm (ticket 06, D-61): a document the engine quarantines (not UTF-8, over 1 MB)
+// does not fail the run, so neither the Errors alarm above nor the freshness alarm moves. The
+// engine writes one `RAG_INGEST_QUARANTINE` log line per quarantine (ingestion/common/engine.py,
+// QUARANTINE_LOG_EVENT); this filter counts those lines and the alarm pages OpsAlerts. Only the two
+// text exporters run on the engine, so attachment-extract does not call it.
+export function addQuarantineAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  const filter = new MetricFilter(scope, 'QuarantineFilter', {
+    logGroup: fn.logGroup,
+    filterPattern: FilterPattern.literal('"RAG_INGEST_QUARANTINE"'),
+    metricNamespace: 'RagIngestion',
+    metricName: `QuarantinedDocuments-${source}`,
+    metricValue: '1',
+  });
+  opsAlarm(scope, 'QuarantineAlarm', {
+    topic: opsTopic,
+    metric: filter.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
+    threshold: 1,
+    alarmDescription: `${source} export quarantined a document - see RAG_INGEST_QUARANTINE in its log`,
+  });
+}
 
 // grantSourceLease: the source-ownership lease (F4). Deliberately NOT part of
 // addPythonExportLambda above - only the two TEXT exporters take a lease (attachment-extract does
