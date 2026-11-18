@@ -122,7 +122,7 @@ Vite + React SPA mounting `<RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />`; ship
 
 ### Backstage plugin (`frontend/packages/backstage-plugin-rag`)
 An "Ask the docs" page for Backstage, routed through the Backstage proxy so only Backstage's egress IP
-needs the RAG IP allowlist. **Installed from its own lockfile — it is not a member of the
+needs no network setup for the RAG API (it is public, ADR-0019). **Installed from its own lockfile — it is not a member of the
 `frontend` workspaces array.**
 
 | Package | Range | Resolved | Why |

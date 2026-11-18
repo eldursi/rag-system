@@ -96,6 +96,6 @@ _Avoid_: limited pilot, evaluated release, completed rollout
 
 **Source eligibility:** the approval and filtering rule that decides whether a repo, path, space, or prefix can enter the corpus.
 
-**MVP access model:** API Gateway REST with an IP allowlist for office/VPN CIDRs. No SSO or per-user document ACLs in MVP.
+**MVP access model:** public API Gateway REST, no IP allowlist (ADR-0019). Backstage is the intended route, not an enforced boundary. No SSO or per-user document ACLs in MVP.
 
 **Self-managed search platform:** a high-ownership search backend with a standing cost floor. It is not part of the proposed architecture.

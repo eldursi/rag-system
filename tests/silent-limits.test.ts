@@ -118,50 +118,6 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
   });
 });
 
-// The admission allowlist reaches the PRODUCTION stack, not just the legacy one.
-//
-// `RagRetrievalStack` is the ADR-0017 deploy target, and it reads `allowedCidrs` from CDK context.
-// Renaming that single read to a key nobody supplies leaves the whole suite green - 525 tests, exit
-// 0 - because the context-override guarantee is asserted against `RagStack`, the stack being
-// retired. The stack actually being deployed was never checked.
-//
-// The failure would not point at its cause either: the parser falls back to DEFAULT_ALLOWED_CIDRS,
-// the closed placeholder 203.0.113.0/24, so a production deploy comes up refusing every caller with
-// 403 and nothing in the template looks wrong. `scripts/deploy-dev.sh` warns about exactly this
-// outcome in its own header.
-describe('the production stack honours the allowlist it is given', () => {
-  const retrievalTemplate = (context: Record<string, string>): Template => {
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
-    return Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-  };
-
-  it('puts the supplied CIDRs in the resource policy instead of the closed placeholder', () => {
-    const template = retrievalTemplate({ allowedCidrs: '198.51.100.10/32,198.51.100.11/32' });
-
-    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
-      Policy: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Effect: 'Deny',
-            Condition: { NotIpAddress: { 'aws:SourceIp': ['198.51.100.10/32', '198.51.100.11/32'] } },
-          }),
-        ]),
-      },
-    });
-  });
-
-  it('still closes by default, so an unset allowlist admits nobody', () => {
-    // The placeholder is the SAFE end of this failure: unset must never mean open.
-    retrievalTemplate({}).hasResourceProperties('AWS::ApiGateway::RestApi', {
-      Policy: {
-        Statement: Match.arrayWith([
-          Match.objectLike({ Effect: 'Deny', Condition: { NotIpAddress: { 'aws:SourceIp': ['203.0.113.0/24'] } } }),
-        ]),
-      },
-    });
-  });
-});
-
 // The one lever the roadmap promises is actually connected to its switch.
 //
 // `queryDecomposition` is wired and deliberately off (ADR-0002: the eval gate justifies turning it

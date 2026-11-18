@@ -83,7 +83,7 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 | FR-ANS-07 | Map typed domain errors exhaustively to HTTP-style statuses (429 cost, 400 lookup/validation, 502 backend, 504 timeout) and **never throw across a module boundary**. | Implemented | `src/modules/serving/handler.ts` (`statusForError` + `assertNever`), `src/core/result/result.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | FR-ANS-08 | Validate and bound request input at the edge — non-empty `text` ≤ 4000 chars (the grounding check sees at most the first 1 000; D-32), a required client-supplied idempotency key ≤ 256 chars, JSON-object body. | Implemented | `src/adapters/serving/lambda-handler.ts`, `src/adapters/serving/lambda-handler.test.ts` |
 | FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Planned | `docs/plans/multi-turn-chat-plan.md` ("proposal, not yet built"), `docs/PROJECT-PLAN.md` S1 |
-| FR-ANS-10 | Stream generated answers to the client. | Planned | `docs/16_aws_architecture_review.md` gap #8 — precluded by the API Gateway REST + IP-allowlist requirement (ADR-0009); no code |
+| FR-ANS-10 | Stream generated answers to the client. | Planned | `docs/16_aws_architecture_review.md` gap #8 — precluded by the API Gateway REST requirement (ADR-0009, ADR-0019); no code |
 
 ---
 
@@ -107,7 +107,7 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-UX-01 | Serve a **query console** at `GET /` from a data-free Lambda on the same API, so it inherits the IP allowlist. | Implemented | `infra/constructs/query-api-construct.ts` (`UiFn`), `infra/ui/handler.mjs`, `tests/fitness/query-api.fitness.test.ts` ("serves the console on GET / from a data-free UI Lambda") |
+| FR-UX-01 | Serve a **query console** at `GET /` from a data-free Lambda on the same API, so it shares the API's one URL (ADR-0019). | Implemented | `infra/constructs/query-api-construct.ts` (`UiFn`), `infra/ui/handler.mjs`, `tests/fitness/query-api.fitness.test.ts` ("serves the console on GET / from a data-free UI Lambda") |
 | FR-UX-02 | Provide a **framework-agnostic client** for `/query` and `/feedback` that never throws, returning a discriminated result instead. | Implemented | `frontend/packages/rag-chat-core/src/client.ts`, `frontend/packages/rag-chat-core/test/client.test.ts` |
 | FR-UX-03 | Ship a **standalone chat app** (Vite SPA on CloudFront) that asks questions and renders grounded answers with citations. | Implemented | `frontend/apps/standalone/`, `infra/web-stack.ts`, `infra/constructs/static-site-construct.ts`, `scripts/deploy-web.sh`; live URL recorded in `README.md` / `docs/plans/features-today.md` |
 | FR-UX-04 | Ship the same experience as a **Backstage plugin** for embedding in the internal developer portal. | Partial | `frontend/packages/backstage-plugin-rag/`; "**Remaining:** verify the Backstage plugin in a real Backstage host" (`docs/plans/features-today.md`) |
@@ -131,7 +131,7 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 | FR-OPS-03 | Count every fresh guarded retrieval/generation execution, including a repeated client request key; retain that key only as audit correlation. | Implemented in code; live transaction proof pending | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment |
 | FR-OPS-04 | Trip the kill-switch automatically when a **daily AWS Budgets** threshold is breached (Budgets → SNS → circuit-breaker Lambda). | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/circuit-breaker.test.ts`, `tests/fitness/wiring.fitness.test.ts` ("wires the cost backstop: daily budget → SNS → circuit-breaker") |
 | FR-OPS-05 | **Audit every `/query` request** — including ones rejected at the edge — with timestamp, source IP, query text, tier, outcome, status, error kind, `traceId`, and degradation flags, to an immutable log group. | Implemented | `src/modules/serving/handler.ts`, `src/adapters/serving/lambda-handler.ts`, `src/adapters/cloudwatch/cloudwatch-audit-log.ts` + tests; ADR-0009 |
-| FR-OPS-06 | Gate `/query` and `/feedback` on an **API Gateway REST resource-policy IP allowlist**, closed by default and rejecting a global `/0` range. | Implemented | `infra/constructs/query-api-construct.ts`, `infra/config.ts` (`DEFAULT_ALLOWED_CIDRS`, `assertValidCidr`), `tests/fitness/query-api.fitness.test.ts` |
+| FR-OPS-06 | Keep `/query` and `/feedback` on a **public REST API with no resource policy** (the IP allowlist was removed, ADR-0019), with throttling, reserved concurrency and the daily cap as the only bounds. | Implemented | `infra/constructs/query-api-construct.ts`, `tests/fitness/query-api.fitness.test.ts` |
 | FR-OPS-07 | Raise **operational alarms** to a shared SNS topic for API 5xx, query-Lambda errors/throttles/p95 duration, ingestion DLQs, sync failures, KB per-document ingestion failures, and circuit-breaker errors. | Implemented | `infra/constructs/ops-alarm.ts`, `infra/constructs/query-api-construct.ts`, `infra/constructs/python-export-lambda.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, `tests/fitness/observability.fitness.test.ts` (the synthesized stack declares **no subscriptions** on the topic, so nothing in this repo routes these alarms to a human — `infra/ingestion-stack.ts`, `docs/15_production_readiness.md`; live subscriber state was not queried) |
 | FR-OPS-08 | Let an operator **force a corpus re-ingest** and **roll back** a deployment via documented procedures. | Implemented | `docs/RUNBOOK.md` §"Re-ingest / refresh the corpus", §"Rollback" |
 | FR-OPS-09 | Deploy production **only through CI** behind a manual-approval gate showing `cdk diff`; laptops deploy dev only. | Planned | `CLAUDE.md` §Deployment, `.gitlab-ci.yml` (validate-only; prod deploy stage commented out — `docs/15_production_readiness.md` "CI/CD 🔴") |
@@ -237,12 +237,11 @@ The 16 requirements whose failure would most directly break the product charter
 - A request rejected at the edge (bad JSON, missing text, oversize text, missing idempotency key) writes a best-effort `rejected` record and never turns a 400 into a 500.
 - *Verified by:* `src/modules/serving/handler.test.ts`, `src/adapters/serving/lambda-handler.test.ts`.
 
-### FR-OPS-06 — IP allowlist, closed by default
-- The REST resource policy contains an Allow for `execute-api:Invoke` plus a Deny with `NotIpAddress: aws:SourceIp`.
-- With no `allowedCidrs` context, the policy uses the RFC 5737 TEST-NET placeholder `203.0.113.0/24`.
-- An invalid CIDR, an empty list, or any `/0` range fails synth.
-- The IP gate lives in the resource policy, **not** in Lambda code.
-- *Verified by:* `tests/fitness/query-api.fitness.test.ts`, `infra/config.ts`, `src/adapters/serving/lambda-handler.ts` (documented non-responsibility).
+### FR-OPS-06 — Public API, no IP allowlist
+- The REST API has no resource policy. Backstage is the intended route, not an enforced boundary.
+- Anyone with the URL can read the approved corpus (a confidentiality risk, ADR-0019).
+- Answered requests audit fail-closed; rejected requests are logged best effort.
+- *Verified by:* `tests/fitness/query-api.fitness.test.ts`.
 
 ---
 

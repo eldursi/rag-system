@@ -14,7 +14,7 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 ## Concepts (glossary)
 | Concept | Definition | Owner |
 |---|---|---|
-| **Query** | Raw request: text + source network metadata + filters; no per-user identity in MVP (ADR-0009 accepted risk) | ours |
+| **Query** | Raw request: text + source network metadata + filters; no per-user identity in MVP (ADR-0009/0019 accepted risk) | ours |
 | **QueryClassification** | Tier decision: simple / exact / agentic / live; plus extracted identifiers | ours (classifier) |
 | **RetrievalMode** | `simple` (`Retrieve`) or `answer` (`AgenticRetrieveStream` on the Managed KB / `RetrieveAndGenerate` on S3 Vectors) | ours (router) → managed call |
 | **Evidence** | Retrieved passages backing an answer; for agentic (with `generateResponse=true`) also carries the managed synthesised answer (`generatedAnswer`) + trace | managed result, wrapped by us |

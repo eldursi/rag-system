@@ -1,5 +1,5 @@
 // Serving handler module: transport-agnostic /query application logic. The API Gateway
-// Lambda adapter will own HTTP parsing and the IP allowlist; this module owns response
+// Lambda adapter will own HTTP parsing; this module owns response
 // shaping plus mandatory ADR-0009 audit logging through a port.
 import { randomUUID } from 'node:crypto';
 import { match } from '../../core/result/result.js';

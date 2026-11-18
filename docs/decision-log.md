@@ -6,7 +6,7 @@ ADRs in `docs/adr/`. **The ADRs remain authoritative** for the hard-to-reverse d
 **sub-ADR decisions and amendments** that don't merit their own ADR but currently hide in `CLAUDE.md`
 prose. If you are about to re-argue something, check here first.
 
-**Status key:** 🟢 settled · 🟡 settled but conditional · 🔴 open
+**Status key:** 🟢 settled · 🟡 settled but conditional · 🔴 open · ⚪ superseded
 **Convention:** `D-#` = a decision; each links its governing ADR where one exists. Cross-links use
 `[[D-#]]`.
 
@@ -102,6 +102,17 @@ plugin stays outside it, as its own pnpm root with its own `pnpm-workspace.yaml`
 and `tests/deploy-script-cli.test.ts` pin the pnpm spelling. `.python-version` (3.14, the CI image),
 exact pins in `requirements-docs.txt` and `scripts/doctor.sh` close the rest of the toolchain gap. Node on a
 laptop may be newer than `.nvmrc`; the doctor reports it, and CI and the Lambdas stay on 24.
+
+<a id="d-48"></a>
+### D-48 🟢 The query API is public and unauthenticated; the IP allowlist is removed *(owner, 2026-11-18)*
+The owner chose to keep the API public. The resource policy, the `allowedCidrs` key and IP detection
+in `scripts/deploy-dev.sh` are deleted. This is a **confidentiality** risk as well as a cost risk:
+anyone who finds the URL can read the approved corpus through answers and Citations, and post
+feedback. Cost controls (reserved concurrency, throttling, daily cap) stay. Backstage is the intended
+route, not an enforced boundary. Audit policy: answered requests fail closed, rejected requests are
+logged best effort. Rejected for now: a secret header added by the Backstage proxy, and a private API
+Gateway endpoint through an `execute-api` VPC endpoint. Supersedes [D-15](#d-15) and ADR-0009; see
+[ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md).
 
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
@@ -784,7 +795,7 @@ Budget is filtered to `user:project$rag-system` so project-agent ([[D-21]]) cann
 kill-switch. Inert until `project` is activated as a cost-allocation tag in the Billing console.)*
 
 <a id="d-15"></a>
-### D-15 🟢 `/query` access = REST API + resource-policy IP allowlist (ADR-0009)
+### D-15 ⚪ `/query` access = REST API + resource-policy IP allowlist (ADR-0009) *(superseded by [D-48](#d-48), 2026-11-18)*
 No SSO/per-user auth for MVP. Do not use HTTP API + WAF for the IP gate. Real office/VPN CIDRs
 required before launch. **Reverses if:** [[S2]] (SSO/authz) is picked up - needs a new ADR.
 
@@ -922,7 +933,7 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 | 0006 | Pricing: MANAGED flat / CUSTOM token-metered | [[D-14]] [[D-18]] |
 | 0007 | Cost control = query-count cap | [[D-14]] |
 | 0008 | Grounding: graceful refusal, provisional threshold | [[D-08]] |
-| 0009 | No SSO; IP allowlist for `/query` | [[D-15]] |
+| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019) | [[D-15]] |
 | 0010 | Index only employee-readable corpus | [[D-16]] |
 | 0011 | AWS claims require implementation verification | [[D-06]] |
 | 0012 | Split adapter rule: boundary vs real seam | [[D-04]] |
@@ -932,3 +943,4 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 | 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |
 | 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |
 | 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) | [[D-14]] [[D-21]] |
+| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009) | [[D-48]] |

@@ -1,6 +1,6 @@
 // UI Lambda: serves the static RAG console page (index.html) on GET / of the same REST API that
-// serves /query, so the page sits behind the identical resource-policy IP allowlist (ADR-0009 -
-// CloudFront cannot enforce that allowlist, so the UI is served from the API itself).
+// serves /query, so the page shares the API's one URL and protection (ADR-0019: the API is public, no IP
+// allowlist; the UI is served from the API itself so one switch can protect both).
 //
 // Stdlib-only, no bundler (same pattern as the Python exporters): the handler reads the sibling
 // index.html at cold start and substitutes {{ENGINE_LABEL}} so each deployed engine's console

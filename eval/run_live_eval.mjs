@@ -6,8 +6,7 @@
 // ADR-0002 / Epic E): retrieval (expectSource cited), refusal (refused matches shouldRefuse),
 // and a keyword hook (expectAnswerContains). Exits non-zero if overall pass-rate < BAR as a useful
 // starter regression signal. It cannot gate deployment or P8b general use: its sample cases and
-// bar are uncalibrated and it has no LLM-judge/human-calibration evidence. Node stdlib only; run
-// from an ALLOWLISTED IP.
+// bar are uncalibrated and it has no LLM-judge/human-calibration evidence. Node stdlib only.
 //
 // COST: every case is a real /query. The golden set is 9 cases against an org-wide daily cap that
 // defaults to TEN, so one run can consume most of the day - and once the cap is gone the remaining
@@ -46,7 +45,7 @@ const REQUEST_TIMEOUT_MS = 35_000;
 // then gets believed. These cases are counted separately and make the run inconclusive.
 function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  if (status === 403) return 'your IP is not in the API allowlist (ADR-0009)';
+  if (status === 403) return 'the API refused the request (access denied)';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged';
   if (status === 503) return 'answering is PAUSED: the freshness gate is closed (stale watermark or an operator pause)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';

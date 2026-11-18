@@ -1,7 +1,9 @@
-// Fitness test file: protects the MVP /query edge shape (ADR-0009) so the REST API
-// resource-policy IP allowlist and query Lambda config cannot drift silently.
+// Fitness test file: protects the /query edge shape (ADR-0019, superseding ADR-0009) so the
+// deliberately public REST API and the query Lambda config cannot drift silently.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { RagStack } from '../../infra/app.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
@@ -13,7 +15,7 @@ function synth(context: Record<string, unknown> = {}): Template {
   return Template.fromStack(stack);
 }
 
-describe('fitness: /query REST API edge (ADR-0009)', () => {
+describe('fitness: /query REST API edge (ADR-0019)', () => {
   // Verifies the query endpoint is an API Gateway REST API, not an HTTP API/WAF substitute.
   it('synthesizes a REST API for /query', () => {
     const template = synth();
@@ -24,8 +26,8 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
     });
   });
 
-  // Verifies the query console is served from the SAME REST API (GET /), so it sits behind the
-  // resource-policy IP allowlist (ADR-0009), and that its Lambda has no corpus/data access - it
+  // Verifies the query console is served from the SAME REST API (GET /), so it shares the
+  // API's one URL (ADR-0019), and that its Lambda has no corpus/data access - it
   // only renders a static page (it carries ENGINE_LABEL but never KNOWLEDGE_BASE_ID/COST_TABLE).
   it('serves the console on GET / from a data-free UI Lambda', () => {
     const template = synth();
@@ -44,37 +46,24 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
     expect(vars).not.toHaveProperty('COST_TABLE_NAME');
   });
 
-  // Verifies the stack is closed by default until real office/VPN CIDRs are passed via context.
-  it('defaults the resource policy to the closed-by-default placeholder CIDR', () => {
-    const template = synth();
-    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
-      Policy: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Effect: 'Deny',
-            Condition: { NotIpAddress: { 'aws:SourceIp': ['203.0.113.0/24'] } },
-          }),
-        ]),
-      },
-    });
+  // ADR-0019: the API is public by owner decision. This pins that decision: no resource policy,
+  // no IP condition, so a restored allowlist (or a half-removed one) fails here and must come with
+  // a new ADR. Ticket 52's apiProtection switch will change this test together with its own ADR.
+  it('synthesizes the REST API with no resource policy, in both stacks', () => {
+    const app = new App();
+    const retrieval = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    for (const template of [synth(), retrieval]) {
+      const apis = Object.values(template.findResources('AWS::ApiGateway::RestApi')) as any[];
+      expect(apis).toHaveLength(1);
+      expect(apis[0].Properties).not.toHaveProperty('Policy');
+    }
   });
 
   // Verifies deploy-time knobs flow into the synthesized API/Lambda shape.
-  it('honors allowedCidrs, allowedOrigins and dailyCap CDK context overrides', () => {
+  it('honors allowedOrigins and dailyCap CDK context overrides', () => {
     const template = synth({
-      allowedCidrs: '198.51.100.10/32,198.51.100.11/32',
       allowedOrigins: 'https://backstage.example.test',
       dailyCap: '5',
-    });
-    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
-      Policy: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Effect: 'Deny',
-            Condition: { NotIpAddress: { 'aws:SourceIp': ['198.51.100.10/32', '198.51.100.11/32'] } },
-          }),
-        ]),
-      },
     });
     template.hasResourceProperties('AWS::Lambda::Function', {
       Environment: { Variables: Match.objectLike({ DAILY_CAP: '5', TRUSTED_ORIGINS: 'https://backstage.example.test' }) },
@@ -94,41 +83,32 @@ describe('fitness: /query REST API edge (ADR-0009)', () => {
     expect(() => new RagStack(app, 'BadStack', { env: { region: 'eu-west-1' } })).toThrow(/dailyCap/);
   });
 
-  // The IP allowlist is the MVP access control. Invalid ranges and global /0 ranges must fail
-  // before synth, or `/query` can become effectively public with AuthorizationType.NONE.
-  it('rejects invalid or global allowedCidrs context values', () => {
-    const invalid = new App({ context: { allowedCidrs: 'not-a-cidr' } });
-    expect(() => new RagStack(invalid, 'InvalidCidrStack', { env: { region: 'eu-west-1' } })).toThrow(/allowedCidrs/);
-
-    const publicIpv4 = new App({ context: { allowedCidrs: '0.0.0.0/0' } });
-    expect(() => new RagStack(publicIpv4, 'PublicIpv4Stack', { env: { region: 'eu-west-1' } })).toThrow(/global/);
-
-    const publicIpv6 = new App({ context: { allowedCidrs: '::/0' } });
-    expect(() => new RagStack(publicIpv6, 'PublicIpv6Stack', { env: { region: 'eu-west-1' } })).toThrow(/global/);
-  });
-
-  // Future env-specific stacks may pass props instead of CDK context; props must not bypass
-  // validation.
-  it('validates direct dailyCap and allowedCidrs props too', () => {
+  // Direct props must not bypass validation.
+  it('validates direct dailyCap props too', () => {
     const app = new App();
     expect(
-      () =>
-        new RagStack(app, 'BadPropsStack', {
-          env: { region: 'eu-west-1' },
-          dailyCap: 0,
-          allowedCidrs: ['198.51.100.10/32'],
-        }),
+      () => new RagStack(app, 'BadPropsStack', { env: { region: 'eu-west-1' }, dailyCap: 0 }),
     ).toThrow(/dailyCap/);
-
-    expect(
-      () =>
-        new RagStack(app, 'PublicPropsStack', {
-          env: { region: 'eu-west-1' },
-          dailyCap: 5,
-          allowedCidrs: ['0.0.0.0/0'],
-        }),
-    ).toThrow(/global/);
   });
+
+  // The IP allowlist is gone (ADR-0019). `allowedCidrs` must not survive anywhere live: a context
+  // key nobody reads would let an operator believe the API is still gated. ADR history is exempt.
+  it('keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config', () => {
+    const roots = ['infra', 'src', 'scripts', 'deployment'];
+    const hits: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        if (name === 'node_modules' || name === 'cdk.out') continue;
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) { walk(path); continue; }
+        if (!/\.(ts|mjs|js|json|sh|html)$/.test(name)) continue;
+        if (/allowedCidrs|ALLOWED_CIDRS|NotIpAddress|aws:SourceIp/.test(readFileSync(path, 'utf8'))) hits.push(path);
+      }
+    };
+    roots.forEach(walk);
+    expect(hits).toEqual([]);
+  });
+
   // The engine choice must be stated, never inferred. It used to default to 'managed-kb' in the
   // application, which fails OPEN: that adapter sends no retrievalConfiguration, so the
   // `deprecated != true` filter silently stops applying (ADR-0010 corpus governance) and the

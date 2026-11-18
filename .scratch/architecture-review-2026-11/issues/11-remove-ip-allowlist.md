@@ -1,6 +1,6 @@
 # 11 — Remove the IP allowlist
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R10
 Spec: ../spec.md
@@ -23,3 +23,10 @@ Infrastructure (query-api fitness, deployment-config tests).
 Authentication is out of scope (owner decision 2026-11-18).
 
 ## Comments
+
+2026-11-18 (implementer): done. ADR-0019 supersedes ADR-0009 (ADR-0009 marked superseded); decision log D-48 added, D-15 marked superseded.
+- Removed: resource policy and `allowedCidrs` prop in the query construct, `parseCidrs`/`DEFAULT_ALLOWED_CIDRS`/CIDR validation in `infra/config.ts`, the key in `infra/app.ts`, `infra/retrieval-stack.ts`, `infra/deployment-config.ts` and `deployment/production.json`, IP detection in `scripts/deploy-dev.sh`, 403 "allowlist" wording in smoke/live-eval scripts and the UI.
+- `query-api.fitness` now pins "no resource policy" in both stacks and scans infra/src/scripts/deployment for `allowedCidrs`/`aws:SourceIp`. A production config that still carries `allowedCidrs` fails (exact-key check).
+- The query construct has a marked single place for ticket 52's `apiProtection` switch (comment above `new RestApi`).
+- Counts: vitest 544 passed + 1 todo in 65 files (baseline 546: two allowlist tests removed, one added); ingestion 189 OK; mkdocs build --strict exit 0; `npm run check` ok. Eval suite not run (coordinator runs it).
+- Deviation: the production template now has 5 placeholder fields, not 6; tests updated to 5 and 2 (derived counts, not weakened). Historical docs (ADR history, review-log, plans, handoffs, PROJECT-PLAN, ticket docs) still mention the allowlist by design.

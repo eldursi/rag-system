@@ -212,7 +212,7 @@ and logged-out integration proof.
   the legacy `MANAGED` KB rejects that block. Until 2026-09-24 it sent none, so it measured
   unfiltered, default-breadth retrieval and could score a **deprecated** document as a hit.
 - `run_live_eval.mjs` — the *end-to-end* runner: Node stdlib `fetch` against a deployed `/query`
-  base URL, scoring retrieval, refusal and a keyword hook. Must run from an allowlisted IP.
+  base URL, scoring retrieval, refusal and a keyword hook. Runs against any reachable API base URL.
 
 Deliberately **not** present: the LLM-judge answer-quality layer, which ADR-0002 defers
 (`eval/README.md`).
@@ -414,7 +414,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 |---|---|---|
 | **Browser** | Standalone Vite SPA on CloudFront (`RagWebStack`) | `infra/web-stack.ts` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, precisely so it inherits the IP allowlist | `infra/constructs/query-api-construct.ts` |
+| **Browser** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both | `infra/constructs/query-api-construct.ts` |
 | **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /`, stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | The MVP access control: Allow-then-Deny on `NotIpAddress aws:SourceIp` | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
@@ -439,8 +439,8 @@ gate showing `cdk diff` (`CLAUDE.md`).
 1. Browser (SPA, Backstage plugin, or the built-in console) `POST`s `{ text }` with an
    `x-idempotency-key` header. The client never throws — failures return a discriminated result
    (`frontend/packages/rag-chat-core/src/client.ts`).
-2. API Gateway evaluates the **resource policy**. A non-allowlisted source IP gets `403` before any
-   Lambda runs. The Lambda deliberately does *not* re-implement IP filtering
+2. API Gateway has no resource policy (ADR-0019): any caller reaches the Lambda. Stage throttling,
+   reserved concurrency and the daily cap bound cost, not confidentiality
    (`src/adapters/serving/lambda-handler.ts`).
 3. `entry.ts` dispatches on `event.resource` — `/feedback` to the feedback handler, everything else
    to the query handler (`src/adapters/serving/entry.ts`).
@@ -543,9 +543,9 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    (`tests/fitness/wiring.fitness.test.ts`) keeps the filter from being dropped. The remaining
    cross-project couplings — Bedrock throughput quotas and the Lambda concurrency pool, both
    per-account — are untouched by any tag (`docs/system/services.md` §"Cross-project coupling").
-7. **IP allowlist instead of SSO for MVP (ADR-0009).** REST API + resource policy specifically —
-   *not* HTTP API + WAF (`CLAUDE.md`). The accepted cost is no per-user audit, revocation or
-   throttling, which is why the CloudWatch audit log and the 4000-character body cap exist as
+7. **Public API, no SSO, no IP allowlist (ADR-0019, superseding ADR-0009).** Backstage is the
+   intended route, not an enforced boundary. The accepted cost is a confidentiality risk plus no
+   per-user audit, revocation or throttling, which is why the CloudWatch audit log and the 4000-character body cap exist as
    substitutes.
 8. **Index only employee-readable content (ADR-0010).** Every exporter is **closed by default**:
    no configured projects/spaces means the Lambda refuses at cold start
@@ -553,11 +553,9 @@ Corroborated against `CLAUDE.md`'s decision ledger and hard invariants, and agai
    instead. There is no document-level ACL and no `userContext` logic — deliberately.
 9. **Never invent an AWS fact.** Unproven claims stay marked `[VERIFY]` in the code itself, and
    missing configuration fails fast at cold start rather than being guessed
-   (`infra/retrieval-stack.ts`). This is why `MODEL_ARN`, `bdaProfileArn` and the CIDR list are
-   all required-but-absent-by-default.
-10. **Safe-but-closed defaults.** `DEFAULT_ALLOWED_CIDRS` is the RFC 5737 TEST-NET range
-    (`infra/config.ts`) and every context parser validates and throws rather than coercing
-    (`infra/config.ts`) — including an explicit refusal of a global `/0` range
+   (`infra/retrieval-stack.ts`). This is why `MODEL_ARN`, and `bdaProfileArn` are
+   required-but-absent-by-default.
+10. **Fail-fast defaults.** Every context parser validates and throws rather than coercing
     (`infra/config.ts`).
 
 ## 7. Extension points and seams

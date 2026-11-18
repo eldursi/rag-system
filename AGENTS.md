@@ -34,8 +34,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
    content (SHA gate) and tombstones removed documents.
 8. **Access.** The intended route is Backstage via its backend proxy; the API itself has no
-   authentication (owner-accepted risk). The IP allowlist is being removed (ticket 11); leave it
-   unextended until then.
+   authentication (owner-accepted risk, ADR-0019). There is no IP allowlist. Backstage is the
+   intended route, not an enforced boundary: anyone with the URL can read the corpus.
 9. **Tests are author-owned.** Make code meet the tests; `*.fitness.test.ts` encode architecture
    rules and change only with an ADR.
 

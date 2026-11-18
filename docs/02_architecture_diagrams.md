@@ -51,7 +51,7 @@ flowchart LR
     end
 
     subgraph P4["4 · Serving"]
-        API[REST /query<br/>allowlist · audit · cost guard]
+        API[REST /query<br/>public · audit · cost guard]
     end
 
     SRC --> SPINE --> KB --> ROUTER
@@ -182,7 +182,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     C[Colleague - org-wide]
-    ALLOW{{REST API resource-policy IP allowlist - office/VPN}}
+    ALLOW{{REST API public - no resource policy, ADR-0019}}
     subgraph Sources
         GL[GitLab Markdown - employee-readable]
         CF[Confluence - employee-readable spaces]
@@ -209,7 +209,7 @@ flowchart TB
     JI -.live at query time.-> SERVE
 ```
 
-**Justification.** GitLab and multimodal Confluence flow through the S3 evidence spine so the corpus can be replayed into both retrieval candidates. Jira is live, not indexed. **No SSO for MVP (ADR-0009):** access is gated by an **API Gateway REST API resource-policy IP allowlist** (office/VPN). This is an accepted MVP risk: no per-user audit, revocation, throttling, or `userContext` ACL enforcement. The substitute control is request logging through `AuditLogPort`, bounded by ADR-0010: only employee-readable content is indexed.
+**Justification.** GitLab and multimodal Confluence flow through the S3 evidence spine so the corpus can be replayed into both retrieval candidates. Jira is live, not indexed. **No SSO and no IP allowlist (ADR-0019, superseding ADR-0009):** the **API Gateway REST API is public**; Backstage is the intended route, not an enforced boundary. This is an accepted MVP risk: no per-user audit, revocation, throttling, or `userContext` ACL enforcement. The substitute control is request logging through `AuditLogPort`, bounded by ADR-0010: only employee-readable content is indexed.
 
 ---
 
@@ -294,7 +294,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant U as Colleague
-    participant API as API Gateway REST API (resource-policy IP allowlist)
+    participant API as API Gateway REST API (public)
     participant R as Retrieval Router
     participant CL as Classifier (rules + small model)
     participant EX as DynamoDB exact lookup
@@ -404,7 +404,7 @@ flowchart TB
     S0[0: Skeleton + ports + CI gates] --> S1[1: Managed KB via CDK construct + minimal eval]
     S1 --> S2[2: Confluence connector + VERIFY A/B]
     S1 --> S3[3: GitLab export to S3 + S3 connector]
-    S2 & S3 --> S4[4: Query API + IP allowlist]
+    S2 & S3 --> S4[4: Query API]
     S4 --> S5[5: Retrieval router + classifier]
     S5 --> S6[6: Cost controls + maxAgentIteration]
     S6 --> S7[7: Guardrails grounding]
@@ -424,7 +424,7 @@ This phase view predates the clearer 2026-07-12 action plan. Keep the principle 
 
 ```mermaid
 flowchart LR
-    P0[Phase 0: Foundation - envs, CI, IP allowlist, KB construct] --> P1[Phase 1: KB + one source + eval baseline]
+    P0[Phase 0: Foundation - envs, CI, KB construct] --> P1[Phase 1: KB + one source + eval baseline]
     P1 --> P2[Phase 2: Router + cost + Guardrails + widen sources]
     P2 --> GATE{{LAUNCH GATE: accuracy proven on corpus}}
     GATE --> P3[Phase 3: Hardening + launch + AgentCore fast-follow]

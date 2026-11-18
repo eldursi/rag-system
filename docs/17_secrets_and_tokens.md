@@ -8,12 +8,12 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 
 > **Golden rule:** never put a token in `cdk.json`, a context flag, an env var in code, or git. Tokens
 > go **only** into Secrets Manager (the CDK creates empty secrets; you fill them). Deploy-time context
-> is for **non-secret** config (CIDRs, ARNs, space keys).
+> is for **non-secret** config (ARNs, space keys).
 
 ## At-a-glance checklist (do these in order)
 1. **AWS credentials** for the target account (region eu-west-1) + `cdk bootstrap`.
 2. **Enable Bedrock model access** (console toggle): Titan Text Embeddings V2 **and** your Claude model.
-3. **Deploy** with context: `modelArn`, `allowedCidrs` (+ `gitlabProjects`/`confluenceSpaces` if using real sources).
+3. **Deploy** with context: `modelArn` (+ `gitlabProjects`/`confluenceSpaces` if using real sources).
 4. **Populate secrets** the deploy created: GitLab token, Confluence creds.
 5. **(Optional)** BDA profile ARN.
 6. **Frontend**: point the app/plugin at the `/query` URL.
@@ -50,7 +50,6 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | Context flag | Value | Required? | Notes |
 |---|---|---|---|
 | `modelArn` | the `eu.` inference-profile ARN from §2 | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
-| `allowedCidrs` | your office/VPN egress CIDR(s), comma-separated, e.g. `203.0.113.0/24` | **Yes in practice** | Defaults to a closed placeholder → nobody can call `/query`. This is your access control (ADR-0009). |
 | `env` | `prod` for production | prod only | Turns on RETAIN + termination protection. |
 | `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. |
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. Setting this turns the sample-corpus seed OFF. |
@@ -100,16 +99,16 @@ Rotating a token = another `put-secret-value` (no redeploy).
 ## 5. Frontend config (not secrets)
 | Where | Value |
 |---|---|
-| Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The app's `/query`+`/feedback` calls need the browser's IP in `allowedCidrs`. |
-| Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API (set `proxy.reviveConsumedRequestBodies: true` - both plugin requests are POSTs with JSON bodies). `rag.apiBaseUrl` is OPTIONAL: the plugin asks Backstage's `discoveryApi` where the proxy is, which stays correct when app and backend are served from different origins (D-30). Then only Backstage's egress IP needs allowlisting, and Backstage SSO gates users. See `docs/plans/frontend-chat-architecture-plan.md`. |
+| Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The API is public (ADR-0019), so the browser needs no IP setup. |
+| Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API (set `proxy.reviveConsumedRequestBodies: true` - both plugin requests are POSTs with JSON bodies). `rag.apiBaseUrl` is OPTIONAL: the plugin asks Backstage's `discoveryApi` where the proxy is, which stays correct when app and backend are served from different origins (D-30). Backstage SSO gates users of the plugin, but the API itself does not enforce that route (ADR-0019). See `docs/plans/frontend-chat-architecture-plan.md`. |
 
 ## 6. What is NOT needed (avoid over-provisioning)
 - **No customer Bedrock model access for the legacy `RagStack`** (MANAGED KB) - but you don't deploy `RagStack` to a fresh prod account anyway (only `RagIngestionStack` + `RagRetrievalStack`).
-- **No SSO/Cognito** for the MVP `/query` (IP allowlist only - ADR-0009). Backstage brings its own SSO if you use that leg.
+- **No SSO/Cognito** for the MVP `/query` (public API, no IP allowlist - ADR-0019). Backstage brings its own SSO if you use that leg.
 - **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017).
 
 ## Security posture recap
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.
-- `/query` + `/feedback` are gated by the resource-policy **IP allowlist** (`allowedCidrs`).
+- `/query` + `/feedback` are public and unauthenticated (ADR-0019); there is no IP allowlist.
 - Cost is bounded by the org-wide **daily cap + kill-switch** (`docs/RUNBOOK.md` to operate it).
 - Consider the AWS-SRA follow-ups in `16_aws_architecture_review.md` (KMS CMK, VPC/PrivateLink) before handling sensitive corpora.

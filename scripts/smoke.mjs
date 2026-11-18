@@ -4,13 +4,13 @@
 // Node stdlib only (no deps), matching the ingestion package's zero-dependency ethos.
 //
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
-// The caller's IP must be in the API's allowlist (ADR-0009) or every request 403s.
+// The API is public (ADR-0019), so no source-IP setup is needed. A 403 means something in front of it refuses you.
 // Exits non-zero when ANY check fails, so it can gate a deploy (like project-agent's ST-0, but
 // rag-system's own contract - grounded/refusal/response-v2, not project-agent's endpoints).
 // It does NOT stop at the first failure: every check runs, and the summary line reports the count -
 // `SMOKE FAILED (3 check(s))`. That is deliberate. This runs straight after `cdk deploy`, where the
-// realistic faults arrive together (a forgotten `modelArn` 502s every lane; a missing
-// `allowedCidrs` 403s every lane), and learning all of them in one run beats fixing one, waiting
+// realistic faults arrive together (a forgotten `modelArn` 502s every lane; a wrong
+// base URL 404s every lane), and learning all of them in one run beats fixing one, waiting
 // for another deploy, and discovering the next. So a count of 1 means exactly one check failed -
 // not that the run stopped early with more behind it.
 
@@ -83,7 +83,7 @@ async function post(text, idempotencyKey) {
   try {
     body = await res.json();
   } catch {
-    /* non-JSON body (e.g. a 403 from the allowlist) - leave body empty */
+    /* non-JSON body (e.g. a 403 from a gateway) - leave body empty */
   }
   return { status: res.status, body };
 }
@@ -92,7 +92,7 @@ async function post(text, idempotencyKey) {
 // broken". Saying which is the whole value of a smoke test you run while tired.
 function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  if (status === 403) return 'your IP is not in the API allowlist (ADR-0009) - not a deploy failure';
+  if (status === 403) return 'the API refused the request (access denied) - check what sits in front of it - not a deploy failure';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged - not a deploy failure';
   if (status === 503) return 'answering is PAUSED: the freshness gate is closed (stale/unknown watermark, or an operator pause) - not a deploy failure';
   if (status === 502) return 'a backend failure - check the query Lambda logs and the traceId';
@@ -106,7 +106,7 @@ const runId = `smoke-${Date.now()}`;
 console.log(`Grounded question:      ${GROUNDED_Q}`);
 console.log(`Out-of-corpus question: ${OUT_OF_CORPUS_Q}\n`);
 
-// 1. UI console serves behind the allowlist.
+// 1. UI console serves.
 const ui = await fetch(base);
 check('GET / (query console) returns 200', ui.status === 200, `status=${ui.status}${diagnose(ui.status) ? ` - ${diagnose(ui.status)}` : ''}`);
 

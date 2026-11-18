@@ -2,9 +2,9 @@
 // (handler.ts owns the actual logic), and the QueryResponse back to a proxy result. This is the
 // thin edge of ticket #6.
 //
-// ACCESS (ADR-0009): the office/VPN IP allowlist is enforced by the API Gateway REST resource
-// policy (aws:SourceIp), NOT here - do not re-implement IP filtering in the Lambda (invariant #12).
-// This adapter only shapes request/response. AWS Lambda/event types are kept as a minimal local
+// ACCESS (ADR-0019): the API is public and unauthenticated; there is no IP allowlist. Do not add
+// IP filtering here. Backstage is the intended route, not an enforced boundary. This adapter only
+// shapes request/response. AWS Lambda/event types are kept as a minimal local
 // interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
 import { handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
@@ -69,8 +69,8 @@ export interface BrowserRequestPolicy {
 const NO_BROWSER_ORIGINS: BrowserRequestPolicy = { trustedOrigins: [] };
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
-// Upper bound on a query (chars). Defence-in-depth on the no-auth, IP-allowlisted endpoint
-// (ADR-0009 accepts no per-user throttling): an unbounded body would flow straight into a paid
+// Upper bound on a query (chars). Defence-in-depth on the no-auth, public endpoint
+// (ADR-0019 accepts no per-user throttling): an unbounded body would flow straight into a paid
 // agentic call. Generous for real questions; well under the API Gateway 10 MB payload limit.
 const MAX_QUERY_CHARS = 4000;
 
@@ -179,7 +179,7 @@ export function makeApiGatewayHandler(
   };
 }
 
-// /feedback edge (same IP-allowlisted REST API). Parses the proxy event into a FeedbackRequest and
+// /feedback edge (same public REST API). Parses the proxy event into a FeedbackRequest and
 // delegates to the transport-agnostic handler. Isolated from /query - feedback never touches
 // retrieval, cost, or the answer path.
 export function makeFeedbackHandler(
@@ -244,7 +244,7 @@ function isTrustedBrowserOrigin(
 ): boolean {
   if (browserPolicy.trustedOrigins.includes(origin)) return true;
   // The built-in diagnostic console is served from this exact REST API. Same-origin browser
-  // requests are not cross-origin CORS traffic and retain the existing allowlisted console path;
+  // requests are not cross-origin CORS traffic and retain the existing console path;
   // do not require operators to know the generated API hostname at deploy time.
   try {
     const parsed = new URL(origin);

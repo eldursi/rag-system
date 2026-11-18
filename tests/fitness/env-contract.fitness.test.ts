@@ -35,7 +35,6 @@ import { createProductionApp } from '../../src/compose.js';
 const PRODUCTION_CONTEXT: Record<string, unknown> = {
   modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
   dailyCap: '10',
-  allowedCidrs: '203.0.113.0/24',
   allowedOrigins: 'https://backstage.example.test',
   // Non-empty is load-bearing: freshnessSources derives from these two, and an empty pair makes
   // FRESHNESS_REQUIRED_SOURCES empty, which compose rejects outright on the s3-vectors engine.

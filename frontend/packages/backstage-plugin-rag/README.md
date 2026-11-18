@@ -133,10 +133,9 @@ must keep `credentials: require`. Backstage's proxy documentation defines `requi
 only Backstage user or service credentials, and warns that the global dangerous auth override makes
 per-endpoint credential settings ineffective.
 
-The target RAG deployment needs two independently reviewed network settings:
+The target RAG deployment needs one reviewed network setting. The API is public (ADR-0019), so
+there is no IP allowlist:
 
-- `allowedCidrs` contains only the actual public egress CIDR(s) of the Backstage backend, not each
-  employee browser or a guessed range.
 - `allowedOrigins` contains the exact public Backstage browser origin, for example
   `https://backstage.example.com`. The proxy may retain the browser `Origin` when it calls API
   Gateway; allowing that exact origin makes the Lambda's P1 origin admission deterministic while
@@ -161,9 +160,8 @@ repository:
    authenticated employee session, submit a query and record the corresponding successful proxy
    request. Confirm the effective proxy config is `credentials: require`, not merely that a login
    page is visible.
-3. From the Backstage backend, record its observed egress address and prove it is admitted by API
-   Gateway. From a non-allowlisted network, prove direct API access is denied. Do not infer either
-   result from a configured CIDR alone.
+3. From the Backstage backend, prove a proxied request reaches the API. Record that direct API access
+   is also possible, because the API is public and Backstage is not an enforced boundary (ADR-0019).
 4. In the real page, exercise a grounded answer, an honest refusal, an unavailable/freshness pause
    response, citations, and both feedback verdicts. Preserve the trace IDs and anonymized evidence
    needed for the P6/P7 records.
@@ -172,11 +170,11 @@ repository:
 
 Routing `/query` and `/feedback` through Backstage's `proxy-backend` instead of calling the RAG API
 directly from the browser changes two things called out in
-[ADR-0009](../../../docs/adr/) (ADR-0009 says "no SSO/per-user auth for MVP" for the direct
-`/query` REST + IP-allowlist path):
+[ADR-0009](../../../docs/adr/) (ADR-0009 said "no SSO/per-user auth for MVP"; ADR-0019 removed its IP
+allowlist, so the API is public):
 
-1. **Only Backstage's egress IP needs the RAG allowlist**, not every engineer's laptop/VPN IP. The
-   allowlist (ADR-0009) stays small and centrally managed instead of growing with headcount.
+1. **There is no IP allowlist to maintain.** The API does not check that a request came through
+   Backstage, so the proxy is the intended route, not an enforced boundary.
 2. **Backstage's own SSO/identity gates access only when its proxy endpoint is configured to require
    it.** A user who cannot sign in must not reach the proxy or RAG endpoint; prove this with logged-out
    and logged-in requests in the destination host before trial access. This is a *narrowing* of ADR-0009's accepted "no per-user

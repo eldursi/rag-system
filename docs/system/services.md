@@ -113,7 +113,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
-| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it inherits the API's IP allowlist |
+| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 10 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
@@ -130,11 +130,10 @@ construct, deliberately — so logical IDs of the stateful DLQ/log groups never 
 throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
 table is supplied), `GET /` (console). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
-enforces the same allowlist, including `x-idempotency-key`; wildcard origins are rejected.
-Access control is a **resource policy IP allowlist** — ALLOW-invoke followed by a DENY with
-`NotIpAddress: aws:SourceIp` against `allowedCidrs` (ADR-0009; invariant #12: REST + resource policy,
-explicitly **not** HTTP API + WAF). `AuthorizationType.NONE` on every method — there is no Cognito,
-no authorizer, no WAF.
+enforces the same origin list, including `x-idempotency-key`; wildcard origins are rejected.
+There is **no access control** on the API: no resource policy, no IP allowlist (removed, ADR-0019;
+supersedes ADR-0009). `AuthorizationType.NONE` on every method — there is no Cognito,
+no authorizer, no WAF. Backstage is the intended route, not an enforced boundary.
 
 ### 10. Amazon CloudWatch Logs
 - Audit sinks: `/rag/audit` belongs to the legacy `RagStack`; `/rag/audit-retrieval` belongs to
@@ -266,9 +265,8 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed), attachments → `confluence-attachments/` (raw, for BDA) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Atlassian Jira Cloud** | Optional "live tier": current issue status fetched at query time (read-only, time-boxed 2 s, fail-soft). `src/adapters/jira/{client,jira-live-data}.ts` | Basic auth built from env `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` on the query Lambda. If any is missing, `NoopLiveData` is wired instead. `src/compose.ts` carries a follow-up note to move the token into Secrets Manager |
-| **Backstage** | Hosts `@internal/plugin-rag` ("Ask the docs" page). Calls the RAG API through the Backstage **proxy**, so only Backstage's egress IP needs allowlisting and Backstage SSO gates users | Host-side `app-config.yaml`: a `proxy` endpoint with `reviveConsumedRequestBodies: true`; `rag.apiBaseUrl` optional, since the plugin resolves the proxy via `discoveryApi` (`docs/17_secrets_and_tokens.md` §5) |
+| **Backstage** | Hosts `@internal/plugin-rag` ("Ask the docs" page). Calls the RAG API through the Backstage **proxy**, and Backstage SSO gates users of the plugin (the API itself does not enforce that route) | Host-side `app-config.yaml`: a `proxy` endpoint with `reviveConsumedRequestBodies: true`; `rag.apiBaseUrl` optional, since the plugin resolves the proxy via `discoveryApi` (`docs/17_secrets_and_tokens.md` §6) |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
-| `checkip.amazonaws.com` | `scripts/deploy-dev.sh` auto-detects the operator's public IP for `allowedCidrs` | none |
 
 ---
 
@@ -282,7 +280,7 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
 - **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, auto-detects the
   caller CIDR, diffs by default, deploys with `--deploy`) and `scripts/deploy-web.sh` (reads the live
   `/query` endpoint, bakes it into the Vite bundle, asserts it landed, then deploys `RagWebStack`).
-- **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL` from an allowlisted IP)
+- **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
@@ -305,7 +303,7 @@ context is for non-secret config.
 version parameter, which is infrastructure, not app config.
 
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
-`env`, `allowedCidrs`, `modelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
+`env`, `modelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `bdaProfileArn`, `bdaProjectArn`,
 `numberOfResults`, `suppressDeprecated`, `generationPromptTemplate`, `queryDecomposition`.
 
@@ -334,7 +332,7 @@ version parameter, which is infrastructure, not app config.
 `http://localhost:3000` if unset — see the warning in `DEPLOY.md`).
 
 **Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
-`MODEL_ARN`, `ALLOWED_CIDRS`, `API_BASE`, `RAG_BASE_URL`, `EVAL_BAR`.
+`MODEL_ARN`, `API_BASE`, `RAG_BASE_URL`, `EVAL_BAR`.
 
 **Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
 access** in eu-west-1 for Titan Text Embeddings V2 and at least one Claude model via its `eu.`
@@ -380,6 +378,6 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 
 Recorded so nobody adds them by assumption: **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
 Pinecone/Neptune/RDS vector store**, **no reranking model**, **no Cognito or SSO on `/query`** (IP
-allowlist only, ADR-0009), **no WAF** (REST API resource policy instead, invariant #12), **no KMS CMK**
+none, ADR-0019), **no WAF**, **no KMS CMK**
 (S3-managed encryption today; a CMK is an SRA follow-up in `docs/16_aws_architecture_review.md`), **no
 VPC/PrivateLink**.

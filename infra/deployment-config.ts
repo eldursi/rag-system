@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { assertEuModelArn, parseCidrs, parseOrigins } from './config.js';
+import { assertEuModelArn, parseOrigins } from './config.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
-const PLACEHOLDER_CIDR = '203.0.113.0/24';
 
 export interface DeploymentConfig {
   readonly schemaVersion: 2;
@@ -17,7 +16,6 @@ export interface DeploymentConfig {
     // Optional cheaper model for the yes/no answerability judge; unset = reuse modelArn.
     readonly answerabilityModelArn?: string;
     readonly dailyCap: number;
-    readonly allowedCidrs: readonly string[];
     readonly allowedOrigins: readonly string[];
     readonly gitlabProjects: readonly string[];
     readonly gitlabBaseUrl: string;
@@ -105,14 +103,12 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   }
   const context = record(root.context, 'context');
   assertExactKeys(context, [
-    'modelArn', 'dailyCap', 'allowedCidrs', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
+    'modelArn', 'dailyCap', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
     'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
-  const allowedCidrs = strings(context.allowedCidrs, 'context.allowedCidrs');
-  parseCidrs(allowedCidrs, []);
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
   const gitlabProjects = strings(context.gitlabProjects, 'context.gitlabProjects');
@@ -152,7 +148,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     region: 'eu-west-1',
     targetStacks: [...PRODUCTION_STACKS],
     context: {
-      modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedCidrs, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
+      modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
       confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
       opsAlertEmail,
@@ -172,15 +168,14 @@ export function readDeploymentConfig(path: string): { config: DeploymentConfig; 
 export function assertDeployableProductionConfig(config: DeploymentConfig): void {
   // Reports EVERY unconfigured field at once, not the first one.
   //
-  // This used to throw on the first placeholder it found. The checked-in template carries six, and
+  // This used to throw on the first placeholder it found. The checked-in template carries five, and
   // the only command that reaches production is GitLab-CI-only (`deploy-production.ts deploy`), so
-  // finding them one at a time cost one CI pipeline run per field name - six round-trips to learn a
+  // finding them one at a time cost one CI pipeline run per field name - five round-trips to learn a
   // list this function already had in hand on the first call. The refusal itself is unchanged: any
   // single problem still fails the gate, and each message keeps its exact original wording.
   const problems: string[] = [];
   if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) problems.push('expectedAccountId is still the destination-account placeholder');
   if (config.context.modelArn.includes('replace-me')) problems.push('context.modelArn is still a placeholder');
-  if (config.context.allowedCidrs.includes(PLACEHOLDER_CIDR)) problems.push('context.allowedCidrs still contains the closed placeholder CIDR');
   if (config.context.gitlabProjects.length === 0 || config.context.gitlabBaseUrl.includes('example.invalid')) {
     problems.push('GitLab text-source scope is not configured');
   }
@@ -214,7 +209,6 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `modelArn=${c.modelArn}`,
     ...(c.answerabilityModelArn ? ['--context', `answerabilityModelArn=${c.answerabilityModelArn}`] : []),
     '--context', `dailyCap=${c.dailyCap}`,
-    '--context', `allowedCidrs=${c.allowedCidrs.join(',')}`,
     '--context', `allowedOrigins=${c.allowedOrigins.join(',')}`,
     '--context', `gitlabProjects=${c.gitlabProjects.join(',')}`,
     '--context', `gitlabBaseUrl=${c.gitlabBaseUrl}`,

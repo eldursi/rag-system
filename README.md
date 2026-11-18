@@ -6,7 +6,7 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Ji
 
 ## Live endpoints (dev)
 
-Shared dev account `284455008985`, eu-west-1. `/query` is **IP-allowlisted** (ADR-0009) - a non-allowlisted IP gets `403`. IDs change on each recreate; read them live from stack outputs.
+Shared dev account `284455008985`, eu-west-1. `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. IDs change on each recreate; read them live from stack outputs.
 
 | Surface | URL |
 |---|---|
@@ -18,9 +18,9 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 
 ## Architecture at a glance
 
-- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal export + BDA attachment extraction, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
+- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal export + BDA attachment extraction, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
 - **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `RetrievalPort`, alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
-- **Access:** MVP `/query` is API Gateway REST + resource-policy IP allowlist. No per-user SSO yet.
+- **Access:** `/query` is a public API Gateway REST API with no authentication (ADR-0019; the IP allowlist was removed). Backstage is the intended route, not an enforced boundary. No per-user SSO.
 - **Corpus rule:** index only content approved for org-wide employee retrieval.
 
 ## Repository layout
@@ -59,12 +59,12 @@ exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --froz
 
 ## Deploy
 
-- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live, auto-detects your IP).
+- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
 - **Fresh production account:** [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
-> Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` and `--context allowedCidrs=<office/VPN CIDRs>` on every deploy; both defaults are safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
+> Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` on every deploy; the default is safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
 
 ## Documentation
 

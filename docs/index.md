@@ -42,7 +42,7 @@ These are the current dev deployments in `eu-west-1`. Replace them with your own
 |---|---|---|
 | Docs site (this site) | <https://dmrk48kaxes01.cloudfront.net/> | `RagDocsStack` |
 | Chat app | <https://d2d74m9yuabw9c.cloudfront.net/> | `RagWebStack` |
-| `/query` API (IP-allowlisted) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` | `RagRetrievalStack` |
+| `/query` API (public) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` | `RagRetrievalStack` |
 
 ## How it works, in one picture
 
@@ -61,7 +61,7 @@ These are the current dev deployments in `eu-west-1`. Replace them with your own
    ┌──────────────────────┐        RagRetrievalStack
    │  API Gateway REST     │  ───►  • Query Lambda (ports/adapters)
    │  /query  /feedback    │        • RetrieveAndGenerate + eu. Claude
-   │  IP allowlist         │        • AnswerPolicy grounding + refusal
+   │  public (no allowlist)│        • AnswerPolicy grounding + refusal
    └──────────────────────┘        • Cost guard · audit · trace IDs
             │
             ▼
@@ -90,7 +90,7 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 | Sources | GitLab export to S3; Jira live adapter. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 export for diagram-heavy spaces + BDA attachment extraction. Jira stays live for changing tickets. |
 | Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index, then Bedrock Data Automation for multimodal content. |
 | Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, Titan V2, `RetrieveAndGenerate` + `eu.` Claude. |
-| Serving | API Gateway REST, Query Lambda, cost guard, audit, IP allowlist. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |
+| Serving | API Gateway REST, Query Lambda, cost guard, audit. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |
 
 Use this status model while reading the rest of the docs:
 

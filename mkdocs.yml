@@ -133,6 +133,7 @@ nav:
       - ADR 0016: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
       - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
       - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
+      - ADR 0019: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

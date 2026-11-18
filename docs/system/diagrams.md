@@ -28,7 +28,7 @@ default. The legacy single `RagStack` is shown only where it is still load-beari
 ## 1. Context
 
 Who and what the system talks to. Everything inside the dashed boundary is owned by this
-repository. Note that the only inbound path is `/query` behind an IP allowlist, and the only
+repository. Note that the only inbound path is the public `/query` API (no IP allowlist, ADR-0019), and the only
 identity the system has is a source IP — there is no SSO in the MVP, by decision (ADR-0009).
 
 ```mermaid
@@ -193,7 +193,7 @@ graph TD
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - resource policy IP allowlist, stage prod"]
+        APIGW["API Gateway REST - public, no resource policy, stage prod"]
         QFN["Lambda QueryFn - the composed app, Node 24, 25s, 512 MB, reserved concurrency 20"]
         UIFN["Lambda UiFn - static query console on GET /"]
         GR["Bedrock Guardrail - contextual grounding, BLOCK only, threshold 0.7"]
@@ -334,9 +334,7 @@ sequenceDiagram
     participant A as CloudWatch audit log
 
     U->>GW: POST /query with text and x-idempotency-key
-    alt source IP not allowlisted
-        GW-->>U: 403 - resource policy denies before any Lambda runs
-    else allowlisted
+    alt any caller (public API, ADR-0019)
         GW->>L: proxy event
         L->>L: decode, parse, validate text and idempotency key
         alt invalid request

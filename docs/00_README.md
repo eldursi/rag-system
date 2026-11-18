@@ -35,7 +35,7 @@ The short version: the two-stack **S3 Vectors engine** is now live in dev and fu
 
 ## Live endpoints (dev)
 
-Deployed to the shared dev account `284455008985`, eu-west-1 (first dev deploy 2026-07-28; IDs change on each recreate - read live from stack outputs). `/query` is **IP-allowlisted** (ADR-0009) - a request from a non-allowlisted IP gets `403`.
+Deployed to the shared dev account `284455008985`, eu-west-1 (first dev deploy 2026-07-28; IDs change on each recreate - read live from stack outputs). `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary.
 
 | Surface | URL | Stack |
 |---|---|---|
@@ -71,7 +71,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 | Source sync | GitLab export to S3 is proven. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. Curated Jira snapshots are optional only for stable postmortems or runbooks. |
 | Document processing | S3 data source ingestion proves the path for the seed corpus. | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Bedrock Data Automation is added for useful multimodal content. |
 | Retrieval | Managed Bedrock Knowledge Base, exact lookup, and agentic retrieval are the live baseline. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `RetrievalPort`.** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted - no measured bake-off. |
-| Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit, and IP allowlist. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
+| Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
 
 ## 30-Second Summary
 
@@ -82,7 +82,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 - Evidence spine: raw S3, normalized S3, metadata sidecars, manifests, tombstones, and exact-index records.
 - Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (2026-07-28, live-verified); cutover to prod is the remaining gate.
 - Legacy retrieval: Managed Knowledge Base - still live, deleted once the cutover spot check passes.
-- Access model: `/query` is an API Gateway REST API with an IP allowlist for MVP. No per-user SSO yet.
+- Access model: `/query` is a public API Gateway REST API (ADR-0019; the IP allowlist was removed). No per-user SSO.
 - Corpus rule: index only content approved for org-wide employee retrieval.
 - Main risk: accuracy, freshness, citations, and cost must be measured on real questions before launch.
 - Cost note: `MANAGED` agentic retrieval is expected to be flat API pricing. `CUSTOM` model planning is token-metered and likely too expensive for the current budget.
@@ -197,14 +197,14 @@ The real next steps (see `docs/10_next_phase_vertical_slices.md`):
    (D-25 amendment 2026-09-24). Still owner-gated:
    **Haiku 4.5 model access - generation currently runs on Sonnet 4.5**, not the documented Haiku.
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
-   Confluence spaces with source-owner sign-off; real office/VPN CIDRs on the allowlist.
+   Confluence spaces with source-owner sign-off.
 3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen
    corpus; owner go/no-go; on go, flip the endpoint and delete the legacy `RagStack`.
 4. **After cutover:** first-bill reconciliation; the eval harness (ADR-0002) before org-wide rollout.
 
 ## Conventions
 - eu-west-1 only; OpenSearch not used; CDK TypeScript; ingestion Python.
-- MVP `/query` access = REST API resource-policy IP allowlist only; no HTTP API + WAF IP gate.
+- `/query` access = public REST API, no IP allowlist (ADR-0019); do not add SSO/per-user auth without a new ADR.
 - Retrieval core = the chosen S3 Vectors engine (ADR-0017) + the legacy Managed KB path, both behind `RetrievalPort` (now a real seam), selected by `RETRIEVAL_BACKEND`; app layer decoupled behind ports.
 - Diagrams are Mermaid - render in GitHub/wikis/Cursor; ask for a pre-rendered PDF if your viewer doesn't.
 - Earlier documents (`rag_architecture_v2.md`, `rag_architecture_v3_managed_kb.md`, the eu-west-1 appendix, old pre-gate plans, etc.) are **historic / superseded**. They are retained for evidence only; implement from the current docs, active ADRs, `CLAUDE.md`, and `AGENTS.md`.

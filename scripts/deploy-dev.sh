@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Dev deploy helper for the S3 Vectors engine (RagIngestionStack + RagRetrievalStack).
 #
-# WHY THIS EXISTS: RagRetrievalStack needs TWO context values on EVERY deploy or it self-breaks -
+# WHY THIS EXISTS: RagRetrievalStack needs a context value on EVERY deploy or it self-breaks -
 #   --context modelArn=<eu. inference-profile ARN>   (omitted -> query Lambda 502s at cold start:
 #                                                     "missing required env var: MODEL_ARN")
-#   --context allowedCidrs=<caller CIDR>             (omitted -> resets to the closed placeholder
-#                                                     203.0.113.0/24, so /query 403s for everyone)
-# Both defaults are intentionally SAFE (fail-fast / fail-closed), which makes it very easy to drop a
-# flag on a redeploy and take the live API down. This script removes that footgun: it reads the model
-# ARN LIVE from Bedrock (never typed) and auto-detects the caller's public IP, then diffs+deploys.
+# The default is intentionally fail-fast, which makes it very easy to drop the flag on a redeploy
+# and take the live API down. This script removes that footgun: it reads the model ARN LIVE from
+# Bedrock (never typed), then diffs+deploys.
 #
 # Usage:
 #   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--deploy] [extra cdk context flags...]
@@ -17,7 +15,6 @@
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup
 #   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the current generation model)
 #   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
-#   ALLOWED_CIDRS=<c1,c2>   use a fixed CIDR list instead of the detected /32 (e.g. an office range)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
 set -euo pipefail
 
@@ -49,24 +46,12 @@ if [[ -z "$MODEL_ARN" || "$MODEL_ARN" == "None" ]]; then
   exit 1
 fi
 
-# 2) Allowed CIDRs - default to the caller's current public IP as a /32 (dev). Override with
-#    ALLOWED_CIDRS for a stable office/VPN range. NEVER falls back to the closed placeholder silently.
-if [[ -z "${ALLOWED_CIDRS:-}" ]]; then
-  MYIP="$(curl -fsS https://checkip.amazonaws.com 2>/dev/null | tr -d '[:space:]' || true)"
-  if [[ -z "$MYIP" ]]; then
-    echo "ERROR: could not auto-detect your public IP. Pass ALLOWED_CIDRS=<cidr[,cidr...]>." >&2
-    exit 1
-  fi
-  ALLOWED_CIDRS="${MYIP}/32"
-fi
-
 echo "Region:       $REGION"
 echo "Model ARN:    $MODEL_ARN"
-echo "Allowed CIDR: $ALLOWED_CIDRS"
 echo "Stacks:       $STACKS"
 echo
 
-CTX=(--context env=dev --context "modelArn=$MODEL_ARN" --context "allowedCidrs=$ALLOWED_CIDRS")
+CTX=(--context env=dev --context "modelArn=$MODEL_ARN")
 if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then
   echo "Judge model:  $ANSWERABILITY_MODEL_ARN"
   CTX+=(--context "answerabilityModelArn=$ANSWERABILITY_MODEL_ARN")
