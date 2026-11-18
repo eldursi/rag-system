@@ -10,15 +10,10 @@ from __future__ import annotations
 
 import json
 
-from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
-from common.metadata import parse_epoch, serialize_sidecar  # shared (slice 5 / Commit 2)
+from common.metadata import parse_epoch, serialize_sidecar
 
 from .models import ConfluencePage
 from .storage_markdown import storage_to_markdown
-
-# Re-exported so existing callers (confluence_export.sync, tests) using content.content_sha keep
-# working; the implementation lives in the neutral common.hashing module (slice-cleanup Commit 2).
-__all__ = ["content_sha"]
 
 # Indexed prefix: both engines' data sources crawl confluence/.
 PAGE_PREFIX = "confluence/"
@@ -35,17 +30,13 @@ def page_key(page: ConfluencePage) -> str:
     return f"{PAGE_PREFIX}{page.space}/{page.page_id}.md"
 
 
-def sidecar_key(key: str) -> str:
-    return f"{key}.metadata.json"
-
-
 def build_page_sidecar(page: ConfluencePage) -> str:
-    """Typed metadataAttributes sidecar (same live-confirmed form as the GitLab export). Keys are
-    shared with GitLab where meanings match (source/url/title) so retrieval filters work across
-    sources; url/title/commit are the non-filterable index keys (docs/11 Part 1).
+    """Typed metadataAttributes sidecar, the same form as the GitLab export (``common.metadata``).
+    Keys are shared with GitLab where meanings match (source/url/title) so retrieval filters work
+    across sources; url/title/commit are the non-filterable index keys (D-22).
 
-    Freshness metadata (slice 5): deprecated (always present, for retrieval de-emphasis) and
-    modified_at (epoch from the authoritative version.when, dropped if absent)."""
+    Freshness metadata: deprecated (always present, the retrieval filter key) and modified_at
+    (epoch from the version's ``createdAt``, dropped if absent)."""
     attributes = {
         "source": "confluence",
         "space": page.space,

@@ -40,6 +40,8 @@ def _retry_after(exc: BaseException) -> float | None:
 
 
 class RetryPolicy:
+    """One run's retry policy: it holds the run's 180 s wait budget, so a client keeps one."""
+
     def __init__(
         self, sleep: Callable[[float], None] = time.sleep, jitter: Callable[[], float] = random.random
     ) -> None:
@@ -55,6 +57,7 @@ class RetryPolicy:
         return self._jitter() * min(MAX_WAIT_SECONDS, BASE_WAIT_SECONDS * 2 ** (attempt - 1))
 
     def call(self, request: Callable[[], T]) -> T:
+        """Run ``request``, retrying a transient error; raise the last error when retries end."""
         attempt = 1
         while True:
             try:

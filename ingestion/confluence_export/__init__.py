@@ -1,7 +1,8 @@
-"""Custom Confluence-to-S3 export (docs/09 Phase 3).
+"""Confluence adapter for the shared engine (D-50, D-77). Entry: ``handler.lambda_handler``.
+Seam: ``adapter.ConfluenceAdapter``; the network sits behind ``ports.ConfluenceSource``.
 
-Why custom: the classic Confluence connector is preview, Cloud-only, skips multimodal files, and
-its documented path requires OpenSearch Serverless (excluded on cost) - and multimodal ingestion
-is only supported through S3/custom sources. So page text is exported into the S3 evidence spine
-and indexed by both retrieval engines. Attachments are not exported (deleted, D-71).
+Why custom: the classic Confluence connector is preview and Cloud-only, and its documented path
+needs OpenSearch Serverless, excluded on cost. Page text only (D-71), converted to Markdown (D-62),
+is exported to the S3 spine; the KB on S3 Vectors indexes it (ADR-0017), and so does the legacy
+managed KB until cutover (AGENTS.md rule 12).
 """

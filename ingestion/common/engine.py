@@ -1,6 +1,6 @@
-"""The shared ingestion engine (ticket 27, D-50): one sync loop for every source.
+"""The shared ingestion engine (D-50): one sync loop for every source.
 
-A source is an adapter (``SourceAdapter`` below) with two operations:
+Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operations:
 
 1. ``list_changes(state)`` - given the stored sync state, report which documents to fetch
    (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
@@ -10,47 +10,40 @@ A source is an adapter (``SourceAdapter`` below) with two operations:
    identifiers), or ``None`` when it could not be read. An unread document keeps its stored
    object and makes the run incomplete, so the workflow withholds the Source Watermark (F3).
 
-Everything else is the engine's: SHA-gated writes of bodies and sidecars (unchanged bytes are
-never rewritten - invariant I1), exact-index rows (an identifier is indexed only when exactly one
-current document claims it), Tombstones, completeness, saving the sync state, the unconditional
-StartIngestionJob trigger (a failed job self-heals next run) and the run summary returned to
-Step Functions. The source record (lease and Source Watermark, D-70) is written only by
-``common.lease``: ``common.handler`` takes the lease, then commits or releases it when the
-workflow asks.
+Engine owns. SHA-gated writes of bodies and sidecars (unchanged bytes are never rewritten -
+invariant I1), exact-index rows (an identifier is indexed only when exactly one current document
+claims it), Tombstones, completeness, saving the sync state, calling the KB trigger on every run
+(the workflow-owned deploy wires a no-op, so the summary reports what the trigger did), and the
+run summary returned to Step Functions. The source record (lease and Source Watermark, D-70) is
+written only by ``common.lease``; ``common.handler`` takes the lease before the engine runs.
 
-Error policy (ticket 06, D-61): transient HTTP errors are retried inside the source clients by
+Failure policy (D-61, D-74). Transient HTTP errors are retried inside the source clients by
 ``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
 failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``: the engine
-quarantines the document (``SyncState.quarantined``, keyed by the change token the listing reported
-in ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and
-skips ``fetch`` while that token is unchanged. A quarantined document does not make the run
-incomplete. Nothing is ever Tombstoned because it could not be read.
+quarantines the document (``SyncState.quarantined``, keyed by the change token in
+``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and skips
+``fetch`` while that token is unchanged. A quarantined document does not make the run incomplete.
+Nothing is ever Tombstoned because it could not be read. When one GitLab project or Confluence
+space cannot be listed, the adapter reports it in ``Changes.stale_scopes`` and puts its stored
+keys in ``seen_keys``; the engine records it in ``SyncState.stale`` with its last good sync, logs
+one ``RAG_INGEST_PROJECT_STALE`` line, and still reports the run complete (``export_summary``
+reports ``stale``, so the commit records ``partial = true``). When every scope is stale the
+adapter raises ``SourceUnavailable`` (``fail_closed_when_every_scope_is_stale``).
 
-Per-project isolation (ticket 07, D-74): when one GitLab project or Confluence space cannot be
-listed after retries, the adapter reports it in ``Changes.stale_scopes`` and puts that scope's
-stored keys in ``seen_keys``, so its documents, state and exact rows stay. The engine records it in
-``SyncState.stale`` with its last good sync (the ``last_sync`` it is given, normally the Source
-Watermark's ``snapshotCapturedAt``; kept from the first failed run while the scope stays stale),
-logs one ``RAG_INGEST_PROJECT_STALE`` line per stale scope per run, and still reports the run
-complete. ``export_summary`` reports ``stale``, so the commit records ``partial = true``.
-
-Change-only sync (ticket 18, D-77): an adapter lists only what changed since the stored sync
-state. A key in ``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so
-nothing is fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id,
-Confluence page version) and ``StateEntry.parent`` the Confluence parent page. Per scope (a key
-prefix ending in "/": one GitLab project or Confluence space) the adapter reports a cursor in
-``Changes.cursors`` (GitLab: default branch and HEAD SHA; Confluence: space id). The engine stores
-a scope's new cursor only when no document under that prefix was left unread; otherwise it keeps
-the prior one, so the next run asks the source again. The state is written only when its encoded
-bytes change (I1). Each adapter encodes its own persisted format (``decode_state`` /
-``encode_state``) and still reads the format it wrote before ticket 18.
+Change-only (D-77). An adapter lists only what changed since the stored sync state. A key in
+``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so nothing is
+fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id, Confluence
+page version) and ``StateEntry.parent`` the Confluence parent page. Per scope (a key prefix ending
+in "/") the adapter reports a cursor in ``Changes.cursors``; the engine stores it only when no
+document under that prefix was left unread. The state is written only when its encoded bytes
+change (I1). Each adapter encodes its own persisted format and still reads the format it wrote
+before D-77; the quarantine and stale records share one encoding (``encode_side_records``).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import mimetypes
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Mapping, Protocol
@@ -103,7 +96,7 @@ class Document:
     """One fetched document, rendered and ready to write."""
 
     key: str  # object key of the body; also the document's key in the sync state
-    body: str | bytes
+    body: str  # Markdown text; encoded as UTF-8 when written
     sidecar: str  # serialized ``<key>.metadata.json``
     identifiers: tuple[Identifier, ...] = ()  # exact-index rows this document claims
     exact_eligible: bool = True  # False drops its identifiers (deprecated or empty evidence)
@@ -119,7 +112,6 @@ class Changes:
 
     refs: Mapping[str, object]
     seen_keys: frozenset[str]
-    unread_keys: frozenset[str] = frozenset()  # listed but not readable: kept, run incomplete
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
     # version). A quarantined document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
@@ -133,6 +125,8 @@ class Changes:
 
 @dataclass(frozen=True)
 class StateEntry:
+    """The stored state of one document: its write-gate SHAs, change token and indexed identifiers."""
+
     key: str
     body_sha: str
     sidecar_sha: str
@@ -192,6 +186,8 @@ def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
 
 @dataclass
 class SyncState:
+    """What the last run left: per-document entries, quarantines, stale scopes and cursors."""
+
     entries: dict[str, StateEntry] = field(default_factory=dict)
     quarantined: dict[str, Quarantine] = field(default_factory=dict)
     stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record (ticket 07)
@@ -233,7 +229,50 @@ class ExactIndex(Protocol):
 
 
 class KbSync(Protocol):
-    def start_ingest(self) -> None: ...
+    def start_ingest(self) -> bool:
+        """Start the KB's incremental sync. True only when this call started a job: False for
+        the no-op the workflow-owned deploy wires, and for a job already running."""
+        ...
+
+
+class StateCorruptError(RuntimeError):
+    """Stored sync state that cannot safely drive Tombstones or exact-row ownership: the run
+    stops before it asks the source anything (fail closed)."""
+
+
+class SourceUnavailable(RuntimeError):
+    """No scope of a source could be listed: an outage, not one broken scope. Nothing is
+    Tombstoned (D-74)."""
+
+
+def fail_closed_when_every_scope_is_stale(scopes, stale: Mapping[str, str]) -> None:
+    """Raise ``SourceUnavailable`` when every configured scope (project or space) is stale."""
+    if scopes and len(stale) == len(scopes):
+        raise SourceUnavailable(f"cannot list any allowlisted scope: {dict(stale)}")
+
+
+def encode_side_records(state: SyncState) -> dict:
+    """The quarantine and stale records to persist. Each is absent when empty, so a state with
+    neither keeps the bytes it had before they existed (I1)."""
+    out: dict = {}
+    if state.quarantined:
+        out["quarantined"] = {key: q.to_json() for key, q in state.quarantined.items()}
+    if state.stale:
+        out["stale"] = {scope: s.to_json() for scope, s in state.stale.items()}
+    return out
+
+
+def decode_side_records(payload: dict, key_prefix: str) -> tuple[dict[str, Quarantine], dict[str, StaleScope]]:
+    """Read what ``encode_side_records`` wrote. Raises ValueError on a malformed record or a
+    quarantine key outside the source's prefix, so state decoding fails closed."""
+    raw_quarantined, raw_stale = payload.get("quarantined", {}), payload.get("stale", {})
+    if not isinstance(raw_quarantined, dict) or not isinstance(raw_stale, dict):
+        raise ValueError("quarantined or stale is not an object")
+    if any(not key.startswith(key_prefix) for key in raw_quarantined):
+        raise ValueError("quarantined key is outside the source prefix")
+    quarantined = {key: Quarantine.from_json(key, raw) for key, raw in raw_quarantined.items()}
+    stale = {scope: StaleScope.from_json(scope, raw) for scope, raw in raw_stale.items()}
+    return quarantined, stale
 
 
 def sidecar_key(key: str) -> str:
@@ -242,23 +281,23 @@ def sidecar_key(key: str) -> str:
 
 
 def content_type_for(key: str) -> str:
+    """Every key the engine writes is a Markdown body, a JSON sidecar or the JSON sync state."""
     if key.endswith(".md"):
         return "text/markdown; charset=utf-8"
     if key.endswith(".json"):
         return "application/json"
-    return mimetypes.guess_type(key)[0] or "application/octet-stream"
+    raise ValueError(f"no content type for {key}: the engine writes only .md and .json objects")
 
 
-def _bytes(body: str | bytes) -> bytes:
-    return body.encode("utf-8") if isinstance(body, str) else body
-
-
-def _sha(body: str | bytes) -> str:
-    return hashlib.sha256(_bytes(body)).hexdigest()
+def content_sha(text: str) -> str:
+    """sha256 hex of the UTF-8 bytes: the I1 write gate for bodies and sidecars."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
 class DocPlan:
+    """The write decision for one fetched document (I1: write only bytes that changed)."""
+
     document: Document
     body_sha: str
     sidecar_sha: str
@@ -273,27 +312,20 @@ class DocPlan:
 
 @dataclass(frozen=True)
 class SyncPlan:
+    """Everything one run writes or deletes, decided before any mutation (``plan_sync``)."""
+
     docs: tuple[DocPlan, ...]
     tombstones: tuple[StateEntry, ...]
     identifier_puts: tuple[tuple[Identifier, Document], ...]
     identifier_deletes: tuple[Identifier, ...]
     conflicts: int  # identifiers dropped because more than one owner claimed them
 
-    @property
-    def changed(self) -> bool:
-        return (
-            any(not d.unchanged for d in self.docs)
-            or bool(self.tombstones)
-            or bool(self.identifier_puts)
-            or bool(self.identifier_deletes)
-        )
-
 
 def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[str]) -> SyncPlan:
     """Pure: decide what to write, which exact rows to put or delete, and what to Tombstone."""
     by_key: dict[str, DocPlan] = {}
     for doc in documents:
-        body_sha, sidecar_sha = _sha(doc.body), _sha(doc.sidecar)
+        body_sha, sidecar_sha = content_sha(doc.body), content_sha(doc.sidecar)
         entry = prior.entries.get(doc.key)
         by_key[doc.key] = DocPlan(
             document=doc,
@@ -401,8 +433,8 @@ def run_sync(
 ) -> SyncResult:
     """List, fetch, plan, write, save state, trigger ingestion. Mutations happen before the state
     is saved, so a mid-run failure leaves state behind reality and the next run re-applies the
-    same idempotent puts and deletes. ``exact`` may be None for a source with no identifiers.
-    ``last_sync`` is the last committed snapshot time, recorded for a scope that goes stale."""
+    same idempotent puts and deletes. ``exact`` may be None only for a source with no identifiers:
+    identifier work without an exact index raises before any write. ``last_sync`` is the last committed snapshot time, recorded for a scope that goes stale."""
     # Validate stored state before asking the source anything: corrupt state must leave every
     # external system alone, because it decides Tombstones and exact-row ownership.
     raw_state = store.get(adapter.state_key)
@@ -410,7 +442,7 @@ def run_sync(
     changes = adapter.list_changes(prior)
 
     documents: list[Document] = []
-    unread = set(changes.unread_keys)
+    unread: set[str] = set()
     quarantined = dict(prior.quarantined)
     for key, ref in changes.refs.items():
         version = changes.versions.get(key)
@@ -433,15 +465,17 @@ def run_sync(
     seen = changes.seen_keys | unread | (set(quarantined) & (set(changes.refs) | changes.seen_keys | in_stale_scope))
     quarantined = {k: q for k, q in quarantined.items() if k in seen}
     plan = plan_sync(documents, prior, seen)
+    if exact is None and (plan.identifier_puts or plan.identifier_deletes):
+        raise ValueError(f"{adapter.name} has exact-index work but no exact index")
 
     written = sidecars = unchanged = 0
     for d in plan.docs:
         doc = d.document
         if d.write_body:
-            store.put(doc.key, _bytes(doc.body))
+            store.put(doc.key, doc.body.encode("utf-8"))
             written += 1
         if d.write_sidecar:
-            store.put(sidecar_key(doc.key), _bytes(doc.sidecar))
+            store.put(sidecar_key(doc.key), doc.sidecar.encode("utf-8"))
             sidecars += 1
         if d.unchanged:
             unchanged += 1
@@ -472,7 +506,7 @@ def run_sync(
     if encoded != raw_state:  # I1: an unchanged run rewrites nothing, not even the state
         store.put(adapter.state_key, encoded)
 
-    kb.start_ingest()
+    triggered = kb.start_ingest()
 
     return SyncResult(
         written=written,
@@ -482,7 +516,7 @@ def run_sync(
         identifiers_written=len(plan.identifier_puts),
         identifiers_removed=len(plan.identifier_deletes),
         conflicts=plan.conflicts,
-        ingest_triggered=True,
+        ingest_triggered=triggered,
         export_complete=complete,
         incomplete=len(unread),
         quarantined=len(quarantined),
@@ -517,10 +551,15 @@ def _quarantine(source: str, key: str, version: str, exc: PermanentDocumentError
     return Quarantine(key, version, exc.reason, exc.scope, exc.path)
 
 
+def utc_iso(moment: datetime) -> str:
+    """UTC ISO-8601 with a Z suffix. String order equals time order, which the lease condition
+    expressions and the watermark comparison rely on."""
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def snapshot_captured_at(now: datetime | None = None) -> str:
     """UTC source-listing start marker retained until the matching KB job verifies it."""
-    captured = now or datetime.now(timezone.utc)
-    return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return utc_iso(now or datetime.now(timezone.utc))
 
 
 def export_summary(result: SyncResult, captured_at: str) -> dict:

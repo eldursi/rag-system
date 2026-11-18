@@ -19,13 +19,11 @@ seen until the page's next edit).
 from __future__ import annotations
 
 import base64
-import json
 import logging
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
+from common.http import READ_ERRORS, get_json, validated_https_base
 from common.retry import RetryPolicy
 
 from .models import ConfluencePage, PageSummary, SpaceUnreadable
@@ -34,15 +32,15 @@ log = logging.getLogger(__name__)
 
 _PAGE_LIMIT = 250  # the v2 maximum per listing page
 _MAX_PAGES = 100_000  # loop guard: a runaway pagination bug must not spin forever
-_TIMEOUT_SECONDS = 30
-_READ_ERRORS = (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError)
+# A malformed listing raises RuntimeError below; it is a read failure like any other.
+_READ_ERRORS = READ_ERRORS + (RuntimeError,)
 _NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
 
 
 def _require_results(payload: dict, what: str) -> list:
     """A listing response without a well-formed `results` list is MALFORMED, not empty. Treating
-    it as empty would silently produce a partial listing and tombstone real pages (fail closed -
-    Codex review 019f609c, Medium #4)."""
+    it as empty would silently produce a partial listing and tombstone real pages (fail closed,
+    D-50)."""
     results = payload.get("results")
     if not isinstance(results, list):
         raise RuntimeError(f"malformed Confluence response for {what}: missing 'results' list")
@@ -50,6 +48,8 @@ def _require_results(payload: dict, what: str) -> list:
 
 
 class ConfluenceHttpSource:
+    """ConfluenceSource over the REST v2 API, read-only, for the allowlisted spaces (ADR-0010)."""
+
     def __init__(
         self, *, base_url: str, email: str, api_token: str, spaces: list[str], retry: RetryPolicy | None = None
     ) -> None:
@@ -58,12 +58,10 @@ class ConfluenceHttpSource:
             raise ValueError("Confluence export requires at least one allowlisted space (ADR-0010: closed by default)")
         base = base_url.rstrip("/")
         # Tolerate a base URL configured WITH the /wiki suffix - paths below add /wiki themselves,
-        # and a double /wiki/wiki 404s every call (Codex review 019f609c, Low #6).
+        # and a double /wiki/wiki 404s every call.
         if base.endswith("/wiki"):
             base = base[: -len("/wiki")]
-        parsed = urllib.parse.urlparse(base)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.query or parsed.fragment:
-            raise ValueError(f"CONFLUENCE_BASE_URL must be a plain https URL, got {base_url!r}")
+        parsed = validated_https_base(base, "CONFLUENCE_BASE_URL")
         self._base = base
         self._origin = f"{parsed.scheme}://{parsed.netloc}"
         self._base_path = parsed.path  # "" for a site, "/ex/confluence/<cloudId>" for the gateway
@@ -102,7 +100,7 @@ class ConfluenceHttpSource:
                 if url is None:
                     return pages
             # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
-            # would tombstone every page beyond the guard - fail closed instead (Codex #4).
+            # would tombstone every page beyond the guard - fail closed instead (D-50).
             raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
         except _READ_ERRORS as exc:
             log.error("cannot list Confluence space %s after retries: %s", space, exc)
@@ -156,9 +154,4 @@ class ConfluenceHttpSource:
 
     def _get_json(self, url: str):
         # Transient errors (5xx, 429, timeouts, resets) are retried first (D-61).
-        def once():
-            req = urllib.request.Request(url, headers={"Authorization": f"Basic {self._auth}", "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:  # noqa: S310 - validated https base
-                return json.loads(resp.read().decode("utf-8")), resp.headers
-
-        return self._retry.call(once)
+        return get_json(url, {"Authorization": f"Basic {self._auth}"}, self._retry)

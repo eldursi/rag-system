@@ -1,11 +1,12 @@
-"""End-to-end orchestrator tests against in-memory fakes (zero AWS, ADR-0013).
-Asserts observable I1 / tombstone / unconditional-ingest behaviour, not just the plan."""
+"""GitLab end to end through ``engine.run_sync`` against in-memory fakes (zero AWS, ADR-0013).
+Pins AGENTS.md rule 7 (SHA gate I1 and Tombstones, D-50) and the KB trigger on every run, as
+observable writes rather than a plan."""
 import unittest
 
+from common.engine import StateCorruptError, sidecar_key
 from gitlab_export import content, manifest
 from gitlab_export.models import Identifier, SourceDoc
-from gitlab_export.sync import run_sync
-from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
 
 
 def doc(path="a.md", repo="r", body="hello", title="A", ids=()):
@@ -16,7 +17,7 @@ def sync(docs, store=None, exact=None, kb=None):
     store = store or FakeStore()
     exact = exact or FakeExactIndex()
     kb = kb or FakeKbSync()
-    result = run_sync(FakeGitLab(docs), store, exact, kb)
+    result = sync_gitlab(FakeGitLab(docs), store, exact, kb)
     return result, store, exact, kb
 
 
@@ -25,13 +26,13 @@ class TestRunSync(unittest.TestCase):
         result, store, _exact, kb = sync([doc("a.md")])
         key = content.s3_key_for("r", "a.md")
         self.assertIn(key, store.objects)
-        self.assertIn(content.sidecar_key(key), store.objects)
+        self.assertIn(sidecar_key(key), store.objects)
         self.assertIn(manifest.MANIFEST_KEY, store.objects)
         self.assertEqual(result.written, 1)
         self.assertEqual(kb.ingest_count, 1)
 
     def test_second_identical_run_writes_nothing_but_still_triggers_ingest(self):
-        # I1 governs our WRITES; the KB sync is unconditional (Codex H3) so a failed async job
+        # I1 governs our WRITES; the KB trigger is called every run so a failed async job
         # self-heals. So: no .md / sidecar / manifest rewrite, but StartIngestionJob is still called.
         store = FakeStore()
         sync([doc("a.md", body="hello")], store=store)
@@ -51,8 +52,8 @@ class TestRunSync(unittest.TestCase):
         self.assertTrue(result.ingest_triggered)
 
     def test_failed_start_ingestion_job_self_heals_on_next_run(self):
-        # Codex H3: a StartIngestionJob failure must not permanently stall the KB. Because the trigger is
-        # unconditional, the next run re-triggers even with no content change.
+        # A StartIngestionJob failure must not permanently stall the KB. Because the trigger is
+        # called every run, the next run re-triggers even with no content change.
         class BoomKb:
             def __init__(self):
                 self.calls = 0
@@ -63,7 +64,7 @@ class TestRunSync(unittest.TestCase):
 
         store, boom = FakeStore(), BoomKb()
         with self.assertRaises(RuntimeError):
-            run_sync(FakeGitLab([doc("a.md")]), store, FakeExactIndex(), boom)
+            sync_gitlab(FakeGitLab([doc("a.md")]), store, FakeExactIndex(), boom)
         # Objects + manifest were written before the trigger; the trigger failed.
         self.assertIn(content.s3_key_for("r", "a.md"), store.objects)
         result, _s, _e, kb = sync([doc("a.md")], store=store)  # healthy KB, no content change
@@ -77,7 +78,7 @@ class TestRunSync(unittest.TestCase):
         result, _s, _e, _kb = sync([doc("a.md")], store=store)
         self.assertEqual(result.tombstoned, 1)
         self.assertNotIn(gone_key, store.objects)
-        self.assertNotIn(content.sidecar_key(gone_key), store.objects)
+        self.assertNotIn(sidecar_key(gone_key), store.objects)
 
     def test_renamed_doc_writes_new_evidence_and_tombstones_old_evidence(self):
         # P3-text: a rename is a new key plus a deletion. The old evidence must not linger.
@@ -93,7 +94,7 @@ class TestRunSync(unittest.TestCase):
 
         self.assertEqual(result.tombstoned, 1)
         self.assertNotIn(old_key, store.objects)
-        self.assertNotIn(content.sidecar_key(old_key), store.objects)
+        self.assertNotIn(sidecar_key(old_key), store.objects)
         self.assertIn(new_key, store.objects)
         self.assertEqual(exact.rows[ident.key].path, "new-name.md")
 
@@ -124,7 +125,7 @@ class TestRunSync(unittest.TestCase):
         self.assertNotIn(ident.key, exact.rows)
 
     def test_corrupt_manifest_aborts_before_deleting_prior_evidence_or_exact_rows(self):
-        # P3-text / E3: never infer deletion ownership from corrupt state. A source listing that
+        # Fail closed (D-50): never infer deletion ownership from corrupt state. A source listing that
         # no longer contains the document must not remove its S3 evidence or exact row until an
         # operator restores/reconciles a trustworthy manifest.
         store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
@@ -138,8 +139,8 @@ class TestRunSync(unittest.TestCase):
         exact.delete_calls.clear()
         prior_ingest_count = kb.ingest_count
 
-        with self.assertRaisesRegex(RuntimeError, "gitlab manifest.*corrupt"):
-            run_sync(FakeGitLab([]), store, exact, kb)
+        with self.assertRaisesRegex(StateCorruptError, "gitlab manifest.*corrupt"):
+            sync_gitlab(FakeGitLab([]), store, exact, kb)
 
         self.assertIn(gone_key, store.objects)
         self.assertIn(ident.key, exact.rows)
@@ -157,7 +158,7 @@ class TestRunSync(unittest.TestCase):
         self.assertIn("route#/new", exact.rows)
 
     def test_duplicate_identifier_is_not_indexed(self):
-        # Codex H4 end-to-end: two docs sharing an id → neither indexed; conflict counted.
+        # Two docs sharing an id → neither indexed; conflict counted.
         result, _s, exact, _kb = sync(
             [doc("a.md", ids=(Identifier("route", "/x"),)), doc("b.md", ids=(Identifier("route", "/x"),))]
         )

@@ -1,5 +1,5 @@
-"""Domain models for the Confluence export. Mirrors gitlab_export's hexagonal discipline: pure
-dataclasses, no boto3/urllib here."""
+"""Confluence records the adapter reads; engine types live in ``common.engine``. Pure
+dataclasses, no boto3 or urllib here."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,15 +18,16 @@ class PageSummary:
 
 @dataclass(frozen=True)
 class ConfluencePage:
+    """One page as ``read_page`` returns it: the storage body plus what the sidecar needs."""
+
     space: str
     page_id: str
     title: str
     version: int
     url: str  # absolute web UI URL - the citation target
     body_html: str  # Confluence "storage" format (XHTML)
-    # Freshness metadata (slice 5). updated_at is the version's ISO timestamp (the authoritative
-    # last-edit time). deprecated is True when the page carries a 'deprecated' label. Defaulted so
-    # older call sites/tests stay valid.
+    # Freshness metadata. updated_at is the version's ISO timestamp (the last-edit time).
+    # deprecated is True when the page carries a 'deprecated' label.
     updated_at: str = ""
     deprecated: bool = False
     parent_id: str = ""

@@ -1,13 +1,19 @@
-"""Unit tests for the Confluence export sync - in-memory fakes, zero AWS/network calls.
-Covers: I1 idempotency (unchanged pages never rewritten), F1 tombstones for removed pages,
-fail-closed listing, image markers in extracted text, and the unconditional KB trigger."""
+"""Confluence through ``engine.run_sync`` with in-memory fakes, zero AWS/network calls.
+Pins AGENTS.md rule 7 for Confluence: I1 (unchanged pages never rewritten) and F1 Tombstones for
+removed pages (D-50), plus fail-closed listing, image markers and the KB trigger on every run."""
 from __future__ import annotations
 
 import unittest
 
+from common import engine
 from confluence_export import content
+from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.models import ConfluencePage, PageSummary, SpaceUnreadable
-from confluence_export.sync import run_sync
+
+
+def run_sync(*, source, store, kb):
+    """One engine run with the Confluence adapter; Confluence has no exact index."""
+    return engine.run_sync(ConfluenceAdapter(source), store, None, kb)
 
 
 def page(page_id="1", title="Runbook", body="<p>Restart the pod.</p>", version=1, space="ENG"):
@@ -66,6 +72,7 @@ class FakeKb:
 
     def start_ingest(self):
         self.calls += 1
+        return True
 
 
 class TestConfluenceSync(unittest.TestCase):
@@ -89,7 +96,7 @@ class TestConfluenceSync(unittest.TestCase):
         self.assertEqual(result.written, 0)
         self.assertEqual(result.unchanged, 0)  # not even fetched: the version is unchanged (D-77)
         self.assertEqual(store.put_calls, [])  # I1: no rewrite, not even the manifest
-        self.assertEqual(kb.calls, 2)  # trigger stays unconditional
+        self.assertEqual(kb.calls, 2)  # the trigger is called every run
 
     def test_changed_page_body_rewrites_only_that_page(self):
         source = FakeSource(pages=[page()])
@@ -127,7 +134,7 @@ class TestConfluenceSync(unittest.TestCase):
         self.assertIn("# Runbook", text)
 
     def test_corrupt_manifest_aborts_run_and_deletes_nothing(self):
-        # Codex 019f609c Medium #3: a corrupt manifest treated as empty would forget every
+        # Fail closed (D-50): a corrupt manifest treated as empty would forget every
         # tracked object - removed pages would linger and keep being cited. Must fail closed.
         source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
@@ -158,7 +165,7 @@ if __name__ == "__main__":
 
 
 class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
-    """Codex High: a page LABELLED deprecated with no body edit must still rewrite the sidecar."""
+    """A page LABELLED deprecated with no body edit must still rewrite the sidecar."""
 
     def _page(self, deprecated, version=1):
         return ConfluencePage(
@@ -184,7 +191,7 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
 
 
 class TestPageFreshnessSidecar(unittest.TestCase):
-    """Slice 5: the page sidecar carries deprecated (always) + modified_at (from version.when)."""
+    """The page sidecar carries deprecated (always) + modified_at (from the version's createdAt)."""
 
     def test_sidecar_always_carries_deprecated_false(self):
         sidecar = content.build_page_sidecar(page())

@@ -1,5 +1,5 @@
 """Unit tests for GitLabHttpSource (stdlib urllib client) with urlopen mocked - zero network.
-Covers the Codex-flagged paths: case-insensitive pagination, malformed-content preservation,
+Covers: case-insensitive pagination, malformed-content preservation,
 and https base-url validation."""
 import base64
 import email.message
@@ -56,7 +56,7 @@ class TestGitLabHttpSource(unittest.TestCase):
 
     def test_paginates_with_lowercase_next_page_header(self):
         # Page 1 returns a LOWERCASE x-next-page header - a case-sensitive lookup would stop here and
-        # drop page 2 (Codex High). Each page has one markdown blob.
+        # drop page 2. Each page has one markdown blob.
         def routes(url):
             if "/repository/tree" in url:
                 if "page=2" in url:
@@ -74,7 +74,7 @@ class TestGitLabHttpSource(unittest.TestCase):
 
     def test_malformed_content_is_preserved_not_overwritten(self):
         # File listed in the tree (so it's in seen_keys) but its content is missing → it must be
-        # OMITTED from docs (preserved), never written as an empty doc (Codex Medium).
+        # OMITTED from docs (preserved), never written as an empty doc (D-61).
         def routes(url):
             if "/repository/tree" in url:
                 return _resp([{"type": "blob", "path": "x.md"}], {"x-next-page": ""})
@@ -87,14 +87,28 @@ class TestGitLabHttpSource(unittest.TestCase):
         self.assertEqual(listing.docs, ())  # omitted, not an empty doc
         self.assertEqual(len(listing.seen_keys), 1)  # still seen → won't be tombstoned
 
+    def test_a_non_object_file_response_leaves_one_file_unread(self):
+        # D-61: a malformed response for 1 file must not crash the run; the file stays unread.
+        def routes(url):
+            if "/repository/tree" in url:
+                return _resp([{"type": "blob", "path": "x.md"}], {"x-next-page": ""})
+            if "/repository/files/" in url:
+                return _resp(["not", "an", "object"])
+            return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
+
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
+            listing = read_listing(self._source())
+        self.assertEqual(listing.docs, ())
+        self.assertEqual(len(listing.incomplete_keys), 1)
+
     def test_enumeration_failure_raises_fail_closed(self):
-        from gitlab_export.gitlab_client import GitLabEnumerationError
+        from common.engine import SourceUnavailable
 
         def routes(url):
             raise OSError("gitlab down")
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", make_router(routes)):
-            with self.assertRaises(GitLabEnumerationError):
+            with self.assertRaises(SourceUnavailable):
                 read_listing(self._source())
 
     def test_consumes_only_dot_md_excludes_markdown_and_others(self):
@@ -129,7 +143,7 @@ class TestAllowedPathPrefixes(unittest.TestCase):
     Every other test in this file constructs the source with NO prefixes, which takes the
     `if not prefixes: return True` branch - so the branch that actually restricts scope was never
     exercised. `_allowed_path` matches on a SEGMENT boundary rather than a raw `startswith`, and
-    that distinction is a fix (Codex M5) with no regression test behind it: loosened back to
+    that distinction is a fix with no regression test behind it: loosened back to
     `path.startswith(p)`, a repo approved for `docs` would start indexing `docs-private/`.
 
     Indexing content nobody approved is the failure ADR-0010 and invariant 13 exist to prevent,

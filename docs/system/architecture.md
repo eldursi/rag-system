@@ -127,18 +127,23 @@ a mocking library.
 
 ### 3.2 `ingestion/` — acquisition (Python 3.14, stdlib + runtime `boto3`)
 
-Four packages, three of them exporters with an identical internal shape —
-`config.py` (fail-fast `Config.from_env()`), `models.py`, `ports.py` (`Protocol`s),
-`content.py` (deterministic, AWS-free), `sync.py` (the orchestrator), `handler.py` (the Lambda
-composition root), `aws_adapters.py` (boto3):
+Three packages: one shared engine and 2 source adapters (D-50). Read the docstring at the top of
+`ingestion/common/engine.py` first; it is the seam.
 
-- `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars, sync state, exact-index
-  rows, tombstones. `GitLabHttpSource` is `urllib`-only (`infra/constructs/ingestion-construct.ts`).
-- `confluence_export/` — Confluence storage-format XHTML → clean text via the stdlib `HTMLParser`,
-  pages to `confluence/` (`ingestion/confluence_export/content.py`).
-- `common/` — the deduplicated primitives the exporters share: `hashing.py` (`content_sha`),
-  `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`), `ports.py`
-  (`KbSync`, `ObjectStore`, `NoopKbSync`).
+- `common/` — what every source shares. `engine.py` (`run_sync`: the one sync loop, the
+  `SourceAdapter`, `ObjectStore`, `ExactIndex` and `KbSync` Protocols, SHA gate `content_sha`,
+  Tombstones, sync state, run summary); `handler.py` (`run_export`: lease, engine, summary, or
+  commit and release); `lease.py` (the only writer of the source record, D-70); `retry.py`
+  (transient-error retries, D-61); `http.py` (the one urllib JSON GET); `config.py` (env readers);
+  `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py`
+  (`S3ObjectStore`, `BedrockKbSync`, `NoopKbSync`).
+- `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
+  `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
+  `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
+  `config.py`, `models.py`, `ports.py` (`GitLabSource`), `handler.py` (composition root).
+- `confluence_export/` — Confluence storage-format XHTML → Markdown (`storage_markdown.py`, D-62),
+  pages to `confluence/`. `adapter.py` (`ConfluenceAdapter`, which also encodes its sync state),
+  `confluence_client.py`, `content.py`, `config.py`, `models.py`, `ports.py`, `handler.py`.
 
 **Public surface.** Two `lambda_handler(event, context)` functions, one per exporter, named as
 CDK handler strings (e.g. `infra/constructs/confluence-ingestion-construct.ts` passes
@@ -224,7 +229,7 @@ state → trigger sync**. Each source is an adapter with two operations, `list_c
 Four invariants are encoded in the engine:
 
 - **I1, SHA-gated writes.** Text is normalized first (CRLF/trailing-whitespace canonicalization,
-  `ingestion/gitlab_export/content.py`), then hashed with `common/hashing.py` `content_sha`.
+  `ingestion/gitlab_export/content.py`), then hashed with `common/engine.py` `content_sha`.
   Unchanged bytes are never rewritten, so the KB never re-embeds them
   (`ingestion/common/engine.py`).
 - **Tombstones.** Documents that fall out of the source listing have their object *and* sidecar
@@ -496,8 +501,8 @@ the exporter's first write and held through indexing ([D-28](../decision-log.md#
 exporter is configured, the workflow owns
 `StartIngestionJob`: the exporters' own schedules are disabled and their in-Lambda trigger is turned
 off via `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
-(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`,
-`ingestion/common/ports.py`). The lease is taken by the one shared handler body,
+(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`). The run summary then
+reports `ingest_triggered: false`. The lease is taken by the one shared handler body,
 `ingestion/common/handler.py` `run_export`.
 
 ## 6. Key architectural decisions and rationale

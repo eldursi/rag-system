@@ -98,6 +98,7 @@ class Kb:
 
     def start_ingest(self):
         self.calls += 1
+        return True
 
 
 def run(adapter, store=None, exact=None, kb=None):
@@ -152,6 +153,23 @@ class TestEngine(unittest.TestCase):
         run(FakeAdapter({}), store, exact, kb)
         self.assertEqual(exact.rows, {})
 
+    def test_ingest_triggered_reports_what_the_kb_port_did(self):
+        # With the sync workflow on, infra wires a no-op trigger: the summary must not claim a job.
+        class NoTrigger:
+            def start_ingest(self):
+                return False
+
+        result, *_ = run(FakeAdapter({"x/a.md": "A"}), kb=NoTrigger())
+        self.assertIs(result.ingest_triggered, False)
+        self.assertIs(engine.export_summary(result, "2026-11-18T03:00:00Z")["ingest_triggered"], False)
+
+    def test_identifier_work_without_an_exact_index_fails_before_any_write(self):
+        store = Store()
+        adapter = FakeAdapter({"x/a.md": "A"}, ids={"x/a.md": (Identifier("route", "/x"),)})
+        with self.assertRaises(ValueError):
+            engine.run_sync(adapter, store, None, Kb())
+        self.assertEqual(store.puts, [])
+
     def test_summary_is_one_contract_for_every_source(self):
         result, *_ = run(FakeAdapter({"x/a.md": "A"}))
         summary = engine.export_summary(result, "2026-11-18T03:00:00Z")
@@ -162,11 +180,10 @@ class TestEngine(unittest.TestCase):
 
 class TestOneEngine(unittest.TestCase):
     def test_both_sources_return_the_engine_result_type(self):
-        from confluence_export.sync import run_sync as confluence_run
-        from gitlab_export.sync import run_sync as gitlab_run
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+        from confluence_export.adapter import ConfluenceAdapter
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
 
-        gitlab = gitlab_run(FakeGitLab([]), FakeStore(), FakeExactIndex(), FakeKbSync())
+        gitlab = sync_gitlab(FakeGitLab([]), FakeStore(), FakeExactIndex(), FakeKbSync())
 
         class NoPages:
             spaces = ("ENG",)
@@ -177,16 +194,20 @@ class TestOneEngine(unittest.TestCase):
             def list_space(self, space, space_id):
                 return []
 
-        confluence = confluence_run(source=NoPages(), store=Store(), kb=Kb())
+        confluence = engine.run_sync(ConfluenceAdapter(NoPages()), Store(), None, Kb())
         self.assertIsInstance(gitlab, engine.SyncResult)
         self.assertIsInstance(confluence, engine.SyncResult)
 
-    def test_one_snapshot_helper(self):
-        from confluence_export import handler as confluence_handler
-        from gitlab_export import handler as gitlab_handler
-
-        self.assertIs(gitlab_handler.snapshot_captured_at, engine.snapshot_captured_at)
-        self.assertIs(confluence_handler.snapshot_captured_at, engine.snapshot_captured_at)
+    def test_one_snapshot_and_summary_helper(self):
+        # No source package defines its own: both exporters use the engine's through run_export.
+        defined = {
+            node.name
+            for package in SOURCE_PACKAGES
+            for path in (INGESTION / package).rglob("*.py")
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(node, ast.FunctionDef)
+        }
+        self.assertEqual(defined & {"snapshot_captured_at", "export_summary", "run_sync"}, set())
 
 
 class TestSharedHandler(unittest.TestCase):
@@ -230,6 +251,61 @@ class TestSharedHandler(unittest.TestCase):
     def test_source_name_must_match_the_adapter(self):
         with self.assertRaises(ValueError):
             self._run({"SOURCE_NAME": "gitlab"}, {"owner": "exec-3"})
+
+    def _session_region(self, env):
+        import sys
+        import types
+        from unittest import mock
+
+        from common.handler import run_export
+
+        regions = []
+
+        def session(**kw):
+            regions.append(kw.get("region_name"))
+            raise RuntimeError("stop after the session")
+
+        boto3 = types.SimpleNamespace(session=types.SimpleNamespace(Session=session))
+        with mock.patch.dict(sys.modules, {"boto3": boto3}), mock.patch.dict("os.environ", env, clear=True):
+            with self.assertRaises(RuntimeError):
+                run_export({}, None, lambda _s: None)
+        return regions[0]
+
+    def test_region_defaults_to_eu_west_1(self):
+        # AGENTS.md rule 1. Moved here from the per-source config tests (D-88): the shared handler
+        # is the one reader of AWS_REGION.
+        self.assertEqual(self._session_region({}), "eu-west-1")
+
+    def test_region_is_overridable(self):
+        self.assertEqual(self._session_region({"AWS_REGION": "eu-central-1"}), "eu-central-1")
+
+
+class TestKbTrigger(unittest.TestCase):
+    """``start_ingest`` reports whether this run started a KB job (the summary's ``ingest_triggered``)."""
+
+    def test_the_workflow_owned_trigger_starts_nothing(self):
+        from common.aws_adapters import kb_sync
+
+        self.assertIs(kb_sync(None, {"TRIGGER_INGESTION": "false"}, "kb", "ds").start_ingest(), False)
+
+    def test_the_bedrock_trigger_reports_a_started_job_and_a_running_one(self):
+        from common.aws_adapters import BedrockKbSync
+
+        class Conflict(Exception):
+            pass
+
+        class Client:
+            exceptions = type("E", (), {"ConflictException": Conflict})
+
+            def __init__(self, conflict):
+                self.conflict = conflict
+
+            def start_ingestion_job(self, **_kw):
+                if self.conflict:
+                    raise Conflict()
+
+        self.assertIs(BedrockKbSync(Client(False), "kb", "ds").start_ingest(), True)
+        self.assertIs(BedrockKbSync(Client(True), "kb", "ds").start_ingest(), False)
 
 
 SOURCE_PACKAGES = ("gitlab_export", "confluence_export")

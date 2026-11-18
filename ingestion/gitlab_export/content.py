@@ -1,28 +1,20 @@
-"""Pure content helpers: normalization, SHA-gating hashes, a *constrained* front-matter
-parser, the S3 key scheme, and the KB metadata sidecar.
+"""Markdown normalization, front matter, S3 keys, exact evidence and the GitLab sidecar (D-44).
 
-Everything here is deterministic and import-free of AWS - it is the heart of invariant I1
-(write only on real content change) and is exercised directly by tests/test_content.py.
+Everything here is deterministic and free of AWS imports: identical input gives identical bytes,
+so the engine's SHA gate (I1) sees only real content changes.
 """
 from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from common.hashing import content_sha  # shared, source-agnostic (slice-cleanup Commit 2)
-from common.metadata import parse_epoch, serialize_sidecar, typed_attributes  # shared (slice 5 / Commit 2)
+from common.metadata import parse_epoch, serialize_sidecar
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
 
-# Re-exported so existing callers/tests using content.content_sha / content.typed_attributes /
-# content.parse_epoch keep working; the implementations now live in the neutral common.hashing /
-# common.metadata modules (Codex Low; consolidated further in slice-cleanup Commit 2).
-__all__ = ["content_sha", "parse_epoch", "typed_attributes"]
-
 # Object-key prefix in the S3 spine; the KB's S3 connector is scoped to this prefix.
 S3_PREFIX = "gitlab"
-SIDECAR_SUFFIX = ".metadata.json"
-# DynamoDB has a 400 KiB item ceiling. Exact evidence is an answerable excerpt, not a second
-# unbounded document store; the conservative cap leaves ample room for identifiers and provenance.
+# D-88: DynamoDB has a 400 KiB item ceiling. Exact evidence is an excerpt, not a second unbounded
+# document store; 64 KiB leaves ample room for identifiers and provenance.
 MAX_EXACT_EVIDENCE_BYTES = 64 * 1024
 _EXACT_EVIDENCE_TRUNCATION_MARKER = "\n\n[Exact evidence excerpt truncated]\n"
 
@@ -40,7 +32,7 @@ def normalize(text: str) -> str:
 
 
 def _strip_bom_and_unify_eol(text: str) -> str:
-    # A UTF-8 BOM or CRLF/CR endings must not hide a front-matter fence (Codex M6) - normalize
+    # A UTF-8 BOM or CRLF/CR endings must not hide a front-matter fence - normalize
     # line endings and drop a leading BOM BEFORE looking for the fence.
     if text.startswith("﻿"):
         text = text[1:]
@@ -53,13 +45,13 @@ def parse_front_matter(markdown: str) -> Tuple[dict[str, str], str]:
     Supported (only): a leading ``---`` fence line, then ``key: value`` lines, terminated by a
     ``---`` fence *line*. Authors use it to declare ``title:`` and ``identifiers:`` (see
     ``parse_identifiers``). Keeping the grammar tiny avoids hand-rolling a YAML parser
-    (invariant #14) while staying deterministic. CRLF/BOM tolerant (Codex M6).
+    (ADR-0014: hand-roll only the tiny core) while staying deterministic. CRLF/BOM tolerant.
     """
     text = _strip_bom_and_unify_eol(markdown)
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
         return {}, text
-    # Find the CLOSING fence as a full line (a bare '---'), not any '\n---' substring (Codex M6).
+    # Find the CLOSING fence as a full line (a bare '---'), not any '\n---' substring.
     close = None
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
@@ -108,10 +100,11 @@ def clean_markdown(markdown: str) -> str:
 
 
 def exact_evidence_text(doc: SourceDoc) -> str:
-    """Return deterministic, answerable exact-match evidence from the indexed Markdown body.
+    """Return deterministic exact-match evidence from the indexed Markdown body.
 
-    The exact table must never turn a title into an answer.  Keep its row safely bounded while
-    making truncation explicit to callers, rather than silently relying on DynamoDB's item limit.
+    An Exact Match never answers; it is a ``related`` link (D-53). The row still carries the body
+    as ``text``, because the reader (``src/adapters/dynamo/dynamo-exact-lookup.ts``) rejects a row
+    without it. The row stays bounded and truncation is explicit (``MAX_EXACT_EVIDENCE_BYTES``).
     """
     body = clean_markdown(doc.content)
     encoded = body.encode("utf-8")
@@ -129,11 +122,6 @@ def s3_key_for(repo: str, path: str) -> str:
     repo_clean = repo.strip("/")
     path_clean = path.lstrip("/")
     return f"{S3_PREFIX}/{repo_clean}/{path_clean}"
-
-
-def sidecar_key(s3_key: str) -> str:
-    # Bedrock S3 connector convention: metadata sidecar is "<object-key>.metadata.json".
-    return s3_key + SIDECAR_SUFFIX
 
 
 # Front-matter tokens that mean "this doc is deprecated" (case-insensitive value match).
@@ -161,7 +149,7 @@ def is_exact_eligible(doc: SourceDoc) -> bool:
 def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
     """Best-effort last-modified epoch from an author-declared front-matter date. The GitLab files
     API returns no commit timestamp without an extra call, so this uses a declared date when present
-    and returns None otherwise (never fabricated). [Follow-up: enrich from the commit date.]"""
+    and returns None otherwise (never fabricated)."""
     lowered = {k.lower(): str(v).strip() for k, v in meta.items()}
     for key in _DATE_KEYS:
         raw = lowered.get(key)
@@ -173,31 +161,12 @@ def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
 
 
 def build_sidecar(doc: SourceDoc) -> str:
-    """Serialize the KB metadata sidecar (``<file>.metadata.json``). Sorted keys + fixed separators
-    so identical metadata always serializes to identical bytes (I1 - the sidecar SHA must be stable).
+    """Serialize the KB metadata sidecar (``<file>.metadata.json``): ``source``, ``commit``,
+    ``url``, ``title``, ``deprecated`` (always present, the retrieval filter key) and ``modified_at``.
 
-    Freshness metadata (slice 5): ``deprecated`` (always present, for retrieval de-emphasis) and
-    ``modified_at`` (best-effort epoch, for recency filtering + slice 6's in-context dates).
-
-    **``repo`` and ``path`` are deliberately absent (D-44).** A Bedrock KB on S3 Vectors caps custom
-    metadata at 1 KB / 35 keys per vector and fails the INGESTION JOB - for the whole source, not
-    the one document - when a vector exceeds it (D-25 as amended). A realistic enterprise document
-    reached 95% of that cap and one more directory level went over, so a single deep file path could
-    withhold the watermark and close answering after 28 hours.
-
-    Those two fields were the cheapest 250 bytes available, because they were not merely unread but
-    DUPLICATED: ``url`` is ``{web_url}/-/blob/{ref}/{path}`` and ``web_url`` embeds the repo, so both
-    values are still present in a field that IS consumed. Nothing reads them - the serving path
-    reads ``title``, ``url`` and ``modified_at``, plus ``deprecated`` as the retrieval filter key
-    (``src/adapters/bedrock/knowledge-base-retrieval.ts``).
-
-    ``commit`` and ``source`` are KEPT on purpose. ``commit`` is genuine provenance the url may not
-    carry (the url uses ``ref``, which can be a branch name rather than the SHA the content was read
-    at), and ``source`` is the natural key for a future filter-by-source. Together they are only
-    ~154 bytes; see ``docs/plans/sidecar-metadata-cap-plan.md``.
-
-    Note the DynamoDB exact-lookup index still stores ``repo`` and ``path`` in full
-    (``aws_adapters.py``) - it is a different store with no such cap.
+    ``repo`` and ``path`` are absent on purpose (D-44): the 1 KB per-vector metadata cap fails the
+    whole ingestion job, and ``url`` already holds both. ``commit`` and ``source`` are kept (D-44).
+    See ``docs/archive/plans/sidecar-metadata-cap-plan.md``.
     """
     meta, _body = parse_front_matter(doc.content)
     attributes = {

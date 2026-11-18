@@ -9,16 +9,12 @@ import json
 import os
 
 from common.aws_adapters import S3ObjectStore, kb_sync
-from common.engine import export_summary, snapshot_captured_at
 from common.handler import Wiring, run_export
 
 from .adapter import GitLabAdapter
 from .aws_adapters import DynamoExactIndex
 from .config import Config
 from .gitlab_client import GitLabHttpSource
-
-# Re-exported: the one summary and snapshot helper live in common.engine.
-__all__ = ["export_summary", "lambda_handler", "snapshot_captured_at"]
 
 
 def _gitlab_token(secrets_client, secret_arn: str) -> str:

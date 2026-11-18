@@ -1,4 +1,4 @@
-"""The one export handler body, shared by every source (ticket 27).
+"""The one export handler body, shared by every source (D-50): lease, engine, summary.
 
 Each source's ``handler.lambda_handler`` is only a composition root: it builds its adapter and
 ports and calls :func:`run_export`. The deployed handler strings stay per source because the
@@ -22,6 +22,8 @@ log.setLevel(logging.INFO)
 
 @dataclass(frozen=True)
 class Wiring:
+    """What a source's composition root builds: its adapter and the engine's ports."""
+
     adapter: SourceAdapter
     store: ObjectStore
     exact: ExactIndex | None
@@ -29,9 +31,11 @@ class Wiring:
 
 
 def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # noqa: ANN001 - Lambda shapes
+    """Run one export: lease before the first write (F4, D-28/D-70), then the engine, then the
+    summary. An event with ``action`` commits or releases the source record instead."""
     import boto3  # lazy import keeps unit tests boto3-free
 
-    session = boto3.session.Session(region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # invariant #1
+    session = boto3.session.Session(region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # AGENTS.md rule 1
     # Ticket 49: the sync workflow invokes this same Lambda again to commit or release the source
     # record, so the engine stays its only writer. Neither action builds the wiring or exports.
     if (event or {}).get("action"):
@@ -73,7 +77,7 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
         if not result.export_complete:
             # Loud, because the workflow will refuse the watermark and the source will go stale.
             log.error("%s export INCOMPLETE: %s documents preserved but unread", name, result.incomplete)
-        log.info("%s export complete: %s", name, json.dumps(summary))
+        log.info("%s export summary: %s", name, json.dumps(summary))
         return summary
     finally:
         if release_when_done:

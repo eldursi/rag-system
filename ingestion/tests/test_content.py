@@ -1,6 +1,8 @@
 """Content/SHA/front-matter unit tests - the I1 foundation."""
 import unittest
 
+from common.engine import content_sha, sidecar_key
+from common.metadata import parse_epoch, typed_attributes
 from gitlab_export import content
 from gitlab_export.models import Identifier, SourceDoc
 
@@ -10,12 +12,12 @@ class TestNormalizeAndSha(unittest.TestCase):
         # I1: cosmetic-only differences must produce the SAME body SHA, or we'd re-embed needlessly.
         a = content.clean_markdown("# Title\r\nhello world  \r\n\r\n\r\n")
         b = content.clean_markdown("# Title\nhello world\n")
-        self.assertEqual(content.content_sha(a), content.content_sha(b))
+        self.assertEqual(content_sha(a), content_sha(b))
 
     def test_real_content_change_changes_sha(self):
         a = content.clean_markdown("hello")
         b = content.clean_markdown("hello!")
-        self.assertNotEqual(content.content_sha(a), content.content_sha(b))
+        self.assertNotEqual(content_sha(a), content_sha(b))
 
     def test_empty_body_normalizes_to_empty(self):
         self.assertEqual(content.normalize("\n\n  \n"), "")
@@ -48,7 +50,7 @@ class TestFrontMatter(unittest.TestCase):
         self.assertEqual(body, md)
 
     def test_crlf_front_matter_is_parsed(self):
-        # Codex M6: CRLF endings must not hide the fence.
+        # CRLF endings must not hide the fence.
         meta, body = content.parse_front_matter("---\r\ntitle: X\r\n---\r\n# body")
         self.assertEqual(meta["title"], "X")
         self.assertEqual(body, "# body")
@@ -67,7 +69,7 @@ class TestFrontMatter(unittest.TestCase):
         # Title-only metadata change must NOT change the body SHA (it's not embedded content).
         a = content.clean_markdown("---\ntitle: A\n---\nbody")
         b = content.clean_markdown("---\ntitle: B\n---\nbody")
-        self.assertEqual(content.content_sha(a), content.content_sha(b))
+        self.assertEqual(content_sha(a), content_sha(b))
 
 
 class TestIdentifiers(unittest.TestCase):
@@ -86,7 +88,7 @@ class TestIdentifiers(unittest.TestCase):
 class TestKeysAndSidecar(unittest.TestCase):
     def test_s3_key_includes_repo_to_avoid_collisions(self):
         self.assertEqual(content.s3_key_for("team/repo", "docs/x.md"), "gitlab/team/repo/docs/x.md")
-        self.assertEqual(content.sidecar_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
+        self.assertEqual(sidecar_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
 
     def test_sidecar_is_deterministic_typed_bytes(self):
         doc = SourceDoc("p.md", "r", "sha", "x", "http://u", "Title")
@@ -100,10 +102,10 @@ if __name__ == "__main__":
 
 
 class FreshnessMetadata(unittest.TestCase):
-    """Slice 5: deprecated (always present) + modified_at (best-effort) sidecar metadata."""
+    """Sidecar freshness metadata: deprecated (always present) + modified_at (best-effort)."""
 
     def test_typed_attributes_maps_bool_number_string_and_drops_none(self):
-        typed = content.typed_attributes(
+        typed = typed_attributes(
             {"s": "x", "flag": True, "n": 123, "missing": None}
         )
         self.assertEqual(typed["s"], {"value": {"type": "STRING", "stringValue": "x"}})
@@ -112,9 +114,9 @@ class FreshnessMetadata(unittest.TestCase):
         self.assertNotIn("missing", typed)  # None is dropped, not serialized as null
 
     def test_parse_epoch_iso_bare_date_and_garbage(self):
-        self.assertEqual(content.parse_epoch("2024-06-01T00:00:00Z"), 1717200000)
-        self.assertEqual(content.parse_epoch("2024-06-01"), 1717200000)  # bare date = midnight UTC
-        self.assertIsNone(content.parse_epoch("not-a-date"))
+        self.assertEqual(parse_epoch("2024-06-01T00:00:00Z"), 1717200000)
+        self.assertEqual(parse_epoch("2024-06-01"), 1717200000)  # bare date = midnight UTC
+        self.assertIsNone(parse_epoch("not-a-date"))
 
     def test_sidecar_always_carries_deprecated_false(self):
         doc = SourceDoc("p.md", "r", "sha", "no front matter", "http://u", "Title")
