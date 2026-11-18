@@ -42,3 +42,22 @@ Verified before implementation (AWS docs / What's New, checked 2026-07-13; sourc
 - **Accepted handicap - no reranking in eu-west-1:** Bedrock reranker models (Amazon Rerank 1.0, Cohere Rerank 3.5) are **not available in eu-west-1**, while the Managed Knowledge Base includes a built-in managed reranker at no extra cost. The challenger therefore competes as raw semantic retrieval + the DynamoDB exact-lookup tier. Reranking via eu-central-1 would breach invariant #1 (eu-west-1 only) and is **not** the default; revisit only as an explicit decision if the challenger loses narrowly on ranking quality.
 - **Residency note on the `eu.` Haiku profile:** cross-region inference profiles route requests (and abuse-detection storage) across EU destination regions - data leaves eu-west-1 while staying in the EU geography. Before implementation, decide whether that satisfies invariant #1's intent, or verify in-region Haiku 4.5 invocation in eu-west-1 instead (Phase 0 item, `docs/09`).
 - **Managed-KB Confluence connector (affects ticket #12, not this comparison):** AWS now documents **7 native Managed KB connectors including Confluence with a built-in multimodal parser**. This does not change this ADR - the challenger ingests via S3, so the shared S3 evidence spine remains required for a fair comparison - but the managed Confluence connector's multimodal behavior must be verified before anyone builds a custom Confluence exporter.
+
+## Amendment - 2026-11-18 - hybrid-search stores and connector count
+
+Two statements in the 2026-07-13 amendment are out of date. The text above stays as written.
+
+- **Hybrid search.** "Hybrid search is available only with OpenSearch Serverless" is wrong. AWS
+  documents hybrid search for Knowledge Bases on Amazon RDS, OpenSearch Serverless and MongoDB
+  vector stores that contain a filterable text field. S3 Vectors is not on the list, so a
+  Knowledge Base on S3 Vectors is still semantic-only. Source:
+  [Knowledge Base search configuration](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html),
+  fetched 2026-11-18. Raw S3 Vectors also has native full-text and hybrid search on `ENHANCED`
+  indexes, but the Knowledge Base does not use it. Source:
+  [S3 Vectors hybrid search](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-hybrid-search.html),
+  fetched 2026-11-18.
+- **Managed Knowledge Base connectors.** "7 native Managed KB connectors" is now 12: S3, Box,
+  Confluence Cloud, Confluence Data Center, SharePoint Online, Google Drive, OneDrive, Salesforce,
+  ServiceNow, Zendesk, Web Crawler and Custom. Source:
+  [Create a Managed Knowledge Base](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-create.html),
+  fetched 2026-11-18.
