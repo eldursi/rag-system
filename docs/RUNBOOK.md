@@ -52,6 +52,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 `RAG_BASE_URL=".../prod/" pnpm run smoke`. Asserts UI 200, grounded
 cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
 
+A Bruno collection for manual calls to `/query`, `/feedback` and the dev console is in `bruno/rag-system/` (see `bruno/README.md`).
+
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`):** `backend`, `ingestion`, `eval-harness`,
 `eval-gate`, `documentation`, `frontend`, `backstage-plugin`. Each one can be run by hand with the command in its job.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.

@@ -57,6 +57,7 @@ the count with the last green checkpoint, not with a number written here.
 - **Fresh production account:** [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+- **Try the API by hand:** Bruno collection in `bruno/rag-system/` (see `bruno/README.md`).
 
 > Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` on every deploy; the default is safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
 

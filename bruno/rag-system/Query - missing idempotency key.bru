@@ -1,0 +1,30 @@
+meta {
+  name: Query - missing idempotency key
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}query
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "text": "What is the incident response process and who owns it?"
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.kind: eq request/malformed
+}
+
+docs {
+  Rejected at the edge before the cost guard, so it spends none of the 10 daily questions.
+}

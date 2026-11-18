@@ -1,0 +1,31 @@
+meta {
+  name: Query - out of corpus
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}query
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "text": "What is the capital of France?",
+    "idempotencyKey": "{{idempotencyKey}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+}
+
+assert {
+  res.status: eq 200
+  res.body.refused: eq true
+}
