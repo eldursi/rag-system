@@ -165,10 +165,12 @@ export function addQuarantineAlarm(
 // That fix had to land in two places. One definition now, and the `source` union makes a mistyped
 // key a compile error rather than a grant on a lease row nobody holds.
 //
-// Scoped to this exporter's OWN `lock#<source>` key, NOT the whole control table: that table also
-// holds the urgent-withdrawal `pause` item and the `source#*` watermarks, which only the sync
-// workflow may write. A blanket grantReadWriteData would let an exporter bug clear an operator's
-// withdrawal pause or forge a verified watermark.
+// Scoped to this exporter's OWN source record - `lock#<source>` and, since D-70 (ticket 49),
+// `source#<source>`, because the engine in this Lambda is the only writer of both (the commit puts
+// the watermark and deletes the lease in one TransactWriteItems, which DynamoDB authorizes per
+// action as PutItem and DeleteItem [VERIFY at first live run]). NOT the whole control table: it
+// also holds the urgent-withdrawal `pause` item and the OTHER source's record. A blanket
+// grantReadWriteData would let an exporter bug clear an operator's withdrawal pause.
 export function grantSourceLease(
   fn: LambdaFunction,
   controlTable: ITable,
@@ -179,7 +181,7 @@ export function grantSourceLease(
       actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
       resources: [controlTable.tableArn],
       conditions: {
-        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#${source}`] },
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#${source}`, `source#${source}`] },
         // ForAllValues evaluates TRUE when the request carries no values for the key at all, which
         // AWS explicitly warns about on an Allow. The three actions granted here always populate
         // LeadingKeys, so this is closed today - this makes it closed by construction if a key-less

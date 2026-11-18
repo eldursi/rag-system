@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .engine import ExactIndex, KbSync, ObjectStore, SourceAdapter, export_summary, run_sync, snapshot_captured_at
-from .lease import SourceLocked, lease_source, locked_summary, workflow_will_release
+from .lease import SourceLocked, lease_source, locked_summary, settle_source, workflow_will_release
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -32,6 +32,12 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
     import boto3  # lazy import keeps unit tests boto3-free
 
     session = boto3.session.Session(region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # invariant #1
+    # Ticket 49: the sync workflow invokes this same Lambda again to commit or release the source
+    # record, so the engine stays its only writer. Neither action builds the wiring or exports.
+    if (event or {}).get("action"):
+        result = settle_source(lambda table: session.resource("dynamodb").Table(table), os.environ, event)
+        log.info("%s %s: %s", os.environ.get("SOURCE_NAME"), event["action"], json.dumps(result))
+        return result
     wiring = build(session)
     name = wiring.adapter.name
     if os.environ.get("SOURCE_NAME") != name:
@@ -55,7 +61,8 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
         log.warning("%s source is owned by another sync execution; exporting nothing", name)
         return locked_summary(captured_at)
     # A direct invocation has no workflow to release the lease afterwards. Workflow-driven runs
-    # are released by the branch AFTER indexing - releasing here would drop ownership too early.
+    # are committed or released by the branch AFTER indexing (``action`` above) - releasing here
+    # would drop ownership too early.
     release_when_done = lease is not None and not workflow_will_release(event)
     try:
         result = run_sync(wiring.adapter, wiring.store, wiring.exact, wiring.kb)

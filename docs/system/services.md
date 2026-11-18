@@ -181,8 +181,10 @@ ingestion-job polling), 4-hour timeout, `ERROR`-level execution logs.
 States per branch take a source lease before export, then run `Export-<n>` →
 `StartIngestionJob-<n>` (deterministic `ClientToken`; a conflict is retried, never attached to a
 different run) → terminal poll. Only a complete export with a successful job and zero document
-failures reaches `MarkFresh-<n>` → `PublishWatermark-<n>` → lease release. An incomplete export
-alerts and deliberately withholds its watermark. Created only when at least one exporter is
+failures reaches `CommitSource-<n>` → `PublishWatermark-<n>`. The commit invokes the exporter
+Lambda again: the ingestion engine writes the watermark and releases the lease in one transaction
+(D-70); the workflow writes no DynamoDB item. An incomplete export alerts, deliberately withholds
+its watermark and invokes the engine's release. Created only when at least one exporter is
 configured. File: `infra/constructs/sync-workflow-construct.ts`.
 
 ### 16. AWS Secrets Manager
