@@ -109,7 +109,7 @@ The `<RagChat>` component library (query box, markdown answer, citation cards, r
 | `typescript`, `vitest`, `@types/react`, `@types/react-dom` | — | 5.9.3, 2.1.9, 18.3.31, 18.3.7 | Build + test |
 
 ### `standalone` app (`frontend/apps/standalone`)
-Vite + React SPA mounting `<RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />`; ships static to `RagWebStack`.
+Vite + React SPA mounting `<RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />`; a local dev harness only (`vite`), not hosted (ticket 20, D-51).
 
 | Package | Range | Resolved | Why |
 |---|---|---|---|

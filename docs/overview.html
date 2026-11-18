@@ -441,7 +441,7 @@
   <div class="cards">
     <div class="card"><h4>Retrieval core <span class="tag live">AWS-owned</span></h4><p>Classic S3 Vectors Knowledge Base. One <code>RetrieveAndGenerate</code> call retrieves and writes each answer. It is semantic-only; query decomposition is optional.</p></div>
     <div class="card"><h4>Application layer <span class="tag live">Yours</span></h4><p>TypeScript, hexagonal. One Query pipeline for every question: freshness gate, cost guard, exact lookup, generation behind <code>AnswerGenerationPort</code>, one Answer policy, audit.</p></div>
-    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three stacks synthesize by default: legacy <code>RagStack</code> (deleted by ticket 25) plus target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code>. Docs and web stacks need <code>--context docsStack=true</code> / <code>webStack=true</code> (D-51). Synthesis is not deployment proof.</p></div>
+    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three stacks synthesize by default: legacy <code>RagStack</code> (deleted by ticket 25) plus target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code>. The docs stack needs <code>--context docsStack=true</code> (D-51); there is no web-app stack (ticket 20). Synthesis is not deployment proof.</p></div>
     <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>One shared engine, <code>ingestion/common/engine.py</code>, with 2 adapters: GitLab Markdown and Confluence page text (D-50). Change-only sync, SHA-gated writes and Tombstones (D-77).</p></div>
   </div>
   <div class="callout">

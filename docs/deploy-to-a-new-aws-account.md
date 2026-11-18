@@ -69,11 +69,10 @@ in only to record it for the production plan.
 
 This guide deploys with no document source. The deploy works. `/query` does **not** answer questions.
 The query Lambda needs at least one source for its freshness check (`compose.ts`, D-35), so with none
-it fails at cold start and API Gateway returns **502** on every `POST`. The console page (`GET /`) is a
-separate Lambda and returns 200.
+it fails at cold start and API Gateway returns **502** on every `POST`.
 
 So the correct end of this guide is the exact smoke result in Step 13, which reports 6 failed checks.
-That result proves the stacks exist and the console is reachable. It is not a defect. Answers need an
+The 502s prove that the stacks exist and that API Gateway reaches the query Lambda. It is not a defect. Answers need an
 approved source and one completed sync: see `docs/13_connecting_data_sources.md`.
 
 ---
@@ -294,7 +293,6 @@ smoke script.
 
 <!-- EXPECTED-SMOKE-RESULT -->
 ```text
-PASS  GET / (query console) returns 200 - status=200
 FAIL  grounded /query returns 200 - status=502 - a backend failure - check the query Lambda logs and the traceId
 FAIL  grounded answer is NOT refused - refused=undefined
 FAIL  grounded answer has >=1 citation - citations=undefined
@@ -309,7 +307,7 @@ SMOKE FAILED (6 check(s))
 
 Any other result means a real fault. Common ones:
 
-- `GET /` is not 200 or the run has a transport error: the URL is wrong or the stack is not ready.
+- A transport error or a `status=404`: the URL is wrong or the stack is not ready.
 - A `status=429`: the daily cap is spent. Wait for the next UTC day.
 - A `status=403`: something in front of the API refuses the request. Report it.
 - Different `FAIL` lines: report the full output.

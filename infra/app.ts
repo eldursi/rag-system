@@ -1,6 +1,6 @@
 // CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack plus the
-// ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to FIVE: buildApp()
-// appends RagDocsStack / RagWebStack only when `--context docsStack=true` / `webStack=true` is set (D-51).
+// ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to FOUR: buildApp()
+// appends RagDocsStack only when `--context docsStack=true` is set (D-51).
 // The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
 // project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
 // Region is pinned to eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
@@ -29,7 +29,7 @@ import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
 import { productionContextIsAllowed } from './production-deploy-guard.js';
-import { buildDocsStack, buildWebStack, DOCS_SITE_PATH, APP_DIST_PATH } from './web-stack.js';
+import { buildDocsStack, DOCS_SITE_PATH } from './web-stack.js';
 import { existsSync } from 'node:fs';
 import {
   ENV,
@@ -58,6 +58,8 @@ export interface RagStackProps extends StackProps {
   // Seed sample-corpus/ into the bucket so a dev KB has content without GitLab. Defaults to true
   // only when removalPolicy is DESTROY (i.e. dev) - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
+  // GET / query console (ticket 20, D-51). Default true (dev); buildApp passes false in prod.
+  readonly queryConsole?: boolean;
 }
 
 export class RagStack extends Stack {
@@ -147,6 +149,7 @@ export class RagStack extends Stack {
       dailyCap,
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
+      queryConsole: props?.queryConsole ?? true,
     });
 
     // GitLab token for ingestion (placeholder secret; [VERIFY] populate the real PAT before deploy).
@@ -210,22 +213,18 @@ export function buildApp(context?: Record<string, unknown>): App {
     env: ENV,
     terminationProtection: isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+    queryConsole: !isProd,
   });
   // Target engine (ADR-0016/0017): IngestionStack owns the evidence; RetrievalStack owns /query.
   const ingestion = buildIngestionStack(app, isProd);
   buildRetrievalStack(app, ingestion, isProd);
 
-  // Static-hosting stacks (published docs + standalone chat SPA) are OPT-IN by an explicit context
-  // flag (D-51), never by the presence of a build folder, so `cdk synth` is identical with or
-  // without `site/` or `frontend/apps/standalone/dist`. Build the assets, then pass the flag:
-  // `cdk deploy RagDocsStack --context docsStack=true` (webStack=true for RagWebStack).
+  // The published-docs stack is OPT-IN by an explicit context flag (D-51), never by the presence of a
+  // build folder, so `cdk synth` is identical with or without `site/`. Build the site, then pass the
+  // flag: `cdk deploy RagDocsStack --context docsStack=true`. There is no chat-app stack (ticket 20).
   if (parseBoolean(app.node.tryGetContext('docsStack'), false)) {
     requireBuild('docsStack', DOCS_SITE_PATH, 'mkdocs build');
     buildDocsStack(app, isProd);
-  }
-  if (parseBoolean(app.node.tryGetContext('webStack'), false)) {
-    requireBuild('webStack', APP_DIST_PATH, 'the standalone vite build');
-    buildWebStack(app, isProd);
   }
   return app;
 }

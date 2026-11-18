@@ -16,7 +16,7 @@
 // read. `docs/RUNBOOK.md` repeats it in its preamble for the same reason.
 //
 // This is the whole guard: every stack this app synthesizes carries the prefix. Deliberately not a
-// fitness test — those are author-owned — and deliberately not an allowlist of the five current
+// fitness test — those are author-owned — and deliberately not an allowlist of the four current
 // names, which would fail on any legitimate new stack instead of only on a dangerous one.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';

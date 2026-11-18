@@ -188,7 +188,7 @@ Every checkable claim the deck makes about *this system*, traced to the code tha
 
 | Deck claim | Verified against |
 | --- | --- |
-| Three stacks today, two after cutover | `infra/app.ts`, `buildApp` - Docs/Web stacks are appended ONLY with `--context docsStack=true` / `webStack=true` (D-51), so the core is three: legacy `RagStack` plus the two target stacks. Ticket 25 deletes `RagStack`. |
+| Three stacks today, two after cutover | `infra/app.ts`, `buildApp` - the Docs stack is appended ONLY with `--context docsStack=true` (D-51; the Web stack was removed, ticket 20), so the core is three: legacy `RagStack` plus the two target stacks. Ticket 25 deletes `RagStack`. |
 | Guardrail: contextual grounding, BLOCK-only, threshold 0.7 provisional, applied once in the Answer policy | `query-api-construct.ts`, search `groundingThreshold ?? 0.7`, action BLOCK set explicitly because the default is detect-but-do-not-block; no in-call guardrail (D-49) |
 | Daily cap is atomic - two questions at the cap cannot both pass | `dynamo-cost-guard.ts`, search `new TransactWriteCommand` - one of them, kill-switch condition and counter increment as a single transaction |
 | Raw `cdk deploy` at production fails at the app entry point; GitLab CI only | `production-deploy-guard.ts` - it THROWS when `env=prod` and `GITLAB_CI !== 'true'`; it does not quietly downgrade to non-prod |

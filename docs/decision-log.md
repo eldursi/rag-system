@@ -261,6 +261,19 @@ built assets fails at synth with the path and the build command. `buildApp(conte
 same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
 chat stack and the dev-only `GET /` console route (other tickets).
 
+**Amendment (2026-11-18, ticket 20 finished; owner request: every service that is not needed is
+removed).** `RagWebStack` is gone: `buildWebStack`, `APP_DIST_PATH`, the `webStack` flag, the SPA
+rewrite option of `StaticSiteConstruct` and `scripts/deploy-web.sh` are deleted. The standalone Vite
+app stays as a local dev harness only (`pnpm --filter standalone run dev`), with no stack and no deploy
+script. `RagDocsStack` stays opt-in by `docsStack=true`. The `GET /` query console is dev only:
+`QueryApiConstruct` takes `queryConsole`, which `buildApp()` and `buildRetrievalStack()` set to
+`!isProd`, so the production template has no `GET` method and no `QueryApi/UiFn`
+(`tests/query-console.test.ts`). `scripts/smoke.mjs` no longer probes `GET /`, and the expected smoke
+block in `docs/deploy-to-a-new-aws-account.md` drops that line. Tests changed with this entry:
+`tests/static-stacks.test.ts` (the `webStack` test now asserts that no synth contains `RagWebStack`),
+`tests/doc-unsafe-commands.test.ts` (the `never` exemption names only `RagDocsStack`) and a comment
+in `tests/stack-namespace.test.ts`; no fitness test changed.
+
 <a id="d-50"></a>
 ### D-50 🟢 One shared ingestion engine; each source is an adapter *(ticket 27, 2026-11-18)*
 GitLab and Confluence now run on one engine, `ingestion/common/engine.py`. It owns SHA-gated

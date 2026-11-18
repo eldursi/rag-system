@@ -25,7 +25,7 @@
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
 | **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, in the shared dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
-| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (the dev default model is Claude Sonnet 4.5, AWS Legacy; `modelArn` is configuration, D-45, D-52). |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console (dev only, ticket 20). One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (the dev default model is Claude Sonnet 4.5, AWS Legacy; `modelArn` is configuration, D-45, D-52). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
@@ -181,36 +181,23 @@ rm -P cf.json
 - With `gitlabProjects` and/or `confluenceSpaces` set, the **Standard Step Functions sync** becomes the one
   sync owner (export → `StartIngestionJob` → poll → ops SNS on failure) and the sample-corpus seed turns OFF.
 
-## Publish the docs site + host the standalone app (S3 + CloudFront)
-Two optional static-hosting stacks are added to the app **only by an explicit context flag** (`docsStack=true`, `webStack=true`; D-51), never by a build folder existing, so a
-plain `cdk synth`/CI run is unaffected. Build the assets first, then deploy:
+## Publish the docs site (S3 + CloudFront)
+One optional static-hosting stack, `RagDocsStack`, is added to the app **only by an explicit context flag** (`docsStack=true`; D-51), never by a build folder existing, so a
+plain `cdk synth`/CI run is unaffected. Build the site first, then deploy:
 ```bash
 # Docs site (project-agent-style): build the MkDocs site, then deploy it
 mkdocs build                       # -> site/
 pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never   # -> CloudFront URL (stack output)
-
-# Standalone chat app - use the helper (reads the /query URL from RagRetrievalStack, bakes it in,
-# verifies it landed in the bundle, then deploys). This guards the footgun below.
-./scripts/deploy-web.sh                                 # or --no-deploy to build+verify only
-
-# ...equivalent by hand (MUST set VITE_RAG_API_BASE_URL or the app ships pointing at localhost:3000,
-# giving "Failed to fetch" in the browser while the API itself is healthy):
-cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" \
-  pnpm --filter standalone run build && cd ..
-pnpm exec cdk deploy RagWebStack --context webStack=true --require-approval never     # -> CloudFront URL (stack output)
 ```
-> ⚠️ **The chat app's backend URL is baked in at BUILD time** (`VITE_RAG_API_BASE_URL`). A plain
-> `pnpm run build` defaults it to `http://localhost:3000`, so the deployed app POSTs to localhost and
-> the browser shows **"Failed to fetch"** even though `/query` is healthy. `scripts/deploy-web.sh`
-> prevents this by reading the live endpoint and asserting it is present in the bundle before deploy.
-- Both serve from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
-- The app calls `/query` + `/feedback` cross-origin - the API has CORS enabled; the API is public
-  (ADR-0019), so CORS (`allowedOrigins`) is the only browser-side restriction.
-- The app's API URL is baked in at `vite build`, so on a fresh account rebuild with your own endpoint.
+- It serves from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
+- There is **no hosted chat app**: the CloudFront chat stack (`RagWebStack`) and `deploy-web.sh` were
+  removed (ticket 20, D-51). The standalone Vite app is a local dev harness only:
+  `cd frontend && VITE_RAG_API_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod" pnpm --filter standalone run dev`.
+  The API is public (ADR-0019); to call it from a browser on another origin, add that origin to `allowedOrigins`.
 
 ## Verify a deploy (smoke test)
 After any `RagRetrievalStack` deploy, run the smoke test - it asserts the live
-contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
+contract (grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
 ```bash
 RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" pnpm run smoke
 ```
@@ -237,7 +224,7 @@ pnpm run deploy RagStack [--context gitlabProjects=...]
 ## Context flags
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
-| `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console and authenticated Backstage server-side proxy remain available. |
+| `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and authenticated Backstage server-side proxy remain available. |
 | `modelArn` | Retrieval | _(none)_ | **required** `eu.` Haiku inference-profile ARN for `RetrieveAndGenerate` |
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
 | `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |

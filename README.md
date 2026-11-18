@@ -6,7 +6,7 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence)
 
 ## Dev endpoints
 
-`/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URLs on `RagDocsStack` and `RagWebStack`). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+`/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
 The generation model is configuration (`modelArn`, D-45). The dev default is Claude Sonnet 4.5, which AWS lists as Legacy (D-52).
 
@@ -25,11 +25,11 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `src/` | Application layer (core / modules / adapters), TypeScript |
 | `ingestion/` | Python exporters (GitLab, Confluence) |
 | `eval/` | Eval harness scaffold (golden set, scoring) |
-| `frontend/` | Headless chat core + standalone app + Backstage plugin |
+| `frontend/` | Headless chat core + Backstage plugin + standalone app (local dev harness only) |
 | `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
 | `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
-| `scripts/` | `deploy-dev.sh`, `deploy-web.sh`, `smoke.mjs`, seed sidecar gen |
+| `scripts/` | `deploy-dev.sh`, `smoke.mjs`, seed sidecar gen |
 
 ## Quick start
 

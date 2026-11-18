@@ -38,7 +38,7 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
   //
   // The subject here is narrow on purpose, because `never` is CORRECT in two other places and
   // writing this guard is what surfaced them:
-  //   - the static-site stacks (RagDocsStack / RagWebStack) have no IAM surface;
+  //   - the static-site stack (RagDocsStack) has no IAM surface;
   //   - a CI job has no TTY to answer a prompt at all. scripts/deploy-production.ts passes `never`
   //     deliberately, because GitLab's protected manual job and the reviewed diff artifact ARE the
   //     approval gate. A CI example that used `any-change` would simply hang.
@@ -50,7 +50,7 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
       for (const line of readDoc(doc).split('\n')) {
         if (!line.includes('--require-approval never')) continue;
         if (line.trimStart().startsWith('>')) continue; // prose explaining WHY, not an instruction
-        if (/RagDocsStack|RagWebStack/.test(line)) continue; // no IAM surface
+        if (/RagDocsStack/.test(line)) continue; // no IAM surface
         if (/\bstage:|\bscript:/.test(line)) continue; // a CI pipeline definition, not a human
         offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
       }
