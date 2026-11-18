@@ -22,7 +22,7 @@ budget, shown in the notes pane.
 The centrepiece, and the slide to *present from* rather than read. It is a live diagram of the
 whole system with three ways in:
 
-- **Step it with `→`.** Eight beats, each lighting the boxes and wires it talks about and swapping
+- **Step it with `→`.** Nine beats, each lighting the boxes and wires it talks about and swapping
   the caption underneath. The narrative and the diagram cannot drift apart, because each beat
   names the parts it lights.
 - **Click any box.** Fourteen of them, each with real detail behind it - the actual service, the
@@ -37,8 +37,9 @@ nobody watching; the bottom runs in the two seconds after someone presses Enter.
 exactly two places - the Knowledge Base and DynamoDB.
 
 Don't try to cover all fourteen boxes. The three that repay attention are **SYNC WORKFLOW** (why a
-lease exists), **DYNAMODB** (every safety property is a conditional write) and **ANSWER POLICY**
-(the refusal).
+lease exists), **DYNAMODB** (every safety property is a conditional write or a transaction) and
+**ANSWER POLICY** (the refusal). As of 2026-11-18 (D-80) the map shows one Query pipeline lane, a
+public API (no IP allowlist, ADR-0019) and an **AUDIT & ALARMS** box (`n-obs`) where the Jira box was.
 
 Two further slides animate step-by-step rather than all at once: **slide 4** (a question travelling through
 a RAG pipeline) and **slide 7** (the ingestion workflow). Step them with `→`; each step
@@ -72,18 +73,18 @@ Do not cut slide 9 (refusal) or 10 (the two gates) — they are the argument.
 ## Before you present — the demo is live
 
 Slide 11 is the only part of this deck that needs something outside the file: a reachable `/query`
-endpoint, with the machine you are presenting from inside the IP allowlist (ADR-0009).
+endpoint. The API is public (ADR-0019, no IP allowlist), so any machine with the URL can call it.
 
 > **As of 2026-09-28 there is no endpoint that can answer, and no configuration makes one.** Decide
 > this when you schedule the talk, not on the morning. Production has never been deployed
-> ([board, archived](../docs/archive/PROJECT-PLAN.md)), and a dev deploy cannot answer either — not for want of a
-> setting, but because only a **completed sync** writes the freshness watermark the gate requires,
-> and a sync needs the real source credentials that blocker 2 is waiting on. Forcing
-> `seedSampleCorpus` on alongside configured projects looks like the way round it and is not; the
-> gate reads a missing watermark exactly like a stale one and answers 503. So the live demo needs
-> blockers 1 and 2 cleared **and one successful sync** — until then, plan on the slide-6
-> walkthrough (`Play a question`), which needs no backend at all, and say plainly that you are
-> showing the path rather than a live call.
+> ([board, archived](../docs/archive/PROJECT-PLAN.md)). Update 2026-11-18: a missing or old
+> watermark no longer blocks (D-75); the answer carries `index.stale = true` and the UI shows a
+> warning. Only the operator pause returns 503. But a deploy with no configured source still cannot
+> answer: `freshnessSources` is empty and `createProductionApp` throws at cold start, so every
+> `POST` is a 502 (D-72). So the live demo needs a configured source with real credentials, and
+> **one successful sync** if the answers should come from current content — until then, plan on the
+> slide-6 walkthrough (`Play a question`), which needs no backend at all, and say plainly that you
+> are showing the path rather than a live call.
 
 Once an endpoint does exist, the notes tell you not to debug it live, which only works if you
 checked beforehand. Do it the morning of, not five minutes before:
@@ -187,18 +188,25 @@ Every checkable claim the deck makes about *this system*, traced to the code tha
 
 | Deck claim | Verified against |
 | --- | --- |
-| Three stacks today, two after cutover | `infra/app.ts`, the two `if (existsSync(…)) build…Stack` lines - Docs/Web stacks are appended ONLY when their pre-built asset dirs exist, so the core is three. (Run `mkdocs build` first and `cdk synth` lists five - not a contradiction, but it looks like one.) |
-| Guardrail: contextual grounding, BLOCK-only, threshold 0.7 provisional | `query-api-construct.ts`, search `groundingThreshold ?? 0.7`, action BLOCK set explicitly because the default is detect-but-do-not-block |
+| Three stacks today, two after cutover | `infra/app.ts`, `buildApp` - Docs/Web stacks are appended ONLY with `--context docsStack=true` / `webStack=true` (D-51), so the core is three: legacy `RagStack` plus the two target stacks. Ticket 25 deletes `RagStack`. |
+| Guardrail: contextual grounding, BLOCK-only, threshold 0.7 provisional, applied once in the Answer policy | `query-api-construct.ts`, search `groundingThreshold ?? 0.7`, action BLOCK set explicitly because the default is detect-but-do-not-block; no in-call guardrail (D-49) |
 | Daily cap is atomic - two questions at the cap cannot both pass | `dynamo-cost-guard.ts`, search `new TransactWriteCommand` - one of them, kill-switch condition and counter increment as a single transaction |
 | Raw `cdk deploy` at production fails at the app entry point; GitLab CI only | `production-deploy-guard.ts` - it THROWS when `env=prod` and `GITLAB_CI !== 'true'`; it does not quietly downgrade to non-prod |
-| Freshness is checked before EVERY lane, EXACT included | `router.ts`, search `freshnessGate.authorizeAnswering` - it runs before both `routeExact` and `routeAgentic`, and before any paid work |
-| Ops is paged at 18h against the 28h ceiling | `FRESHNESS_ALARM_WINDOW_HOURS` computes to 18 (derived, D-40); 28h is D-26 |
-| Sync at 03:00 & 15:00 UTC, so one missed run leaves 24h | `SYNC_SCHEDULE_HOURS_UTC`; 12h gap, so one miss is 24h, still inside 28h |
+| One lane: freshness gate before any lookup or paid work | `router.ts`, `steps()` - `freshnessGate.authorizeAnswering` runs first, then the cost guard, exact lookup, generate and `answerPolicy.finalise` (D-53, D-69) |
+| A stale index answers and warns; only the pause blocks | `router.ts` returns `freshness/paused` only on `decision === 'blocked'`; `index` is on every answer (D-75); warn threshold `indexWarnAfterHours`, default 48 |
+| Ops is paged at 18h without a verified watermark | `FRESHNESS_ALARM_WINDOW_HOURS` computes to 18 (derived, D-40) |
+| Sync at 03:00 & 15:00 UTC, so one missed run leaves 24h | `SYNC_SCHEDULE_HOURS_UTC`; 12h gap, so one miss is 24h, inside the 48h warning threshold |
 
 One correction came out of it beyond Jira: nothing. The rest of the deck's system claims hold as
 written.
 
 ## Rendered and checked in a browser
+
+**2026-11-18: diagrams refreshed to D-80 (D-81).** Slides 6, 7, 8, 10, 11 and the appendix were
+edited to the merged system: one Query pipeline lane, no Jira, no IP allowlist, no in-call
+guardrail, no 28-hour refusal, the engine commit/release. The map's Jira node became `n-obs`
+(AUDIT & ALARMS) on the same wire 12; the walkthrough has 9 beats. The inline script parses
+(`new Function` check). The browser render of this version is recorded in D-81, not here.
 
 A single 80 KB file with an interactive SVG map is exactly the kind of artefact that parses fine
 and throws on load. It is checked by rendering it, not by parsing it.

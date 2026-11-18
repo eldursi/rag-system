@@ -240,23 +240,24 @@ Key terms:
 - **Rerank** means a second ranking step that reorders retrieved results before the answer is written.
 - **Tombstone** means a delete marker that prevents removed or renamed source content from being cited later.
 
-This diagram is a high-level overview of the four planes and the end-to-end flow. Each
+This diagram is a high-level overview of the four planes and the end-to-end flow, as of
+2026-11-18, D-80 (refreshed by D-81). Each
 plane is expanded in [02_architecture_diagrams.md](02_architecture_diagrams.md) (per-plane
 data flows), and the detail for each plane is in the prose above.
 
 ```mermaid
 flowchart LR
     subgraph P1["1 · Source sync"]
-        SRC[GitLab · Confluence]
+        SRC[GitLab · Confluence<br/>changed documents only]
     end
 
     subgraph P2["2 · Processing & indexing"]
-        SPINE[(S3 evidence spine<br/>+ metadata sidecars)]
-        KB[(Knowledge Base · S3 Vectors<br/>+ DynamoDB exact/freshness)]
+        SPINE[(One engine · S3 evidence + sidecars<br/>+ DynamoDB exact rows, source record)]
+        KB[(Knowledge Base · S3 Vectors)]
     end
 
-    subgraph P3["3 · Retrieval strategy"]
-        ROUTER[Freshness admit · classify · retrieve<br/>ground · cite · refuse]
+    subgraph P3["3 · Query pipeline"]
+        ROUTER[freshness gate · cost guard · exact lookup<br/>generate · Answer policy]
     end
 
     subgraph P4["4 · Serving"]
@@ -265,7 +266,7 @@ flowchart LR
 
     SRC --> SPINE --> KB --> ROUTER
     API -->|query| ROUTER
-    ROUTER -->|cited answer| API
+    ROUTER -->|one QueryOutcome - answer or Refusal + index| API
     CTRL[Cross-cutting · CDK · eval · alarms · budgets · access] -.governs.-> P1
     CTRL -.governs.-> P2
     CTRL -.governs.-> P3

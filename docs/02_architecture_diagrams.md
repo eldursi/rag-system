@@ -1,10 +1,11 @@
 # RAG System - Architecture Diagrams & Data Flows
 
-> Visual companion to `01_architecture.md`. The current target is the ADR-0017 **S3 Vectors engine**,
-> split into `RagIngestionStack` and `RagRetrievalStack`; the legacy Managed-KB path is retained in
-> code only for the cutover process. These diagrams describe repository architecture, not deployed
-> AWS state. For the current, code-grounded workflow diagrams use `system/diagrams.md`; deployment
-> evidence and remaining acceptance are in `NEXT_AGENT_HANDOFF.md`.
+> Visual companion to `01_architecture.md`. Every diagram on this page shows the system **as of
+> 2026-11-18, D-80** (refreshed by D-81): the ADR-0017 **S3 Vectors engine**, split into
+> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) still synthesizes
+> until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
+> planned. These diagrams describe repository architecture, not deployed AWS state. The
+> code-grounded sequence diagrams are in [`system/diagrams.md`](system/diagrams.md).
 
 ---
 
@@ -12,422 +13,511 @@
 
 | Label | Meaning |
 |---|---|
-| **Historical deployment proof** | Earlier evidence about a `RagStack`; re-check it in the intended account. |
-| **Current target** | Implemented CDK/runtime design. Locally verified only until destination acceptance is recorded. |
-| **Legacy/superseded** | Kept for history or comparison. Do not implement from it without reconciling with `09_implementation_action_plan.md`. |
+| **Current** | Built in this repository on 2026-11-18. Locally verified only until destination acceptance is recorded. |
+| **Legacy** | Still in the code, deleted by ticket 25 after the cutover decision. Do not build on it. |
+| **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet. |
 
 ---
 
-## 1. Proposed target - four-plane architecture at a glance
+## 1. Current - four-plane architecture at a glance
 
-These four planes are the primary reading model for the system. A plane is a major part of the system with a clear job.
+*As of 2026-11-18, D-80.* A plane is a major part of the system with one job.
 
-- **Plane 1 - Source sync / acquisition:** get latest approved GitLab Markdown and Confluence page text; keep changing Jira tickets live.
-- **Plane 2 - Document processing / indexing:** normalise text into replayable S3 evidence, metadata, exact identifiers, and the S3 Vectors KB.
-- **Plane 3 - Retrieval strategy:** fail closed on source freshness, classify, prefer exact identifiers, suppress deprecated evidence, cite, ground, and refuse when unsupported.
-- **Plane 4 - Serving / interaction:** expose the controlled `/query` API to the standalone SPA, Backstage plugin, or same-origin console.
+- **Plane 1 - Source sync:** read only what changed in approved GitLab Markdown and Confluence page text (D-77).
+- **Plane 2 - Processing and indexing:** one shared engine writes S3 evidence, sidecars, exact identifiers and Tombstones, then the Knowledge Base on S3 Vectors indexes it (D-50).
+- **Plane 3 - Query pipeline:** freshness gate, cost guard, exact lookup, generate, Answer policy, one outcome (D-69).
+- **Plane 4 - Serving:** the public `/query` API for the chat SPA, the Backstage plugin and the console; every response carries `index` (D-75).
 
 Key terms:
-- **Metadata** means facts about a document, such as owner, source URL, modified date, access class, and deprecation status.
-- **Embedding** means a numeric representation of text or images used for semantic search.
-- **Rerank** means a second ranking step that reorders retrieved results before the answer is written.
-- **Tombstone** means a delete marker that prevents removed or renamed source content from being cited later.
-
-This is the at-a-glance overview; the per-plane detail follows in sections 2–5 below.
+- **Metadata** means facts about a document, such as source URL, modified date and deprecation status.
+- **Embedding** means a numeric representation of text used for semantic search.
+- **Tombstone** means the delete of a removed document's object, sidecar and exact rows, so it is never cited again.
+- **Source record** means the lease and the Source Watermark of one source on the control table (D-70).
 
 ```mermaid
 flowchart LR
     subgraph P1["1 · Source sync"]
-        SRC[GitLab Markdown · Confluence page text<br/>Jira live lookup]
+        SRC[GitLab Markdown · Confluence page text<br/>changed documents only]
     end
 
-    subgraph P2["2 · Processing & indexing"]
-        SPINE[(S3 evidence spine<br/>+ metadata sidecars)]
-        KB[(Knowledge Base · S3 Vectors<br/>+ DynamoDB exact/freshness)]
+    subgraph P2["2 · Processing and indexing"]
+        ENG[One engine, 2 adapters<br/>SHA gate · quarantine · Tombstones]
+        SPINE[(S3 evidence + sidecars<br/>DynamoDB exact rows + source record)]
+        KB[(Knowledge Base on S3 Vectors)]
     end
 
-    subgraph P3["3 · Retrieval strategy"]
-        ROUTER[Freshness admit · classify · retrieve<br/>ground · cite · refuse]
+    subgraph P3["3 · Query pipeline"]
+        ROUTER[freshness gate · cost guard · exact lookup<br/>generate · Answer policy]
     end
 
     subgraph P4["4 · Serving"]
-        API[REST /query<br/>public · audit · cost guard]
+        API[REST /query - public<br/>response + audit record]
     end
 
-    SRC --> SPINE --> KB --> ROUTER
-    API -->|query| ROUTER
-    ROUTER -->|cited answer| API
-    CTRL[Cross-cutting · CDK · eval · source eligibility · budgets · alarms · access] -.governs.-> P1
+    SRC --> ENG --> SPINE --> KB --> ROUTER
+    API -->|question| ROUTER
+    ROUTER -->|one QueryOutcome| API
+    CTRL[Cross-cutting · CDK · eval · alarms · budget · EU residency check] -.governs.-> P1
     CTRL -.governs.-> P2
     CTRL -.governs.-> P3
     CTRL -.governs.-> P4
 ```
 
-**Justification.** The four-plane view keeps responsibilities clear. Source sync is not retrieval. Processing/indexing is not serving. Retrieval strategy is a policy module, not just a Bedrock SDK call. The frontend/API layer should stay controlled; it should not call the vector store or Bedrock directly.
+**Justification.** Source sync is not retrieval. Processing is not serving. The Query pipeline is
+application code behind ports, not a Bedrock SDK call. The frontends call one API; they never call
+the vector store or Bedrock.
 
 ---
 
-## 2. Proposed target - Plane 1, source sync / acquisition
+## 2. Current - Plane 1, change-only source sync
+
+*As of 2026-11-18, D-80.* What each adapter asks its source in one run (D-77). An unchanged
+project costs 2 GitLab calls and fetches nothing.
 
 ```mermaid
 sequenceDiagram
-    participant SCH as EventBridge / webhook
-    participant GL as GitLab exporter
-    participant CF as Custom Confluence-to-S3 exporter
-    participant NCF as Native text Confluence connector
-    participant S3 as S3 raw source spine
-    participant DDB as DynamoDB source manifest
-    participant JR as Jira live tool
+    participant ENG as Engine - list_changes
+    participant GA as GitLab adapter
+    participant GL as GitLab REST v4
+    participant CA as Confluence adapter
+    participant CF as Confluence REST v2
 
-    SCH->>GL: sync approved repos/paths
-    GL->>S3: write raw/clean docs + metadata sidecars
-    GL->>DDB: update repo/path content SHA, last_seen_at, tombstones
-    SCH->>CF: sync approved diagram-heavy spaces/pages
-    CF->>S3: write page-text exports and metadata sidecars
-    CF->>DDB: update page id, modified_at, owners, access_class
-    JR-->>JR: live lookup only for changing tickets
+    ENG->>GA: list_changes with stored cursors
+    loop each allowlisted project
+        GA->>GL: GET project - default branch
+        GA->>GL: GET branch - HEAD SHA
+        alt same branch and SHA
+            GA-->>ENG: nothing to fetch, all keys seen
+        else new SHA
+            GA->>GL: GET compare from stored SHA to HEAD
+            GA-->>ENG: changed and removed paths
+        else no stored SHA, compare failed or timed out
+            GA->>GL: walk the tree with blob ids
+            GA-->>ENG: files whose blob id changed
+        end
+    end
+    ENG->>CA: list_changes with stored page versions
+    loop each allowlisted space
+        CA->>CF: GET pages - no bodies, follow the cursor
+        CA-->>ENG: pages whose version, parent or title changed
+    end
+    Note over GA,CA: a project or space that cannot be listed is stale - its keys stay, nothing is Tombstoned
 ```
 
-**Justification.** This plane answers: "What is the latest approved source material?" It owns freshness, delete/rename detection, access status, and provenance. Jira stays secondary because changing tickets should be fetched live, not treated as stable source material.
-
-Native text-heavy Confluence is a separate proof-only connector path while AWS documents it as OpenSearch Serverless-only. The custom Confluence-to-S3 exporter is the default path for diagram-heavy or multimodal Confluence content that must feed the S3 evidence spine.
+**Justification.** The sources report what changed, so a run no longer downloads every document
+to hash it. The per-document SHA is still the write gate (invariant I1).
 
 ---
 
-## 3. Proposed target - Plane 2, document processing / indexing
+## 3. Current - Plane 2, processing and indexing
+
+*As of 2026-11-18, D-80.* One run of the shared engine, `ingestion/common/engine.py` (D-50,
+D-61, D-74). Attachment capture and BDA are deleted (D-71).
 
 ```mermaid
 flowchart TB
-    RAW[(S3 GitLab Markdown + Confluence page text)]
-    TYPE{Document type}
-    TEXT[Markdown/HTML/text normalization]
-    IMG[Optional attachment capture]
-    BDA[Optional Bedrock Data Automation]
-    DOCS[(KB-ready text + extracted multimodal content)]
-    META[Metadata sidecars]
-    EXACT[(DynamoDB exact identifiers + freshness control)]
-    KBB[S3 Vectors Knowledge Base]
-    SF[Step Functions sync + poll completion]
+    REF[Changed document from the adapter]
+    FETCH{fetch}
+    UNREAD[Unread - object kept,<br/>run incomplete, watermark withheld]
+    QUAR[Quarantine - object kept,<br/>RAG_INGEST_QUARANTINE alarm]
+    TEXT[Markdown text + front matter]
+    GATE{Body or sidecar SHA changed?}
+    SKIP[Skip - no write, no re-embed]
+    PUT[(S3 body + .metadata.json sidecar)]
+    EXACT[(DynamoDB exact rows)]
+    TOMB[Tombstone removed documents]
+    STATE[(Sync state - written only if bytes changed)]
+    SUM[Run summary - exportComplete, quarantined, stale]
+    SF[Step Functions - StartIngestionJob, poll]
+    KBB[(Knowledge Base on S3 Vectors)]
+    COMMIT[CommitSource - source item with partial flag]
 
-    RAW --> TYPE
-    TYPE -->|text| TEXT --> DOCS
-    TYPE -->|multimodal| IMG --> BDA --> DOCS
-    DOCS --> META
-    META --> EXACT
-    META --> SF
-    SF --> KBB
+    REF --> FETCH
+    FETCH -->|transient failure after retries| UNREAD
+    FETCH -->|not UTF-8 or over 1 MiB| QUAR
+    FETCH -->|readable| TEXT --> GATE
+    GATE -->|no| SKIP
+    GATE -->|yes| PUT
+    TEXT -->|declared identifiers| EXACT
+    TOMB --> PUT
+    PUT --> STATE --> SUM --> SF --> KBB
+    SF -->|COMPLETE, zero failures, export complete| COMMIT
 ```
 
-**Justification.** This plane answers: "What evidence exists and how is it indexed?" Freshness, deprecation, and citation quality depend on metadata created here. Retrieval can prefer newer sources or suppress deprecated sources only if this plane emits fields like `modified_at`, `deprecated`, `deprecated_by`, `canonical_doc_id`, `source_status`, `owner`, and `last_seen_at`.
+**Justification.** Freshness, deprecation and citation quality depend on the metadata created
+here. A quarantined document does not make the run incomplete; an unread one does. `partial` on
+the Source Watermark is true while documents are quarantined or a scope is stale.
 
 ---
 
-## 4. Proposed target - Plane 3, retrieval strategy
+## 4. Current - Plane 3, the Query pipeline
+
+*As of 2026-11-18, D-80.* `Router.run` in `src/modules/router/router.ts` (D-53, D-69). One lane
+for every question. Each step stops the request with a typed error or hands on to the next.
 
 ```mermaid
 flowchart TB
-    Q[User query]
-    CLASS[Classify: identifier? source? freshness-sensitive? live ticket?]
-    EXACT[DynamoDB exact lookup]
-    FRESH[Freshness gate: watermark present, unpaused, less than 28 hours]
-    FILTER[Metadata filter: not deprecated]
-    RETB[S3 Vectors engine: RetrieveAndGenerate / Retrieve]
-    MERGE[Exact evidence + retrieved evidence + optional Jira overlay]
-    CITE[Citation integrity check]
-    AP[AnswerPolicy grounding]
-    OUT[Answer or graceful refusal]
-    JIRA[Jira live overlay - secondary]
+    Q[Question]
+    CLASS[classify once - tier and identifiers]
+    FRESH{Freshness gate}
+    PAUSE[503 freshness/paused]
+    COST{Cost guard - one unit per question}
+    CAP[429 cost/over-cap or cost/kill-switch]
+    EXACT[Exact lookup - only with identifiers]
+    GEN[AnswerGenerationPort.generate<br/>Draft - text, Evidence, retrieval trace]
+    AP[Answer policy - one ApplyGuardrail check<br/>+ optional answerability judge]
+    REL[Uncited exact hits become related links]
+    OUT[One QueryOutcome<br/>tier · result · index · related · retrievalTrace]
 
-    Q --> CLASS
-    Q --> FRESH --> CLASS
-    CLASS --> EXACT
-    CLASS --> FILTER
-    FILTER --> RETB
-    EXACT --> MERGE
-    RETB --> MERGE
-    CLASS -.live ticket.-> JIRA --> MERGE
-    MERGE --> CITE --> AP --> OUT
+    Q --> CLASS --> FRESH
+    FRESH -->|operator pause| PAUSE
+    FRESH -->|available, index updatedAt · stale · partial| COST
+    COST -->|blocked| CAP
+    COST -->|allowed| EXACT --> GEN --> AP --> REL --> OUT
+    PAUSE --> OUT
+    CAP --> OUT
 ```
 
-**Justification.** This plane answers: "Which evidence should be trusted for this query?" One Retrieval Strategy module should own exact-match priority, retrieval candidate selection, metadata filters, newer-source priority, deprecation rules, reranking, fallback, trace, citations, and refusal.
+**Justification.** A stale index answers and warns (D-75); only the operator pause blocks. The
+exact lane is gone (D-53): an exact hit is a `related` link, never a citation, and every
+question passes the grounding check and uses the daily cap.
 
 ---
 
-## 5. Proposed target - Plane 4, serving / interaction
+## 5. Current - Plane 4, serving
+
+*As of 2026-11-18, D-80.* One outcome, two projections (`src/modules/serving/handler.ts`), and
+one view-model for both frontends (D-60, D-78).
 
 ```mermaid
 flowchart LR
-    U[User]
-    UI[Frontend / chat UI]
-    API[API Gateway REST /query]
-    L[Query Lambda composition root]
-    CG[Cost guard + kill-switch]
-    AUD[Audit log]
-    STRAT[Retrieval Strategy]
-    AP[AnswerPolicy]
+    U[Employee]
+    UI[Chat SPA or Backstage plugin]
+    API[API Gateway REST /query<br/>public · apiProtection none]
+    L[QueryFn - handleQuery]
+    PIPE[Query pipeline]
+    AUD[toAuditRecord<br/>retrievalTrace · latencyMs · citedUris]
+    LOG[(CloudWatch audit log)]
+    RESP[toResponse<br/>answer · citations · related · index]
+    VM[rag-chat-core toAnswerView<br/>index age + stale or partial warning]
 
-    U --> UI --> API --> L
-    L --> CG
-    L --> AUD
-    L --> STRAT --> AP --> L
-    L --> API --> UI --> U
+    U --> UI --> API --> L --> PIPE
+    PIPE -->|QueryOutcome| AUD --> LOG
+    AUD -->|written - else 502, fail closed| RESP
+    RESP --> API --> UI
+    UI --> VM --> U
 ```
 
-**Justification.** This plane answers: "How do users safely interact with the retrieval system?" The frontend should not call Bedrock or vector stores directly. It should call one controlled API that applies cost controls, audit, auth/IP policy, retrieval strategy, grounding, citations, and response shaping.
+**Justification.** The audit record is written before the response leaves, so an answered request
+fails closed on audit (ADR-0019). The retrieval trace goes to the audit record only, never to the
+response (D-76). Both frontends draw the same view-model.
 
 ---
 
-## 6. Proposed target - system context
+## 6. Current - system context
+
+*As of 2026-11-18, D-80.* No SSO, no IP allowlist, no resource policy (ADR-0019, D-48).
 
 ```mermaid
 flowchart TB
     C[Colleague - org-wide]
-    ALLOW{{REST API public - no resource policy, ADR-0019}}
+    PUB{{REST API public - apiProtection none, ADR-0019}}
     subgraph Sources
-        GL[GitLab Markdown - employee-readable]
-        CF[Confluence - employee-readable spaces]
-        JI[Jira - live]
-        S3D[Other S3 docs]
+        GL[GitLab Markdown - allowlisted projects]
+        CF[Confluence page text - allowlisted spaces]
     end
-    subgraph Ingest["IngestionStack"]
-        ING[GitLab + Confluence export to S3]
-        PROC[Processing + metadata + exact index]
+    subgraph Ingest["RagIngestionStack"]
+        ING[2 exporter Lambdas - one engine]
+        WF[Sync workflow - Step Functions]
+        KB2[Knowledge Base on S3 Vectors]
+    end
+    subgraph Retrieve["RagRetrievalStack"]
+        SERVE[Query pipeline + audit log + observability]
+    end
+    subgraph Legacy["RagStack - legacy, ticket 25"]
         KB1[Managed Knowledge Base path]
-        KB2[S3 Vectors engine]
     end
-    subgraph Retrieve["RetrievalStack"]
-        SERVE[Serving API + Retrieval Strategy + audit log]
-    end
-    GL --> ING --> PROC
-    CF --> ING --> PROC
-    S3D --> PROC
-    PROC --> KB1
-    PROC --> KB2
-    C -->|query| ALLOW --> SERVE
-    SERVE --> KB1
+    GL --> ING
+    CF --> ING
+    WF --> ING
+    WF --> KB2
+    C -->|question| PUB --> SERVE
     SERVE --> KB2
-    JI -.live at query time.-> SERVE
+    KB1 -.until cutover.-> C
 ```
 
-**Justification.** GitLab and multimodal Confluence flow through the S3 evidence spine so the corpus can be replayed into both retrieval candidates. Jira is live, not indexed. **No SSO and no IP allowlist (ADR-0019, superseding ADR-0009):** the **API Gateway REST API is public**; Backstage is the intended route, not an enforced boundary. This is an accepted MVP risk: no per-user audit, revocation, throttling, or `userContext` ACL enforcement. The substitute control is request logging through `AuditLogPort`, bounded by ADR-0010: only employee-readable content is indexed.
+**Justification.** GitLab and Confluence flow through the S3 evidence spine, so the corpus can be
+replayed. **The API is public:** anyone with the URL can read the approved corpus through answers
+and Citations. Backstage is the intended route, not an enforced boundary. The substitute controls
+are the audit record, the throttle, reserved concurrency and the daily cap, bounded by ADR-0010:
+only employee-readable content is indexed.
 
 ---
 
-## 7. Proposed target - component & adapter structure
+## 7. Current - component and adapter structure
+
+*As of 2026-11-18, D-80.* TypeScript ports and adapters on the query side, one Python engine with
+adapters on the ingestion side.
 
 ```mermaid
 flowchart LR
     API[API Gateway REST API]
-    subgraph Core["Application core (no AWS SDK types)"]
-        ROUTER[Retrieval Router]
-        COST[Cost Guard]
+    subgraph Core["Application core - no AWS SDK types"]
+        ROUTER[Router - Query pipeline]
         ANS[Answer policy]
-        AUD[Audit logger]
-        ING[Ingestion module]
+        SRV[serving handler - 2 projections]
     end
     subgraph Ports
-        RP[RetrievalPort]
+        GP[AnswerGenerationPort]
+        FP[FreshnessGatePort]
         EP[ExactLookupPort]
-        LP[LiveDataPort]
         CP[CostGuardPort]
+        GRP[GroundingPort]
         AP[AuditLogPort]
     end
-    subgraph Adapters["Adapters (AWS only here)"]
-        A1[Managed KB adapter: Retrieve / AgenticRetrieveStream]
-        A2[S3 Vectors engine adapter: RetrieveAndGenerate]
-        A3[dynamo-exact]
-        A4[jira-live]
-        A5[dynamo-cost]
-        A7[audit-log]
+    subgraph Adapters["Adapters - AWS only here"]
+        A2[S3VectorsRetrieval - RetrieveAndGenerate]
+        A1[BedrockRetrieval - legacy]
+        A0[Converse adapter - planned, ticket 16]
+        A3[dynamo freshness, exact, cost]
+        A5[guardrails-grounding - ApplyGuardrail]
+        A7[cloudwatch audit log]
         FAKE[fakes for tests]
     end
-    GLE[gitlab-export - Python, ingestion/gitlab_export/]
+    subgraph Py["ingestion/ - Python"]
+        ENG[common/engine.py]
+        GLA[gitlab_export/adapter.py]
+        CFA[confluence_export/adapter.py]
+        LEASE[common/lease.py - source record]
+    end
 
-    API --> ROUTER
-    ROUTER --> RP & EP & LP & CP
-    API --> AUD --> AP
-    ING -.no TS port - Python-owned.-> GLE
-    RP --> A1 & A2
+    API --> SRV --> ROUTER
+    ROUTER --> FP & CP & EP & GP
+    ROUTER --> ANS --> GRP
+    SRV --> AP
+    GP --> A2 & A1
+    GP -.planned.-> A0
+    FP --> A3
     EP --> A3
-    LP --> A4
-    CP --> A5
+    CP --> A3
+    GRP --> A5
     AP --> A7
-    RP -.test.-> FAKE
+    GP -.test.-> FAKE
+    ENG --> GLA & CFA
+    ENG --> LEASE
 ```
 
-**Justification.** `RetrievalPort` is the real swappable boundary between the Managed Knowledge Base path and the S3 Vectors engine, plus fakes for tests. Boundary ports (`ExactLookupPort`, `LiveDataPort`, `CostGuardPort`, `AuditLogPort`) hide one external dependency and keep one fake; they are not claimed as fully swappable production choices. AWS types never cross into core. **`IngestionSourcePort` was deleted (owner-confirmed, 2026-07-17)** - it had zero production adapters; Python owns ingestion end-to-end, with its own `KbSync`/`ObjectStore` seam in `ingestion/common/ports.py` (see ADR-0012 amendment).
+**Justification.** `AnswerGenerationPort` is the real seam (ADR-0012, D-68): two production
+adapters today, the Converse adapter next, and all of them pass
+`src/adapters/bedrock/answer-generation-seam.test.ts`. `RetrievalPort` and `LiveDataPort` are
+gone (D-68, D-47). On the ingestion side, a new source is one adapter with `list_changes` and
+`fetch` (D-50).
 
 ---
 
-## 8. Current deployed proof - pre-split GitLab ingestion
+## 8. Current - sync workflow, one branch
+
+*As of 2026-11-18, D-80.* The Step Functions states of `SyncWorkflowConstruct` for one source `n`
+(`infra/constructs/sync-workflow-construct.ts`). Branches run one after another. Every Lambda
+state invokes the same exporter Lambda; only the engine writes the source record (D-70).
 
 ```mermaid
-sequenceDiagram
-    participant SCH as EventBridge Scheduler (03:00 + 15:00 UTC)
-    participant L as GitLab export Lambda (Python)
-    participant GL as GitLab API
-    participant S3 as S3 (GitLab Markdown + manifest)
-    participant DDB as DynamoDB (exact-lookup index)
-    participant KB as Managed KB (S3 connector)
+flowchart TD
+    EXP[Export-n<br/>engine takes the lease, exports]
+    OWN{SourceOwned-n}
+    CONF[NotifyConflict-n]
+    START[StartIngestionJob-n<br/>ClientToken from execution name]
+    WAIT[WaitIngestion-n - 60 s]
+    GET[GetIngestionJob-n]
+    DONE{IngestionDone-n}
+    EC{ExportComplete-n}
+    COMMIT[CommitSource-n<br/>action commit - watermark + lease delete]
+    PUB[PublishWatermark-n - heartbeat]
+    INC[NotifyIncomplete-n]
+    REL[ReleaseLock-n<br/>action release]
+    FAIL[NotifyFailure-n]
+    RELF[ReleaseLockOnFailure-n]
+    SF[SyncFailed-n]
+    NEXT([next branch or SyncComplete])
 
-    SCH->>L: trigger
-    L->>S3: read prior manifest (repo+path → content SHA) [ingestion-state/ prefix]
-    L->>GL: list + fetch Markdown (allowlisted repos/paths only - fail closed on enum error)
-    Note over L: content-SHA diff (NOT commit SHA): skip byte-identical docs (I1)
-    L->>S3: write clean .md + .metadata.json (only changed objects)
-    L->>DDB: upsert exact-lookup entries (unique ids) - delete removed/ambiguous
-    L->>S3: delete .md + sidecar for removed docs (tombstone, F1)
-    L->>S3: persist new manifest (only if changed)
-    L->>KB: StartIngestionJob (S3 data source) - UNCONDITIONAL (managed sync no-ops on no change)
+    EXP --> OWN
+    OWN -->|sourceLocked| CONF --> NEXT
+    OWN -->|owned| START --> WAIT --> GET --> DONE
+    DONE -->|in progress| WAIT
+    DONE -->|COMPLETE, zero failed documents| EC
+    DONE -->|FAILED, STOPPED or failed documents| FAIL
+    EC -->|yes| COMMIT --> PUB --> NEXT
+    EC -->|no| INC --> REL --> NEXT
+    FAIL --> RELF --> SF
+    EXP -.error.-> FAIL
 ```
 
-**Justification.** This shows the current pre-split proof, where GitLab export owns source fetch, S3 writes, exact-index updates, tombstones, and `StartIngestionJob`. The proposed target keeps the useful GitLab behavior but moves downstream processing and Knowledge Base sync into Step Functions owned by `IngestionStack`. Confluence should not be read from this diagram: text-heavy native Confluence is still a target-account verification item, and diagram-heavy Confluence should use a custom Confluence-to-S3 export.
+**Justification.** The watermark heartbeat feeds `SourceFreshnessAlarm-n`, which fires on its
+silence. That one alarm covers a failed, timed-out, aborted or incomplete run and a schedule rule
+that never fired. Separate alarms watch failed, timed-out and aborted executions and the schedule
+target DLQ.
 
 ---
 
-## 9. Historical legacy query flow (not the current S3 Vectors target)
+## 9. Legacy - `RagStack` query path (until ticket 25)
 
-> This preserved diagram describes the Managed-KB/`AgenticRetrieveStream` design. The current
-> target query flow is in `system/diagrams.md`: freshness admission first, Exact Match plus
-> `Retrieve` for identifier queries, and guarded `RetrieveAndGenerate` for generated answers.
+*As of 2026-11-18, D-80.* The legacy stack runs the same Router with a different generation
+adapter. Its freshness table is the cost table: it holds the pause item only, no Source
+Watermarks, so every response there carries `index.updatedAt: null` and `stale: true`. The
+answerability judge is wired on the S3 Vectors engine only.
 
 ```mermaid
 sequenceDiagram
     participant U as Colleague
-    participant API as API Gateway REST API (public)
-    participant R as Retrieval Router
-    participant CL as Classifier (rules + small model)
-    participant EX as DynamoDB exact lookup
-    participant KB as Managed KB
-    participant JT as Jira live tool
-    participant CG as Cost Guard
-    participant AUD as AuditLogPort
+    participant API as API Gateway REST - RagStack, public
+    participant R as Router.run - same pipeline
+    participant CT as DynamoDB cost table - cap, kill switch, pause
+    participant EX as DynamoDB exact index
+    participant KB as Managed KB - AgenticRetrieveStream
+    participant G as Guardrail - ApplyGuardrail
+    participant AUD as CloudWatch /rag/audit
 
-    U->>API: query (no per-user auth in MVP)
-    API->>R: route
-    R->>CL: classify (identifier? complexity? live?)
-    alt simple
-        R->>KB: Retrieve (hybrid) + cheap model
-    else identifier present
-        R->>EX: exact lookup
-        R->>KB: Retrieve
-    else complex / multi-hop
-        R->>CG: check + increment org-wide query-count cap
-        CG-->>R: under cap (else block)
-        R->>KB: AgenticRetrieveStream (maxAgentIteration=2-3, generateResponse=true - in-call Guardrail only on CUSTOM)
-        KB-->>R: stream: traceEvents + result + answer + citations
-    end
-    opt references live ticket
-        R->>JT: fetch Jira (time-boxed, fail-soft)
-    end
-    R->>R: AnswerPolicy grounding (ApplyGuardrail: query+evidence+answer) → answer or graceful refusal
-    R-->>API: answer + citations (thin pointers)
-    API->>AUD: log IP + timestamp + query + tier + outcome
-    API-->>U: grounded answer
+    U->>API: POST /query
+    API->>R: run
+    R->>CT: freshness gate - pause item only
+    R->>CT: cost guard
+    R->>EX: exact lookup when identifiers
+    R->>KB: BedrockRetrieval.generate - maxAgentIteration 2
+    KB-->>R: Draft - text, Evidence
+    R->>G: Answer policy - one grounding check
+    R-->>API: QueryOutcome
+    API->>AUD: audit record, fail closed
+    API-->>U: answer or Refusal, index stale true
 ```
 
-**Justification.** Classification happens before invocation - to pick the *appropriate, lowest-latency* path. **Corrected (ADR-0006):** agentic pricing is **mode-dependent** - flat API pricing on `MANAGED` (current estimate about `$0.006/query` only when the call averages about two underlying retrieves), token-metered on `CUSTOM`. So on `MANAGED` cost is mostly uniform across paths and should still be reconciled with billing; on `CUSTOM`-capable the cheap lane genuinely saves money. The agentic call carries `maxAgentIteration` (iteration bound, **cost knob on `CUSTOM`**) and returns `traceEvents` (diagnosability) plus cited results (live: citations carry `_source_uri`/`_document_title`). **Grounding placement (live-corrected):** the in-call Guardrail is attached only on `CUSTOM`; on `MANAGED` the Answer Policy applies grounding **post-retrieval** via `ApplyGuardrail` (it needs query+evidence+answer) - so every path is grounded either way. Cost Guard checks/increments an **org-wide query-count cap** (ADR-0005/0007) before the agentic call - no per-call cost reserve/reconcile. Audit logging is mandatory because there is no per-user identity.
+**Justification.** Kept only for the ADR-0017 cutover comparison. The legacy exporters in
+`RagStack` run on their own schedules and trigger their own ingestion jobs; they take no lease.
+Ticket 25 deletes the stack, the Managed KB custom resource and `BedrockRetrieval`.
 
 ---
 
-## 10. Historical managed-runtime behavior — legacy path only
+## 10. Current and planned - the answer generation seam
 
-```mermaid
-flowchart TD
-    Q[Complex query] --> PLAN[Query plan: decompose into sub-queries]
-    PLAN --> SQ1[Sub-query 1]
-    PLAN --> SQ2[Sub-query 2]
-    PLAN --> SQ3[Sub-query 3]
-    SQ1 --> RET1[Retrieve + rerank]
-    SQ2 --> RET2[Retrieve + rerank]
-    SQ3 --> RET3[Retrieve + rerank]
-    RET1 --> EVAL{Sufficient?}
-    RET2 --> EVAL
-    RET3 --> EVAL
-    EVAL -->|no, iterate| PLAN
-    EVAL -->|yes, stop| SYN[Synthesize answer + citations]
-    SYN --> GR[AnswerPolicy grounding via ApplyGuardrail<br/>post-retrieval on MANAGED - in-call only on CUSTOM]
-    GR -->|grounded| OUT[Streamed answer + citations]
-    GR -->|ungrounded| REF[Graceful refusal]
-    LIMIT[maxAgentIteration caps the loop] -.bounds.-> EVAL
-```
-
-**Justification.** This is the expected managed agentic loop from launch-week material; prove the target runtime operation before implementation. You don't build this loop - it's managed - but you control its ceiling via `maxAgentIteration` and observe each step via `traceEvent` if the verified API exposes it. This is the accuracy lever that replaces hybrid-search-alone.
-
----
-
-## 11. Cost-control concept (update the invocation name for the target)
-
-> The current target applies the shared daily cap to generated `RetrieveAndGenerate` requests;
-> Exact Match does not consume the cap. The diagram retains the old "agentic" vocabulary because
-> it documents the legacy Managed-KB operation.
-
-```mermaid
-flowchart TB
-    Q[Query + source network metadata] --> ROUTER[Router: pick tier]
-    ROUTER -->|agentic| GATE[Cost Guard: org-wide daily cap]
-    GATE -->|over org cap| BLOCK[block]
-    GATE -->|under| AG[Verified agentic runtime op maxAgentIteration=2-3]
-    ROUTER -->|simple/exact| CHEAP[Retrieve + cheap model]
-    KS[(kill-switch DynamoDB item: engaged)] -.checked atomically in same TransactWrite.-> GATE
-    BUD[Budgets daily] --> SNS --> CB[Circuit-breaker Lambda] -.flips engaged=true.-> KS
-```
-
-**Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005);** the earlier per-team reserve/quota + per-team Application Inference Profile tagging are out of scope (not feasible here). The **kill-switch is a DynamoDB item** (`engaged`) checked via a `ConditionCheck` in the *same atomic `TransactWrite`* as the counter increment, not a separate SSM read - so "switch-off AND under-cap THEN increment" is race-free (ADR-0007 update 2026-06-22; `/rag/kill-switch` is the conceptual admin handle). The circuit-breaker Lambda flips that item. **Pricing note (ADR-0006):** agentic is **mode-dependent** - flat API pricing on `MANAGED` (current estimate about `$0.006/query` only at roughly two underlying retrieves), token-metered on `CUSTOM`-capable (where this machinery earns its keep). Either way the org-wide cap + `maxAgentIteration` + kill-switch guard against a runaway loop / `CUSTOM` misconfig / abuse - the real failure mode at 100 users, not one team starving another.
-
----
-
-## 12. IaC provisioning decision (CDK reality)
-
-```mermaid
-flowchart TD
-    START[Provision Managed KB in CDK] --> Q{Current CDK/CFN covers<br/>needed managed-KB workflow?}
-    Q -->|no| CR[Lambda-backed custom resource<br/>create/update/delete + ACTIVE polling]
-    Q -->|yes| NATIVE[Native CDK/CloudFormation path]
-    CR --> WRAP[Behind ManagedKbConstruct]
-    NATIVE -.-> WRAP
-    WRAP --> REST[Rest of stack is fully CDK-native:<br/>S3, Lambda, API GW, DynamoDB, IAM, Guardrails]
-```
-
-**Justification (updated after AWS doc refresh).** The current proof used a Lambda-backed custom resource because the target managed-KB shape was not covered when it was built. Current CloudFormation docs now include `ManagedKnowledgeBaseConnectorConfiguration` for data sources and `S3_VECTORS` as a Knowledge Base storage type, while `KnowledgeBaseConfiguration.Type` still documents `VECTOR | KENDRA | SQL`. Before implementation, test the current native CDK/CloudFormation path in the target account. Keep the custom resource only if native support does not cover creation, polling, update, and delete behavior.
-
----
-
-## 13. Legacy/superseded - build slice dependency graph
-
-This graph is retained to show the older build sequence. Use `09_implementation_action_plan.md` as the current implementation plan for the proposed two-stack architecture.
-
-Legacy example only: do not use these node labels as the current implementation order.
-
-```mermaid
-flowchart TB
-    S0[0: Skeleton + ports + CI gates] --> S1[1: Managed KB via CDK construct + minimal eval]
-    S1 --> S2[2: Confluence connector + VERIFY A/B]
-    S1 --> S3[3: GitLab export to S3 + S3 connector]
-    S2 & S3 --> S4[4: Query API]
-    S4 --> S5[5: Retrieval router + classifier]
-    S5 --> S6[6: Cost controls + maxAgentIteration]
-    S6 --> S7[7: Guardrails grounding]
-    S7 --> S8[8: Jira live tool]
-    S8 --> S9[9: Full eval harness + regression gate]
-    S9 --> S10[10: AgentCore Gateway optional]
-    S10 --> S11[11: Production hardening]
-```
-
-**Justification.** KB + minimal eval first (prove accuracy early); sources widen behind it; serving/router/cost/grounding/Jira layer on; full eval is the launch gate; AgentCore and hardening last.
-
----
-
-## 14. Legacy/superseded - phase view
-
-This phase view predates the clearer 2026-07-12 action plan. Keep the principle that accuracy is a launch gate, but use `09_implementation_action_plan.md` for current sequencing.
+*As of 2026-11-18, D-80.* What each adapter behind `AnswerGenerationPort` does. Each returns the
+same Draft, so the Router and the Answer policy do not change when the adapter changes.
 
 ```mermaid
 flowchart LR
-    P0[Phase 0: Foundation - envs, CI, KB construct] --> P1[Phase 1: KB + one source + eval baseline]
-    P1 --> P2[Phase 2: Router + cost + Guardrails + widen sources]
-    P2 --> GATE{{LAUNCH GATE: accuracy proven on corpus}}
-    GATE --> P3[Phase 3: Hardening + launch + AgentCore fast-follow]
+    Q[Query]
+    subgraph Now["S3VectorsRetrieval - current"]
+        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context]
+    end
+    subgraph Next["Converse adapter - planned, ticket 16"]
+        RET[Retrieve via knowledge-base-retrieval.ts]
+        RR[optional Rerank - a step, not a port]
+        CNV[Converse]
+        RET --> RR --> CNV
+    end
+    subgraph Old["BedrockRetrieval - legacy, ticket 25"]
+        AG[AgenticRetrieveStream<br/>maxAgentIteration 2-3]
+    end
+    D[Draft<br/>text · Evidence · retrieval trace]
+    POL[Answer policy]
+
+    Q --> RAG --> D
+    Q -.-> RET
+    CNV -.-> D
+    Q --> AG --> D
+    D --> POL
 ```
 
-**Justification.** Accuracy is front-loaded and is the launch gate - proven on your corpus, not taken on faith from a days-old service.
+**Justification.** RetrieveAndGenerate returns cited references only, without scores; the
+Converse path will trace every retrieved result with its score (D-68, D-76). No second `Retrieve`
+call is added. Grounding is checked once, in the Answer policy, never in-call (D-49).
+
+---
+
+## 11. Current - cost control
+
+*As of 2026-11-18, D-80.* Every question that passes the freshness gate takes one unit of the
+org-wide daily cap (D-53). There is no cheap lane.
+
+```mermaid
+flowchart TB
+    Q[Question] --> GATE[Cost guard: one TransactWrite<br/>kill-switch check + idempotency + counter]
+    KS[(Kill-switch item: engaged)] -.checked in the same transaction.-> GATE
+    GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
+    GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
+    PROF[eu. application inference profile<br/>tagged project=rag-system] -.model spend.-> BUD
+    BUD[Budgets daily - user:project rag-system filter] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    CB -.sets engaged=true.-> KS
+    KS -.KillSwitchEngaged alarm.-> OPS[OpsAlerts]
+```
+
+**Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005).** The kill switch is a
+DynamoDB item checked in the same atomic transaction as the counter increment, so "switch off
+AND under cap THEN increment" is race-free (ADR-0007). Model spend reaches the tag-scoped budget
+because each model is called through an application inference profile tagged
+`project=rag-system` (D-56, ADR-0018).
+
+---
+
+## 12. Current - provisioning and deploy-time checks
+
+*As of 2026-11-18, D-80.* What CDK builds natively, what is still a custom resource, and where the
+EU residency rule is checked (D-45, D-56, D-67).
+
+```mermaid
+flowchart TD
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none, indexWarnAfterHours] --> SYN{cdk synth}
+    SYN -->|assertEuModelArn - eu. only| STACKS[3 stacks: RagIngestionStack,<br/>RagRetrievalStack, RagStack legacy]
+    SYN -->|unknown apiProtection mode| STOP[synth fails]
+    STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
+    STACKS --> CR[ManagedKbConstruct custom resource<br/>legacy, deleted at cutover]
+    PRE[deploy-dev.sh --preflight / pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
+    RES -->|all in ALLOWED_MODEL_REGIONS| DEP[deploy]
+    RES -->|any other Region| REF[refuse]
+```
+
+**Justification.** CloudFormation now supports a Managed Knowledge Base natively (`Type: MANAGED`,
+ADR-0011 amendment), so new managed-KB work uses the native type, not a new custom resource. An
+application inference profile has a random ID, so the `eu.` prefix rule cannot see where it
+routes: the deploy tooling resolves it and refuses a destination outside the EU set.
+
+---
+
+## 13. Planned - tickets that will change these diagrams
+
+*As of 2026-11-18, D-80.* Not built. Each box names the diagram it will change.
+
+```mermaid
+flowchart TB
+    T15[15 - Standard grounding tier + input filters<br/>non-grounding in-call guardrail - diagrams 4, 10]
+    T16[16 - Converse adapter<br/>diagram 10, retrieval trace with scores]
+    T21[21 - query rewriting and reranking decision<br/>diagram 10]
+    T24[24 - no legacy defaults - done]
+    T25[25 - delete RagStack<br/>removes diagram 9, legacy boxes in 6, 7, 12]
+    T00F[00f - first dev deploy in the new account]
+    T34[34 - production go-live]
+    T15 --> T16 --> T21
+    T24 --> T25
+    T15 --> T34
+    T16 --> T00F
+```
+
+**Justification.** Blockers come from each ticket's `Blocked by` line. Ticket 25 waits for the
+owner's cutover decision (`ready-for-human`).
+
+---
+
+## 14. Current and next - the stack set across cutover
+
+*As of 2026-11-18, D-80.* What `cdk synth` produces now, and after ticket 25.
+
+```mermaid
+flowchart LR
+    NOW[Now: 3 stacks<br/>RagIngestionStack · RagRetrievalStack · RagStack legacy]
+    FLAGS[+ RagDocsStack, RagWebStack<br/>only with docsStack=true or webStack=true]
+    GATE{{Cutover spot check - owner go or no-go}}
+    AFTER[After ticket 25: 2 stacks<br/>RagIngestionStack · RagRetrievalStack]
+    NOW -.context flags.-> FLAGS
+    NOW --> GATE --> AFTER
+```
+
+**Justification.** Accuracy is still the launch gate: the eval harness and the golden set (tickets
+12 and 13) gate the org-wide rollout, not the cutover alone.

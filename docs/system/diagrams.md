@@ -1,89 +1,87 @@
 # System Diagrams
 
 Six views of the same system, each drawn from the code cited in
-[`architecture.md`](architecture.md). They describe the **ADR-0017 target engine** —
-`RagIngestionStack` plus `RagRetrievalStack` — because that is what the current code composes by
-default. The legacy single `RagStack` is shown only where it is still load-bearing.
+[`architecture.md`](architecture.md). They show the system **as of 2026-11-18, D-80** (refreshed
+by D-81): the ADR-0017 target engine, `RagIngestionStack` plus `RagRetrievalStack`. The legacy
+single `RagStack` still synthesizes until ticket 25 deletes it; it appears only where a diagram
+needs it, and it is always labelled legacy.
 
-> **Status boundary:** these are the current CDK/runtime design, not proof of deployed resources.
-> The current source configuration is text-only; attachment capture was deleted (D-71). See [`NEXT_AGENT_HANDOFF.md`](../archive/NEXT_AGENT_HANDOFF.md) for acceptance still required.
+> **Status boundary:** these are the current CDK and runtime design, not proof of deployed
+> resources. Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
+> attachment capture with BDA (D-71) are deleted.
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
 > one stray semicolon silently blanks that diagram *and* every diagram after it.
 >
-> **Generation model.** Wherever a diagram names the generation model, it names both the
-> historical dev record and the intended configuration. The historical dev record named
-> `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` — the only literal generation model ID in the repo,
-> resolved to an ARN by `scripts/deploy-dev.sh:35-40` — while the **intended** model is a Haiku-class
-> `eu.` inference profile, named only in code comments and never committed as a literal
-> (`infra/retrieval-stack.ts`, `infra/constructs/query-api-construct.ts`,
-> `src/adapters/bedrock/s3-vectors-retrieval.ts`). The swap is owner-gated on Haiku 4.5
-> model access. In the current target, `MODEL_ARN` is required configuration rather than an
-> inferred model choice; deployment cannot safely proceed without an owner-supplied ARN.
+> **Generation model.** The model is configuration, not code (D-45). `modelArn` and the optional
+> `answerabilityModelArn` are CDK context, normally an application inference profile tagged
+> `project=rag-system` (D-56). `assertEuModelArn` refuses a non-`eu.` profile at synth, and the
+> deploy tooling resolves every profile and refuses a destination Region outside
+> `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
 
 ---
 
 ## 1. Context
 
-Who and what the system talks to. Everything inside the dashed boundary is owned by this
-repository. Note that the only inbound path is the public `/query` API (no IP allowlist, ADR-0019), and the only
-identity the system has is a source IP — there is no SSO in the MVP, by decision (ADR-0009).
+*As of 2026-11-18, D-80.* Who and what the system talks to. The only inbound path is the public
+`/query` and `/feedback` API: no IP allowlist, no resource policy, no authentication
+(ADR-0019, `apiProtection` mode `none`, D-63). Backstage is the intended route, not an enforced
+boundary.
 
 ```mermaid
 graph TD
     subgraph people["People"]
-        EMP["Employee on office or VPN network"]
+        EMP["Employee - Backstage, chat SPA or console"]
         OPS["Platform owner and on-call"]
     end
 
     subgraph rag["RAG System - this repository"]
-        API["/query and /feedback REST API"]
-        ING["Scheduled ingestion pipeline"]
+        API["/query and /feedback REST API - public, apiProtection none"]
+        ING["Scheduled sync - one engine, 2 adapters"]
     end
 
-    subgraph sources["Content sources - read only"]
-        GL["GitLab - Markdown docs"]
-        CF["Confluence - pages"]
-        JR["Jira - live ticket status"]
+    subgraph sources["Content sources - read only, allowlisted"]
+        GL["GitLab - Markdown in allowlisted projects"]
+        CF["Confluence - page text in allowlisted spaces"]
     end
 
-    subgraph aws["Managed AWS services"]
-        BR["Amazon Bedrock - Knowledge Base, Titan V2 embeddings, Guardrails, Claude generation - deployed on Sonnet 4.5, intended Haiku 4.5"]
+    subgraph aws["Managed AWS services - eu-west-1"]
+        BR["Amazon Bedrock - Knowledge Base, Titan V2 embeddings, Guardrail, eu. model profile"]
         S3V["Amazon S3 Vectors - the vector index"]
-        CW["CloudWatch Logs - audit trail and ops logs"]
-        BUD["AWS Budgets - daily cost ceiling, tag-scoped to this project"]
+        CW["CloudWatch - audit log, metrics, dashboard, alarms"]
+        BUD["AWS Budgets - daily cost ceiling, tag-scoped"]
     end
 
-    EMP -->|"asks a question, gets a cited answer or a refusal"| API
-    EMP -->|"up or down verdict on an answer"| API
-    API -->|"retrieve and generate"| BR
+    EMP -->|"question, gets a cited answer or a Refusal, plus index age"| API
+    EMP -->|"up or down verdict"| API
+    API -->|"RetrieveAndGenerate, ApplyGuardrail"| BR
     BR -->|"vector search"| S3V
-    API -->|"live ticket status, fail soft"| JR
-    API -->|"one audit record per request"| CW
+    API -->|"one audit record per request, with retrieval trace"| CW
 
-    GL -->|"read only export"| ING
-    CF -->|"read only export"| ING
+    GL -->|"changed files only - HEAD SHA and compare"| ING
+    CF -->|"changed pages only - page versions"| ING
     ING -->|"writes evidence, starts ingestion job"| BR
 
-    BUD -->|"budget breached"| API
+    BUD -->|"budget breached - kill switch"| API
     OPS -->|"deploys and tunes"| rag
-    CW -->|"alarms via SNS"| OPS
+    CW -->|"alarms via SNS OpsAlerts"| OPS
 ```
 
 ---
 
 ## 2. Components and dependency edges
 
-The hexagonal shape of `src/`. Read the arrows as "depends on". The rule the whole design turns
-on is visible here: **`modules/` points only at `ports/`, and only `adapters/` touch AWS** — the
-composition root is the single place where the two halves meet.
+*As of 2026-11-18, D-80.* The hexagonal shape of `src/`. Read the arrows as "depends on".
+**`modules/` points only at `ports/`, and only `adapters/` touch AWS**; `compose.ts` is the one
+place that names adapters. `AnswerGenerationPort` is the one real seam (D-68): its adapters
+return a Draft (text, Evidence, retrieval trace). The Converse adapter is planned (ticket 16).
 
 ```mermaid
 graph LR
     subgraph edge["Edge - src/adapters/serving"]
         ENTRY["entry.ts - Lambda handler"]
-        LH["lambda-handler.ts - API Gateway mapping"]
+        LH["lambda-handler.ts - validate, auditRejected"]
     end
 
     subgraph compose["Composition root"]
@@ -91,34 +89,35 @@ graph LR
     end
 
     subgraph modules["Application - src/modules, no AWS"]
-        SRV["serving/handler.ts"]
-        RTR["router/router.ts"]
-        CLS["router/classifier.ts"]
-        POL["answering/answer-policy.ts"]
+        SRV["serving/handler.ts - toResponse, toAuditRecord"]
+        RTR["router/router.ts - Query pipeline, QueryOutcome"]
+        CLS["router/classifier.ts - identifiers"]
+        POL["answering/answer-policy.ts - finalise"]
     end
 
     subgraph ports["Ports - src/modules/ports, no AWS"]
-        PR["AnswerGenerationPort"]
-        PE["ExactLookupPort"]
+        PR["AnswerGenerationPort - generate returns Draft"]
+        PFG["FreshnessGatePort"]
         PC["CostGuardPort"]
+        PE["ExactLookupPort"]
         PG["GroundingPort"]
         PA["AnswerabilityPort"]
-        PL["LiveDataPort"]
         PAU["AuditLogPort"]
         PF["FeedbackPort"]
     end
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
-        A1["bedrock/s3-vectors-retrieval.ts"]
-        A2["bedrock/bedrock-retrieval.ts - legacy"]
-        A3["dynamo/dynamo-exact-lookup.ts"]
+        A1["bedrock/s3-vectors-retrieval.ts - RetrieveAndGenerate"]
+        A2["bedrock/bedrock-retrieval.ts - legacy, ticket 25 deletes"]
+        A0["Converse adapter - planned, ticket 16"]
+        AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
-        A5["bedrock/guardrails-grounding.ts"]
+        A3["dynamo/dynamo-exact-lookup.ts"]
+        A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
         A6["bedrock/bedrock-answerability.ts"]
-        A7["jira/jira-live-data.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
         A9["dynamo/dynamo-feedback.ts"]
-        AF["fake/ - nine test doubles"]
+        AF["fake/ - test doubles"]
     end
 
     CORE["core/ - Result, entities, errors"]
@@ -126,36 +125,37 @@ graph LR
     ENTRY --> CMP
     ENTRY --> LH
     LH --> SRV
+    LH --> PF
     CMP --> RTR
     CMP --> POL
     CMP --> A1
     CMP --> A2
-    CMP --> A3
+    CMP --> AFG
     CMP --> A4
+    CMP --> A3
     CMP --> A5
     CMP --> A6
-    CMP --> A7
     CMP --> A8
     CMP --> A9
     SRV --> RTR
     SRV --> PAU
     RTR --> CLS
-    RTR --> POL
-    RTR --> PR
-    RTR --> PE
+    RTR --> PFG
     RTR --> PC
-    RTR --> PL
+    RTR --> PE
+    RTR --> PR
+    RTR --> POL
     POL --> PG
     POL --> PA
-    LH --> PF
 
     A1 -.implements.-> PR
     A2 -.implements.-> PR
-    A3 -.implements.-> PE
+    A0 -.planned.-> PR
+    AFG -.implements.-> PFG
     A4 -.implements.-> PC
+    A3 -.implements.-> PE
     A5 -.implements.-> PG
     A6 -.implements.-> PA
-    A7 -.implements.-> PL
     A8 -.implements.-> PAU
     A9 -.implements.-> PF
     AF -.implement.-> ports
@@ -169,139 +169,150 @@ graph LR
 
 ## 3. Deployment
 
-AWS resources and the one-way stack dependency. `RagRetrievalStack` imports five narrow values
-from `RagIngestionStack` — Knowledge Base ID, exact table, freshness/control table, configured
-freshness-source list, and shared operations topic.
-Every compute unit is Lambda or Step Functions. There is no ECS, Fargate or container anywhere.
+*As of 2026-11-18, D-80.* AWS resources and the one-way stack dependency. `RagRetrievalStack`
+imports five values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
+(freshness, pause, lease), the configured source list and the shared OpsAlerts topic. `cdk synth`
+gives 3 stacks; `RagDocsStack` and `RagWebStack` are added only by `--context docsStack=true` and
+`webStack=true` (D-51). Every compute unit is Lambda or Step Functions.
 
 ```mermaid
 graph TD
     subgraph ing["RagIngestionStack - owns the evidence"]
         BUCK["S3 corpus bucket - gitlab/, confluence/, ingestion-state/"]
         EXT["DynamoDB ExactIndexTable"]
-        FRESH["DynamoDB FreshnessTable - watermark, pause, lease"]
+        FRESH["DynamoDB control table - lock and source items, pause"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine"]
-        KB["Bedrock Knowledge Base - type VECTOR, storage S3_VECTORS"]
-        DS["Two S3 data sources - one per indexed prefix, FIXED_SIZE 512 tokens, 20 percent overlap"]
-        LGL["Lambda - GitLab export, Python 3.14"]
-        LCF["Lambda - Confluence page-text export, Python 3.14"]
-        SFN["Step Functions Standard - sync at 03:00 and 15:00 UTC, 4 hour timeout"]
-        DLQ["Three SQS dead letter queues"]
-        OPS["SNS OpsAlerts topic"]
+        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab adapter"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence adapter"]
+        SFN["Step Functions Standard - 03:00 and 15:00 UTC, 4 hour timeout"]
+        DLQ["3 SQS dead letter queues - 2 exporters, 1 schedule target"]
+        OPS["SNS OpsAlerts"]
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, no resource policy, stage prod"]
-        QFN["Lambda QueryFn - the composed app, Node 24, 25s, 512 MB, reserved concurrency 20"]
-        UIFN["Lambda UiFn - static query console on GET /"]
-        GR["Bedrock Guardrail - contextual grounding, BLOCK only, threshold 0.7"]
-        COST["DynamoDB CostTable - counter, kill switch"]
+        APIGW["API Gateway REST - public, apiProtection none, throttle 20 per s, X-Ray, access logs"]
+        QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
+        UIFN["Lambda UiFn - query console on GET /"]
+        GR["Bedrock Guardrail - contextual grounding only, used by ApplyGuardrail"]
+        MOD["eu. application inference profile - modelArn context, tagged project"]
+        COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
-        AUD["CloudWatch Logs - /rag/audit-retrieval, one month"]
+        AUD["CloudWatch Logs /rag/audit-retrieval"]
+        OBS["ObservabilityConstruct - metric filters, dashboard, 3 alarms"]
         BRK["Lambda circuit breaker"]
-        BUDG["AWS Budgets daily alarm - tag-scoped - plus internal SNS topic"]
+        BUDG["AWS Budgets daily alarm - tag-scoped"]
     end
 
-    subgraph web["RagDocsStack and RagWebStack - added only by context flags"]
+    subgraph legacy["RagStack - legacy, ticket 25 deletes it"]
+        LEG["Managed KB custom resource, own exporters, QueryApi on managed-kb"]
+    end
+
+    subgraph web["RagDocsStack and RagWebStack - only by context flag"]
         CFD["CloudFront plus private S3 - MkDocs site"]
-        CFW["CloudFront plus private S3 - standalone chat SPA"]
+        CFW["CloudFront plus private S3 - chat SPA"]
     end
 
-    LGL --> BUCK
-    LCF --> BUCK
-    LGL --> EXT
-    SFN --> LGL
+    SFN -->|"Export, commit, release"| LGL
     SFN --> LCF
+    LGL -->|"changed bodies and sidecars"| BUCK
+    LCF --> BUCK
+    LGL -->|"exact rows"| EXT
+    LGL -->|"source record - only writer"| FRESH
+    LCF --> FRESH
     SFN -->|"StartIngestionJob and poll"| KB
-    LGL -.failures.-> DLQ
-    LCF -.failures.-> DLQ
-    DS --> BUCK
-    KB --> DS
     KB --> VB
-    KB -->|"per document ingestion logs"| OPS
-    SFN -->|"failure"| OPS
+    KB --> BUCK
+    LGL -.->|"quarantine, stale project"| OPS
+    LCF -.-> OPS
+    SFN -.->|"failed, no heartbeat"| OPS
+    DLQ -.-> OPS
 
     CFW -->|"browser calls"| APIGW
     APIGW --> QFN
     APIGW --> UIFN
-    QFN --> KB
-    QFN --> GR
-    QFN --> COST
-    QFN --> FB
-    QFN --> AUD
-    QFN --> EXT
-    QFN --> FRESH
+    QFN -->|"RetrieveAndGenerate"| KB
+    QFN -->|"generation"| MOD
+    QFN -->|"ApplyGuardrail"| GR
+    QFN -->|"authorize"| COST
+    QFN -->|"lookup"| EXT
+    QFN -->|"read pause and watermarks"| FRESH
+    QFN -->|"verdicts"| FB
+    QFN -->|"audit record"| AUD
+    AUD -->|"metric filters"| OBS
+    OBS -.->|"3 alarms"| OPS
     BUDG --> BRK
     BRK -->|"engage kill switch item"| COST
-    QFN -.alarms.-> OPS
-    BRK -.alarms.-> OPS
 
-    ret -.->|"imports KB ID, exact table, freshness table/sources, ops topic"| ing
 ```
 
 ---
 
 ## 4. Sequence: document ingestion
 
-One scheduled run of one branch. The SHA gate means unchanged documents are never rewritten and
-therefore never re-embedded; a per-source lease excludes overlapping writers; and only a complete
-export plus successful, zero-failure ingestion can create a query-admission watermark.
+*As of 2026-11-18, D-80.* One scheduled run of one branch (`n` is `gitlab` or `confluence`).
+The exporter Lambda runs the one engine (`ingestion/common/engine.py`) with its source adapter.
+The engine is the only writer of the source record (D-70): it takes the lease before its first
+write, and the workflow invokes the same Lambda again with `action: commit` or
+`action: release`. The workflow writes no DynamoDB item.
 
 ```mermaid
 sequenceDiagram
-    participant EB as EventBridge schedule rule
+    participant EB as EventBridge rule
     participant SF as Step Functions Standard
-    participant EX as Export Lambda - Python
+    participant EX as Exporter Lambda - engine plus adapter
     participant SRC as GitLab or Confluence API
-    participant S3 as S3 corpus bucket
-    participant DDB as DynamoDB exact index and freshness control
+    participant S3 as S3 corpus and sync state
+    participant DDB as DynamoDB exact rows and source record
     participant KB as Bedrock Knowledge Base
     participant SNS as SNS OpsAlerts
 
     EB->>SF: start execution
-    SF->>DDB: acquire source lease
-    SF->>EX: invoke export
-    EX->>SRC: list documents
-    alt listing fails
-        SRC-->>EX: error
-        EX-->>SF: raise - abort before any tombstoning
-        SF->>SNS: publish failure
-    else listing succeeds
-        SRC-->>EX: documents plus metadata
-        EX->>S3: read prior manifest
-        EX->>EX: normalize text, compute content SHA, plan the diff
-        loop each changed document
-            EX->>S3: put body and put metadata sidecar
-        end
-        loop each removed document
-            EX->>S3: delete body and delete sidecar - tombstone
-        end
-        EX->>DDB: put and delete identifier rows
-        EX->>S3: write the new manifest only if something changed
-        EX-->>SF: summary
-        SF->>KB: StartIngestionJob with deterministic ClientToken
-        alt ConflictException
-            KB-->>SF: conflict
-            SF->>SF: retry this start — never attach another execution's job
-        end
-        loop until terminal
-            SF->>SF: wait 60 seconds
-            SF->>KB: GetIngestionJob
-        end
-        alt COMPLETE
-            KB-->>SF: COMPLETE
-            alt exporter complete and zero document failures
-                SF->>DDB: persist source watermark
-                SF->>SF: publish freshness heartbeat after durable write
-                SF->>DDB: release source lease
-            else incomplete export or document failure
-                SF->>SNS: alert and withhold watermark
-                SF->>DDB: release source lease
+    SF->>EX: Export-n
+    EX->>DDB: take lease, conditional put of the lock item
+    alt lease held by another run
+        EX-->>SF: sourceLocked true
+        SF->>SNS: NotifyConflict, skip this branch
+    else lease taken
+        EX->>S3: read sync state - cursors, quarantine, stale
+        EX->>SRC: list_changes - GitLab HEAD SHA then compare, Confluence page versions
+        alt every scope fails to list
+            EX-->>SF: raise - nothing Tombstoned
+            SF->>SNS: NotifyFailure
+            SF->>EX: ReleaseLockOnFailure - action release
+        else listing succeeds
+            Note over EX: one scope that fails is stale - kept, logged RAG_INGEST_PROJECT_STALE
+            loop each changed document
+                EX->>SRC: fetch
+                alt not UTF-8 or over 1 MiB
+                    EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
+                else readable
+                    EX->>S3: put body and sidecar only if SHA changed
+                end
             end
-        else FAILED or STOPPED
-            KB-->>SF: FAILED
-            SF->>SNS: publish failure and fail the execution
-            SF->>DDB: release source lease
+            EX->>S3: delete body and sidecar of removed documents - Tombstone
+            EX->>DDB: put and delete exact rows
+            EX->>S3: write sync state only if its bytes changed
+            EX-->>SF: summary - exportComplete, quarantined, stale
+            SF->>KB: StartIngestionJob - ClientToken from the execution name
+            loop until terminal
+                SF->>SF: wait 60 seconds
+                SF->>KB: GetIngestionJob
+            end
+            alt COMPLETE with zero failed documents
+                alt export complete
+                    SF->>EX: CommitSource-n - action commit
+                    EX->>DDB: one transaction - put source item, delete lock item if owner
+                    Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
+                    SF->>SF: PublishWatermark-n heartbeat metric
+                else export incomplete
+                    SF->>SNS: NotifyIncomplete - watermark withheld
+                    SF->>EX: ReleaseLock-n - action release
+                end
+            else FAILED, STOPPED or failed documents
+                SF->>SNS: NotifyFailure
+                SF->>EX: ReleaseLockOnFailure-n - action release
+            end
         end
     end
 ```
@@ -310,75 +321,64 @@ sequenceDiagram
 
 ## 5. Sequence: query to answer
 
-The whole serving path. The two most important orderings: the **cost guard runs before any paid
-call**, and **`AnswerPolicy` is the only exit** — no path can ship an answer without passing
-through it. Note also that the answered path fails closed on audit, while the edge-rejected path
-does not.
+*As of 2026-11-18, D-80.* The Query pipeline (D-69): one lane for every question (D-53),
+freshness gate, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
+serving module projects that outcome twice: the audit record first (fail closed), then the
+response. A stale index answers and says so in `index` (D-75); only the operator pause blocks.
 
 ```mermaid
 sequenceDiagram
-    participant U as Browser - SPA, Backstage or built-in console
-    participant GW as API Gateway REST
-    participant L as QueryFn Lambda
-    participant R as Router
-    participant DX as DynamoDB exact index
-    participant J as Jira
+    participant U as Browser - Backstage, SPA or console
+    participant GW as API Gateway REST - public
+    participant L as QueryFn - lambda-handler and handleQuery
+    participant R as Router.run
+    participant DF as DynamoDB control table
     participant DC as DynamoDB cost table
-    participant DF as DynamoDB freshness control
-    participant B as Bedrock Knowledge Base
-    participant G as Bedrock Guardrails
+    participant DX as DynamoDB exact index
+    participant B as Bedrock - RetrieveAndGenerate
+    participant G as Bedrock Guardrail
     participant A as CloudWatch audit log
 
     U->>GW: POST /query with text and x-idempotency-key
-    alt any caller (public API, ADR-0019)
-        GW->>L: proxy event
-        L->>L: decode, parse, validate text and idempotency key
-        alt invalid request
-            L->>A: best effort audit with outcome rejected
-            L-->>U: 400
-        else valid
-            L->>R: run
-            R->>R: classify - identifiers found or not
-            R->>DF: authorizeAnswering - strongly consistent read of pause and every source watermark
-            alt operator pause engaged or its record invalid
-                R->>A: audit with the tier it would have taken
-                R-->>U: 503 freshness/paused (D-75: the only freshness block)
-            else not paused
-                R->>R: admitted with index updatedAt, stale, partial - a stale index still answers
-            end
-            alt exact tier
-                R->>DX: lookup identifiers
-                DX-->>R: matches, a miss is an omission and a failure is fatal
-                R->>J: fetch live ticket status - fail soft
-                J-->>R: live context or degraded flag
-                R->>B: Retrieve - supplementary evidence
-                B-->>R: passages
-                R->>R: merge live, then exact, then retrieved
-            else agentic tier
-                R->>DC: authorize - kill switch, idempotency and counter in one transaction
-                alt blocked
-                    DC-->>R: blocked by cap or kill switch
-                    R-->>L: error mapped to 429
-                else allowed
-                    DC-->>R: allowed
-                    R->>B: RetrieveAndGenerate with top k 12 and the deprecated filter - model ARN is Sonnet 4.5 today, Haiku 4.5 intended
-                    B-->>R: generated answer plus retrieved references
+    GW->>L: proxy event
+    L->>L: decode, validate origin, body, text and key
+    alt invalid request
+        L->>A: auditRejected - best effort
+        L-->>U: 400
+    else valid
+        L->>R: run with the request deadline
+        R->>R: classify once - tier and identifiers
+        R->>DF: freshness gate - strongly consistent read of pause and watermarks
+        alt operator pause engaged or pause record invalid
+            DF-->>R: blocked
+            Note over R: outcome is freshness/paused with index
+        else not paused
+            DF-->>R: available with index updatedAt, stale, partial
+            R->>DC: cost guard - kill switch, idempotency and counter in one transaction
+            alt over cap or kill switch
+                DC-->>R: blocked
+                Note over R: outcome is cost/over-cap or cost/kill-switch with index
+            else allowed - one unit used
+                opt question has identifiers
+                    R->>DX: exact lookup
+                    DX-->>R: matches, a failure stops with lookup/backend-unavailable
                 end
+                R->>B: AnswerGenerationPort.generate - top k 12, deprecated filtered
+                B-->>R: Draft - text, Evidence, retrieval trace
+                R->>G: Answer policy - ApplyGuardrail with source, query and answer
+                G-->>R: grounded or intervened
+                opt answerability judge wired
+                    R->>B: does the answer answer the question - fails open
+                end
+                R->>R: uncited exact hits become related links
             end
-            R->>G: AnswerPolicy - ApplyGuardrail with query, evidence and answer
-            G-->>R: grounded or intervened
-            opt generated answer and judge enabled
-                R->>B: answerability judge - does this actually answer the question
-                B-->>R: verdict, fails open
-            end
-            R-->>L: Answer with resolved citations, or refused true
-            L->>A: audit record with tier, outcome, traceId and degraded flags
-            alt audit write fails
-                A-->>L: error
-                L-->>U: 502 - the answered path fails closed
-            else audit written
-                L-->>U: 200 with answer, citations, lane, latencyMs, traceId, contextUsagePercent
-            end
+        end
+        R-->>L: one QueryOutcome - tier, result, index, related, retrievalTrace
+        L->>A: toAuditRecord - outcome, status, citedUris, retrievalTrace, latencyMs
+        alt audit write fails
+            L-->>U: 502 - the routed path fails closed
+        else audit written
+            L-->>U: toResponse - answer or Refusal, citations, related, index, lane, traceId
         end
     end
 ```
@@ -387,41 +387,47 @@ sequenceDiagram
 
 ## 6. Data flow: a document becomes a retrievable chunk
 
-Following one Markdown file from its source repository to the moment it can be cited in an answer.
-The dashed boundary marks the handover: everything to its left is code in this repository,
-everything to its right is managed by Bedrock and merely configured by us.
+*As of 2026-11-18, D-80.* One GitLab Markdown file from its project to the moment it can be
+cited. Everything left of `StartIngestionJob` is code in this repository; everything right of it
+is managed by Bedrock and configured by us.
 
 ```mermaid
 flowchart LR
-    SRC["Source file - repo/docs/guide.md"]
-    NORM["normalize - unify line endings, strip trailing whitespace"]
-    FM["parse front matter - title, identifiers, deprecated, modified_at"]
-    SHA["content_sha - sha256 of the normalized body"]
-    GATE{"SHA differs from the manifest"}
+    HEAD["Project HEAD SHA differs from the sync state"]
+    CMPR["GitLab compare - changed paths only"]
+    SRC["Changed file - repo/docs/guide.md"]
+    READ["fetch - UTF-8 and at most 1 MiB"]
+    QUAR["Quarantine - kept, alarm, not fetched until its blob changes"]
+    NORM["normalize text, parse front matter"]
+    SHA["body SHA and sidecar SHA"]
+    GATE{"SHA differs from the sync state"}
     SKIP["Skip - no rewrite and no re-embed"]
     BODY["S3 object - gitlab/repo/docs/guide.md"]
-    SIDE["S3 sidecar - gitlab/repo/docs/guide.md.metadata.json with typed metadataAttributes"]
-    IDX["DynamoDB exact rows - kind hash value"]
-    MAN["Manifest - ingestion-state/gitlab/manifest.json"]
+    SIDE["S3 sidecar - .metadata.json, typed attributes"]
+    IDX["DynamoDB exact rows - one owner per identifier"]
+    STATE["Sync state - ingestion-state/gitlab/"]
     JOB["StartIngestionJob on the prefix data source"]
     CHUNK["Bedrock chunking - FIXED_SIZE, 512 tokens, 20 percent overlap"]
     EMB["Titan Text Embeddings V2 - 1024 dimensions"]
-    VEC["S3 Vectors record - embedding plus metadata, chunk text held non filterable"]
-    QRY["Query time - RetrieveAndGenerate with cosine search, top k 12, notEquals deprecated true - generation on Sonnet 4.5 today, Haiku 4.5 intended"]
-    CITE["Passage plus ResponseCitation - snippet, title, sourceUri, modifiedAt"]
+    VEC["S3 Vectors record - embedding plus metadata"]
+    QRY["RetrieveAndGenerate - top k 12, deprecated filtered"]
+    CITE["Citation - title, sourceUri, modifiedAt"]
+    REL["related link - title and url, not a citation"]
 
-    SRC --> NORM --> FM --> SHA --> GATE
+    HEAD --> CMPR --> SRC --> READ
+    READ -->|"permanent failure"| QUAR
+    READ -->|"readable"| NORM --> SHA --> GATE
     GATE -->|"unchanged"| SKIP
     GATE -->|"changed"| BODY
     GATE -->|"changed"| SIDE
-    FM --> IDX
-    BODY --> MAN
-    SIDE --> MAN
-    MAN --> JOB
+    NORM -->|"declared identifiers"| IDX
+    BODY --> STATE
+    SIDE --> STATE
+    STATE --> JOB
     JOB -.managed by Bedrock.-> CHUNK
     CHUNK --> EMB --> VEC
     VEC --> QRY --> CITE
-    IDX -.exact tier bypass.-> CITE
+    IDX -.exact hit the answer does not cite.-> REL
 ```
 
 **Two constraints on this flow that are hard to reverse.** Chunking is fixed at data-source
