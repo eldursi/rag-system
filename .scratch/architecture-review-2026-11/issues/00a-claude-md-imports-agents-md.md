@@ -1,6 +1,6 @@
 # 00a — CLAUDE.md imports AGENTS.md now
 
-Status: ready-for-agent
+Status: done
 Blocked by: 00c
 Plan row: R27 (agent ready)
 Spec: ../spec.md
@@ -21,3 +21,5 @@ Docs build + a reviewer reading CLAUDE.md and AGENTS.md side by side.
 Claude Code "reads AGENTS.md only when you have no CLAUDE.md in your working directory or above it", so a CLAUDE.md in a parent folder also hides AGENTS.md; an `@AGENTS.md` import is safe either way ("Keeping the import never makes Claude read AGENTS.md twice"): https://code.claude.com/docs/en/memory . Split out of ticket 32 so it does not wait for ticket 11. Research: `../reports/agent-ready-repo.md` (2026-11-18).
 
 ## Comments
+
+2026-11-18 (implementer): CLAUDE.md is 4 lines and starts with `@AGENTS.md`. Plan, spec and tickets already committed (caaf612), so that item is met. `docs/05_agents_md.md` and its nav entry deleted; references retargeted to AGENTS.md. Fact mapping in D-64. Deviation: a few architecture.md and source comments still cite CLAUDE.md (listed in D-64). Test counts: vitest 574 passed + 1 todo in 71 files (pnpm run check exit 0); ingestion 204; mkdocs build --strict exit 0; eval suite not run (chief of staff).

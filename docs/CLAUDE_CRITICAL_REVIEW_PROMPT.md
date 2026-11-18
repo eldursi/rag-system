@@ -21,7 +21,7 @@ Read these files:
 - docs/00_README.md
 - docs/01_architecture.md
 - CLAUDE.md
-- docs/05_agents_md.md
+- AGENTS.md
 - spikes/bakeoff/README.md
 - spikes/bakeoff/SCORING.md
 - spikes/bakeoff/questions.example.json

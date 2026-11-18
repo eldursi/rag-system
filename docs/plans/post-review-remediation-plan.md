@@ -222,8 +222,8 @@ after the fact finds it far later.
 
 - `15_production_readiness.md` still calls itself the launch source of truth with a checklist that
   predates the trial workstream.
-- `AGENTS.md` ↔ `docs/05_agents_md.md` are frozen at 2026-07-28 and omit the trial, D-26 and the
-  28-hour contract; the repo requires them to mirror.
+- `AGENTS.md` and its docs mirror were frozen at 2026-07-28 and omit the trial, D-26
+  and the 28-hour contract. Resolved by ticket 00a (D-64): the mirror is deleted.
 - `ConflictException` is still documented as attach-on-conflict in four places; the code reversed it.
 - Root `CONTEXT.md` attributes hybrid search and reranking to the KB, which `01_architecture.md`
   explicitly denies for the chosen engine.

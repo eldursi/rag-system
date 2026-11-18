@@ -2,7 +2,7 @@
 
 Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
-> **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`CLAUDE.md`](CLAUDE.md) and [`docs/00_README.md`](docs/00_README.md).
+> **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) and [`docs/00_README.md`](docs/00_README.md).
 
 ## Live endpoints (dev)
 
@@ -70,7 +70,7 @@ exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --froz
 
 Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). Key entry points:
 
-- [`CLAUDE.md`](CLAUDE.md) - front door + decision ledger + hard invariants.
+- [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
 - [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) - execution board (single source of truth for progress).
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/adr/`](docs/adr/) - the 18 architecture decision records (authoritative when they conflict with prose).
