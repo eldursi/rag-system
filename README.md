@@ -8,7 +8,7 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence)
 
 `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
-The generation model is configuration (`modelArn`, D-45). The dev default is Claude Sonnet 4.5, which AWS lists as Legacy (D-52).
+The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
 ## Architecture at a glance
 

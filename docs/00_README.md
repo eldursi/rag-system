@@ -34,7 +34,7 @@ Dev URLs and ids change on each recreate; they are not recorded here. Read them 
 aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-west-1 \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text
 ```
-The generation model is configuration (`modelArn`, D-45). The dev default is Claude Sonnet 4.5, which AWS lists as Legacy (D-52).
+The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
 ## Status Legend
 
@@ -180,7 +180,7 @@ The real next steps (see `docs/archive/10_next_phase_vertical_slices.md`):
    proof in `docs/archive/STEP0_CONSOLE_GATE.md`: S3 Vectors KB create/update/delete lifecycle, the `eu.`
    inference-profile ARN, and the metadata sidecar vs the binding **1 KB / 35-key** Bedrock-KB cap
    (D-25 amendment 2026-09-24). Still owner-gated:
-   model access for the model you choose (the dev default is Sonnet 4.5, AWS Legacy, D-52).
+   model access for the model you choose (the dev default is Haiku 4.5; Sonnet 4.5 is AWS Legacy and refused, D-52).
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
    Confluence spaces with source-owner sign-off.
 3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen

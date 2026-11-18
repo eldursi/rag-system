@@ -36,7 +36,7 @@ Console → **Bedrock → Model catalog**, region **eu-west-1**. Request access,
 |---|---|---|
 | **Titan Text Embeddings V2** | The S3 Vectors KB embeds every chunk with it. **KB creation fails without it.** | **Yes** |
 | **Claude Haiku 4.5** (via its `eu.` inference profile) | `RetrieveAndGenerate` generation (cheapest). | Yes (or Sonnet) |
-| **Claude Sonnet 4.5** (via its `eu.` inference profile) | Alternative/stronger generation; also the answerability judge. Legacy since 2026-10-08 (D-52), so prefer an Active model. | One Claude model required |
+| **Claude Sonnet 4.5** (via its `eu.` inference profile) | Alternative/stronger generation; also the answerability judge. Legacy since 2026-10-08 (D-52) and refused by Bedrock; use an Active model. | One Claude model required |
 
 Then read the exact inference-profile ARN **live** (never type it):
 ```bash

@@ -33,7 +33,7 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 |---|---|---|---|
 | `expectedAccountId` | `EXPECTED_ACCOUNT_ID`, or `--context expectedAccountId=...` | The 12-digit id of the new account. | The human. |
 | `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
-| Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Sonnet 4.5. | Do not change it unless the builder says so. |
+| Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
 | Model ARN | `MODEL_ARN` | The ARN of the tagged application inference profile (Step 7). | Step 7. |
 | `dailyCap` | `--context dailyCap=N` | Daily limit of agentic questions. Default 10. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
@@ -153,14 +153,14 @@ A human does this in the AWS console. An agent cannot.
 
 1. Sign in to the new account. Select region **Europe (Ireland) eu-west-1**.
 2. Open **Amazon Bedrock**, then **Model catalog**.
-3. Request access to **Claude Sonnet 4.5** and **Amazon Titan Text Embeddings V2**.
+3. Request access to **Claude Haiku 4.5** and **Amazon Titan Text Embeddings V2**.
 4. Submit the Anthropic use case form once for the account (Model catalog, Anthropic).
 5. Wait until both models show access granted. This takes a few minutes.
 
 **Worked when:** this command prints `AUTHORIZED AVAILABLE AVAILABLE` for each of the 2 model ids:
 
 ```bash
-aws bedrock get-foundation-model-availability --region eu-west-1 --model-id anthropic.claude-sonnet-4-5-20250929-v1:0 \
+aws bedrock get-foundation-model-availability --region eu-west-1 --model-id anthropic.claude-haiku-4-5-20251001-v1:0 \
   --query '[authorizationStatus,entitlementAvailability,agreementAvailability.status]' --output text
 aws bedrock get-foundation-model-availability --region eu-west-1 --model-id amazon.titan-embed-text-v2:0 \
   --query '[authorizationStatus,entitlementAvailability,agreementAvailability.status]' --output text
@@ -176,7 +176,7 @@ spend. Copy the profile into an application inference profile that carries the t
 
 ```bash
 SOURCE_ARN=$(aws bedrock list-inference-profiles --region eu-west-1 \
-  --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-sonnet-4-5-20250929-v1:0'].inferenceProfileArn | [0]" --output text)
+  --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-haiku-4-5-20251001-v1:0'].inferenceProfileArn | [0]" --output text)
 aws bedrock create-inference-profile --region eu-west-1 \
   --inference-profile-name rag-system-generation \
   --model-source copyFrom="$SOURCE_ARN" \

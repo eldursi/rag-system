@@ -69,8 +69,8 @@ describe('deploy guide: commands match the scripts', () => {
   });
 
   it('uses one model name', () => {
-    expect(GUIDE).toContain('Claude Sonnet 4.5');
-    expect(GUIDE).not.toMatch(/haiku/i);
+    expect(GUIDE).toContain('Claude Haiku 4.5');
+    expect(GUIDE).not.toMatch(/sonnet/i);
   });
 });
 

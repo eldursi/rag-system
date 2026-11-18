@@ -45,7 +45,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
   `missing required env var: MODEL_ARN`, so **every `/query` 502s**. Neither shows up in
   `cdk diff` or the deploy output; the smoke test on the line below is what catches both, which is
   why it is part of the deploy block and not an optional extra.
-- The generation model is configuration (`modelArn`, D-45); the dev default is Claude Sonnet 4.5, which AWS lists as Legacy (D-52). To use another model: enable it in Bedrock →
+- The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5 (Active); Sonnet 4.5 is Legacy and refused (D-45, D-52). To use another model: enable it in Bedrock →
   Model access (eu-west-1), then redeploy `RagRetrievalStack` with that model's `eu.` profile ARN.
 
 ## Verify (smoke test)

@@ -365,6 +365,8 @@ yes/no judge run on a cheaper model. `scripts/deploy-dev.sh` takes `MODEL_PROFIL
 hard-coded Sonnet 4.5 lookup. The embedding model stays fixed on purpose: changing it replaces the
 index and the KB ([D-22](#d-22)). This tightens ADR-0017 risk 5 to an enforced rule.
 
+**Amendment (2026-11-18, dev account).** Live check: `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` is Legacy and Bedrock refuses it. `eu.anthropic.claude-haiku-4-5-20251001-v1:0` is Active and accepts calls. The 5.x Claude models are not available for this account. The `scripts/deploy-dev.sh` default `MODEL_PROFILE_ID` is now the Haiku 4.5 profile. Production still chooses its model by measurement (ticket 14).
+
 ## Pilot decisions (2026-09-22)
 
 <a id="d-26"></a>
