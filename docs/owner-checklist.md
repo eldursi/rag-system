@@ -22,6 +22,7 @@ Written 2026-11-18. Items already settled that day are filled in.
 | 2.2 | Token custody: who rotates the GitLab and Confluence tokens and where expiry dates are tracked | gitlab.com tokens expire after at most 365 days; the sync then fails with 401 until rotated | | |
 | 2.3 | Keep Bedrock model invocation logging off | Prompts carry document text; logging them is a privacy decision, not a default | | |
 | 2.4 | Who receives the Backstage proxy secret (`RAG_PROXY_SECRET`) | Needed only in `secret-header` mode; the plugin README says how it reaches Backstage | | |
+| 2.5 | Turn on account-level detection in the company account: a CloudTrail trail (a record of every AWS API call), GuardDuty (threat detection), Security Hub (a security score) and IAM Access Analyzer (finds resources shared outside the account) | The dev account has none of the 4 (best-practices check, SEC04). They cover the whole account, so the company's cloud team may already run them. Ticket 66 | | |
 
 ## 3. Privacy and data
 
@@ -39,6 +40,7 @@ Written 2026-11-18. Items already settled that day are filled in.
 | 4.2 | Who activates the `project` cost-allocation tag in the company account | Only the Organizations management account can; 24 to 48 hours of lead time after the first deploy | | |
 | 4.3 | Does the dev account stay deployed after the handover? | The dev stacks cost a little every month; the budget stops them at 50 USD | | |
 | 4.4 | Dev keeps `dailyCap` 40 | Lets the try-it wizard and verification runs ask questions | 2026-11-18 | Yes |
+| 4.5 | Delete the 30 log groups left behind by deleted dev stacks (`RagStack`, `RagDocsStack`, `RagWebStack`, old custom-resource Lambdas) | They have no retention, so they never expire; about 200 KB in total. Ticket 67 lists the commands; the owner runs them | | |
 
 ## 5. Operations
 
@@ -48,6 +50,7 @@ Written 2026-11-18. Items already settled that day are filled in.
 | 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently | | |
 | 5.3 | Golden set: the deployer drafts it from real questions; the owner or a domain owner reviews it | The grounding threshold stays at the provisional 0.7 until tickets 13 and 14 run on it | 2026-11-18 | Deployer drafts; owner reviews |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
+| 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 15:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the 15:00 UTC run on 2026-11-18 showed it) | | |
 
 ## Already settled on 2026-11-18 (for the record)
 

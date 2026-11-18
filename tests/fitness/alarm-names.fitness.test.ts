@@ -9,7 +9,7 @@
 // No alarm sets `AlarmName`, so CloudFormation generates the name from the logical id. The test pins
 // the logical id without its 8-character hash suffix: the readable construct path.
 // The synth has both sources configured, so every alarm the code can make is present.
-// A new alarm: add it to EXPECTED, and add a row to `docs/RUNBOOK.md` when an operator must act on it.
+// A new alarm: add it to EXPECTED, and add a row with its id to the `docs/RUNBOOK.md` alarm table (D-115).
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { App } from 'aws-cdk-lib';
@@ -79,5 +79,19 @@ describe('fitness: the alarm set is pinned by name (D-114)', () => {
     for (const name of new Set(named)) {
       expect(ids.some((id) => id.includes(name)), `${name} is in the runbook but not in the synth`).toBe(true);
     }
+  });
+
+  // D-115 (AWS best-practices check, OPS05-BP01): every pinned alarm has a row in the runbook
+  // alarm table, written as its full pinned id. CloudFormation builds the console name as
+  // `<stack>-<logical id>-<suffix>`, so the pinned id is what the operator searches for.
+  it('every pinned alarm id has a row in the docs/RUNBOOK.md alarm table', () => {
+    const runbook = readFileSync(new URL('../../docs/RUNBOOK.md', import.meta.url), 'utf8');
+    const lines = runbook.split('\n');
+    const header = lines.findIndex((l) => /^\s*\| Alarm \| Meaning \| First action \|/.test(l));
+    expect(header, 'the runbook alarm table header is missing').toBeGreaterThan(-1);
+    const end = lines.findIndex((l, i) => i > header && !/^\s*\|/.test(l));
+    const table = lines.slice(header, end === -1 ? undefined : end).join('\n');
+    const missing = EXPECTED.filter((id) => !table.includes(`\`${id}\``));
+    expect(missing, 'pinned alarms with no row in the runbook alarm table').toEqual([]);
   });
 });

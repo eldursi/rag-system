@@ -353,16 +353,37 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
   subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
   `PendingConfirmation` (D-94).
-- These alarms fire on the first event (Sum ≥ 1). The table gives the first action for each:
+- The table lists all 27 alarms (D-114, D-115). The Alarm column gives the logical id without its
+  8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
+  the id in the table. Where GitLab and Confluence each have an alarm, 1 row holds both ids: the
+  first is GitLab, the second is Confluence. Most alarms fire on the first event (a count of 1 or
+  more in 5 minutes). The row says so when the trigger is different.
+  `tests/fitness/alarm-names.fitness.test.ts` fails when an alarm has no row here.
 
   | Alarm | Meaning | First action |
   |---|---|---|
-  | `CapReachedAlarm` | An audit record has `errorKind = cost/over-cap`: the daily cap is spent and every user gets 429 until 00:00 UTC (D-94). | Check `/rag/audit-retrieval` for the callers (`sourceIp`). Anonymous traffic in mode `none` points to `secret-header` (ADR-0020). Raise `dailyCap` only after a cost review. |
-  | `PermanentRetrievalErrorsAlarm` | An audit record has `errorKind = retrieval/permanent`: every question fails with 502, for example a Legacy or revoked model or a wrong KB id (D-86, D-94). | Read `errorDetail` in the audit record. Fix `modelArn` or the KB id and redeploy `RagRetrievalStack`. |
-  | `BreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
-  | `BudgetStopAlarm` (`BudgetStops-<source>`) | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
-  | `StaleProjectAlarm` (`StaleProjects-<source>`) | A project or space could not be listed; it keeps its documents (D-74). | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
-  | `QuarantineAlarm` (`QuarantinedDocuments-<source>`) | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
+  | `ObservabilityCapReachedAlarm` | An audit record has `errorKind = cost/over-cap`: the daily cap is spent and every user gets 429 until 00:00 UTC (D-94). | Check `/rag/audit-retrieval` for the callers (`sourceIp`). Anonymous traffic in mode `none` points to `secret-header` (ADR-0020). Raise `dailyCap` only after a cost review. |
+  | `ObservabilityPermanentRetrievalErrorsAlarm` | An audit record has `errorKind = retrieval/permanent`: every question fails with 502, for example a Legacy or revoked model or a wrong KB id (D-86, D-94). | Read `errorDetail` in the audit record. Fix `modelArn` or the KB id and redeploy `RagRetrievalStack`. |
+  | `ObservabilityAuditDeliveryFailedAlarm` | The query Lambda could not write an audit record and logged `audit-delivery-failed`. For an answered question, the user got the audit error instead of the answer (fail closed). For a rejected request, nothing changed for the user. | Read the log line in the query Lambda's log group. Check that `/rag/audit-retrieval` exists. Many lines in a row mean every answer fails: treat it as an outage. |
+  | `ObservabilityRefusalRateAlarm` | Over 1 hour, 50 % or more of the questions were refused. It needs at least 5 questions in the hour. A stale or broken index, a changed prompt or a changed guardrail can cause it. | Check the source freshness alarms and the last sync. Read `retrievalTrace` in the audit records of refused questions. If a deploy came just before, see "Rollback". |
+  | `ObservabilityBedrockThrottlesAlarm` | Bedrock refused 5 or more model calls in 5 minutes because of a rate limit. It counts every model in the Region, so the other project in a shared account can trigger it. | Check `QueryApiApi5xxAlarm` to see whether users are affected. If they are, compare the load with the Bedrock quotas in Service Quotas. |
+  | `QueryApiApi5xxAlarm` | The API returned 5 or more server errors (5xx) in 5 minutes. Users see failed answers. | Read the audit records for `status` 500 to 504 and their `errorKind`. Then read the query Lambda's log. If a deploy came just before, see "Rollback". |
+  | `QueryApiQueryFnErrorsAlarm` | The query Lambda failed 5 or more times in 5 minutes (a crash, a timeout, or a configuration error at start-up). | Read the query Lambda's log. A start-up error names the missing setting: fix the context value and redeploy `RagRetrievalStack`. Otherwise see "Rollback". |
+  | `QueryApiQueryFnThrottlesAlarm` | The query Lambda refused a request because all 20 reserved instances were busy. | Check `/rag/audit-retrieval` for the callers (`sourceIp`). One heavy caller in mode `none` points to `secret-header` (ADR-0020). Real demand: report it, because more concurrency is a code change. |
+  | `QueryApiQueryFnDurationAlarm` | The slowest 5 % of questions took 20 s or more over 5 minutes (80 % of the 25 s Lambda timeout). Timeouts come next. | Check `ObservabilityBedrockThrottlesAlarm`. Open an X-Ray trace of a slow request to see which call was slow. |
+  | `CostControlKillSwitchEngagedAlarm` | The circuit breaker set the kill switch after the monthly budget reached 100 %. Every question gets 429 `cost/kill-switch` until someone resets it. | Confirm the spend in the Billing console. Reset only after a cost review: see "Emergency stop - kill switch" above. |
+  | `CostControlCircuitBreakerErrorsAlarm` | The circuit breaker Lambda failed. A budget breach may then not engage the kill switch. | Read the breaker's log. If a budget breach is happening, engage the kill switch by hand ("Emergency stop", above). Report the error to the builder. |
+  | `CostControlBreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
+  | `IngestionExportErrorsAlarm`, `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
+  | `IngestionBudgetStopAlarm`, `ConfluenceIngestionBudgetStopAlarm` | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). Metric: `BudgetStops-<source>`. | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
+  | `IngestionStaleProjectAlarm`, `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents (D-74). Metric: `StaleProjects-<source>`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
+  | `IngestionQuarantineAlarm`, `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). Metric: `QuarantinedDocuments-<source>`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
+  | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its sidecar at the source, then start a sync. |
+  | `SyncWorkflowSyncFailedExecutionsAlarm` | A sync run failed (1 or more in 6 hours). The run already sent a failure email naming the source, and it released the lease. | Open the run in the Step Functions console and read the failed step. A 401 means a bad token (see the export errors row). |
+  | `SyncWorkflowSyncTimedOutExecutionsAlarm` | A sync run hit the 4-hour timeout (1 or more in 6 hours). No failure email was sent, and the lease stays until it expires. | Check the Knowledge Base ingestion job state. Inspect the lease as "Concurrent-sync safety" below says. The next scheduled run takes an expired lease. |
+  | `SyncWorkflowSyncAbortedExecutionsAlarm` | Someone stopped a sync run by hand (1 or more in 6 hours). The lease and the old watermark stay. | Confirm the stop was intended. Inspect the lease as "Concurrent-sync safety" below says. |
+  | `SyncWorkflowSyncTargetDlqAlarm` | The schedule could not start the sync. The event went to the dead-letter queue `SyncTargetDlq`. | Read the message in `SyncTargetDlq`; it holds the error. This is usually a permission or deploy problem. Fix it, then start a sync by hand. |
+  | `SyncWorkflowSourceFreshnessAlarmgitlab`, `SyncWorkflowSourceFreshnessAlarmconfluence` | No sync of that source completed in about 18 hours. It also fires on a fresh stack before the first sync (see the next point). | Check the last sync runs in the Step Functions console. Follow the row of the alarm that fired with it. |
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.** This
   alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
   sync, there is no watermark to see. The alarm goes to ALARM after about 18 hours
@@ -545,16 +566,16 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   purpose. `RETAIN` on a table is not a backup. Test the snapshot and rebuild procedure that you
   really plan to rely on.
 - **How to recover each table.** This answers the previous point. We traced it to the code, so
-  nobody has to guess during an incident. None of the 4 tables has point-in-time recovery (a
-  feature that restores a table to an earlier moment). For 3 of them, this is correct and not an
-  omission:
+  nobody has to guess during an incident. Production uses point-in-time recovery (PITR: a
+  continuous DynamoDB backup that restores a new table to an earlier moment) for `FeedbackTable`
+  and `FreshnessTable` (D-115). The other 2 tables do not need it:
 
   | Table | If you lost it |
   | --- | --- |
   | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
-  | `FreshnessTable` | Watermarks are rebuilt by a re-sync. **But see the warning below.** |
+  | `FreshnessTable` | PITR restores the pause, watermarks and leases to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
   | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
-  | `FeedbackTable` | Raw verdicts carry a 30-day TTL by design (D-26 retains feedback one month), and `RETAIN` keeps them across a stack replacement. Nothing older than 30 days exists to restore. |
+  | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design (D-26), so nothing older exists to restore. |
 
 - **WARNING - replacing a table silently DISENGAGES the latched control that it holds.** Each of the
   2 safety latches is a single row. Both treat a missing row as "not engaged":
