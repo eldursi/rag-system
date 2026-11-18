@@ -1,0 +1,9 @@
+# The talk deck is its own pnpm root with its own lock file, like frontend/ (see the root
+# pnpm-workspace.yaml). Without this file pnpm would treat the deck as part of the CDK project.
+#
+# Under the default `strictDepBuilds`, an install fails for any dependency build script that has
+# no decision. Each entry below is a decision.
+allowBuilds:
+  # `pnpm run export` (the PDF) drives a headless Chromium. This package's install script
+  # downloads that browser. Without it the export fails with "browser not found".
+  playwright-chromium: true

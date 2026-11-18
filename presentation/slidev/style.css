@@ -1,0 +1,88 @@
+/* One type scale for the whole deck. The canvas is 980 px wide; projected at 1920 px every size
+   doubles. Floors (practices note, rule 18): labels 24 pt, body 28 pt, titles 40 pt.
+   title 30 px -> 59 px = 44 pt; body 20 px -> 39 px = 29 pt; small 17 px -> 33 px = 25 pt. */
+:root {
+  --deck-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --deck-text: #1b2430;
+  --deck-muted: #4a5563;
+  --deck-card: #f4f6f9;
+  --deck-line: #d5dbe2;
+  --deck-accent: #1d4ed8;
+  --deck-good: #047857;
+  --deck-amber: #b45309;
+}
+html.dark {
+  --deck-text: #e6edf3;
+  --deck-muted: #b6c1cc;
+  --deck-card: #18212c;
+  --deck-line: #34404d;
+  --deck-accent: #7aa7ff;
+  --deck-good: #4fd1a5;
+  --deck-amber: #f5b14c;
+}
+
+.slidev-layout {
+  font-family: var(--deck-sans);
+  font-size: 20px;
+  color: var(--deck-text);
+  padding: 1.5rem 2.4rem;
+}
+.slidev-layout h1 {
+  font-family: var(--deck-sans);
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 700;
+  margin-bottom: 0.9rem;
+  letter-spacing: -0.01em;
+  color: var(--deck-text);
+}
+.slidev-layout h1 + p { opacity: 1; }
+.small { font-size: 17px; color: var(--deck-muted); }
+.slidev-code, .slidev-code code { font-size: 19px !important; line-height: 1.5 !important; }
+
+/* Cover */
+.slidev-layout.cover h1 { font-size: 40px; line-height: 1.15; }
+.chips { display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; margin-top: 1.6rem; }
+.chip { border: 2px solid var(--deck-line); border-radius: 999px; padding: 0.35rem 1rem; font-size: 18px; }
+
+/* Requirement tiles */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; margin-top: 3rem; }
+.tile { background: var(--deck-card); border-radius: 14px; padding: 1.6rem 1rem; display: flex; align-items: center; gap: 0.9rem; font-size: 21px; font-weight: 600; }
+.tile .ico { font-size: 34px; width: 44px; text-align: center; }
+
+/* Options considered: option | 1-line verdict | 1 number */
+.opts { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
+.opt { display: grid; grid-template-columns: 15rem 1fr 8.5rem; align-items: center; gap: 1rem;
+  background: var(--deck-card); border: 3px solid transparent; border-radius: 14px; padding: 0.75rem 1rem;
+  transition: opacity .35s ease, border-color .35s ease; }
+.opt b { font-size: 20px; display: flex; align-items: center; gap: 0.6rem; }
+.opt b img { width: 40px; height: 40px; }
+.opt span { font-size: 19px; color: var(--deck-text); }
+.opt em { font-style: normal; font-size: 26px; font-weight: 800; text-align: right; color: var(--deck-muted); }
+.opt.win.decided { border-color: var(--deck-good); }
+.opt.win.decided em { color: var(--deck-good); }
+.opt.lose.decided { opacity: 0.45; }
+
+/* Evidence: 4 big numbers */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 6rem; text-align: center; }
+.stat strong { display: block; font-size: 64px; line-height: 1; color: var(--deck-accent); font-weight: 800; }
+.stat span { display: block; margin-top: 0.6rem; font-size: 18px; color: var(--deck-text); }
+
+/* Limit -> next rows */
+.rows { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
+.row { display: grid; grid-template-columns: 1fr 2.5rem 1fr; align-items: center; font-size: 21px; }
+.row .from { background: var(--deck-card); border-radius: 12px; padding: 0.6rem 1rem; }
+.row .arrow { text-align: center; color: var(--deck-accent); font-weight: 800; font-size: 26px; }
+.row .to { border: 2px solid var(--deck-accent); border-radius: 12px; padding: 0.55rem 1rem; }
+
+/* Proposal tag */
+.tag { display: inline-block; border: 2px solid var(--deck-amber); color: var(--deck-amber); border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
+
+/* UI screenshot with callouts */
+.shot { position: relative; width: 470px; margin: 0 auto; }
+.shot img { width: 100%; border-radius: 12px; border: 2px solid var(--deck-line); }
+.pin { position: absolute; background: var(--deck-accent); color: #fff; border-radius: 999px; padding: 0.15rem 0.8rem; font-size: 17px; font-weight: 700; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .opt { transition: none; }
+}
