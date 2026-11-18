@@ -2,7 +2,7 @@
   "_comment": [
     "The retrieval parameters the SERVING path sends, shared with the offline eval harness.",
     "",
-    "src/adapters/bedrock/s3-vectors-retrieval.ts (TypeScript, what users actually hit) and",
+    "src/adapters/bedrock/knowledge-base-retrieval.ts (TypeScript, what users actually hit) and",
     "eval/run_eval.py (Python, what we score) call the same Bedrock Retrieve operation against the",
     "same knowledge base, and there is no type or import that can span them. Before this file they",
     "disagreed: the adapter sent numberOfResults 12 plus a `deprecated != true` filter, while the",

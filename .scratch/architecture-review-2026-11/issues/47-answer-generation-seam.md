@@ -1,6 +1,6 @@
 # 47 — Answer generation as the real seam
 
-Status: ready-for-agent
+Status: done
 Blocked by: 43, 37
 Plan row: R22 (shape)
 Spec: ../spec.md
@@ -23,3 +23,5 @@ Query behaviour (handler with fakes) + adapter tests.
 From the 2026-11-18 architecture review, candidate 1 (strong). The legacy BedrockRetrieval adapter is deleted by ticket 25; until then it adapts to the same generation seam or stays behind the engine switch.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-68): done. `RetrievalPort` becomes `AnswerGenerationPort` (`generate(query)` returns a Draft: text, Evidence, retrieval trace). `Evidence.generatedAnswer` and `synthesise()` are deleted. New module `src/adapters/bedrock/knowledge-base-retrieval.ts` (vector search settings, the one result-to-Passage mapping with `key` and optional `score`, plain `Retrieve`), with its own tests. Seam suite `src/adapters/bedrock/answer-generation-seam.test.ts` (replaces `retrieval-contract.test.ts`) runs both production adapters. Fake renamed to `FakeAnswerGeneration`. Deviations: (1) the port has no `mode`; both adapters' unreachable plain-`Retrieve` lanes are removed (D-53 left no route to them); (2) the answerability judge runs on every grounded answer (its skip served the deleted exact tier), so the one test pinning the skip is deleted; (3) RetrieveAndGenerate with citations but empty output text now refuses instead of answering with the top passage; (4) adapter class and file names are unchanged to keep the merge with ticket 48 small. Router edit: import, `RouterDeps.generation`, the `classify` destructure (drops `mode`) and the one call site. Counts: vitest 648 passed + 1 todo + 1 failed in 77 files (the failure is `tests/toolchain-pnpm.test.ts`, which flags two lines in `tests/block-non-dev-deploy-hook.test.ts`; that file is not touched here). Baseline checkpoint 2 was 629 + 1 todo in 76 files; +20 tests = KB module 16, seam suite 8, S3 Vectors adapter -3 (moved to the module), Answer policy -1. Gate 16/16, lint:mermaid OK, synth OK, ingestion 254 OK, `mkdocs build --strict` OK. The eval suite was refused by the shell guard.

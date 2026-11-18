@@ -25,27 +25,8 @@ async function* streamOf(...events: any[]): AsyncIterable<any> {
 const KB = 'kb-123';
 
 describe('BedrockRetrieval (mock client, no AWS calls)', () => {
-  // simple mode maps Retrieve results to passages + one pointer citation each (C1).
-  it('maps Retrieve results to evidence in simple mode', async () => {
-    const client = mockClient(() => ({
-      retrievalResults: [
-        { content: { text: 'Logs are kept 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } } },
-        { content: { text: 'Then archived a year.' } },
-      ],
-    }));
-    const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    const res = await adapter.retrieve({ text: 'log retention?' }, 'simple');
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.value.passages.map((p) => p.text)).toEqual(['Logs are kept 90 days.', 'Then archived a year.']);
-      expect(res.value.passages[0].sourceUri).toBe('s3://docs/logging.md');
-      expect(res.value.citations.map((c) => c.passageRef)).toEqual([0, 1]);
-      expect(res.value.generatedAnswer).toBeUndefined(); // simple path returns no synthesised answer
-    }
-  });
-
-  // agentic mode collects the synthesised answer + citations (references -> passageRef) + trace.
-  it('maps the AgenticRetrieveStream event stream to evidence in agentic mode', async () => {
+  // The stream becomes a Draft: the synthesised answer + citations (references -> passageRef) + trace.
+  it('maps the AgenticRetrieveStream event stream to a Draft', async () => {
     const client = mockClient(() => ({
       stream: streamOf(
         { traceEvent: { attributes: { step: 'Retrieval' } } },
@@ -63,13 +44,14 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       ),
     }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    const res = await adapter.retrieve({ text: 'what is PAY-5002?' }, 'answer');
+    const res = await adapter.generate({ text: 'what is PAY-5002?' });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.value.generatedAnswer).toBe('PAY-5002 points at payments-db.');
-      expect(res.value.passages[0].text).toBe('payments-db owns PAY-5002');
-      expect(res.value.citations[0].passageRef).toBe(0); // references[].resultIndex -> passageRef
-      expect(res.value.trace?.length).toBe(1);
+      // Moved here from Evidence.generatedAnswer (ticket 47): the generated text is the Draft's text.
+      expect(res.value.text).toBe('PAY-5002 points at payments-db.');
+      expect(res.value.evidence.passages[0].text).toBe('payments-db owns PAY-5002');
+      expect(res.value.evidence.citations[0].passageRef).toBe(0); // references[].resultIndex -> passageRef
+      expect(res.value.evidence.trace?.length).toBe(1);
     }
   });
 
@@ -91,12 +73,33 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'auth?' }, 'answer');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'auth?' });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.value.passages[0].sourceUri).toBe('https://b.s3/gitlab/x/auth-service.md');
-      expect(res.value.passages[0].title).toBe('auth-service.md');
+      expect(res.value.evidence.passages[0].sourceUri).toBe('https://b.s3/gitlab/x/auth-service.md');
+      expect(res.value.evidence.passages[0].title).toBe('auth-service.md');
     }
+  });
+
+  // This engine returns every retrieved result, so the retrieval trace (ticket 47) lists them all
+  // and marks the ones the answer cited.
+  it('lists every retrieved result in the retrieval trace with its cited flag', async () => {
+    const client = mockClient(() => ({
+      stream: streamOf({
+        result: {
+          results: [
+            { content: { text: 'p0' }, metadata: { _source_uri: 's3://kb-bucket/gitlab/a.md' } },
+            { content: { text: 'p1' }, metadata: { _source_uri: 's3://kb-bucket/gitlab/b.md' } },
+          ],
+          generatedResponse: { answer: 'a', citations: [{ startIndex: 0, endIndex: 1, references: [{ resultIndex: 1 }] }] },
+        },
+      }),
+    }));
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
+    expect(res.ok && res.value.retrievalTrace).toEqual([
+      { key: 'gitlab/a.md', cited: false },
+      { key: 'gitlab/b.md', cited: true },
+    ]);
   });
 
   // Invariants #5 + #7: every agentic request carries a bounded maxAgentIteration and defaults
@@ -104,7 +107,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   it('always sets a bounded maxAgentIteration and defaults to MANAGED (#5/#7)', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    await adapter.retrieve({ text: 'q' }, 'answer');
+    await adapter.generate({ text: 'q' });
     const cfg = client.inputs[0].agenticRetrieveConfiguration;
     expect(cfg.maxAgentIteration).toBe(2);
     expect(cfg.foundationModelType).toBe('MANAGED');
@@ -121,7 +124,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
 
     const managed = mockClient(stream);
     // @ts-expect-error - the adapter no longer takes an in-call guardrail (D-49)
-    await new BedrockRetrieval(managed, { knowledgeBaseId: KB, guardrail }).retrieve({ text: 'q' }, 'answer');
+    await new BedrockRetrieval(managed, { knowledgeBaseId: KB, guardrail }).generate({ text: 'q' });
     expect(managed.inputs[0].policyConfiguration).toBeUndefined();
 
     const custom = mockClient(stream);
@@ -130,7 +133,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       // @ts-expect-error - the adapter no longer takes an in-call guardrail (D-49)
       guardrail,
       foundationModel: { type: 'CUSTOM', modelArn: 'arn:aws:bedrock:eu-west-1::inference-profile/eu.x' },
-    }).retrieve({ text: 'q' }, 'answer');
+    }).generate({ text: 'q' });
     expect(custom.inputs[0].policyConfiguration).toBeUndefined();
   });
 
@@ -143,7 +146,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       foundationModel: { type: 'CUSTOM', modelArn: arn },
       maxAgentIteration: 3,
     });
-    await adapter.retrieve({ text: 'q' }, 'answer');
+    await adapter.generate({ text: 'q' });
     const cfg = client.inputs[0].agenticRetrieveConfiguration;
     expect(cfg.foundationModelType).toBe('CUSTOM');
     expect(cfg.maxAgentIteration).toBe(3);
@@ -165,7 +168,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       };
       const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-      const res = await adapter.retrieve({ text: 'q' }, 'simple');
+      const res = await adapter.generate({ text: 'q' });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.kind).toBe(expectedKind);
     }
@@ -179,7 +182,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         throw Object.assign(new Error('quota'), { name: 'ServiceQuotaExceededException' });
       },
     };
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'simple');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('retrieval/permanent');
   });
@@ -189,18 +192,18 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   // event and the dropped answer as well as the outcome), and the behaviour it pinned was the
   // defect: this engine reported "the service is broken" for a response the service had handled
   // correctly, and disagreed with `S3VectorsRetrieval` on the identical upstream condition.
-  // See the contract note on `RetrievalPort` and the parity suite in retrieval-contract.test.ts.
+  // See the contract note on `AnswerGenerationPort` and the seam suite in answer-generation-seam.test.ts.
   it('answer with zero supporting passages → refusal-eligible empty evidence, not a 502', async () => {
     const client = mockClient(() => ({
       stream: streamOf({ result: { results: [], generatedResponse: { answer: 'ungrounded claim' } } }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value.passages).toEqual([]);
-    // Dropping the answer is what routes this to AnswerPolicy's refusal: synthesise() yields ''.
-    expect(res.value.generatedAnswer).toBeUndefined();
-    expect(res.value.trace?.some((t) => t.type === 'rag-no-references')).toBe(true);
+    expect(res.value.evidence.passages).toEqual([]);
+    // Dropping the answer is what routes this to AnswerPolicy's refusal on empty text.
+    expect(res.value.text).toBe('');
+    expect(res.value.evidence.trace?.some((t) => t.type === 'rag-no-references')).toBe(true);
   });
 
   // An exception delivered INSIDE the stream union (not thrown) is still surfaced as an error.
@@ -209,7 +212,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
       stream: streamOf({ validationException: { name: 'ValidationException', message: 'bad messages[]' } }),
     }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
-    const res = await adapter.retrieve({ text: 'q' }, 'answer');
+    const res = await adapter.generate({ text: 'q' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('retrieval/invalid-query');
   });
@@ -223,7 +226,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
           throw Object.assign(new Error(name), { name });
         },
       };
-      const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'simple');
+      const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.kind).toBe('retrieval/permanent');
     }
@@ -233,7 +236,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   it('returns an error (does not throw) for an out-of-range maxAgentIteration', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB, maxAgentIteration: 99 });
-    const res = await adapter.retrieve({ text: 'q' }, 'answer');
+    const res = await adapter.generate({ text: 'q' });
     expect(res.ok).toBe(false); // mapped, not thrown
   });
 
@@ -255,11 +258,11 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       }),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.value.citations.map((c) => c.passageRef)).toEqual([0, 1]); // only the two valid refs
-      expect(res.value.citations.every((c) => c.passageRef < res.value.passages.length)).toBe(true);
+      expect(res.value.evidence.citations.map((c) => c.passageRef)).toEqual([0, 1]); // only the two valid refs
+      expect(res.value.evidence.citations.every((c) => c.passageRef < res.value.evidence.passages.length)).toBe(true);
     }
   });
 
@@ -277,29 +280,26 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
         },
       ),
     }));
-    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).retrieve({ text: 'q' }, 'answer');
+    const res = await new BedrockRetrieval(client, { knowledgeBaseId: KB }).generate({ text: 'q' });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.value.passages.map((p) => p.text)).toEqual(['a0', 'b0']);
+      expect(res.value.evidence.passages.map((p) => p.text)).toEqual(['a0', 'b0']);
       // citation came from the 2nd event (offset 1) referencing its local resultIndex 0 -> passageRef 1
-      expect(res.value.citations[0].passageRef).toBe(1);
+      expect(res.value.evidence.citations[0].passageRef).toBe(1);
     }
   });
 
   // M6: a missing stream or a stream with no result event is a malformed response, surfaced as a
   // backend failure - not a silent empty-but-ok evidence.
   it('treats a missing stream and a result-less stream as backend failures', async () => {
-    const noStream = await new BedrockRetrieval(mockClient(() => ({})), { knowledgeBaseId: KB }).retrieve(
-      { text: 'q' },
-      'answer',
-    );
+    const noStream = await new BedrockRetrieval(mockClient(() => ({})), { knowledgeBaseId: KB }).generate({ text: 'q' });
     expect(noStream.ok).toBe(false);
     if (!noStream.ok) expect(noStream.error.kind).toBe('retrieval/backend-unavailable');
 
     const noResult = await new BedrockRetrieval(
       mockClient(() => ({ stream: streamOf({ responseEvent: { text: 'chunk' } }) })),
       { knowledgeBaseId: KB },
-    ).retrieve({ text: 'q' }, 'answer');
+    ).generate({ text: 'q' });
     expect(noResult.ok).toBe(false);
     if (!noResult.ok) expect(noResult.error.kind).toBe('retrieval/backend-unavailable');
   });

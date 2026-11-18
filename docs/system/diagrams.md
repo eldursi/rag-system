@@ -99,7 +99,7 @@ graph LR
     end
 
     subgraph ports["Ports - src/modules/ports, no AWS"]
-        PR["RetrievalPort"]
+        PR["AnswerGenerationPort"]
         PE["ExactLookupPort"]
         PC["CostGuardPort"]
         PG["GroundingPort"]

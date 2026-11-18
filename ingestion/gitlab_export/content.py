@@ -189,7 +189,7 @@ def build_sidecar(doc: SourceDoc) -> str:
     DUPLICATED: ``url`` is ``{web_url}/-/blob/{ref}/{path}`` and ``web_url`` embeds the repo, so both
     values are still present in a field that IS consumed. Nothing reads them - the serving path
     reads ``title``, ``url`` and ``modified_at``, plus ``deprecated`` as the retrieval filter key
-    (``src/adapters/bedrock/s3-vectors-retrieval.ts``).
+    (``src/adapters/bedrock/knowledge-base-retrieval.ts``).
 
     ``commit`` and ``source`` are KEPT on purpose. ``commit`` is genuine provenance the url may not
     carry (the url uses ``ref``, which can be a branch name rather than the SHA the content was read

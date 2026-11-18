@@ -60,7 +60,7 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 | FR-RET-02 | On the exact tier, perform a **deterministic identifier lookup** and **hard-fail** (never silently fall back to semantic retrieval) if that lookup backend fails. | Implemented | `src/modules/router/router.ts` (`routeExact`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 | FR-RET-03 | Supplement an exact hit with a simple `Retrieve`, failing soft **only on transient retrieval errors** and recording the degradation (`degraded`, `degradationKind`) so it is never silent. | Implemented | `src/modules/router/router.ts`, `src/modules/router/router.test.ts` |
 | FR-RET-04 | On the agentic tier, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (S3 Vectors engine) or `AgenticRetrieveStream` (legacy engine). | Implemented | `src/modules/router/router.ts` (`routeAgentic`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/bedrock-retrieval.ts` + their `.test.ts` |
-| FR-RET-05 | Expose retrieval behind a single `RetrievalPort` with **two selectable production adapters** (`managed-kb`, `s3-vectors`) chosen by `RETRIEVAL_BACKEND`. | Implemented | `src/modules/ports/retrieval-port.ts`, `src/compose.ts`, `tests/fitness/adapters.fitness.test.ts` ("RetrievalPort is a real seam: 2 production adapters") |
+| FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`managed-kb`, `s3-vectors`) chosen by `RETRIEVAL_BACKEND`; both pass one seam suite (D-68). | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/fitness/stack-ownership.fitness.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`notEquals {key:'deprecated', value:true}`), `src/adapters/bedrock/s3-vectors-retrieval.test.ts`; live-proven per `docs/15_production_readiness.md` |
 | FR-RET-08 | Decompose compound questions into sub-queries natively (`QUERY_DECOMPOSITION`) when enabled. | Partial | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`queryDecomposition`), `src/compose.ts`; **default OFF and unmeasured** (`docs/14_rag_quality_roadmap.md` R2, `docs/PROJECT-PLAN.md`) |
@@ -173,7 +173,7 @@ The 16 requirements whose failure would most directly break the product charter
 - *Verified by:* `src/modules/router/router.test.ts`.
 
 ### FR-RET-05 — Retrieval is a real seam
-- Both `BedrockRetrieval` and `S3VectorsRetrieval` implement `RetrievalPort` and are selected by `RETRIEVAL_BACKEND`; an unknown value throws at cold start.
+- Both `BedrockRetrieval` and `S3VectorsRetrieval` implement `AnswerGenerationPort` and are selected by `RETRIEVAL_BACKEND`; an unknown value throws at cold start.
 - No module outside `src/adapters/**` imports an AWS SDK package.
 - *Verified by:* `tests/fitness/adapters.fitness.test.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts`, `src/compose.test.ts`.
 
@@ -197,7 +197,7 @@ The 16 requirements whose failure would most directly break the product charter
 ### FR-ANS-04 — Deterministic refusal (answerability judge)
 - After grounding passes, a model-generated answer is classified ANSWERED / NO_ANSWER; only an explicit NO_ANSWER refuses.
 - A judge backend failure **fails open** — the already-grounded answer ships.
-- The judge is skipped when `evidence.generatedAnswer` is unset (the exact tier stays LLM-free).
+- The judge runs on every grounded answer when it is wired: every answer is generated since D-53 (D-68).
 - The out-of-corpus revenue case refuses on repeated runs (measured 3/3; `eval:live` refusal 2/2 across runs).
 - *Verified by:* `src/adapters/bedrock/bedrock-answerability.test.ts`, `src/modules/answering/answer-policy.test.ts`, ADR-0008 amendment, `docs/PROJECT-PLAN.md` Epic E.
 
