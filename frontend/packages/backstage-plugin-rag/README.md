@@ -102,7 +102,10 @@ a request that lacks the header `x-rag-proxy-secret`. It answers 403 `request/fo
    You can keep the random value that CDK generated. Or you can set your own value through a file.
    Never pass the value as a command argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
    `docs/RUNBOOK.md` ("API protection secret") has the command that reads the secret ARN.
-   To read the value that CDK generated, run: `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`.
+   Do not print the generated value on screen. Give Backstage the same secret through its
+   environment: let your deployment system read it from Secrets Manager and set `RAG_PROXY_SECRET`
+   (for example a CI job that pipes `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`
+   straight into the Backstage secret store, never into a terminal or a log).
    The file must hold only the value, with no newline at the end. Delete the file afterwards.
 2. In Backstage, give the backend the same value as `rag.proxySecret`. Read it from the environment
    (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
