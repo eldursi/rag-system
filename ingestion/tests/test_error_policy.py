@@ -172,6 +172,57 @@ class TestQuarantine(unittest.TestCase):
         self.assertNotIn(b"quarantined", store.objects[manifest.MANIFEST_KEY])
 
 
+class TestSidecarOverCap(unittest.TestCase):
+    """D5.1: a sidecar over the KB metadata cap (D-25, D-44) would fail the whole ingestion job,
+    so the engine quarantines the document instead of writing it (D-61 amendment)."""
+
+    def test_a_long_front_matter_title_is_quarantined_not_written(self):
+        store = Store()
+        gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b1", b"# bad v1")}), store)
+        old_sidecar = store.objects[engine.sidecar_key(BAD_KEY)]
+        long_title = b"---\ntitle: " + b"t" * 1100 + b"\n---\n# Long title\n"
+        api = FakeGitLabApi({GOOD: ("g2", b"# good v2"), BAD: ("b2", long_title)}, commit="c2")
+        with self.assertLogs("common.engine", "ERROR") as logs:
+            result = gitlab_run(api, store)
+        self.assertEqual(store.objects[GOOD_KEY], b"# good v2\n")  # other documents sync
+        self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # its stored body stays
+        self.assertEqual(store.objects[engine.sidecar_key(BAD_KEY)], old_sidecar)  # never written
+        self.assertEqual((result.quarantined, result.tombstoned), (1, 0))
+        self.assertTrue(result.export_complete)
+        record = stored_manifest(store).quarantined[BAD_KEY]
+        self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "sidecar-over-cap"))
+        line = next(m for m in logs.output if "RAG_INGEST_QUARANTINE" in m)
+        payload = json.loads(line.split("RAG_INGEST_QUARANTINE", 1)[1])
+        self.assertEqual(payload, {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "sidecar-over-cap"})
+        self.assertTrue(engine.export_summary(result, "t")["quarantined"])  # the commit sets partial
+
+    def test_a_new_document_over_the_cap_writes_nothing(self):
+        store = Store()
+        long_title = b"---\ntitle: " + b"t" * 1100 + b"\n---\nbody\n"
+        result = gitlab_run(FakeGitLabApi({BAD: ("b1", long_title)}), store)
+        self.assertEqual((result.quarantined, result.written, result.sidecars_written), (1, 0, 0))
+        self.assertNotIn(BAD_KEY, store.objects)
+        self.assertNotIn(engine.sidecar_key(BAD_KEY), store.objects)
+
+    def test_a_normal_title_passes(self):
+        store = Store()
+        title = b"Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook"
+        result = gitlab_run(FakeGitLabApi({GOOD: ("g1", b"---\ntitle: " + title + b"\n---\nbody\n")}), store)
+        self.assertEqual((result.quarantined, result.sidecars_written), (0, 1))
+        self.assertIn(engine.sidecar_key(GOOD_KEY), store.objects)
+
+    def test_the_budget_keeps_a_margin_under_the_kb_cap(self):
+        self.assertLess(engine.SIDECAR_MAX_BYTES, engine.KB_METADATA_CAP_BYTES)
+        self.assertLess(engine.SIDECAR_MAX_KEYS, engine.KB_METADATA_CAP_KEYS)
+
+    def test_too_many_keys_is_over_the_cap(self):
+        attrs = {f"k{i}": {"value": {"type": "BOOLEAN", "booleanValue": True}} for i in range(engine.SIDECAR_MAX_KEYS + 1)}
+        doc = engine.Document(key="k.md", body="b", sidecar=json.dumps({"metadataAttributes": attrs}), scope="s", path="p")
+        with self.assertRaises(engine.PermanentDocumentError) as caught:
+            engine.check_sidecar_cap(doc)
+        self.assertEqual(caught.exception.reason, "sidecar-over-cap")
+
+
 class TestTransientRetries(unittest.TestCase):
     def test_429_then_200_succeeds_after_honouring_retry_after(self):
         api = FakeGitLabApi({GOOD: ("g1", b"# good")})

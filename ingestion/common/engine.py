@@ -19,7 +19,8 @@ written only by ``common.lease``; ``common.handler`` takes the lease before the 
 
 Failure policy (D-61, D-74). Transient HTTP errors are retried inside the source clients by
 ``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
-failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``: the engine
+failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``; a sidecar over the
+KB metadata budget (``check_sidecar_cap``) raises it in the engine before any write. The engine
 quarantines the document (``SyncState.quarantined``, keyed by the change token in
 ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and skips
 ``fetch`` while that token is unchanged. A quarantined document does not make the run incomplete.
@@ -54,6 +55,13 @@ SIDECAR_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
 QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
+# D-25 as amended: a Bedrock KB on S3 Vectors caps custom metadata per vector; over it, the whole
+# ingestion job fails. The budget keeps a margin for what Bedrock adds per vector (D-61 amendment).
+KB_METADATA_CAP_BYTES = 1024
+KB_METADATA_CAP_KEYS = 35
+SIDECAR_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
+SIDECAR_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
+SIDECAR_OVER_CAP = "sidecar-over-cap"
 
 
 class PermanentDocumentError(Exception):
@@ -75,6 +83,16 @@ def readable_text(raw: bytes, scope: str, path: str, version: str = "") -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         raise PermanentDocumentError("not UTF-8", scope, path, version) from None
+
+
+def check_sidecar_cap(doc: "Document") -> None:
+    """Raise ``PermanentDocumentError`` when the sidecar is over the budget. Bytes are the whole
+    sidecar as written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
+    ``metadataAttributes``."""
+    raw = json.loads(doc.sidecar)
+    keys = len(raw.get("metadataAttributes", {})) if isinstance(raw, dict) else 0
+    if len(doc.sidecar.encode("utf-8")) > SIDECAR_MAX_BYTES or keys > SIDECAR_MAX_KEYS:
+        raise PermanentDocumentError(SIDECAR_OVER_CAP, doc.scope, doc.path, doc.version)
 
 
 @dataclass(frozen=True)
@@ -104,6 +122,8 @@ class Document:
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state
     parent: str = ""  # the source's parent of the document (Confluence parent page id), kept in the sync state
+    scope: str = ""  # GitLab project or Confluence space, for a quarantine record
+    path: str = ""  # GitLab file path or Confluence page id, for a quarantine record
 
 
 @dataclass(frozen=True)
@@ -451,6 +471,8 @@ def run_sync(
             continue  # failed permanently at this version: not fetched again
         try:
             doc = adapter.fetch(ref)
+            if doc is not None:
+                check_sidecar_cap(doc)  # never write a sidecar that fails the ingestion job
         except PermanentDocumentError as exc:
             quarantined[key] = _quarantine(adapter.name, key, version or exc.version, exc)
             continue
