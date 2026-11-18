@@ -6,8 +6,8 @@ import { useRagFeedback, useRagQuery } from '@rag/chat-core/react';
 
 /**
  * `useRagQuery` lives in `@rag/chat-core/react` and is the single loading-state owner for BOTH
- * surfaces (the standalone `<RagChat>` and the Backstage `<AskDocs>`), so the abort behaviour is
- * pinned once, here, against the hook itself rather than twice against two component trees.
+ * surfaces (both render `<RagChat>`: the standalone page and the Backstage plugin, D-90), so the
+ * abort behaviour is pinned once, here, against the hook itself.
  *
  * The package hosting these tests is `@rag/chat-ui` only because it is the one workspace that
  * already carries a DOM test environment; `@rag/chat-core` is a node-env package with no

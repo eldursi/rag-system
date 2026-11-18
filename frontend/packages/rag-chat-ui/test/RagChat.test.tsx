@@ -66,6 +66,19 @@ async function askQuestion(question: string): Promise<void> {
 }
 
 describe('<RagChat>', () => {
+  // D-90: a host (the Backstage theme bridge) themes the component by setting the documented
+  // `--rag-chat-*` custom properties on the `.rag-chat` root itself.
+  it('puts a host style, such as --rag-chat-* theme variables, on the .rag-chat root', () => {
+    const { client } = makeClient(() => jsonResponse(404, {}));
+
+    const { container } = render(
+      <RagChat client={client} style={{ '--rag-chat-accent': '#123456' } as React.CSSProperties} />
+    );
+
+    const root = container.querySelector<HTMLElement>('.rag-chat');
+    expect(root?.style.getPropertyValue('--rag-chat-accent')).toBe('#123456');
+  });
+
   it('renders a grounded answer with its citation after asking a question', async () => {
     const { client } = makeClient((call) =>
       call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(404, {})

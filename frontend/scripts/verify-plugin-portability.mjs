@@ -2,8 +2,8 @@
 // D-30 regression: the advertised Backstage deliverable must install into a Backstage checkout that
 // has no access to this repository.
 //
-// The plugin depends on the shared runtime `@rag/chat-core` through `file:../rag-chat-core`. In
-// THIS repo that sibling always exists, so typecheck, build and `pnpm pack --dry-run` all pass -
+// The plugin depends on the shared packages `@rag/chat-core` and `@rag/chat-ui` (D-90) through
+// `file:` paths. In THIS repo those siblings always exist, so typecheck, build and `pnpm pack --dry-run` all pass -
 // and prove nothing about portability. A host installing the tarball alone gets a package whose
 // emitted JavaScript imports a package npm cannot resolve.
 //
@@ -17,10 +17,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const pluginDir = join(fileURLToPath(new URL('../packages/backstage-plugin-rag/', import.meta.url)));
+const frontendDir = join(fileURLToPath(new URL('../packages/backstage-plugin-rag/', import.meta.url)));
+const backendDir = join(fileURLToPath(new URL('../packages/backstage-plugin-rag-backend/', import.meta.url)));
 const failures = [];
 const note = (m) => console.log(`  ${m}`);
 
+// Pack one plugin and inspect what a host would receive. `vendored` is true for the frontend
+// plugin, which must also carry the shared packages; the backend plugin has none.
+function checkPlugin(pluginDir, { vendored }) {
 const work = mkdtempSync(join(tmpdir(), 'rag-plugin-portability-'));
 try {
   // 1. Produce the real deliverable, exactly as a release would.
@@ -69,6 +73,7 @@ try {
   for (const file of shipped) {
     const text = stripComments(readFileSync(file, 'utf8'));
     for (const [, spec] of text.matchAll(specifier)) {
+      if (spec.startsWith('node:')) continue; // Node builtins ship with the host
       const pkg = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
       if (!declared.has(pkg)) {
         failures.push(`${relative(root, file)} imports "${spec}", which the manifest never declares`);
@@ -91,15 +96,28 @@ try {
     }
   }
 
-  // The shared runtime must be present in fact, not merely unreferenced by name.
-  const vendored = shipped.filter((f) => f.includes('/vendor/chat-core/'));
-  if (!vendored.some((f) => f.endsWith('index.js')) || !vendored.some((f) => f.endsWith('react.js'))) {
-    failures.push('dist/vendor/chat-core is missing its index.js / react.js entry points');
+  // The shared packages must be present in fact, not merely unreferenced by name.
+  const vendoredEntries = !vendored ? {} : {
+    'chat-core': ['index.js', 'react.js'],
+    'chat-ui': ['index.js', 'styles.css'],
+  };
+  for (const [pkg, entries] of Object.entries(vendoredEntries)) {
+    for (const entry of entries) {
+      try {
+        statSync(join(root, 'dist', 'vendor', pkg, entry));
+      } catch {
+        failures.push(`dist/vendor/${pkg} is missing its ${entry}`);
+      }
+    }
   }
   note(`inspected ${shipped.length} shipped files`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
+}
+
+checkPlugin(frontendDir, { vendored: true });
+checkPlugin(backendDir, { vendored: false });
 
 if (failures.length) {
   console.error('\nBackstage plugin is NOT portable:');
@@ -107,4 +125,4 @@ if (failures.length) {
   console.error('\nA host installing this tarball alone would fail to resolve it.');
   process.exit(1);
 }
-console.log('Backstage plugin tarball is self-contained.');
+console.log('Both Backstage plugin tarballs are self-contained.');

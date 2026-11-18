@@ -1,0 +1,253 @@
+# Ask the docs in Backstage: UX design
+
+Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91. Tickets: 19, 53.
+Copy source: the D-89 versions of `@rag/chat-core` and `@rag/chat-ui`, plus the D-91 change below.
+
+## 1. Purpose and scope
+
+This document sets how the RAG chat looks and behaves inside the company Backstage app.
+It covers 2 surfaces. Both render the same `<RagChat>` from `@rag/chat-ui` (spec story 56).
+
+- **Global widget** (primary): `RagChatWidget`, a floating button and a slide-in panel on every page.
+- **Full page** (optional): `RagPage`, a routable page with an optional sidebar item.
+
+The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) owns all wording (D-60).
+The surfaces only draw it. This design adds no field that the view-model does not expose today.
+
+## 2. Layout
+
+### 2.1 Floating button and panel
+
+- The host mounts `RagChatWidget` in `packages/app/src/App.tsx`, right after `<SignalsDisplay />`.
+- A MUI v4 `Fab` sits fixed at the bottom right, 24 px from both edges.
+- The Fab opens a right-anchored MUI `Drawer` (variant `temporary`, so it is modal).
+- The panel header holds the title "Ask the docs" and a close `IconButton`.
+- The panel body holds `<RagChat>`: question form at the top, result below it, body scrolls.
+- The Drawer uses `keepMounted`. Closing the panel keeps the answer and any request in flight.
+- No global keyboard shortcut opens the panel.
+
+Desktop (600 px and wider): the panel is 420 px wide on the right. The page stays visible behind the backdrop.
+
+```
++---------------------------------------------+---------------------+
+| Backstage sidebar | page content (dimmed)   | Ask the docs     [x]|
+|                   |                         |---------------------|
+|                   |                         | Ask a question      |
+|                   |                         | [textarea, 3 rows ] |
+|                   |                         |        [Stop] [Ask] |
+|                   |                         | answer / error      |
+|                   |                         | [1] citation card   |
+|                   |                         | chips, index line   |
+|                   |                         | feedback            |
++---------------------------------------------+------- 420 px ------+
+```
+
+390 px (below the MUI `sm` breakpoint, 600 px): the panel is `100vw`, so it fills the screen.
+
+```
++----------------------------+
+| Ask the docs            [x]|
+|----------------------------|
+| Ask a question             |
+| [textarea               ]  |
+|              [Stop] [Ask]  |
+| answer, citations, chips   |
+| (body scrolls)             |
++---------- 390 px ----------+
+```
+
+### 2.2 Z-order
+
+MUI v4 default z-index values apply (Backstage does not change them [VERIFY in the host theme]).
+
+| Layer | z-index | Result |
+|---|---|---|
+| Fab | `zIndex.speedDial` (1050) | Above page content and app bar shadow, below the Drawer |
+| Drawer and backdrop | `zIndex.modal` (1300) | Covers the Fab while open |
+| `AlertDisplay` and notification snackbars | `zIndex.snackbar` (1400) [VERIFY] | Show above the open panel |
+
+`SignalsDisplay` draws no box [VERIFY]. `AlertDisplay` anchors at the top, so it does not cover the Fab.
+A bottom-right snackbar can cover the Fab for a few seconds. The design accepts this.
+
+### 2.3 Light and dark theme
+
+A theme bridge reads MUI v4 `useTheme()`. It sets the `--rag-chat-*` CSS custom properties through
+the new `style` prop on `RagChat`. It sets `data-theme` from `theme.palette.type`.
+
+| `--rag-chat-*` token | MUI v4 theme value |
+|---|---|
+| `bg` | `palette.background.paper` |
+| `fg` | `palette.text.primary` |
+| `muted` | `palette.text.secondary` |
+| `border` | `palette.divider` |
+| `surface` | `palette.background.default` |
+| `accent` | `palette.primary.main` |
+| `accent-fg` | `palette.primary.contrastText` |
+| `refusal-bg`, `refusal-border`, `refusal-fg` | from `palette.warning.main`: bg = `lighten(main, 0.9)` (dark theme: `darken(main, 0.9)`), border = `main`, fg = `darken(main, 0.6)` (dark theme: `lighten(main, 0.6)`), the MUI v4 Alert formula |
+| `error-bg`, `error-border`, `error-fg` | the same formula from `palette.error.main` |
+| `focus-ring` | `palette.primary.main` |
+| `radius` | `shape.borderRadius` in px |
+| `font` | `typography.fontFamily` |
+
+Contrast requirements, in both themes:
+
+1. Text must meet WCAG AA, 4.5:1, on the surface behind it. Check `fg` on `bg` and `surface`,
+   `muted` on `bg`, `accent` (citation links) on `bg`, `accent-fg` on `accent`,
+   `refusal-fg` on `refusal-bg`, and `error-fg` on `error-bg`.
+2. The focus ring and control borders must meet 3:1 against the surface (WCAG 1.4.11).
+3. A plugin test must compute these ratios for the Backstage light and dark themes.
+
+## 3. States
+
+`RagChat` has 1 result region. It shows 1 state at a time. Each subsection names the field that drives it.
+
+### 3.1 Idle
+
+- The reader sees the label "Ask a question", an empty 3-row field with the placeholder "Ask about internal docs...", and "Ask".
+- "Ask" is disabled while the field is empty or holds only spaces.
+- Driven by: `RagChat` local state. No view-model field.
+
+### 3.2 Asking
+
+- The field becomes `readOnly`, not disabled, so focus and the typed question stay.
+- The button reads "Asking…" and is disabled. A "Stop" button shows next to it.
+- The result region shows "Thinking…".
+- Driven by: `useRagQuery().loading`.
+
+### 3.3 Answer with citations
+
+Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
+
+1. Body: `view.body` as Markdown.
+2. Citations: an ordered list labelled "Citations". Each card shows the number `CitationView.index`,
+   the `label` (a link in a new tab when `href` is set), the `snippet`, and "Updated {freshness}".
+3. Chips: `BadgeView[]` in order. The lane label (today only "Multi-step search"),
+   "{n}% context", "{n}ms", and "trace: {traceId}" in a monospace face (tone `trace`).
+4. Index line: `IndexView.age`, for example "Index updated 3 hours ago".
+5. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
+
+### 3.4 Related links (not built)
+
+The contract pins `relatedLinkFields` (`title`, `url`, D-53). `@rag/chat-core` does not parse
+`related`, and the view-model has no field for it. A chat-core change must come first:
+parse `related` and add a related-links field in `toAnswerView` (D-60).
+Placement when built: a list after the citations and before the chips, styled as plain links,
+not as numbered cards. A related link is never a citation. Heading (proposed): "Related pages".
+
+### 3.5 Refusal
+
+- Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
+- Title: "Couldn't find a grounded answer".
+- Body: the API's sentence, or "This question could not be answered from the indexed corpus."
+- The box uses the `refusal-*` tokens and a dashed border. It shows no citations and no chips.
+- It shows the index line when present, and the feedback control.
+
+### 3.6 Stale or partial index
+
+- Driven by: `IndexView.warnings`, on an answer, a Refusal or an error.
+- `stale`: "The index may be out of date. This answer could miss recent changes."
+- `partial`: "Some sources could not be updated."
+- `updatedAt` null: the age line reads "Index has not been updated yet".
+- Each warning is a `refusal-*` notice under the age line. The answer still shows (D-78).
+
+Sections 3.7 to 3.11 share 1 error box: `role="alert"`, `error-*` tokens, bold title.
+
+### 3.7 Daily cap reached
+
+- Driven by: `toErrorView(error)`, tone `budget` (`cost/over-cap`, `cost/kill-switch`, HTTP 429).
+- Title: "Daily limit reached". Message: the API's sentence, shown as sent.
+
+### 3.8 Paused by operator
+
+- Driven by: `toErrorView(error)`, tone `paused` (`freshness/paused`, HTTP 503).
+- Title: "Answering is paused". Message: the API's sentence.
+- `ErrorView.index` adds the index line and warnings when the error body has `index`.
+
+### 3.9 Backend error
+
+- Driven by: `toErrorView(error)`, tone `broken`. Title: "Something went wrong".
+- Message: the API's sentence. The backend plugin adds 2 of its own:
+  - API unreachable or non-JSON (502): "Backstage could not reach Ask the docs. Try again in a few minutes."
+  - No answer in 35 s (504): "Ask the docs did not answer in time. Try again."
+- Tone `rejected` (`request/*`, `lookup/not-found`, `retrieval/invalid-query`): title "Couldn't answer that".
+
+### 3.10 Client timeout and Stop
+
+- Driven by: `toErrorView(error)`, tone `stopped`. Title: "Request stopped".
+- Timeout: "No response after 35 seconds, so the request was stopped. The service may be busy — please try again."
+- Stop: "Request cancelled."
+
+### 3.11 Access refused (401 and 403)
+
+- Driven by: `toErrorView(error)`, kind `not_allowed`, tone `blocked`.
+- A 401 or 403 with no `{error: string}` body maps here (D-89). Backstage's own 401 body fits this case.
+- Title: "Access refused".
+- Message: "A proxy in front of the docs service refused this request. If you use Backstage, sign in
+  again and retry. If it still fails, ask your Backstage administrators to check access to Ask the docs."
+
+### 3.12 Feedback
+
+- Thumbs up sends `up` at once. "Report a problem" opens "What went wrong?" ("Optional details..."), with "Submit" (`down`) and "Cancel".
+- Success: "Thanks — reported". Failure: "Couldn't submit feedback. Please try again."
+
+## 4. Keyboard and screen reader
+
+Tab order in the open panel:
+
+1. Close button.
+2. Question field (focus lands here when the panel opens).
+3. "Ask" (skipped while disabled), then "Stop" while a request runs.
+4. Citation links, in number order.
+5. Feedback buttons, or the report form fields.
+
+Keys:
+
+- Enter, Cmd+Enter and Ctrl+Enter submit. Shift+Enter adds a line. Enter during IME composition does not submit (`isSubmitKey`).
+- Esc closes the panel. Focus returns to the Fab. A request in flight continues.
+- Focus stays inside the panel while it is open (MUI `Drawer` focus trap).
+
+Roles and labels:
+
+- Fab: `aria-label="Ask the docs"`, `aria-expanded`, `aria-controls` set to the panel id.
+- Close button: `aria-label="Close Ask the docs"`.
+- Panel: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` set to the title id.
+- Result region: `aria-live="polite"`. It announces "Thinking…" and the result.
+- Error box: `role="alert"`. Refusal, index warnings and feedback confirmation: `role="status"`.
+- The citation number is read aloud, so "[1]" in the text maps to card 1.
+
+Reduced motion: with `prefers-reduced-motion: reduce`, the Drawer opens with no slide
+(`transitionDuration` 0) (proposed). No other part animates.
+
+## 5. Full page
+
+`RagPage` adds:
+
+- A stable URL, mounted by the host under `rootRouteRef`, that people can share and bookmark.
+- A wider reading column. The chat column is capped near 720 px (proposed), centred in the content area.
+- An optional sidebar item in `Root`, so people find the page from the navigation.
+
+It does not add:
+
+- A link to a specific question or answer. The URL holds no question.
+- Shared state with the widget. Each instance holds its own question and answer.
+- History, conversation memory, or a different set of states. Sections 3 and 4 apply as written.
+
+## 6. Open points
+
+1. Resolved in the visual review: `warning.dark` on `warning.light` measured 1.56:1 and
+   `error.dark` on `error.light` 1.67:1 in the MUI v4 default themes. The bridge now uses the
+   MUI Alert formula (table in section 2), 8.7:1 or more. `test/ThemedRagChat.test.tsx` pins 4.5:1
+   in the default light and dark themes. Check the Backstage themes once in the host [VERIFY].
+2. Resolved: section 2 names the formula for `*-bg`, `*-border` and `*-fg`.
+3. Cap and pause are not faults, but they use the red `error-*` box. Proposed: chat-ui sets
+   `data-tone` from `ErrorView.tone`, and `budget` and `paused` use the `refusal-*` tokens.
+4. Timeout race: the client stops at 35 s and the backend plugin also stops at 35 s.
+   The client usually wins, so the reader sees "Request stopped", not the 504 sentence.
+   Proposed: set `rag.timeoutMs` below 35 s, for example 30 s.
+5. A browser network failure (`network_error`) shows the raw cause, for example "Failed to fetch".
+   It needs purpose-written copy in `ragErrorMessage`.
+6. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
+7. After "Stop", the Stop button unmounts and focus can drop. Proposed: move focus to the field.
+8. Below 600 px, Backstage shows a bottom navigation bar [VERIFY]. A 24 px inset can put the Fab on it.
+9. The host brief names `plugins/chat-assistant` and `ChatAssistantWidget`. This design uses
+   the fixed names `@internal/plugin-rag` and `RagChatWidget` (D-90).

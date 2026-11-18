@@ -83,10 +83,12 @@ export function ragErrorMessage(error: RagError): string {
       return 'Request cancelled.';
     // Purpose-written (D-89): there is no backend sentence to relay, and the reader can act on the
     // real cause, a proxy (in practice Backstage) that refused the request before the API saw it.
+    // D-91: it names access to Ask the docs, not a proxy route - Backstage's own rag backend plugin
+    // is the default route now, and the proxy is only the fallback.
     case RAG_ERROR_KIND.notAllowed:
       return (
         'A proxy in front of the docs service refused this request. If you use Backstage, sign in ' +
-        'again and retry. If it still fails, ask your Backstage administrators to check the RAG proxy route.'
+        'again and retry. If it still fails, ask your Backstage administrators to check access to Ask the docs.'
       );
     default:
       return error.error;

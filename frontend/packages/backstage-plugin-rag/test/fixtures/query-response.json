@@ -1,0 +1,22 @@
+{
+  "answer": "Roll back with **`deploy revert`** [1].",
+  "citations": [
+    {
+      "title": "Release runbook",
+      "sourceUri": "https://docs.example.com/release",
+      "snippet": "Revert the release with deploy revert.",
+      "modifiedAt": 1767225600
+    }
+  ],
+  "index": {
+    "updatedAt": "2026-11-18T09:00:00Z",
+    "stale": false,
+    "partial": false
+  },
+  "refused": false,
+  "degraded": false,
+  "contextUsagePercent": 42,
+  "lane": "agentic",
+  "latencyMs": 120,
+  "traceId": "trace-fixture-1"
+}

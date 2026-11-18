@@ -1,13 +1,15 @@
-// Registers the Backstage plugin and its "Ask the docs" routable page.
-import { createPlugin, createRoutableExtension } from '@backstage/core-plugin-api';
+// Registers the classic Backstage plugin `rag` and its 2 extensions (D-90): the floating widget
+// for the app root (primary) and the routable page (secondary).
+import {
+  createComponentExtension,
+  createPlugin,
+  createRoutableExtension,
+} from '@backstage/core-plugin-api';
 import { rootRouteRef } from './routes.js';
 
 /**
- * The RAG Backstage frontend plugin. Registers a single routable page
- * ("Ask the docs") bound to `rootRouteRef`. Consumes `@rag/chat-core` for
- * the API client/types/hooks; renders with Backstage-native Material-UI
- * (never `@rag/chat-ui`'s own scoped stylesheet, which would clash with
- * the host app's MUI theme).
+ * The RAG Backstage frontend plugin. Both extensions render `@rag/chat-ui`'s `<RagChat>` through
+ * a Material-UI theme bridge, and call the rag backend plugin through `discoveryApi`/`fetchApi`.
  */
 export const ragPlugin = createPlugin({
   id: 'rag',
@@ -15,6 +17,25 @@ export const ragPlugin = createPlugin({
     root: rootRouteRef,
   },
 });
+
+/**
+ * The floating "Ask the docs" widget: a button bottom-right that opens a side panel. Not routable.
+ * Mount it once, outside the route tree, next to `<SignalsDisplay />`:
+ *
+ * ```tsx
+ * // packages/app/src/App.tsx
+ * import { RagChatWidget } from '@internal/plugin-rag';
+ * app.createRoot(<> ... <SignalsDisplay /> <RagChatWidget /> <AppRouter>...</AppRouter> </>)
+ * ```
+ */
+export const RagChatWidget = ragPlugin.provide(
+  createComponentExtension({
+    name: 'RagChatWidget',
+    component: {
+      lazy: () => import('./components/RagChatWidget/index.js').then((m) => m.RagChatWidget),
+    },
+  })
+);
 
 /**
  * The routable "Ask the docs" page extension. Mount it in the host app, e.g.:

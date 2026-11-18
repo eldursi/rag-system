@@ -25,6 +25,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    include: ['test/**/*.test.tsx'],
+    include: ['test/**/*.test.{ts,tsx}'],
+    // `@rag/chat-ui` imports its own `styles.css`. Node cannot load CSS, so Vite must transform
+    // the package instead of handing it to Node; a Backstage host's bundler does the same.
+    server: { deps: { inline: ['@rag/chat-ui'] } },
   },
 });

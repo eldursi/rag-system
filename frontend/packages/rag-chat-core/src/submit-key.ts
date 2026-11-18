@@ -1,5 +1,5 @@
-// The keyboard rule for the question box, written once for both surfaces (D-60). Ticket 19 deletes
-// the plugin's duplicate components; until then both call this. Must not touch the DOM or React.
+// The keyboard rule for the question box, written once (D-60). `<RagChat>` calls it, and both
+// surfaces render `<RagChat>` since ticket 19. Must not touch the DOM or React.
 
 /** The fields of a keydown event the rule reads. A React or DOM `KeyboardEvent` fits. */
 export interface SubmitKeyInput {

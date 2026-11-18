@@ -1,5 +1,5 @@
 // The thumbs-up / report-a-problem control under an answer, on `useRagFeedback`.
-// Ticket 19 deletes the plugin's copy; keep the 2 in step until then.
+// The only copy: the Backstage plugin renders this one too (ticket 19).
 import { useState, type FormEvent } from 'react';
 import type { RagClient } from '@rag/chat-core';
 import { useRagFeedback } from '@rag/chat-core/react';

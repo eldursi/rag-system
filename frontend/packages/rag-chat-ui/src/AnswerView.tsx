@@ -1,4 +1,4 @@
-// Draws one answer from `toAnswerView` (D-60) for the standalone surface.
+// Draws one answer from `toAnswerView` (D-60) for both surfaces.
 // Must not decide wording or badges; that is `rag-chat-core`.
 import ReactMarkdown from 'react-markdown';
 import { toAnswerView } from '@rag/chat-core';

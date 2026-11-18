@@ -7,8 +7,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "backstage:check": "pnpm --filter @rag/chat-core run build && (cd packages/backstage-plugin-rag && pnpm run typecheck && pnpm run test && pnpm run pack:check) && pnpm run backstage:portability",
-    "backstage:install": "cd packages/backstage-plugin-rag && pnpm install --frozen-lockfile",
+    "backstage:check": "pnpm --filter @rag/chat-core --filter @rag/chat-ui run build && (cd packages/backstage-plugin-rag && pnpm run typecheck && pnpm run test && pnpm run pack:check) && (cd packages/backstage-plugin-rag-backend && pnpm run typecheck && pnpm run test && pnpm run pack:check) && pnpm run backstage:portability",
+    "backstage:install": "pnpm --filter @rag/chat-core --filter @rag/chat-ui run build && (cd packages/backstage-plugin-rag && pnpm install --frozen-lockfile) && (cd packages/backstage-plugin-rag-backend && pnpm install --frozen-lockfile)",
     "backstage:portability": "node scripts/verify-plugin-portability.mjs",
     "build": "pnpm --recursive --if-present run build",
     "lint": "eslint . --max-warnings 0",

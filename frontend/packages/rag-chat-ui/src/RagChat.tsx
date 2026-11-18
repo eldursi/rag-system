@@ -1,6 +1,15 @@
-// `<RagChat>`: the standalone surface's question box, status line and answer area.
+// `<RagChat>`: the question box, status line and answer area.
 // It only draws what `rag-chat-core` decides (D-60); request state lives in `useRagQuery`.
-import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+// The Backstage plugin renders it too (D-90), theming it through `style`.
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { RagClient, isSubmitKey, toErrorView } from '@rag/chat-core';
 import type { ErrorView } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
@@ -9,6 +18,11 @@ import './styles.css';
 
 export type RagChatProps = ({ apiBaseUrl: string } | { client: RagClient }) & {
   className?: string;
+  /**
+   * Inline style for the `.rag-chat` root. A host themes the component by setting the
+   * `--rag-chat-*` custom properties from `styles.css` here; inline values win over the defaults.
+   */
+  style?: CSSProperties;
 };
 
 /** Draws an `ErrorView`; the title, tone and sentence are decided in `@rag/chat-core`. */
@@ -63,7 +77,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // One rule for both surfaces, in chat-core (ticket 19 deletes the plugin copy of this file).
+      // The submit-key rule lives in chat-core, beside the other display decisions (D-60).
       if (isSubmitKey({
           key: event.key,
           shiftKey: event.shiftKey,
@@ -81,7 +95,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
   const rootClassName = ['rag-chat', props.className].filter(Boolean).join(' ');
 
   return (
-    <div className={rootClassName}>
+    <div className={rootClassName} style={props.style}>
       <form className="rag-chat__form" onSubmit={handleFormSubmit}>
         <label className="rag-chat__label" htmlFor={inputId}>
           Ask a question

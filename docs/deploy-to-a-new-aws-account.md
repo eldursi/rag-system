@@ -418,6 +418,9 @@ against anything that holds real data.
 
 ## After this guide
 
+- **Backstage.** Install the 2 Backstage plugins with
+  the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
+  `QueryApiEndpoint` output.
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
