@@ -51,6 +51,7 @@ The files below keep their original wording. Tests skip this folder (`HISTORICAL
 | [06_prompting_playbook.md](06_prompting_playbook.md) | mid 2026 | Cursor Composer build playbook; the repo now works through `AGENTS.md` and the tickets (D-110). |
 | [overview.html](overview.html) | 2026-11-18 | Single-page explainer refreshed in D-81; no page linked to it (D-110). |
 | [architecture-diagram.html](architecture-diagram.html) | 2026-11-18 | Standalone two-stack diagram refreshed in D-81; no page linked to it (D-110). |
+| [presentation/rag-system-overview.html](presentation/rag-system-overview.html) | 2026-11-18 | The 20-minute HTML talk of an earlier phase; the Slidev deck in `presentation/slidev/` replaces it. |
 
 ## Pages replaced by a merge (D-110)
 

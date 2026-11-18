@@ -1,0 +1,21 @@
+{
+  "name": "rag-system-talk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The 25-30 minute conference talk on the rag-system, written in Slidev.",
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "dev": "slidev --open",
+    "build": "slidev build",
+    "export": "slidev export --output ../rag-system-talk.pdf --timeout 60000",
+    "export:dark": "slidev export --dark --output ../rag-system-talk-dark.pdf --timeout 60000"
+  },
+  "dependencies": {
+    "@slidev/cli": "53.1.0",
+    "@slidev/theme-seriph": "0.25.0"
+  },
+  "devDependencies": {
+    "playwright-chromium": "1.65.1"
+  }
+}

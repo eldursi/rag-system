@@ -33,7 +33,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
 | `contracts/` | The wire contract, the source-record contract and the query Lambda env contract (`query-lambda-env.contract.json`, D-104), shared by code and tests |
 | `deployment/` | The reviewed production context (`production.json`, no secrets) |
-| `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
+| `presentation/` | The 27-minute conference talk (a Slidev deck in `presentation/slidev/`, PDF copies beside it) and the Q&A preparation |
 | `sample-corpus/` | Seed docs used for dev deploys |
 | `docs/` | Full documentation set (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
@@ -90,11 +90,11 @@ Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, wh
 - [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
   (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
   top (archived 2026-11-18): for *current* status read the decision log.**
-- [`presentation/rag-system-overview.html`](presentation/rag-system-overview.html) - the 20-minute
-  talk on what RAG is, how this system works, and the wider RAG landscape. Open it in any browser;
-  no network, no build step. Press `N` for speaker notes, which carry the actual explanation - the
-  slides deliberately do not. [`presentation/README.md`](presentation/README.md) is the presenter's
-  guide and the record of what has been verified against the code.
+- [`presentation/README.md`](presentation/README.md) - the 27-minute conference talk for engineers:
+  22 slides in Slidev (`presentation/slidev/`), speaker notes on every slide, and a PDF fallback
+  (`presentation/rag-system-talk.pdf`). [`presentation/qa-prep.md`](presentation/qa-prep.md) holds the
+  12 hardest questions and the rehearsal plan. The earlier 20-minute HTML deck is archived at
+  `docs/archive/presentation/rag-system-overview.html`.
 
 ## CI
 
