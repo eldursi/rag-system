@@ -390,12 +390,11 @@ On the default path, generation is managed, inside `RetrieveAndGenerate`. Contex
 `generationPath=converse` switches to `ConverseGeneration`, which calls Converse on the same model
 ([D-100](../decision-log.md#d-100)). Its prompt numbers the passages `[1]..[k]`. An unknown marker,
 or no marker, gives an empty Draft, so the Answer policy refuses. Production stays on
-RetrieveAndGenerate. The model is a `MODEL_ARN` supplied by CDK context and never
+RetrieveAndGenerate. `MODEL_ARN` is the ARN of the stack's tagged application inference profile, copied from the
+`eu.` profile in context `modelArn` (D-107). It is supplied by CDK and never
 invented in code: missing it fails the Lambda at cold start rather than calling Bedrock with a
 fabricated ARN (`infra/retrieval-stack.ts`, `src/compose.ts`,
-`infra/constructs/query-api-construct.ts`). It is an `eu.` inference profile, or a tagged
-application inference profile copied from one (the dev account uses one since 2026-11-18, so model
-spend carries `project=rag-system`, D-56). Either routes across EU regions — hence the region-wildcarded foundation-model grant and the extra
+`infra/constructs/query-api-construct.ts`). Model spend carries `project=rag-system` because of that copy (D-56, D-107). The profile routes across EU regions — hence the region-wildcarded foundation-model grant and the extra
 `bedrock:GetInferenceProfile` permission needed to resolve it
 (`infra/constructs/query-api-construct.ts`).
 

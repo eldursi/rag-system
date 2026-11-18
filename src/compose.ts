@@ -156,8 +156,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
   // Engine selection (ADR-0017): 'managed-kb' is the legacy live engine; 's3-vectors' is the
-  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN becomes REQUIRED:
-  // the tagged application inference profile, D-45, D-56).
+  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN is REQUIRED: the ARN
+  // of the tagged application inference profile that the stack creates, D-45, D-107).
   // REQUIRED, deliberately un-defaulted. This used to default to 'managed-kb', which fails OPEN:
   // that adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently
   // stops applying (an ADR-0010 corpus-governance control), and the answerability judge below is

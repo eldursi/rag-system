@@ -84,6 +84,7 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
 - [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
+- System Map (interactive, 8 tabs): https://claude.ai/artifact/4DnxH4NHz5iebwBUKVoEhC (source `.claude/reports/rag-system-map.html`, kept outside git; ask the owner for access)
 - [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
 - [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
   (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the

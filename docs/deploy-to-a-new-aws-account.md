@@ -34,7 +34,7 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | `expectedAccountId` | `EXPECTED_ACCOUNT_ID`, or `--context expectedAccountId=...` | The 12-digit id of the new account. | The human. |
 | `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
 | Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
-| Model ARN | `MODEL_ARN` | The ARN of the tagged application inference profile (Step 7). | Step 7. |
+| Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy ([D-107](decision-log.md#d-107)). | Nothing to do (Step 7). |
 | `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts (D-53). Default 10. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
@@ -192,43 +192,22 @@ aws bedrock get-foundation-model-availability --region eu-west-1 --model-id amaz
 
 The preflight in Step 9 checks the use case too.
 
-### Step 7: Create the tagged model profile
+### Step 7: The tagged model profile (CDK makes it)
 
-Model calls through the plain `eu.` profile carry no `project` tag. The budget then cannot see their
-spend. Copy the profile into an application inference profile that carries the tag
-([D-56](decision-log.md#d-56), details in [17_secrets_and_tokens.md](17_secrets_and_tokens.md)).
+Model calls through the plain `eu.` profile carry no `project` tag, so the budget cannot see their
+spend. `RagRetrievalStack` fixes this itself: it copies the `eu.` profile into an application
+inference profile (a copy of a model profile that carries your own tags) with the tag
+`project=rag-system` ([D-107](decision-log.md#d-107), details in
+[17_secrets_and_tokens.md](17_secrets_and_tokens.md)). Nothing to do here. Do not create a profile by hand.
 
-```bash
-SOURCE_ARN=$(aws bedrock list-inference-profiles --region eu-west-1 \
-  --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-haiku-4-5-20251001-v1:0'].inferenceProfileArn | [0]" --output text)
-aws bedrock create-inference-profile --region eu-west-1 \
-  --inference-profile-name rag-system-generation \
-  --description "rag-system generation model tagged project rag-system" \
-  --model-source copyFrom="$SOURCE_ARN" \
-  --tags key=project,value=rag-system \
-  --query inferenceProfileArn --output text
-```
-
-The `--description` is optional. If you change it, use only letters, digits, `:` and `.`, each
-followed by at most 1 space, `_` or `-`. Bedrock checks it against the pattern
-`([0-9a-zA-Z:.][ _-]?)+`. Parentheses, commas, semicolons and 2 spaces in a row fail the call with
-a `ValidationException`.
-
-Export the printed ARN:
+After the first deploy (Step 10), check the copy. Its name is `RagRetrievalStack-generation-<hash>`:
 
 ```bash
-export MODEL_ARN=<the ARN printed above>
+aws bedrock list-inference-profiles --region eu-west-1 --type-equals APPLICATION
+aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn <the RagRetrievalStack-generation-... ARN> --query "tags[?key=='project'].value" --output text
 ```
 
-If the name already exists, read the ARN with
-`aws bedrock list-inference-profiles --region eu-west-1 --type-equals APPLICATION`.
-If the call is denied (`bedrock:CreateInferenceProfile`), stop and report.
-
-**Worked when:** this command prints a `project` tag with value `rag-system`:
-
-```bash
-aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn "$MODEL_ARN" --query "tags[?key=='project'].value" --output text
-```
+**Worked when:** the second command prints `rag-system`.
 
 ### Step 8: Bootstrap the CDK
 
@@ -255,7 +234,7 @@ aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --
 ./scripts/deploy-dev.sh --preflight
 ```
 
-It reads the inputs from Step 5 and Step 7. It prints one `PASS`, `FAIL` or `WARN` line per check, with
+It reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check, with
 a `fix:` line under each FAIL. All checks are reads except 1 model probe per model:
 
 - The lifecycle check reads `aws bedrock get-foundation-model` for each base model. A `LEGACY` model

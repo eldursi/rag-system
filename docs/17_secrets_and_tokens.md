@@ -46,40 +46,29 @@ aws bedrock list-inference-profiles --region eu-west-1 \
 
 ### 2a. Tagged application inference profile (model spend under the project tag)
 Model calls made through a system `eu.` profile carry no `project` tag, so the budget filter
-`user:project$rag-system` does not see them. Copy the `eu.` profile into an **application inference
-profile** that carries the tag, and deploy with its ARN as `modelArn` ([D-56](decision-log.md#d-56)).
-Do these steps once per model (generation, and the answerability judge if it differs):
+`user:project$rag-system` does not see them. CDK copies `modelArn` into a tagged application inference
+profile (a copy of a model profile that carries your own tags) in `RagRetrievalStack`
+([D-107](decision-log.md#d-107)). Deploy with the `eu.` profile ARN as `modelArn`. The copy is named
+`RagRetrievalStack-generation-<hash>` and carries the `project` tag. The answerability judge gets its own
+copy when `answerabilityModelArn` differs. A `modelArn` that is already an application inference profile
+ARN passes through unchanged. Do not create the profile by hand.
 
-1. Create the profile from the `eu.` profile ARN that you read above:
+1. Deploy with `MODEL_ARN` unset: `./scripts/deploy-dev.sh` reads the `eu.` profile ARN. Or put the `eu.` ARN
+   in `deployment/production.json` as `context.modelArn`.
+2. Confirm the copy and its tag after the deploy:
    ```bash
-   aws bedrock create-inference-profile --region eu-west-1 \
-     --inference-profile-name rag-system-generation \
-     --description "rag-system generation model tagged project rag-system" \
-     --model-source copyFrom=<eu. inference-profile ARN> \
-     --tags key=project,value=rag-system
-   ```
-   The response gives `inferenceProfileArn` (`...:application-inference-profile/<id>`).
-   The `--description` is optional. Bedrock checks it against the pattern `([0-9a-zA-Z:.][ _-]?)+`:
-   letters, digits, `:` and `.`, each followed by at most 1 space, `_` or `-`. Parentheses, commas
-   and semicolons fail the call with a `ValidationException`.
-2. Confirm the tag and record the real destination regions:
-   ```bash
-   aws bedrock get-inference-profile --region eu-west-1 \
-     --inference-profile-identifier <application-inference-profile ARN> \
-     --query "{type: type, models: models[].modelArn}"
-   aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn <application-inference-profile ARN>
+   aws bedrock list-inference-profiles --region eu-west-1 --type-equals APPLICATION
+   aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn <RagRetrievalStack-generation-... ARN>
    ```
 3. Activate `project` as a cost-allocation tag (Billing > Cost allocation tags), or the filter
    matches no spend ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
    "Tag keys not found: project" means the key has not reached Billing yet (up to 24 h after the
    first tagged resource); try again the next day.
-4. Deploy with `MODEL_ARN=<application-inference-profile ARN> ./scripts/deploy-dev.sh`, or put the
-   ARN in `deployment/production.json` as `context.modelArn`.
 
 `scripts/deploy-dev.sh` and `pnpm run deploy:review` resolve every model ARN before CDK runs. They
 print each model's destination regions and refuse any region outside `ALLOWED_MODEL_REGIONS`
 (`infra/model-residency.ts`). The deploying principal needs `bedrock:GetInferenceProfile`.
-The query role grants `InvokeModel` on the profile ARN and on `foundation-model/*` in all regions.
+The query role grants `InvokeModel` on the copy, its source profile and `foundation-model/*` in all Regions ([D-107](decision-log.md#d-107)). `[VERIFY]` until 1 live `/query` passes on the CDK-made copy.
 This was proved live on 2026-11-18: the dev query Lambda ran on an application inference profile
 copied from the `eu.` Haiku 4.5 profile, and a grounded question returned 200 with a citation.
 
@@ -87,7 +76,7 @@ copied from the `eu.` Haiku 4.5 profile, and a grounded question returned 200 wi
 Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - context isn't persisted):
 | Context flag | Value | Required? | Notes |
 |---|---|---|---|
-| `modelArn` | the `eu.` inference-profile ARN from §2, or the tagged application inference profile from §2a | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
+| `modelArn` | the `eu.` inference-profile ARN from §2; CDK makes the tagged copy (D-107, §2a) | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
 | `env` | `prod` for production | prod only | Turns on RETAIN + termination protection. |
 | `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. Setting this turns the sample-corpus seed OFF. |
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). |

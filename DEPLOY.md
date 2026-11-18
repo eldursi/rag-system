@@ -93,7 +93,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    cannot set). A human does this in the console: **Bedrock → Model catalog**, region **eu-west-1**,
    for the Claude model you set as `MODEL_PROFILE_ID` (default **Claude Haiku 4.5**, D-45) and **Amazon Titan Text Embeddings V2**. The new-account guide
    ([deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), Steps 6 and 7) has the check
-   commands and the tagged application inference profile that `modelArn` must use.
+   commands. `modelArn` stays the source `eu.` profile; CDK creates the tagged application inference
+   profile (D-107).
    > The legacy `RagStack` needs no customer model access. The S3 Vectors engine does: without
    > Titan V2 and a Claude model, KB creation and `RetrieveAndGenerate` fail.
 

@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "Internal org-wide high-accuracy RAG on Bedrock Managed KB + AgenticRetrieveStream. AWS-free skeleton (ADR-0013).",
+  "description": "A question-answering service for internal company documents: it finds the matching passages in a Bedrock Knowledge Base on S3 Vectors and answers with citations, or refuses.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

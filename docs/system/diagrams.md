@@ -17,8 +17,8 @@ Ticket 25 deletes it. It appears only where a diagram needs it, and it is always
 > one stray semicolon silently blanks that diagram *and* every diagram after it.
 >
 > **Generation model.** The model is configuration, not code (D-45). `modelArn` and the optional
-> `answerabilityModelArn` are CDK context, normally an application inference profile tagged
-> `project=rag-system` (D-56). `assertEuModelArn` refuses a non-`eu.` profile at synth, and the
+> `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each
+> into an application inference profile tagged `project=rag-system` (D-107). `assertEuModelArn` refuses a non-`eu.` profile at synth, and the
 > deploy tooling resolves every profile and refuses a destination Region outside
 > `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
 
@@ -230,7 +230,7 @@ graph TD
         UIFN["Lambda UiFn - query console on GET /, dev only"]
         GR["Bedrock grounding Guardrail - contextual grounding only, used by ApplyGuardrail"]
         GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer, D-99"]
-        MOD["eu. application inference profile - modelArn context, tagged project"]
+        MOD["application inference profile (CDK copy of modelArn), tagged project"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]

@@ -484,7 +484,7 @@ flowchart TB
     KS[(Kill-switch item: engaged)] -.checked in the same transaction.-> GATE
     GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
     GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
-    PROF[eu. application inference profile<br/>tagged project=rag-system] -.model spend.-> BUD
+    PROF[application inference profile<br/>CDK copy of modelArn, tagged project=rag-system] -.model spend.-> BUD
     BUD[Budgets monthly - 100 percent - user:project rag-system filter] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
     DAY[Budgets daily and anomaly monitor - alert only] -.-> OPS
     CB -.BreakerUnrecognised alarm.-> OPS
@@ -496,8 +496,8 @@ flowchart TB
 **Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005).** The kill switch is a
 DynamoDB item checked in the same atomic transaction as the counter increment, so "switch off
 AND under cap THEN increment" is race-free (ADR-0007). Model spend reaches the tag-scoped budget
-because each model is called through an application inference profile tagged
-`project=rag-system` (D-56, ADR-0018). The monthly budget trips the kill switch; the daily budget
+because each model is called through an application inference profile that CDK creates,
+tagged `project=rag-system` (D-56, D-107, ADR-0018). The monthly budget trips the kill switch; the daily budget
 and the anomaly monitor only alert (D-84). `CapReachedAlarm` pages on the first over-cap
 question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a message it cannot read (D-97).
 
