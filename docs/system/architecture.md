@@ -88,7 +88,7 @@ true once scoped, so read them as three different questions:
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | `CLAUDE.md`, `infra/app.ts` |
-| **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only when their pre-built asset directories exist | §3.3, `infra/app.ts` |
+| **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only by `--context docsStack=true` / `webStack=true` (D-51), and each flag needs its built assets | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission must fail closed
 when a configured source is paused, lacks a verified watermark, or is over 28 hours old.
@@ -169,8 +169,8 @@ stack-count table in §2d):
 3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
 4. `RagDocsStack` and 5. `RagWebStack` (`infra/web-stack.ts,51`) — CloudFront + private S3 static
-   sites, added **only if** their pre-built asset directory exists (`infra/app.ts`), so a
-   bare `cdk synth` in CI is unaffected.
+   sites, added **only by** `--context docsStack=true` / `webStack=true` (`infra/app.ts`, D-51), so a
+   build folder never changes `cdk synth`.
 
 Twelve constructs in `infra/constructs/` plus two Lambdas in `infra/lambdas/` (the managed-KB custom
 resource and the Budgets circuit breaker) and the static query console in `infra/ui/`.
@@ -663,8 +663,8 @@ Do not use this historical list to override the current sections.
    `infra/app.ts` fixed 2026-09-24.** ADR-0016/0017 describe a *two*-stack application
    split, `CLAUDE.md` carries the same reconciliation as §2d (three by default, up to five), and
    `infra/app.ts` now says "THREE stacks by default … and up to FIVE" rather than a bare three;
-   `infra/app.ts` conditionally adds `RagDocsStack` and `RagWebStack` when their built
-   assets exist — the README's live-endpoints table (`README.md`) lists both as deployed.
+   `infra/app.ts` adds `RagDocsStack` and `RagWebStack` only by explicit context flags (D-51; originally when their built
+   assets existed) — the README's live-endpoints table (`README.md`) lists both as deployed.
    The three numbers answer three different questions and are reconciled in the table in §2d:
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
    `RagStack`), five is the full synthesizable set. The wording in the sources is what drifts, not

@@ -17,8 +17,8 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 | `RagStack` | `infra/app.ts` | Legacy single-stack **Managed KB** engine (ADR-0015 arm A); kept until cutover |
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine — corpus, exporters, **S3 Vectors KB**, sync workflow, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine — `/query` + `/feedback`, cost guard, guardrail, audit |
-| `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only when `site/` exists) |
-| `RagWebStack` | `infra/web-stack.ts` | Standalone chat SPA (added only when `frontend/apps/standalone/dist` exists) |
+| `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
+| `RagWebStack` | `infra/web-stack.ts` | Standalone chat SPA (added only by `--context webStack=true`; needs `frontend/apps/standalone/dist`) |
 
 ---
 

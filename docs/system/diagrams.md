@@ -204,7 +204,7 @@ graph TD
         BUDG["AWS Budgets daily alarm - tag-scoped - plus internal SNS topic"]
     end
 
-    subgraph web["RagDocsStack and RagWebStack - added only when assets are built"]
+    subgraph web["RagDocsStack and RagWebStack - added only by context flags"]
         CFD["CloudFront plus private S3 - MkDocs site"]
         CFW["CloudFront plus private S3 - standalone chat SPA"]
     end

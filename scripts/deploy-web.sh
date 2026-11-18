@@ -57,6 +57,6 @@ if [[ "${1:-}" == "--no-deploy" ]]; then
 fi
 
 echo "Deploying RagWebStack..."
-npx cdk deploy RagWebStack --context env=dev --require-approval never
+npx cdk deploy RagWebStack --context env=dev --context webStack=true --require-approval never
 echo
 echo "Done. Verify in a browser (from an allowlisted IP): the app should return grounded answers."
