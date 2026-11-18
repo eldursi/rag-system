@@ -24,7 +24,7 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, in the shared dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
