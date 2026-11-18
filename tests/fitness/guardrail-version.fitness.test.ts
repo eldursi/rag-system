@@ -23,12 +23,16 @@ import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
 type CfnProps = Record<string, unknown>;
 
-// The single GuardrailVersion resource synthesized at a given threshold, as CloudFormation sees it.
+// The single GROUNDING GuardrailVersion resource synthesized at a given threshold, as CloudFormation
+// sees it. Ticket 15 (D-99) adds a second, non-grounding guardrail on the S3 Vectors stack, so the
+// grounding version is picked by its description; there must still be exactly one of it.
 function guardrailVersionProps(template: Template): CfnProps {
   const found = template.findResources('AWS::Bedrock::GuardrailVersion');
-  const ids = Object.keys(found);
-  expect(ids, 'exactly one AWS::Bedrock::GuardrailVersion per stack').toHaveLength(1);
-  return (found[ids[0]] as { Properties: CfnProps }).Properties;
+  const grounding = Object.values(found)
+    .map((r) => (r as { Properties: CfnProps }).Properties)
+    .filter((p) => String(p.Description).startsWith('Contextual grounding'));
+  expect(grounding, 'exactly one grounding AWS::Bedrock::GuardrailVersion per stack').toHaveLength(1);
+  return grounding[0];
 }
 
 function ragStackVersion(threshold: string): CfnProps {
@@ -87,5 +91,96 @@ describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)',
   it('applies to the S3 Vectors RetrievalStack too', () => {
     expect(retrievalStackVersion('0.95')).not.toEqual(retrievalStackVersion('0.7'));
     expect(retrievalStackVersion('0.95').Description as string).toContain('0.95');
+  });
+});
+
+// Ticket 15 (D-99): the grounding guardrail can move to the Standard tier through the EU guardrail
+// profile, and a second guardrail screens the question (prompt attack, content filters) and masks
+// PII in the answer, in-call on RetrieveAndGenerate. Grounding stays the single check in the
+// Answer policy (D-49), so the second guardrail must carry no grounding filter.
+describe('fitness: guardrail tier, EU guardrail profile and input-output filters (ticket 15, D-99)', () => {
+  type Resource = { Properties: CfnProps };
+  const EU_PROFILE = 'guardrail-profile/eu.guardrail.v1:0';
+
+  function retrievalTemplate(context: Record<string, string> = {}): Template {
+    const app = new App({ context });
+    const ingestion = buildIngestionStack(app, false);
+    return Template.fromStack(buildRetrievalStack(app, ingestion, false));
+  }
+  function guardrails(template: Template): { grounding: CfnProps; io: CfnProps } {
+    const all = Object.values(template.findResources('AWS::Bedrock::Guardrail')).map((r) => (r as Resource).Properties);
+    expect(all, 'the grounding guardrail and the input-output guardrail').toHaveLength(2);
+    const grounding = all.filter((p) => p.ContextualGroundingPolicyConfig !== undefined);
+    const io = all.filter((p) => p.ContextualGroundingPolicyConfig === undefined);
+    expect(grounding).toHaveLength(1);
+    expect(io).toHaveLength(1);
+    return { grounding: grounding[0], io: io[0] };
+  }
+  const filters = (io: CfnProps) =>
+    (io.ContentPolicyConfig as { FiltersConfig: Record<string, unknown>[] }).FiltersConfig;
+
+  it('synthesizes 2 guardrails, each with its own version, on the S3 Vectors stack', () => {
+    const template = retrievalTemplate();
+    guardrails(template);
+    template.resourceCountIs('AWS::Bedrock::GuardrailVersion', 2);
+  });
+
+  it('screens the question with prompt-attack and content filters, and never filters the answer with them', () => {
+    const { io } = guardrails(retrievalTemplate());
+    const byType = Object.fromEntries(filters(io).map((f) => [f.Type, f]));
+    expect(byType.PROMPT_ATTACK).toMatchObject({ InputStrength: 'HIGH', OutputStrength: 'NONE' });
+    for (const type of ['SEXUAL', 'VIOLENCE', 'HATE', 'INSULTS', 'MISCONDUCT']) {
+      expect(byType[type], type).toMatchObject({ InputStrength: 'HIGH', InputEnabled: true, OutputStrength: 'NONE', OutputEnabled: false });
+    }
+  });
+
+  it('masks PII in the answer (ANONYMIZE on output only) and carries no grounding filter', () => {
+    const { io } = guardrails(retrievalTemplate());
+    const pii = (io.SensitiveInformationPolicyConfig as { PiiEntitiesConfig: Record<string, unknown>[] }).PiiEntitiesConfig;
+    expect(pii.length).toBeGreaterThan(0);
+    for (const entity of pii) {
+      expect(entity).toMatchObject({ Action: 'ANONYMIZE', InputEnabled: false, OutputEnabled: true, OutputAction: 'ANONYMIZE' });
+    }
+    expect(io.ContextualGroundingPolicyConfig).toBeUndefined();
+  });
+
+  it('defaults to the Classic tier with no cross-Region profile, until the owner calibrates Standard', () => {
+    const { grounding, io } = guardrails(retrievalTemplate());
+    expect(grounding.CrossRegionConfig).toBeUndefined();
+    expect(io.CrossRegionConfig).toBeUndefined();
+    expect(io.ContentPolicyConfig).toMatchObject({ ContentFiltersTierConfig: { TierName: 'CLASSIC' } });
+  });
+
+  it('routes both guardrails through the EU guardrail profile on guardrailTier=standard', () => {
+    const template = retrievalTemplate({ guardrailTier: 'standard' });
+    const { grounding, io } = guardrails(template);
+    for (const g of [grounding, io]) {
+      expect(JSON.stringify(g.CrossRegionConfig)).toContain(EU_PROFILE);
+    }
+    expect(io.ContentPolicyConfig).toMatchObject({ ContentFiltersTierConfig: { TierName: 'STANDARD' } });
+    // The query role may use the profile: cross-Region guardrail calls are authorized on it.
+    expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain(EU_PROFILE);
+  });
+
+  it('cuts new versions of both guardrails when the tier changes', () => {
+    const versions = (t: Template) => Object.values(t.findResources('AWS::Bedrock::GuardrailVersion'))
+      .map((r) => String((r as Resource).Properties.Description)).sort();
+    const classic = versions(retrievalTemplate());
+    const standard = versions(retrievalTemplate({ guardrailTier: 'standard' }));
+    expect(classic.every((d) => d.includes('classic'))).toBe(true);
+    expect(standard.every((d) => d.includes('standard'))).toBe(true);
+    for (const d of [...classic, ...standard]) expect(d.length).toBeLessThanOrEqual(200);
+  });
+
+  it('refuses an unknown guardrailTier at synth', () => {
+    expect(() => retrievalTemplate({ guardrailTier: 'premium' })).toThrow(/guardrailTier/);
+  });
+
+  it('hands the input-output guardrail id and version to the query Lambda', () => {
+    const fns = Object.values(retrievalTemplate().findResources('AWS::Lambda::Function'))
+      .map((fn) => (fn as Resource).Properties as { Environment?: { Variables?: Record<string, unknown> } })
+      .filter((p) => p.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined);
+    expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_ID).toBeDefined();
+    expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_VERSION).toBeDefined();
   });
 });

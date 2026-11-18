@@ -15,6 +15,8 @@ const FULL_ENV = {
   DAILY_CAP: '2000',
   GUARDRAIL_ID: 'gr-1',
   GUARDRAIL_VERSION: 'DRAFT',
+  IO_GUARDRAIL_ID: 'gr-io',
+  IO_GUARDRAIL_VERSION: '1',
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
   RETRIEVAL_BACKEND: 'managed-kb',

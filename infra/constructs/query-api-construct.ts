@@ -22,13 +22,31 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtection, parseApiProtection } from '../api-protection.js';
-import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../config.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV } from '../config.js';
+import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
 // Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
 const DEFAULT_GROUNDING_THRESHOLD = 0.7;
+// Guardrail safeguard tier (ticket 15, D-99). `classic` stays the default until the owner calibrates
+// the grounding threshold on Standard (tickets 13/14); `standard` is opt-in through context.
+export type GuardrailTier = 'classic' | 'standard';
+export function parseGuardrailTier(value: unknown): GuardrailTier {
+  if (value === undefined || value === null || value === '') return 'classic';
+  if (value === 'classic' || value === 'standard') return value;
+  throw new Error(`guardrailTier must be classic or standard (got ${JSON.stringify(value)})`);
+}
+// Content filters the input-output guardrail applies to the question (ticket 15). The answer is not
+// content-filtered: it is generated from the approved corpus and grounded in the Answer policy.
+const INPUT_CONTENT_FILTERS = ['SEXUAL', 'VIOLENCE', 'HATE', 'INSULTS', 'MISCONDUCT'] as const;
+// PII the input-output guardrail masks in the answer (ANONYMIZE, output only). The corpus is
+// employee-readable docs; contact details and credentials are the PII most likely to appear in it.
+const OUTPUT_PII_ENTITIES = [
+  'EMAIL', 'PHONE', 'NAME', 'ADDRESS', 'PASSWORD', 'USERNAME',
+  'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER', 'UK_NATIONAL_INSURANCE_NUMBER',
+] as const;
 // Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
 const QUERY_MEMORY_MB = 512;
 // Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
@@ -71,6 +89,9 @@ export interface QueryApiConstructProps {
   // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
+  // Guardrail safeguard tier, raw context `guardrailTier` (ticket 15, D-99): `classic` (default) or
+  // `standard`, which routes both guardrails through the EU guardrail profile. Unknown fails synth.
+  readonly guardrailTier?: string;
   // Human label shown in the served console so the owner can tell the two deployed engines apart
   // while testing them side by side (ADR-0017). Defaults from `backend`.
   readonly engineLabel?: string;
@@ -132,7 +153,17 @@ export class QueryApiConstruct extends Construct {
     // Bound ONCE and reused by both the draft and the version description below: the number the
     // guardrail enforces and the number the version names must not be able to drift apart.
     const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
+    // Ticket 15 (D-99): the Standard tier needs a cross-Region guardrail profile; the EU one, whose
+    // destinations the deploy residency check verifies (infra/model-residency.ts, D-56).
+    // LIMIT: CloudFormation's ContextualGroundingPolicyConfig has no TierConfig yet (the Bedrock API
+    // has `tierConfig`), so on `standard` the grounding guardrail gets the EU profile, but its
+    // grounding filter stays on the Classic tier until CloudFormation adds the property [VERIFY].
+    const guardrailTier = parseGuardrailTier(props.guardrailTier);
+    const crossRegionConfig = guardrailTier === 'standard'
+      ? { crossRegionConfig: { guardrailProfileArn: guardrailProfileArn(ENV.region, stack.account) } }
+      : {};
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
+      ...crossRegionConfig,
       name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
@@ -177,8 +208,44 @@ export class QueryApiConstruct extends Construct {
     // extra resource replacement is the price of that, and it is worth paying.
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
       guardrailIdentifier: guardrail.attrGuardrailId,
-      description: `Contextual grounding threshold ${groundingThreshold} (ADR-0008). New version cut per threshold change.`,
+      description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier} (ADR-0008). New version cut per threshold or tier change.`,
     });
+
+    // Ticket 15 (D-99): a second, NON-grounding guardrail that RetrieveAndGenerate applies in-call to
+    // the question (prompt attack, content filters) and the answer (PII masking). It carries no
+    // grounding filter: grounding stays the single check in the Answer policy (D-49). s3-vectors only;
+    // the legacy engine is deleted at cutover. Versioned like the grounding guardrail; the
+    // description names the tier, so a tier change cuts a new version.
+    const ioGuardrail = backend === 's3-vectors' ? new CfnGuardrail(this, 'InputOutputGuardrail', {
+      ...crossRegionConfig,
+      name: `rag-input-output-guardrail-${backend}`,
+      blockedInputMessaging: 'This request cannot be processed.',
+      blockedOutputsMessaging: 'This answer cannot be shown.',
+      contentPolicyConfig: {
+        contentFiltersTierConfig: { tierName: guardrailTier === 'standard' ? 'STANDARD' : 'CLASSIC' },
+        filtersConfig: [
+          // A prompt-attack filter applies to input only; AWS requires its output strength NONE.
+          { type: 'PROMPT_ATTACK', inputStrength: 'HIGH', outputStrength: 'NONE', inputAction: 'BLOCK', inputEnabled: true },
+          ...INPUT_CONTENT_FILTERS.map((type) => ({
+            type, inputStrength: 'HIGH', inputAction: 'BLOCK', inputEnabled: true, outputStrength: 'NONE', outputEnabled: false,
+          })),
+        ],
+      },
+      sensitiveInformationPolicyConfig: {
+        piiEntitiesConfig: OUTPUT_PII_ENTITIES.map((type) => ({
+          type, action: 'ANONYMIZE', inputEnabled: false, outputEnabled: true, outputAction: 'ANONYMIZE',
+        })),
+      },
+    }) : undefined;
+    const ioGuardrailVersion = ioGuardrail ? new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
+      guardrailIdentifier: ioGuardrail.attrGuardrailId,
+      description: `Input filters and output PII masking, tier ${guardrailTier} (D-99). New version cut per tier change.`,
+    }) : undefined;
+    // On `standard`, guardrail calls may run in each documented destination region of the EU
+    // profile, and the role needs ApplyGuardrail on the profile ARN in every one of them.
+    const guardrailProfileResources = guardrailTier === 'standard'
+      ? guardrailProfileDestinations(ENV.region).map((region) => guardrailProfileArn(region, stack.account))
+      : [];
 
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
     // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
@@ -230,6 +297,9 @@ export class QueryApiConstruct extends Construct {
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+        ...(ioGuardrail && ioGuardrailVersion
+          ? { IO_GUARDRAIL_ID: ioGuardrail.attrGuardrailId, IO_GUARDRAIL_VERSION: ioGuardrailVersion.attrVersion }
+          : {}),
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
         // Stated for BOTH engines: the application no longer defaults, so silence here is a
@@ -285,6 +355,7 @@ export class QueryApiConstruct extends Construct {
           resources: [
             stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
             guardrail.attrGuardrailArn,
+            ...guardrailProfileResources,
             `arn:aws:bedrock:${stack.region}::foundation-model/*`,
           ],
         }),
@@ -322,6 +393,8 @@ export class QueryApiConstruct extends Construct {
           resources: [
             stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
             guardrail.attrGuardrailArn,
+            ...(ioGuardrail ? [ioGuardrail.attrGuardrailArn] : []),
+            ...guardrailProfileResources,
             `arn:aws:bedrock:*::foundation-model/*`,
             ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
             ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),

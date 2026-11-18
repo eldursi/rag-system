@@ -46,6 +46,10 @@ export interface S3VectorsRetrievalConfig extends KnowledgeBaseSettings {
   // D-57: sent as textInferenceConfig (temperature without topP). Unset -> Bedrock defaults.
   readonly generationTemperature?: number;
   readonly generationMaxTokens?: number;
+  // Ticket 15 (D-99): the NON-grounding guardrail RetrieveAndGenerate applies in-call to the question
+  // (prompt attack, content filters) and the answer (PII masking). Grounding is not here: it runs once
+  // per answer in the Answer policy (D-49).
+  readonly inputOutputGuardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
 }
 
 // GENERATION_PROMPT_TEMPLATE env resolution (slice 6). LIVE FINDING (2026-07-28, first
@@ -77,25 +81,29 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
   ) {}
 
   // RetrieveAndGenerate generationConfiguration: the slice-6 generation prompt and the D-57
-  // textInferenceConfig (temperature without topP, max tokens). undefined when nothing is set
-  // (Bedrock defaults apply). No in-call guardrail (D-49): contextual grounding runs once per
-  // answer, in AnswerPolicy's ApplyGuardrail check.
+  // textInferenceConfig (temperature without topP, max tokens), and the ticket-15 input-output
+  // guardrail. undefined when nothing is set (Bedrock defaults apply). No in-call GROUNDING (D-49):
+  // contextual grounding runs once per answer, in AnswerPolicy's ApplyGuardrail check.
   private generationConfiguration():
     | {
         promptTemplate?: { textPromptTemplate: string };
         inferenceConfig?: { textInferenceConfig: { temperature?: number; maxTokens?: number } };
+        guardrailConfiguration?: { guardrailId: string; guardrailVersion: string };
       }
     | undefined {
-    const { generationPromptTemplate, generationTemperature, generationMaxTokens } = this.config;
+    const { generationPromptTemplate, generationTemperature, generationMaxTokens, inputOutputGuardrail } = this.config;
     const text = {
       ...(generationTemperature !== undefined ? { temperature: generationTemperature } : {}),
       ...(generationMaxTokens !== undefined ? { maxTokens: generationMaxTokens } : {}),
     };
     const hasText = Object.keys(text).length > 0;
-    if (!generationPromptTemplate && !hasText) return undefined;
+    if (!generationPromptTemplate && !hasText && !inputOutputGuardrail) return undefined;
     return {
       ...(generationPromptTemplate ? { promptTemplate: { textPromptTemplate: generationPromptTemplate } } : {}),
       ...(hasText ? { inferenceConfig: { textInferenceConfig: text } } : {}),
+      ...(inputOutputGuardrail
+        ? { guardrailConfiguration: { guardrailId: inputOutputGuardrail.guardrailId, guardrailVersion: inputOutputGuardrail.guardrailVersion } }
+        : {}),
     };
   }
 
@@ -133,14 +141,18 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
 
   // Maps the R&G response to a Draft. Two deliberate refusal-eligible cases (D-37) return
   // an EMPTY Draft rather than an error, so AnswerPolicy issues its standard graceful refusal:
-  //  1. an in-call guardrail intervened (guardrailAction) - logged via trace. No in-call guardrail
-  //     is attached today (D-49); ticket 15's non-grounding guardrail makes this live again;
+  //  1. the in-call input-output guardrail (ticket 15, D-99) blocked the question: guardrailAction
+  //     INTERVENED with no cited references. The trace event `guardrail-intervened` is the refusal
+  //     kind the Answer policy carries into the audit record. An INTERVENED answer WITH references
+  //     is an output PII mask: the masked text is the answer and passes through to grounding;
   //  2. an answer with ZERO retrieved references ("I don't know"-style output) - uncitable, so it
   //     must refuse rather than ship an unsupported answer (C1/R1).
   // The retrieval trace lists the cited references only, without scores: that is all
   // RetrieveAndGenerate returns.
   private toDraft(out: RetrieveAndGenerateCommandOutput): Result<Draft, RetrievalError> {
-    if (out.guardrailAction && out.guardrailAction !== 'NONE') {
+    const intervened = out.guardrailAction !== undefined && out.guardrailAction !== 'NONE';
+    const hasReferences = (out.citations ?? []).some((c) => (c.retrievedReferences ?? []).length > 0);
+    if (intervened && !hasReferences) {
       const trace: TraceEvent[] = [
         { step: 0, type: 'guardrail-intervened', detail: String(out.guardrailAction) },
       ];
