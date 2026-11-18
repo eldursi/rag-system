@@ -242,7 +242,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     const { status, note, queryText, idempotencyKey, sourceIp } = served;
     return { timestamp, sourceIp, queryText, outcome: 'rejected', status, note, idempotencyKey };
   }
-  const { request, traceId, outcome } = served;
+  const { request, traceId, latencyMs, outcome } = served;
   const { result } = outcome;
   const answer = result.ok ? result.value : undefined;
   return {
@@ -264,6 +264,8 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     // an error: "cited nothing" and "never got that far" are different statements.
     citedUris: answer?.citations.map((c) => c.sourceUri).filter((u): u is string => typeof u === 'string'),
     contextUsagePercent: answer ? contextUsagePercent(outcome) : undefined,
+    latencyMs,
+    retrievalTrace: outcome.retrievalTrace,
   };
 }
 

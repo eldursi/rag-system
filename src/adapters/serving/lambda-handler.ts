@@ -74,6 +74,27 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 // agentic call. Generous for real questions; well under the API Gateway 10 MB payload limit.
 const MAX_QUERY_CHARS = 4000;
 
+// The marker the audit-delivery failure metric filter counts in the query Lambda's log group
+// (infra/constructs/observability-construct.ts, D-76); the observability fitness test pins both.
+export const AUDIT_DELIVERY_FAILED = 'audit-delivery-failed';
+
+// A rejected request is audited best effort (ADR-0019), so its failed write never changes the
+// response. This wrapper makes the failure visible: one log line per failed or thrown write.
+function reportingDeliveryFailure(auditLog: AuditLogPort): AuditLogPort {
+  return {
+    recordQuery: async (event) => {
+      try {
+        const written = await auditLog.recordQuery(event);
+        if (!written.ok) console.error(JSON.stringify({ event: AUDIT_DELIVERY_FAILED, detail: written.error.message }));
+        return written;
+      } catch (reason) {
+        console.error(JSON.stringify({ event: AUDIT_DELIVERY_FAILED, detail: String(reason) }));
+        throw reason;
+      }
+    },
+  };
+}
+
 // Builds the Lambda handler bound to a composed Router + AuditLogPort, so the same mapping is
 // testable with fakes and the production entry just supplies real adapters.
 export function makeApiGatewayHandler(
@@ -94,7 +115,7 @@ export function makeApiGatewayHandler(
       idempotencyKey = '',
       kind: (typeof REQUEST_ERROR_KINDS)[number] = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
-      await auditRejected(auditLog, { status, note, queryText, idempotencyKey, sourceIp });
+      await auditRejected(reportingDeliveryFailure(auditLog), { status, note, queryText, idempotencyKey, sourceIp });
       return json(status, { error, kind }, origin, browserPolicy);
     };
 

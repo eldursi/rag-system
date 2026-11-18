@@ -1,0 +1,143 @@
+// ObservabilityConstruct (ticket 22, D-76; GenAI Lens GENOPS02-BP01/BP02, GENOPS03-BP02): metrics
+// derived from the /query audit record, one dashboard, and the alarms the query-API construct does
+// not already own (Bedrock throttles, Refusal rate, audit-delivery failures). The audit record is
+// the source: each metric filter reads a JSON field `handler.ts` writes, so a metric and the audit
+// trail cannot disagree. The index-age metric and stale-index alarm belong to the freshness work
+// (ticket 09), not here.
+import { Duration } from 'aws-cdk-lib';
+import {
+  Dashboard, GraphWidget, MathExpression, Metric, TreatMissingData, type IMetric,
+} from 'aws-cdk-lib/aws-cloudwatch';
+import { FilterPattern, MetricFilter, type ILogGroup } from 'aws-cdk-lib/aws-logs';
+import type { RestApi } from 'aws-cdk-lib/aws-apigateway';
+import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
+import { Construct } from 'constructs';
+import { opsAlarm } from './ops-alarm.js';
+
+export const QUERY_METRICS_NAMESPACE = 'RagSystem/Query';
+
+export interface ObservabilityConstructProps {
+  readonly auditLogGroup: ILogGroup;
+  readonly queryFn: LambdaFunction;
+  readonly api: RestApi;
+  // Alarms are created only with a topic, like the query-API alarms; the dashboard always is.
+  readonly opsTopic?: ITopic;
+}
+
+export class ObservabilityConstruct extends Construct {
+  constructor(scope: Construct, id: string, props: ObservabilityConstructProps) {
+    super(scope, id);
+    const period = Duration.minutes(5);
+    const fromAudit = (metricName: string, filterPattern: ReturnType<typeof FilterPattern.exists>, metricValue = '1', dimensions?: Record<string, string>) => {
+      const filter = new MetricFilter(this, `${metricName}Filter`, {
+        logGroup: props.auditLogGroup,
+        metricNamespace: QUERY_METRICS_NAMESPACE,
+        metricName,
+        filterPattern,
+        metricValue,
+        dimensions,
+      });
+      return filter.metric({ period, statistic: 'Sum' });
+    };
+
+    const answered = fromAudit('Answered', FilterPattern.stringValue('$.outcome', '=', 'answered'));
+    const refused = fromAudit('Refused', FilterPattern.stringValue('$.outcome', '=', 'refused'));
+    const errors = fromAudit('Errors', FilterPattern.stringValue('$.outcome', '=', 'error'));
+    const latency = fromAudit('Latency', FilterPattern.exists('$.latencyMs'), '$.latencyMs');
+    const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists('$.contextUsagePercent'), '$.contextUsagePercent');
+    fromAudit('QueriesByTier', FilterPattern.exists('$.tier'), '1', { Tier: '$.tier' });
+
+    // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
+    // the fitness test pins the two together) when a best-effort rejected-request audit write
+    // fails. Lambda writes text-format lines, so this is a term match, not a JSON pattern.
+    const auditDeliveryFailed = new MetricFilter(this, 'AuditDeliveryFailedFilter', {
+      logGroup: props.queryFn.logGroup,
+      metricNamespace: QUERY_METRICS_NAMESPACE,
+      metricName: 'AuditDeliveryFailed',
+      filterPattern: FilterPattern.literal('"audit-delivery-failed"'),
+      metricValue: '1',
+    }).metric({ period, statistic: 'Sum' });
+
+    // Refusals per answered-or-refused query, in percent. Below 5 queries in the period the rate
+    // reads 0, so one refused question at night does not page anyone.
+    const refusalRate = new MathExpression({
+      expression: 'IF((FILL(a,0)+FILL(r,0)) >= 5, 100*FILL(r,0)/(FILL(a,0)+FILL(r,0)), 0)',
+      usingMetrics: { a: answered, r: refused },
+      period: Duration.hours(1),
+      label: 'Refusal rate (%)',
+    });
+
+    // All Bedrock runtime throttles in the account and Region, without the ModelId dimension:
+    // AWS publishes both and states that a dimensioned query undercounts. [VERIFY] at the first dev
+    // deploy that throttled RetrieveAndGenerate generations appear here; the documented operations
+    // are Converse, ConverseStream, InvokeModel and InvokeModelWithResponseStream.
+    // https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-runtime-metrics.html
+    const bedrockThrottles = new Metric({
+      namespace: 'AWS/Bedrock',
+      metricName: 'InvocationThrottles',
+      period,
+      statistic: 'Sum',
+    });
+
+    new Dashboard(this, 'Dashboard', {
+      widgets: [
+        [
+          graph('Latency (ms, from the audit record)', [
+            latency.with({ statistic: 'p50', label: 'p50' }),
+            latency.with({ statistic: 'p95', label: 'p95' }),
+          ]),
+          graph('Outcomes', [answered, refused, errors]),
+          graph('Refusal rate (%)', [refusalRate]),
+        ],
+        [
+          graph('Queries by tier', [new MathExpression({
+            expression: `SEARCH('{${QUERY_METRICS_NAMESPACE},Tier} MetricName="QueriesByTier"', 'Sum', 300)`,
+            label: '',
+            period,
+          })]),
+          graph('Context usage (%)', [contextUsage.with({ statistic: 'Average' })]),
+          graph('Bedrock throttles', [bedrockThrottles]),
+        ],
+        [
+          graph('Query Lambda', [
+            props.queryFn.metricErrors({ period }),
+            props.queryFn.metricThrottles({ period }),
+          ]),
+          graph('API 4xx / 5xx', [
+            props.api.metricClientError({ period, statistic: 'Sum' }),
+            props.api.metricServerError({ period, statistic: 'Sum' }),
+          ]),
+          graph('Audit delivery failures (rejected requests)', [auditDeliveryFailed]),
+        ],
+      ],
+    });
+
+    if (props.opsTopic) {
+      const topic = props.opsTopic;
+      opsAlarm(this, 'BedrockThrottlesAlarm', {
+        topic,
+        metric: bedrockThrottles,
+        threshold: 5,
+        alarmDescription: 'Bedrock runtime throttling model invocations (all models in the Region)',
+      });
+      opsAlarm(this, 'RefusalRateAlarm', {
+        topic,
+        metric: refusalRate,
+        threshold: 50,
+        alarmDescription: 'Refusal rate at or above 50% over 1 hour (retrieval or grounding regression)',
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      });
+      opsAlarm(this, 'AuditDeliveryFailedAlarm', {
+        topic,
+        metric: auditDeliveryFailed,
+        threshold: 1,
+        alarmDescription: 'Rejected-request audit records not delivered (best-effort audit write failed)',
+      });
+    }
+  }
+}
+
+function graph(title: string, left: IMetric[]): GraphWidget {
+  return new GraphWidget({ title, left, width: 8 });
+}

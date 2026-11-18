@@ -10,6 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
+import { ObservabilityConstruct } from './constructs/observability-construct.js';
 import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -92,7 +93,7 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    new QueryApiConstruct(this, 'QueryApi', {
+    const queryApi = new QueryApiConstruct(this, 'QueryApi', {
       backend: 's3-vectors',
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn,
@@ -108,6 +109,7 @@ export class RetrievalStack extends Stack {
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
       opsTopic: props.opsTopic,
       apiProtection: this.node.tryGetContext('apiProtection'),
+      tracingAndAccessLogs: true,
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,
@@ -120,6 +122,14 @@ export class RetrievalStack extends Stack {
           : this.node.tryGetContext('queryDecomposition') === 'off'
             ? false
             : (() => { throw new Error('queryDecomposition context must be on or off'); })(),
+    });
+
+    // Metrics from the audit record, one dashboard, throttle/Refusal/audit-delivery alarms (D-76).
+    new ObservabilityConstruct(this, 'Observability', {
+      auditLogGroup,
+      queryFn: queryApi.queryFn,
+      api: queryApi.api,
+      opsTopic: props.opsTopic,
     });
 
     // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).

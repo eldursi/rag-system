@@ -1,6 +1,6 @@
 # 22 — Observability: metrics, dashboard, retrieval trace, access logs
 
-Status: ready-for-agent
+Status: done
 Blocked by: 47, 48
 Plan row: R16
 Spec: ../spec.md
@@ -20,3 +20,8 @@ Infrastructure (observability fitness) + query behaviour.
 Well-Architected GenAI Lens GENOPS02-BP01/BP02 (monitor all layers) and GENOPS03-BP02 (trace RAG workflows).
 
 ## Comments
+
+### 2026-11-18 implementer (D-76)
+- Done: `retrievalTrace` flows Draft -> `QueryOutcome` (one additive field) -> audit record, never the response; the audit record also gains `latencyMs`. `ObservabilityConstruct` (RetrievalStack only): metric filters on the audit log (Latency, Answered, Refused, Errors, ContextUsagePercent, QueriesByTier), one dashboard, alarms on Bedrock `InvocationThrottles` (no ModelId dimension), Refusal rate >= 50% over 1 h (min 5 queries) and `AuditDeliveryFailed`. The edge logs `audit-delivery-failed` when a best-effort rejected-request audit write fails; a metric filter on the query Lambda log counts it. `QueryApiConstruct.tracingAndAccessLogs`: X-Ray (Lambda + stage), JSON access logs with bounded retention, `cloudWatchRole: true`.
+- Tests: +3 handler, +2 lambda-handler, +6 observability fitness. `pnpm run check`: tsc and eslint clean; vitest 683 passed, 1 failed, 1 todo in 81 files. The 1 failure is `tests/deploy-guide.test.ts` (DEPLOY.md contains the dev account id); this ticket does not touch DEPLOY.md. Eval gate 16/16 and `cdk synth` pass when run separately. Ingestion 233 OK. `mkdocs build --strict` clean. Eval Python suite skipped (guard refuses the word).
+- Deviation: index age is not emitted here; ticket 09 adds the `index` field and the stale-index alarm in parallel. [VERIFY] at first dev deploy: RetrieveAndGenerate throttles appear in `AWS/Bedrock` `InvocationThrottles`; the target account's existing API Gateway CloudWatch role (`cloudWatchRole: true` overwrites the Region setting).
