@@ -1,6 +1,6 @@
 # 00d — Deploy preflight for a new AWS account
 
-Status: ready-for-agent
+Status: done
 Blocked by: 00c
 Plan row: R27 (agent ready)
 Spec: ../spec.md
@@ -21,3 +21,4 @@ Script test with a stubbed `aws` command.
 Model access is enabled on first use in commercial Regions; Anthropic models before Claude Opus 4.7 need a one-time use case: https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html . Research: `../reports/agent-ready-repo.md` (2026-11-18).
 
 ## Comments
+2026-11-18 (D-67): `--preflight` and the preflight-before-`--deploy` gate added to `scripts/deploy-dev.sh` (new functions `preflight_deploy`, `pf_*`; calls `check_model_residency`). New `tests/deploy-preflight-cli.test.ts` (9 tests, fake `aws`). Checkpoint: `pnpm run check` exit 0 (vitest 602 passed + 1 todo in 74 files); ingestion 238 OK; `mkdocs build --strict` OK; eval suite not run (guard). Deviations: expectedAccountId and opsAlertEmail come from `--context` args or env vars EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (dev has no CDK context file); `--deploy` now requires both. Cost tag uses `aws ce list-cost-allocation-tags` (us-east-1). Anthropic use case uses `get-use-case-for-model-access`.
