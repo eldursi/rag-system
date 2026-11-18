@@ -92,8 +92,9 @@ above and the open item in the decision log (D-72).
 
 ## Human-approved production deployment
 
-GitLab CI runs production. An AI agent does not run it, and a laptop does not run it. The human
-procedure has 6 steps:
+GitLab CI runs production; a laptop does not. A deployer agent may prepare the change and watch
+the pipeline, but the protected manual job is clicked only after a written human "yes"
+(`DEPLOYER.md`, section 4). The procedure has 6 steps:
 
 1. In a reviewed commit, replace all non-secret placeholders in `deployment/production.json`. The
    placeholders are the account ID, the model profile ARN, the approved GitLab and Confluence scope,

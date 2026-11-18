@@ -46,7 +46,7 @@ const BOUNDARY_PORTS = ['ExactLookupPort','CostGuardPort','AuditLogPort'];
 // assert each REAL_SEAM has >=2 non-fake files that `implements <PORT>`;
 // assert each BOUNDARY_PORT has exactly one non-fake adapter + one fake.
 ```
-Note: `AnswerGenerationPort` (D-68; it was `RetrievalPort`) is a real seam in code - `BedrockRetrieval` (legacy Managed KB, `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) - it never had a production adapter; Python owns ingestion end-to-end and its seam (`SourceAdapter`, `ObjectStore`, `KbSync`) lives in `ingestion/common/engine.py`, outside this TS fitness test's scope.
+Note: `AnswerGenerationPort` (D-68; it was `RetrievalPort`) is a real seam in code - `BedrockRetrieval` (the former Managed KB engine: code only since D-109, deployed by no stack, ticket 61 decides its removal; `Retrieve`/`AgenticRetrieveStream`) and `S3VectorsRetrieval` (target S3 Vectors engine, `RetrieveAndGenerate`), selected by `RETRIEVAL_BACKEND`. The boundary ports keep a fake for testability but are **not** substitution seams; counting the fake as a second adapter was the bug ADR-0012 fixes. `GenerationPort` is removed (no real adapter). `IngestionSourcePort` is also removed (2026-07-17, owner-confirmed) - it never had a production adapter; Python owns ingestion end-to-end and its seam (`SourceAdapter`, `ObjectStore`, `KbSync`) lives in `ingestion/common/engine.py`, outside this TS fitness test's scope.
 
 ### 3c. Region pin (fitness test)
 Synthesize the app; assert every stack `env.region === 'eu-west-1'`.
@@ -78,7 +78,7 @@ Most slices are a chain (4→5→6→7→8) - build sequentially. Genuinely para
 ## 7. Failure modes (and the answer)
 - Agent weakens a test → tests author-owned; `*.fitness.test.ts` off-limits; review test diffs.
 - Agent calls the agentic runtime operation unbounded → 3d unit test fails the build.
-- Agent inlines the KB instead of the construct → review + a fitness check that KB resources only appear in `ManagedKbConstruct`.
+- Agent inlines the KB instead of the construct → review + the wiring fitness test that pins the native KB in `S3VectorsKbConstruct` (the legacy `ManagedKbConstruct` was deleted, D-109).
 - IaC blast radius → laptop reaches dev only; prod = CI + manual approval + `cdk diff`.
 - Agent invents a model ID/connector → AGENTS.md says stop-and-ask; slice spec pins specifics.
 

@@ -62,7 +62,8 @@ the count with the last green checkpoint, not with a number written here.
 
 ## Deploy
 
-- **New AWS account (start here):** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+- **Deploying to the company account (start here):** [`DEPLOYER.md`](DEPLOYER.md), the 1-page deployer handbook.
+- **New dev account from a laptop:** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 - **What the first dev deploy proved:** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
 - **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
 - **Production:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) and [`docs/12_production_deployment.md`](docs/12_production_deployment.md).

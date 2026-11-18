@@ -6,8 +6,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
 ## Two roles
 - The **builder** implements tickets on this repo, tests them, and commits.
-- The **deployer** only configures and deploys. Start at `docs/deploy-to-a-new-aws-account.md`, change
-  only the settings that guide lists, and stop and report when code would need to change.
+- The **deployer** only configures and deploys. Start at `DEPLOYER.md` (1 page: what you deploy,
+  what to have first, the settings you may change, the GitLab CI steps, how to prove it works).
+  Change only the settings that page lists (`deployment/production.json` and the CI variables),
+  and stop and report when code would need to change.
 
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
