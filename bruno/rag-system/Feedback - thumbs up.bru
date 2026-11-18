@@ -1,0 +1,31 @@
+meta {
+  name: Feedback - thumbs up
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}feedback
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "traceId": "{{traceId}}",
+    "verdict": "up"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Needs the traceId captured by "Query - grounded question" (run that first in the same session).
+}

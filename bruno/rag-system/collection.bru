@@ -1,0 +1,14 @@
+docs {
+  rag-system query API. Base URL is {{baseUrl}} and ends with a slash.
+  1. POST {{baseUrl}}query takes { "text": string, "idempotencyKey": string }.
+  2. POST {{baseUrl}}feedback takes { "traceId": string, "verdict": "up" | "down" }.
+  3. GET {{baseUrl}} serves the diagnostic console (dev only, D-51 amendment).
+  4. There is no auth. The API is public (ADR-0019).
+  5. idempotencyKey goes in the JSON body (or the x-idempotency-key header). It is correlation only.
+  6. Each answered query spends 1 of 10 questions per day (org-wide cap).
+  7. Status codes: 200 answer or refusal, 400 request/malformed, 403 disallowed browser origin,
+     415 wrong content type, 429 cost/over-cap, 503 freshness/paused (or cost/kill-switch), 502 backend failure.
+  8. A refusal is a 200 with refused true. Every answer carries traceId and index.
+  9. Contract: contracts/query-response.contract.json.
+  10. Run "Query - grounded question" first: it captures traceId for the feedback request.
+}
