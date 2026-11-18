@@ -17,8 +17,8 @@ ADR-0019: Backstage is the intended route, not an enforced boundary.
 
 Run these steps in the RAG repository, in the `frontend/` folder.
 
-1. `pnpm --filter @rag/chat-core --filter @rag/chat-ui run build`
-2. `pnpm run backstage:install`
+1. `pnpm install --frozen-lockfile`
+2. `pnpm run backstage:install` (it builds chat-core and chat-ui first)
 3. `pnpm run backstage:check`
 4. `cd packages/backstage-plugin-rag && pnpm pack`
 5. `cd ../backstage-plugin-rag-backend && pnpm pack`
@@ -100,6 +100,8 @@ request without the header `x-rag-proxy-secret` (403 `request/forbidden`). Do th
 1. In AWS, set the secret. `RagRetrievalStack` creates it; its logical ID contains `ProxySecret`.
    Keep the random value CDK generated, or set your own through a file, never as a command
    argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
+   `docs/RUNBOOK.md` ("API protection secret") has the command that reads the secret ARN.
+   To read the generated value: `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`.
    The file holds the bare value with no trailing newline; delete it afterwards.
 2. In Backstage, give the backend the same value as `rag.proxySecret`, from the environment
    (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
@@ -130,8 +132,10 @@ Do this through the real Backstage, after you sign in.
 3. Expect an answer with at least 1 numbered citation, and an index line "Index updated ...".
 
 The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
-If no source is connected yet, expect a Refusal "Couldn't find a grounded answer" instead.
-That result still proves the route works: sign-in, backend plugin and API all answered.
+If a source is connected but does not hold that page, expect a Refusal "Couldn't find a grounded answer"
+instead. That result still proves the route works: sign-in, backend plugin and API all answered.
+With no source connected, the API fails every question with 502 (see "What a no-source deploy gives you"
+in `docs/deploy-to-a-new-aws-account.md`). Connect a source before this test.
 
 ## 6. Troubleshooting
 
@@ -140,7 +144,7 @@ That result still proves the route works: sign-in, backend plugin and API all an
 | 401 or 403, "Access refused" | No Backstage user sign-in, or a service-only credential. | Sign in as a user. Check the backend auth setup. |
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
-| 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next day, or ask the RAG owner. |
-| 503, "Answering is paused" | The kill switch is on. | Ask the RAG owner. The message names the cause. |
+| 429, "Daily limit reached" | The daily cost cap is reached, or the RAG owner engaged the cost kill switch. | Wait for the next UTC day, or ask the RAG owner. |
+| 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
 | 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |

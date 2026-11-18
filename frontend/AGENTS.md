@@ -9,7 +9,11 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `packages/backstage-plugin-rag` - the Backstage frontend plugin (Material UI v4). Its own pnpm root
   and lock file. Primary export `RagChatWidget`, secondary `RagPage`; both render `<RagChat>`
   through `ThemedRagChat` (MUI v4 theme bridge).
-- `packages/backstage-plugin-rag-backend` - the Backstage backend plugin: sign-in check, then forward to the API.
+- `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin:
+  sign-in check, then forward `POST /query` and `POST /feedback` to the API unchanged (D-90, D-91).
+  With `rag.proxySecret` set it sends `x-rag-proxy-secret` (API mode `secret-header`, ADR-0020, D-95).
+  Header changes live only in `src/apiProtection.ts` (D-92). Install guide for both plugins:
+  `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that mounts `<RagChat>`; a local dev harness.
 
 ## Entry points
@@ -31,6 +35,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `../tests/fitness/query-response-contract.fitness.test.ts` - the backend half.
 - `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
 - `packages/rag-chat-ui/test/useRagQuery.test.tsx` - the hook, once for both surfaces.
+- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret.
 - `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
 
 ## Gotchas

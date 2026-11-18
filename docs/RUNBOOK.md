@@ -80,8 +80,10 @@ aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitc
 aws dynamodb get-item --table-name "$COST_TABLE" \
   --key '{"pk":{"S":"killswitch"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
-While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The daily
-Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is required to resume.
+While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The monthly
+budget (ACTUAL 100 % of `monthlyBudgetUsd`, default 50 USD) auto-engages it via the circuit-breaker
+Lambda; the daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only
+alert OpsAlerts ([D-84](decision-log.md#d-84)). A manual reset is required to resume.
 
 > **It does not stop ingestion, and ingestion is the expensive half.** The breaker is checked by the
 > cost guard on each agentic call, so it gates answering only. The sync workflow keeps running on its
@@ -117,7 +119,7 @@ Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is 
 > cost-allocation tag has been **activated** in Billing: the budget filters on
 > `user:project$rag-system`, and before activation that filter matches **no spend**, so the alarm
 > never fires and the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
-> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 24 h, and it cannot be done
+> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 48 h (D-84), and it cannot be done
 > before the first deploy — the tag key only appears once a tagged resource exists. Operational
 > readiness step 3 below is what proves the automatic path is live; **until that drill has passed,
 > treat the automatic breaker as absent and stop spend with the command above.**
@@ -131,9 +133,12 @@ answer carries `index: { updatedAt, stale, partial }` and the UI warns (D-75).
 **"Verified" has a precise meaning (D-27):** a branch records a source watermark only when the
 ingestion job it started reached `COMPLETE` with zero document failures **and** the exporter
 reported a complete export. A run that could not read a listed file indexes what it could read,
-alerts, and leaves the watermark alone - so unreadable content ages past `indexWarnAfterHours`
-(default 48) and the index reports `stale: true` rather than looking permanently fresh. It does not retract delivered answers or promise cancellation of
-an already-running request. The command is an operator action, not an HTTP endpoint.
+alerts, and leaves the watermark alone. A project or space that cannot be listed at all is
+different: it goes stale, keeps its documents in the index, and the run still completes, so the
+watermark advances and the index reports `partial: true`, not `stale: true` (D-74;
+`StaleProjectAlarm` fires). So a fresh `index.updatedAt` does not prove withdrawn content is gone.
+The pause does not retract delivered answers or promise cancellation of an already-running
+request. The command is an operator action, not an HTTP endpoint.
 
 ```bash
 FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
@@ -177,6 +182,42 @@ conclude a working control had failed.
 > "already verified as removed" at once — the exact inverse of what it means, on the one record
 > whose job is to say whether the content is gone.
 
+### Withdrawn content that a sync does not remove (ticket 54)
+
+A normal sync Tombstones a deleted document. 4 paths keep withdrawn text in the index while
+answers look normal. Ticket 54 records the policy for each; until it closes, use this procedure:
+
+- A project or space that is now private, archived or unreadable to the token goes stale and keeps
+  its documents (D-74). `StaleProjectAlarm` (`StaleProjects-<source>`) names it.
+- A quarantined edit (not UTF-8, over 1 MB, or a sidecar over the metadata cap) keeps the old
+  version indexed (D-61). `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
+- A Confluence page that only gets the `deprecated` label keeps its version, so the sync does not
+  fetch it again (D-77). Also edit the page, so its version changes.
+- A Tombstone deletes the S3 object, but the vectors stay until a KB ingestion job ends `COMPLETE`.
+
+Procedure for 1 project, space or file:
+
+1. Set the pause (command above).
+2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and redeploy:
+   dev with `./scripts/deploy-dev.sh --deploy --context gitlabProjects=<remaining list>`, production
+   through `deployment/production.json` and the reviewed GitLab CI path. For 1 file, skip this step.
+3. Delete the objects under the corpus bucket. GitLab keys are `gitlab/<group>/<project>/<path>`;
+   Confluence keys are `confluence/<SPACE>/...`. Each body has a `<key>.metadata.json` sidecar;
+   delete both.
+
+   ```bash
+   CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
+   aws s3 ls "s3://$CORPUS_BUCKET/gitlab/<group>/<project>/" --recursive   # check the list first
+   aws s3 rm "s3://$CORPUS_BUCKET/gitlab/<group>/<project>/" --recursive
+   ```
+
+4. Run the sync workflow ("Re-ingest / refresh the corpus" below). Confirm that the KB ingestion
+   job ended `COMPLETE`, not `FAILED` or `STOPPED`. A gone S3 object alone does not prove the
+   vectors are gone.
+5. Check S3, an identifier query (exact index) and a question about the withdrawn text (semantic
+   retrieval). Then `resume` with the 3 verified flags and a verification reference.
+
 The current implementation is locally tested but has not been exercised in the destination
 account. Keep the pause latched until the P6a live drills prove the source-specific removal.
 
@@ -185,11 +226,42 @@ Org-wide daily **agentic** query-count cap (default 10 per UTC day, `dailyCap` c
 It is a hard shared ceiling, not a fair-use throttle: one caller can consume it. Raise it only after
 reviewing measured token cost and fairness. Exact-match requests do not consume it. Over-cap → HTTP 429
 `cost/over-cap`. Counter item `pk=count#<YYYY-MM-DD>` in the cost table; it self-resets daily by date key.
+`CapReachedAlarm` fires on the first over-cap request (below).
+
+## API protection secret (`secret-header` mode only)
+With `--context apiProtection=secret-header` (ADR-0020, D-95) the query Lambda accepts only requests
+whose `x-rag-proxy-secret` header equals the `ProxySecret` secret in `RagRetrievalStack`. Others get
+403 `request/forbidden`. `scripts/smoke.mjs`, the live evaluation, the opt-in scheduled evaluation
+and the query console send no header, so they get 403 in this mode.
+
+**Rotation.** Each Lambda execution environment reads the secret once, at cold start, and keeps
+that value until it is recycled. So after `put-secret-value`, warm Lambdas still accept only the
+old value, and new ones accept only the new value. Expect 403s until every warm environment has
+recycled and Backstage holds the new value. AWS states no maximum life for a warm environment
+[VERIFY]. Set the new `rag.proxySecret` in Backstage and restart its backend right after the
+`put-secret-value`. Plan a rotation as a short outage of the chat.
+
+```bash
+SECRET_ARN=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
+  --query "StackResources[?ResourceType=='AWS::SecretsManager::Secret' && contains(LogicalResourceId,'ProxySecret')].PhysicalResourceId" --output text)
+aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string file://<file with the bare value>
+```
 
 ## Alarms & audit
 - Ops alarms (API 5xx, Lambda errors/throttles/p95, DLQ-visible, sync ExecutionsFailed) → the shared
   **`OpsAlerts`** SNS topic (`RagIngestionStack`). Production configuration requires
   `opsAlertEmail`; AWS still requires the recipient to confirm the SNS email subscription.
+  `./scripts/deploy-dev.sh --preflight` WARNs while that subscription is `PendingConfirmation` (D-94).
+- Alarms that fire on the first event (Sum ≥ 1), with their first action:
+
+  | Alarm | Meaning | First action |
+  |---|---|---|
+  | `CapReachedAlarm` | An audit record has `errorKind = cost/over-cap`: the daily cap is spent and every user gets 429 until 00:00 UTC (D-94). | Check `/rag/audit-retrieval` for the callers (`sourceIp`). Anonymous traffic in mode `none` points to `secret-header` (ADR-0020). Raise `dailyCap` only after a cost review. |
+  | `PermanentRetrievalErrorsAlarm` | An audit record has `errorKind = retrieval/permanent`: every question fails with 502, for example a Legacy or revoked model or a wrong KB id (D-86, D-94). | Read `errorDetail` in the audit record. Fix `modelArn` or the KB id and redeploy `RagRetrievalStack`. |
+  | `BreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
+  | `BudgetStopAlarm` (`BudgetStops-<source>`) | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
+  | `StaleProjectAlarm` (`StaleProjects-<source>`) | A project or space could not be listed; it keeps its documents (D-74). | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
+  | `QuarantineAlarm` (`QuarantinedDocuments-<source>`) | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap); its old version stays indexed (D-61). | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. It is not a fault.** It is the
   one alarm whose subject IS silence, so it sets `treatMissingData: BREACHING`: before the first
   successful sync there is no watermark to see, and it goes to ALARM after ~18h
@@ -239,7 +311,7 @@ step for each item; no response-time or out-of-hours commitment is implied.
 2. Verify every target CloudWatch audit/operational log group has `RetentionInDays=30`, and
    `FeedbackTable` has TTL enabled on `ttl`. DynamoDB TTL deletion is asynchronous; verify a
    short-lived test record becomes eligible, rather than claiming exact deletion at 30 days.
-3. Confirm the daily Budget's `user:project$rag-system` filter appears in the deployed resource
+3. Confirm the `user:project$rag-system` filter appears on both deployed budgets (monthly and daily)
    and use Billing/Cost Explorer evidence to show target-account spend is attributed to that tag.
 4. With the query pause latched, run the documented recovery exercise against a disposable,
    source-owner-approved canary: preserve the manifest/evidence snapshot, test restore/re-index,
@@ -379,18 +451,15 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   its latch is engaged and re-engage it afterwards, confirming it reads back.**
 
 ## Known operational caveats (live-found)
-- **One oversized sidecar fails the WHOLE ingestion job**, not just its document. The Bedrock-KB
-  cap is **1 KB of custom metadata / 35 keys per vector** ([D-25](decision-log.md#d-25) as amended),
-  and AWS is explicit: *"If the metadata exceeds these limits, the ingestion job will throw an
-  exception."* So the symptom is the `KbDocumentIngestionFailures` alarm and a failed job; the cause
-  can be a single page or file whose **URL and title** are long. Because a failed job records no
-  watermark, the index then turns stale after 48 hours and answers carry `index.stale: true` (D-75), but
-  the diagnosis is not obvious from the alarm. Current measured headroom, pinned in
-  `ingestion/tests/test_sidecar_size_budget.py`: GitLab envelope **491** bytes and a realistic
-  document **717**; Confluence envelope **419** and a realistic page **653**. **Fix it upstream** -
-  shorten the title or path, or drop that document from the approved scope - because there is no
-  runtime skip today: option B (skip-and-report) in `plans/sidecar-metadata-cap-plan.md` is unbuilt
-  and needs an ADR, since silently omitting an approved document is an ADR-0010 choice.
+- **An oversized sidecar is quarantined before it reaches Bedrock.** The Bedrock-KB cap is
+  **1 KB of custom metadata / 35 keys per vector** ([D-25](decision-log.md#d-25) as amended), and
+  one sidecar over it fails the whole ingestion job. The engine's `check_sidecar_cap` therefore
+  quarantines a document whose sidecar is over 921 bytes or 30 keys, with reason `sidecar-over-cap`,
+  before any write ([D-61](decision-log.md#d-61) amendment). The document is not indexed (an older
+  version stays), answers carry `index.partial: true`, and `QuarantineAlarm` fires. The cause is
+  usually a long **URL or title**. **Fix it upstream:** shorten the title or path, or drop that
+  document from the approved scope. Measured headroom is pinned in
+  `ingestion/tests/test_sidecar_size_budget.py`.
 - **Create-once KB/index params need destroy+recreate** (D-22): changing the S3 Vectors index's
   non-filterable keys (or anything forcing KB replacement) fails with `409 AlreadyExists` on the fixed
   KB name. Procedure: delete the index (`aws s3vectors delete-index --vector-bucket-name <B>

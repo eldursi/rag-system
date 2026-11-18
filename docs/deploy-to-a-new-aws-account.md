@@ -37,11 +37,19 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | Model ARN | `MODEL_ARN` | The ARN of the tagged application inference profile (Step 7). | Step 7. |
 | `dailyCap` | `--context dailyCap=N` | Daily limit of agentic questions. Default 10. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
+| `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
-Do not set `gitlabProjects`, `confluenceSpaces`, `apiProtection`, `env=prod`, or any other context
-value. Sources need owner approval, `apiProtection` stays at its default `none` for this guide (the
-smoke test sends no secret header), and production deploys run only in GitLab CI. The optional
-secret-header mode is under "After this guide".
+Optional settings for after this guide, each set only when the human asks:
+
+- `apiProtection=secret-header`: the API refuses requests without the shared secret header.
+  Steps under "After this guide".
+- `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
+  evaluation run through `/query` (D-83). Each run asks every golden case, so it can spend the
+  whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
+
+Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
+owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
+secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
 permissions boundary for this account. The CDK bootstrap qualifier. Answers pending from the
@@ -239,6 +247,8 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   Anomaly monitor. If one exists and neither `anomalyMonitorArn` nor `organizationManagementAccount=true`
   is set, the check is a FAIL. The fix line prints the flag to use. If the role cannot call Cost
   Explorer, the line is a `WARN`.
+- The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
+  deploy"). After it, the line is a `WARN` until the human confirms the email (Step 12).
 
 **Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
@@ -351,8 +361,8 @@ aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep FRESHNESS_REQUI
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
-protects nothing. AWS lists the tag only after tagged resources exist, and activation takes up to 24
-hours. In an AWS Organization only the management account can activate it.
+protects nothing. AWS lists the tag only after tagged resources exist, and activation takes up to 48
+hours (D-84). In an AWS Organization only the management account can activate it.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
 2. Select `project`, then **Activate**.
@@ -390,12 +400,16 @@ If the account, the region, the stack list or the diff is not what you expect, s
 
 ## What it costs
 
-The deploy creates billable resources. Three guards limit the spend:
+The deploy creates billable resources. These guards limit the spend (D-84):
 
-1. A daily budget of 50 USD, filtered on the `project` tag. It works only after Step 14.
-2. A daily cap on agentic questions, default 10 per UTC day. Past it, that lane returns 429.
-3. A kill switch that trips when the budget alarm fires. It closes the agentic lane only. Until the
-   tag is active, nothing trips it. Engage it by hand as `docs/RUNBOOK.md` describes (Emergency stop).
+1. A monthly budget of 50 USD (`monthlyBudgetUsd`), filtered on the `project` tag. At 100 % of
+   actual spend it trips the kill switch. It works only after Step 14.
+2. A daily budget of 20 USD (`dailyBudgetUsd`) and a Cost Anomaly subscription. They only email
+   OpsAlerts.
+3. A daily cap on agentic questions, default 10 per UTC day. Past it, that lane returns 429 and
+   `CapReachedAlarm` emails OpsAlerts.
+4. A kill switch. It closes the agentic lane only, not ingestion. Until the tag is active, nothing
+   trips it. Engage it by hand as `docs/RUNBOOK.md` describes (Emergency stop).
 
 ## Tear down
 
@@ -429,8 +443,9 @@ against anything that holds real data.
   2. In AWS, keep that secret's generated value or set a new one with `put-secret-value`, through a
      file, as for the source tokens.
   3. In the Backstage host, set the same value as `rag.proxySecret` (see the plugin README).
-  4. Expect 403 `request/forbidden` from `scripts/smoke.mjs` and the query console from now on:
-     they send no secret header. Ask a question through Backstage instead.
+  4. Expect 403 `request/forbidden` from `scripts/smoke.mjs`, the query console, the live
+     evaluation and the scheduled evaluation from now on: they send no secret header. Ask a
+     question through Backstage instead. Rotation: see `docs/RUNBOOK.md` (API protection secret).
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.

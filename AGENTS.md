@@ -29,11 +29,17 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Chat UIs** → `frontend/AGENTS.md`
 - **Repo tests and fitness tests** → `tests/AGENTS.md`
 - **Eval harness** → `eval/AGENTS.md`
-- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py`; one adapter per
-  source in `ingestion/<source>_export/adapter.py`; retries in `ingestion/common/retry.py`; alarms and
-  per-source Lambdas in `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
+- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it saves the state per
+  scope and stops on a time budget, D-96); one adapter per source in `ingestion/<source>_export/adapter.py`;
+  HTTP, config and retries in `ingestion/common/{http,config,retry}.py`; alarms and per-source Lambdas in
+  `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
 - **New machine or new AWS account** → tickets `00a`–`00f` in the folder above come first; they make the toolchain check, the deploy preflight and the new-account guide reliable.
 - **Deploying** → `docs/deploy-to-a-new-aws-account.md` (dev) and `docs/manual-cdk-deployment.md` (production).
+  What the first dev deploy proved: `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
+  `frontend/packages/backstage-plugin-rag/README.md`.
+- **Operating** → `docs/RUNBOOK.md` (each alarm, its meaning and first action); what can fail and what
+  catches it: `docs/system/failure-modes.md`.
+- **Calling the API by hand** → the Bruno collection, `bruno/README.md`.
 
 ## Rules
 1. **EU only.** Stacks deploy to eu-west-1. Model calls use `eu.` inference profiles;
@@ -51,9 +57,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
    content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
    `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.
-8. **Access.** The intended route is Backstage via its backend proxy; the API itself has no
-   authentication (owner-accepted risk, ADR-0019). Answered requests fail closed on the audit write;
-   rejected requests log best effort. There is no IP allowlist. Backstage is the
+8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` has 2 modes
+   (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019) and
+   `secret-header` (the API accepts only requests with the shared `x-rag-proxy-secret`, ADR-0020). Answered requests fail closed on the audit write;
+   rejected requests log best effort. There is no IP allowlist. In mode `none`, Backstage is the
    intended route, not an enforced boundary: anyone with the URL can read the corpus.
 9. **Tests are author-owned.** Make code meet the tests; `*.fitness.test.ts` encode architecture
    rules and change only with an ADR.

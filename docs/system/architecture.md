@@ -110,14 +110,14 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
 | Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`) |
 | Agentic config | `src/modules/agentic/agentic-config.ts` | `FoundationModel` typing and the bounded-iteration config |
-| Adapters | `src/adapters/` | `bedrock/` (2 retrieval adapters, grounding, answerability), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `fake/` (nine fakes) |
+| Adapters | `src/adapters/` | `bedrock/` (2 retrieval adapters, grounding, answerability), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
 **Public surface.** Three exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` — the Lambda export, dispatching `/feedback` vs
 `/query` on `event.resource`), `src/compose.ts` (`createProductionApp`), and
 `src/compose.ts` (`createFakeRouter`). Everything else is internal to the layer.
 
-**Dependencies.** Six AWS SDK v3 clients, all pinned `^3.1073.0`: `client-bedrock-agent-runtime`,
+**Dependencies.** Six AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-bedrock-agent`, `client-cloudwatch-logs`, `client-dynamodb`,
 `lib-dynamodb` (`package.json` — `package.json` is the dev-dependency block). No RAG
 framework: `langchain`/`langgraph` are explicitly rejected because the managed runtime owns
@@ -136,7 +136,10 @@ Three packages: one shared engine and 2 source adapters (D-50). Read the docstri
   commit and release); `lease.py` (the only writer of the source record, D-70); `retry.py`
   (transient-error retries, D-61); `http.py` (the one urllib JSON GET); `config.py` (env readers);
   `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py`
-  (`S3ObjectStore`, `BedrockKbSync`, `NoopKbSync`).
+  (`S3ObjectStore`, `BedrockKbSync`, `NoopKbSync`). `run_sync` saves the sync state after each
+  scope (GitLab project, Confluence space) and starts no new scope with less than
+  `BUDGET_RESERVE_MS` (90 s) of the Lambda time left, so a first sync larger than 1 run resumes on
+  the next run ([D-96](../decision-log.md#d-96)).
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
   `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
   `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
@@ -171,16 +174,18 @@ stack-count table in §2d):
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
    changes `cdk synth`. There is no chat-app stack (ticket 20).
 
-Twelve constructs in `infra/constructs/` plus two Lambdas in `infra/lambdas/` (the managed-KB custom
-resource and the Budgets circuit breaker) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
+Ten constructs and 3 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`) in `infra/constructs/`, plus 3 Lambdas in `infra/lambdas/` (the managed-KB custom
+resource, the Budgets circuit breaker and the opt-in `eval-runner`) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
-`INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`).
+`INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`). `infra/region.ts` (`assertEuWest1`)
+is the one stack-level region check. `infra/api-protection.ts` is the registry of the 2
+`apiProtection` modes, `none` (default) and `secret-header` (ADR-0020, [D-95](../decision-log.md#d-95)).
 
 **Public surface.** `buildApp()`, `buildIngestionStack(app, isProd)`, `buildRetrievalStack(app,
 ingestion, isProd)`, `buildDocsStack` — all exported so fitness tests can build
 stacks cheaply without a full synth.
 
-### 3.4 `frontend/` — three delivery surfaces (separate pnpm workspace)
+### 3.4 `frontend/` — three delivery surfaces and a Backstage backend plugin (separate pnpm workspace)
 
 `frontend/package.json` is its own workspace root, independent of the CDK workspace at repo root.
 
@@ -191,13 +196,18 @@ stacks cheaply without a full synth.
   separate `@rag/chat-core/react` entry point so React stays an optional peer dependency.
 - `packages/rag-chat-ui` — the shared React chat components (`RagChat`, `AnswerView`,
   `CitationCard`, `FeedbackControl`) with their own stylesheet.
-- `packages/backstage-plugin-rag` — the same logic rendered with Backstage-native Material UI, so it
-  inherits the host app's theme rather than clashing with it.
+- `packages/backstage-plugin-rag` — `@internal/plugin-rag`: the `RagChatWidget` (a global button and
+  drawer) and the optional `RagPage`, both rendering `@rag/chat-ui` through a MUI v4 theme bridge
+  ([D-90](../decision-log.md#d-90)).
+- `packages/backstage-plugin-rag-backend` — `@internal/plugin-rag-backend`: `POST /query` and
+  `POST /feedback` behind Backstage sign-in. It forwards the body unchanged (D-91), adds
+  `x-rag-user` (SHA-256 of the user entity ref, D-93) and, when `rag.proxySecret` is set,
+  `x-rag-proxy-secret` for the API's `secret-header` mode (`src/apiProtection.ts`, D-92, D-95).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
 
-The Backstage package is self-contained when packed: its shared chat runtime is compiled into the
-package, and CI runs an isolated portability check. A real Backstage host still needs authenticated
+Both Backstage packages are self-contained when packed: the frontend plugin vendors chat-core and
+chat-ui into its tarball, and `pnpm run backstage:check` runs an isolated portability check of both. A real Backstage host still needs authenticated
 and logged-out integration proof.
 
 ### 3.5 `eval/` — the quality gate (Python + Node, no framework)
@@ -294,7 +304,10 @@ via `storageConfiguration.type = 'S3_VECTORS'`
 
 Two metadata caps matter, at different scopes ([D-25](../decision-log.md#d-25) as amended). The
 **binding** cap is the Bedrock Knowledge Base one: **1 KB of custom metadata and 35 keys per vector**,
-and an over-cap vector fails the whole ingestion job ([D-44](../decision-log.md#d-44)). The raw S3
+and an over-cap vector fails the whole ingestion job ([D-44](../decision-log.md#d-44)). The engine
+guards it before any write: `check_sidecar_cap` (`ingestion/common/engine.py`) quarantines a
+document whose sidecar exceeds 921 bytes or 30 keys (`SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`, a
+margin under the cap), so it never reaches the KB and its `RAG_INGEST_QUARANTINE` line alarms. The raw S3
 Vectors service limit (2048 bytes *filterable*, 50 keys) does not bind here. The raw limit caused a
 real failure: the KB writes `AMAZON_BEDROCK_TEXT` (the chunk body) and `AMAZON_BEDROCK_METADATA` into
 every vector. Both — plus `url`, `title`, `commit` — are declared `nonFilterableMetadataKeys`, or
@@ -303,7 +316,7 @@ chunks are rejected outright (8 of 10 seed docs failed on the first ingestion)
 creation: changing it **replaces the index**.
 
 One **data source per prefix**, because the classic S3 data source accepts at most one inclusion
-prefix (`infra/constructs/s3-vectors-kb-construct.ts,152-177`). The KB's per-document
+prefix (`infra/constructs/s3-vectors-kb-construct.ts`). The KB's per-document
 ingestion outcomes are delivered to CloudWatch Logs and a metric filter on
 `number_of_resources_failed` raises an alarm — this catches the "job COMPLETE but N documents
 silently failed to embed" class (`infra/constructs/s3-vectors-kb-construct.ts`).
@@ -419,6 +432,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 |---|---|---|
 | **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted (ticket 20) | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
+| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **Browser (dev only)** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both. The production template has no `GET /` and no `UiFn` (ticket 20, `tests/query-console.test.ts`) | `infra/constructs/query-api-construct.ts` |
 | **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | None. The API is public and unauthenticated; there is no IP allowlist (ADR-0019, [D-48](../decision-log.md#d-48)). `apiProtection` context has 2 modes (D-63): `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020, D-95) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
@@ -426,11 +440,12 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
-| **Lambda (Python 3.14)** | GitLab and Confluence exporters; each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
+| **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`EXPORT_TIMEOUT`, the Lambda maximum, D-96); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
+| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, quarantine, stale project and `BudgetStops-<source>` (a run stopped before the timeout and left scopes, D-96); plus `SourceFreshnessAlarm-<branch>`, `SyncTargetDlqAlarm`, `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile set by `modelArn` (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
@@ -446,7 +461,9 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    (`frontend/packages/rag-chat-core/src/client.ts`).
 2. API Gateway has no resource policy (ADR-0019): any caller reaches the Lambda. Stage throttling,
    reserved concurrency and the daily cap bound cost, not confidentiality
-   (`src/adapters/serving/lambda-handler.ts`).
+   (`src/adapters/serving/lambda-handler.ts`). In `apiProtection` mode `secret-header` the edge
+   checks `x-rag-proxy-secret` first, before the origin check and the cost guard; a missing or
+   wrong header gets 403 `request/forbidden` (ADR-0020, D-95).
 3. `entry.ts` dispatches on `event.resource` — `/feedback` to the feedback handler, everything else
    to the query handler (`src/adapters/serving/entry.ts`).
 4. The edge adapter decodes (possibly base64) the body, parses defensively, rejects empty text,
@@ -496,6 +513,12 @@ ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete
 ([D-98](../decision-log.md#d-98)). A `ConflictException` (a job already running) is *caught* and attached to via
 `ListIngestionJobs` rather than failing the night
 (`infra/constructs/sync-workflow-construct.ts`).
+
+The exporter saves the sync state after each scope (GitLab project, Confluence space). With less
+than `BUDGET_RESERVE_MS` (90 s) of its 15 minutes left it starts no new scope, logs
+`RAG_INGEST_BUDGET_STOP` (alarm `BudgetStops-<source>`) and returns an incomplete summary; the
+workflow then notifies, sets no watermark and releases the lease, and the next run continues from
+the saved scopes ([D-96](../decision-log.md#d-96)).
 
 **Exactly one sync owner - and exactly one writer per source.** Trigger ownership alone never
 provided mutual exclusion: two executions could both export before either called
@@ -586,12 +609,12 @@ and `NoopKbSync` on the Python side.
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
 `RETRIEVAL_BACKEND`, `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
 `QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`, `MAX_AGENT_ITERATION`,
-and `FEEDBACK_TABLE_NAME`. They are **not** uniformly surfaced
+`FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). They are **not** uniformly surfaced
 as IaC — three tiers, worth knowing before you try to tune one:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE` (`infra/retrieval-stack.ts`); `MODEL_ARN` (`infra/retrieval-stack.ts`); `QUERY_DECOMPOSITION` (`infra/retrieval-stack.ts`) | A deploy with a context value — no code change |
+| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE` (`infra/retrieval-stack.ts`); `MODEL_ARN` (`infra/retrieval-stack.ts`); `QUERY_DECOMPOSITION` (`infra/retrieval-stack.ts`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`) | A deploy with a context value — no code change |
 | Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 | Read by the app, set by nothing in `infra/` | `ANSWERABILITY_CHECK` (`src/compose.ts`), `MAX_AGENT_ITERATION` (`src/compose.ts`) | Only by editing the Lambda's environment directly, or by adding the wiring |
 
@@ -626,7 +649,7 @@ reconciled above, and items 2–6 have since been fixed. Two things this disclai
 as unresolved are now done: the **second sync schedule** landed
 (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`) and
 **source-age alarm coverage** is per-source
-(`SourceFreshnessAlarm-${branch.name}`, same file, line 239). What remains genuinely unresolved is
+(`SourceFreshnessAlarm-${branch.name}`, same file). What remains genuinely unresolved is
 **destination acceptance** and **evaluation** (ADR-0002, parked); see `docs/decision-log.md`.
 Do not use this historical list to override the current sections.
 
@@ -710,6 +733,8 @@ Do not use this historical list to override the current sections.
    `docs/00_README.md` and `docs/01_architecture.md` now say Sonnet 4.5 is
    what is deployed. The older planning pages — `docs/09`, `docs/10`, `docs/11`, `docs/archive/HANDOFF.md`
    — still describe the intended Haiku design and are left as design documents.)*
+   *(Superseded: Sonnet 4.5 became Legacy on 2026-10-08 and is refused (D-52); the dev helper's
+   default is Haiku 4.5, and the model stays configuration.)*
 10. **Unverifiable from this repository [unverified].** Whether the deployed stacks currently match
     this code, the live endpoint IDs in `README.md`, the account number, the outcome of
     the ADR-0017 cutover spot check, and **whether the `project` cost-allocation tag has been

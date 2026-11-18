@@ -58,7 +58,7 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     );
   });
 
-  it('wires the cost backstop: daily budget → SNS → circuit-breaker', () => {
+  it('wires the legacy RagStack backstop: its daily budget → SNS → circuit-breaker (the target stacks stop on the monthly budget, D-84)', () => {
     const t = template();
     t.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: Match.objectLike({ BudgetType: 'COST', TimeUnit: 'DAILY' }),

@@ -2,7 +2,7 @@
 
 **An internal, org-wide, high-accuracy RAG assistant over your GitLab and Confluence docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
 
-Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. No hallucinated answers, no per-user auth to manage for the MVP, one org-wide cost cap.
+Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. The intended route is Backstage: a chat widget plus a backend plugin that checks sign-in and forwards to the API. The API is public by default (`apiProtection: none`, ADR-0019); the optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). One org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
 
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
@@ -11,7 +11,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>🧩 Drop-in or Backstage</strong>
-    <span>The same chat component ships as a standalone app, and as a Backstage plugin packaged for install but not yet proven in a real Backstage host.</span>
+    <span>The same chat component ships as a Backstage widget and page, with a Backstage backend plugin in front of the API. Both are packaged for install but not yet proven in a real Backstage host. A standalone app is a local dev harness.</span>
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
@@ -27,7 +27,11 @@ Ask a question in plain English; get a grounded answer with citations back to th
 
 | I want to… | Go to |
 |---|---|
-| **Deploy this on a fresh AWS account** | [Deploy guide](DEPLOY.md) → [Secrets & tokens](17_secrets_and_tokens.md) |
+| **Deploy this on a fresh AWS account** | [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) → [Secrets & tokens](17_secrets_and_tokens.md) |
+| **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) |
+| **Operate it: alarms and first actions** | [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md) |
+| **Install it in Backstage** | `frontend/packages/backstage-plugin-rag/README.md` (in the repo, both plugins) |
+| **Call the API by hand** | The Bruno collection, `bruno/README.md` (in the repo) |
 | **Understand the architecture** | [Core architecture](01_architecture.md) · [AWS architecture diagram](aws-architecture.html) |
 | **See how it maps to AWS best practices** | [AWS architecture review](archive/16_aws_architecture_review.md) |
 | **Learn the domain language** | [Glossary](CONTEXT.md) |
@@ -55,11 +59,11 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
    ┌──────────────────────┐        RagRetrievalStack
    │  API Gateway REST     │  ───►  • Query Lambda (ports/adapters)
    │  /query  /feedback    │        • RetrieveAndGenerate + eu. Claude
-   │  public (no allowlist)│        • AnswerPolicy grounding + refusal
+   │  public, or secret hdr│        • AnswerPolicy grounding + refusal
    └──────────────────────┘        • Cost guard · audit · trace IDs
             │
             ▼
-   Chat UI (standalone app + Backstage plugin) → grounded answer + citations
+   Backstage widget → backend plugin → /query → grounded answer + citations
 ```
 
 See the [AWS architecture diagram](aws-architecture.html) for the full icon-level view and [core architecture](01_architecture.md) for the ports/adapters detail.
@@ -69,7 +73,7 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. Two things are live and one architecture is chosen:
 
 - ✅ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. Deploy status today: [decision log](decision-log.md).
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**; the chat app and docs site run against it.
+- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev** (last proof 2026-11-18: [live proof](live-proof-2026-11-18.md)).
 - ⏳ **Cutover** - the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
 
 ---
@@ -104,7 +108,7 @@ The architecture question was decided by **owner choice, not a measured bake-off
 
 - [Documentation index](00_README.md) - the full map, with verified facts
 - [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
-- [Deploy guide](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md)
+- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) · [Live proof](live-proof-2026-11-18.md) · [Dev deploy reference](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md)
 - [Build plan](archive/03_build_plan.md) · [Implementation tickets](archive/08_tickets.md) · [Glossary](CONTEXT.md)
 - [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md)
 

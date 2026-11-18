@@ -10,7 +10,7 @@ Document status:
 
 - Version: `v3.4`.
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
-- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). Deploy status today: the decision log. The generation model is configuration (`modelArn`, D-45); the dev default is Claude Sonnet 4.5, AWS Legacy (D-52).
+- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). Deploy status today: the decision log. The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
 - The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it.
 
 !!! warning "This page predates the destination-account trial workstream"
@@ -62,13 +62,14 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ## 30-Second Summary
 
 - Goal: colleagues ask natural-language questions and get grounded answers with citations.
-- Current state: the single-stack Bedrock proof works against the live API.
+- Current state: the two-stack S3 Vectors engine is deployed to dev and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)); the legacy `RagStack` stays in code until ticket 25.
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, sync state, tombstones, and exact-index records.
 - Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (2026-07-28, live-verified); cutover to prod is the remaining gate.
 - Legacy retrieval: Managed Knowledge Base - still live, deleted once the cutover spot check passes.
-- Access model: `/query` is a public API Gateway REST API (ADR-0019; the IP allowlist was removed). No per-user SSO.
+- Access model: `/query` is an API Gateway REST API. Mode `none` (default) is public (ADR-0019; the IP allowlist was removed); mode `secret-header` accepts only the shared secret that the Backstage backend plugin sends (ADR-0020). No per-user SSO.
+- Backstage: a chat widget and page (`@internal/plugin-rag`) plus a backend plugin (`@internal/plugin-rag-backend`) that checks sign-in and forwards to the API (D-90 to D-93).
 - Corpus rule: index only content approved for org-wide employee retrieval.
 - Main risk: accuracy, freshness, citations, and cost must be measured on real questions before launch.
 - Cost note: `MANAGED` agentic retrieval is expected to be flat API pricing. `CUSTOM` model planning is token-metered and likely too expensive for the current budget.
@@ -101,6 +102,11 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 - `docs/archive/HANDOFF.md`: historical implementation snapshot.
 
 **Operations & deployment:**
+- `deploy-to-a-new-aws-account.md`: the deployer runbook for a new AWS account (start here).
+- `live-proof-2026-11-18.md`: what the first dev deploy proved, and how to repeat each check.
+- `system/failure-modes.md`: what can fail, what catches it, and which D-entry closed it.
+- `frontend/packages/backstage-plugin-rag/README.md` (repo, not on this site): the Backstage install guide for both plugins.
+- `bruno/README.md` (repo, not on this site): the Bruno collection to call the API by hand.
 - `manual-cdk-deployment.md`: human-operated deployment runbook, including the safe dev CDK path, the protected production path, and a principal-engineer review.
 - `../DEPLOY.md`: day-to-day / dev deploy reference. `RUNBOOK.md`: ops (kill-switch, alarms, re-ingest, rollback).
 - `docs/archive/STEP0_CONSOLE_GATE.md`: live AWS deploy evidence.
@@ -189,7 +195,7 @@ The real next steps (see `docs/archive/10_next_phase_vertical_slices.md`):
 
 ## Conventions
 - eu-west-1 only; OpenSearch not used; CDK TypeScript; ingestion Python.
-- `/query` access = public REST API, no IP allowlist (ADR-0019); do not add SSO/per-user auth without a new ADR.
+- `/query` access = REST API, mode `none` (public, ADR-0019) or `secret-header` (ADR-0020), no IP allowlist; do not add SSO/per-user auth without a new ADR.
 - Retrieval core = the chosen S3 Vectors engine (ADR-0017) + the legacy Managed KB path, both behind `AnswerGenerationPort` (D-68), selected by `RETRIEVAL_BACKEND` (until ticket 25); app layer decoupled behind ports.
 - Diagrams are Mermaid - render in GitHub/wikis/Cursor; ask for a pre-rendered PDF if your viewer doesn't.
 - Earlier documents (`rag_architecture_v2.md`, `rag_architecture_v3_managed_kb.md`, the eu-west-1 appendix, old pre-gate plans, etc.) are **historic / superseded**. They are retained for evidence only; implement from the current docs, active ADRs and `AGENTS.md`.

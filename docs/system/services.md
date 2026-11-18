@@ -109,12 +109,12 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template (ticket 20) |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
-| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured |
-| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
+| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`EXPORT_TIMEOUT`, D-96), 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured. Saves the sync state per scope and stops 90 s before the timeout (`BUDGET_RESERVE_MS`, env `EXPORT_RESERVE_SECONDS`) |
+| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min (`EXPORT_TIMEOUT`), 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
 | `ManagedKb/Kb{OnEvent,IsComplete,DsOnEvent,DsIsComplete}` + 2 `Provider` framework functions | `NODEJS_24_X` | `infra/constructs/managed-kb-construct.ts` | Managed-KB custom resources (legacy stack only) |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 
-The three Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
+The 2 Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
 construct, deliberately — so logical IDs of the stateful DLQ/log groups never move).
 
 ### 9. Amazon API Gateway (REST)
@@ -126,7 +126,9 @@ exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda
 enforces the same origin list, including `x-idempotency-key`; wildcard origins are rejected.
 There is **no access control** on the API: no resource policy, no IP allowlist (removed, ADR-0019;
 supersedes ADR-0009). `AuthorizationType.NONE` on every method — there is no Cognito,
-no authorizer, no WAF. Backstage is the intended route, not an enforced boundary.
+no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional
+`apiProtection` mode `secret-header` (ADR-0020, D-95) adds a check in the Lambda, not in API
+Gateway: a request without the right `x-rag-proxy-secret` header gets 403 `request/forbidden`.
 
 ### 10. Amazon CloudWatch Logs
 - Audit sinks: `/rag/audit` belongs to the legacy `RagStack`; `/rag/audit-retrieval` belongs to
@@ -144,11 +146,19 @@ no authorizer, no WAF. Backstage is the intended route, not an enforced boundary
 ### 11. Amazon CloudWatch (alarms)
 Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK:
 `KbIngestionFailureAlarm`, `Api5xxAlarm`, `QueryFnErrorsAlarm`, `QueryFnThrottlesAlarm`,
-`QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), exporter DLQ alarms, sync failed/timed-out/
-aborted alarms, the EventBridge target-DLQ alarm, `CircuitBreakerErrorsAlarm`, and the
-kill-switch-engaged alarm. The current blind spots — synchronous workflow invocations do not use an
-export Lambda DLQ, and execution outcome alarms do not detect a successful-but-incomplete export —
-were open items in the archived `docs/archive/NEXT_AGENT_HANDOFF.md` (2026-09-28); recheck them against the code.
+`QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `BedrockThrottlesAlarm`, `RefusalRateAlarm`,
+`AuditDeliveryFailedAlarm`, the exporter `ExportErrorsAlarm` (Lambda `Errors`, D-87), sync
+failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridge target-DLQ alarm,
+`CircuitBreakerErrorsAlarm` and `KillSwitchEngagedAlarm`. Alarms on the first event:
+
+- `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm` (`infra/constructs/observability-construct.ts`):
+  metric filters on `/rag/audit-retrieval` for `errorKind` `cost/over-cap` and `retrieval/permanent`,
+  Sum ≥ 1 in 5 min (D-94).
+- `BreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
+  delivery it cannot read as a Budgets message (`RAG_BREAKER_UNRECOGNISED`, D-97).
+- Per exporter (`infra/constructs/python-export-lambda.ts`): quarantine (`RAG_INGEST_QUARANTINE`), stale
+  project or space (`RAG_INGEST_PROJECT_STALE`) and `BudgetStops-<source>` (`RAG_INGEST_BUDGET_STOP`:
+  a run stopped before the timeout and left scopes for the next run, D-96).
 
 ### 12. Amazon SNS
 | Logical ID | File | Purpose |
@@ -158,8 +168,8 @@ were open items in the archived `docs/archive/NEXT_AGENT_HANDOFF.md` (2026-09-28
 
 ### 13. Amazon SQS
 Dead-letter queues, 14-day retention, one per Python exporter, wired both as the Lambda DLQ and as the
-EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`,
-`ExtractDlq`.
+EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`.
+The workflow invokes the exporters synchronously, so nothing writes to them on the target path (D-87).
 
 ### 14. Amazon EventBridge (Scheduler rules)
 The target workflow uses `SyncWorkflow/SyncSchedule03` and `SyncWorkflow/SyncSchedule15` — **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) — when at least one GitLab project
@@ -183,6 +193,10 @@ configured. File: `infra/constructs/sync-workflow-construct.ts`.
 `GitlabToken` and `ConfluenceToken` in both `RagStack` (`infra/app.ts`) and `RagIngestionStack`
 (`infra/ingestion-stack.ts`) — created **empty** by CDK, populated after deploy with
 `put-secret-value`. Rotation is manual (`docs/17_secrets_and_tokens.md`).
+`ProxySecret` in `RagRetrievalStack`, only in `apiProtection` mode `secret-header` (D-95): CDK
+generates a value; the query Lambda reads it once per cold start through the Parameters and Secrets
+Lambda Extension (`src/adapters/secrets/extension-secret.ts`), so after a rotation warm Lambdas keep
+the old value until they recycle.
 
 ### 17. AWS Budgets
 `CostControl/MonthlyBudget` (`CfnBudget`) — `budgetType: COST`, `timeUnit: MONTHLY`, default limit
@@ -292,21 +306,25 @@ context is for non-secret config.
 
 **Secrets Manager (logical IDs; created empty, populated post-deploy)**
 `GitlabToken`, `ConfluenceToken` — one pair per stack (`RagStack`, `RagIngestionStack`).
+`ProxySecret` (`RagRetrievalStack`, mode `secret-header` only) — generated by CDK, not empty.
 
 **SSM Parameter Store** — not used by the application. The kill-switch substrate is DynamoDB, not SSM
 (ADR-0007 update, noted in `infra/lambdas/circuit-breaker/index.ts`). CDK bootstrap creates its own
 version parameter, which is infrastructure, not app config.
 
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
-`env`, `modelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
-`gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`,
-`numberOfResults`, `suppressDeprecated`, `generationPromptTemplate`, `queryDecomposition`.
+`env`, `modelArn`, `answerabilityModelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
+`gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
+`generationPromptTemplate`, `generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
+`allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
+`monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
+`evalSchedule`, `docsStack`. The list is `grep tryGetContext infra`.
 
 **Query Lambda environment** (`infra/constructs/query-api-construct.ts`, read in `src/compose.ts`)
 
 | Required | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` | `RETRIEVAL_BACKEND`, `MODEL_ARN` (required when `RETRIEVAL_BACKEND=s3-vectors`), `FEEDBACK_TABLE_NAME`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `QUERY_DECOMPOSITION`, `MAX_AGENT_ITERATION`, `ANSWERABILITY_CHECK` |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` | `RETRIEVAL_BACKEND`, `MODEL_ARN` (required when `RETRIEVAL_BACKEND=s3-vectors`), `FEEDBACK_TABLE_NAME`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `QUERY_DECOMPOSITION`, `MAX_AGENT_ITERATION`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Console Lambda**: `ENGINE_LABEL`.
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
@@ -323,7 +341,7 @@ version parameter, which is infrastructure, not app config.
 `http://localhost:3000` if unset — see the warning in `DEPLOY.md`).
 
 **Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
-`MODEL_ARN`, `API_BASE`, `RAG_BASE_URL`, `EVAL_BAR`.
+`MODEL_ARN`, `API_BASE`, `RAG_BASE_URL`.
 
 **Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
 access** in eu-west-1 for Titan Text Embeddings V2 and at least one Claude model via its `eu.`
