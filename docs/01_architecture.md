@@ -158,7 +158,7 @@ This section keeps only the facts that affect architecture decisions. Low-level 
 
 - `AgenticRetrieveStream` is exposed through current SDK/API references.
 - The local AWS CLI version used during verification did not expose `agentic-retrieve-stream`, so runtime tests should use current SDKs.
-- In-call Guardrails work only with `CUSTOM` agentic retrieval. For `MANAGED`, grounding runs after retrieval through `AnswerPolicy` and `ApplyGuardrail`.
+- In-call Guardrails work only with `CUSTOM` agentic retrieval. For `MANAGED`, grounding runs after retrieval through `AnswerPolicy` and `ApplyGuardrail`. Since [D-49](decision-log.md#d-49) no adapter attaches the grounding guardrail in-call: grounding runs once per answer, in `AnswerPolicy`.
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because indexed content must be employee-readable and `/query` has no per-user identity.
 
 ### Pricing Facts
@@ -218,7 +218,7 @@ Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstr
 | Jira live data | Live tool. | Jira live adapter exists. | Keep changing tickets live. Ingest only curated stable postmortems or runbooks as snapshots. |
 | Cost cap | DynamoDB reserve/reconcile. | DynamoDB cost guard works. | Keep org-wide cap, kill switch, and measured bill reconciliation. Revisit scope when S3 Vectors `RetrieveAndGenerate` is tested. |
 | Evaluation harness | Later slice. | Not binding enough. | Pull forward. The retrieval engine is chosen (ADR-0017); the eval harness now gates **org-wide rollout** on answer quality, citations, refusal behavior, freshness, latency, and cost. |
-| Grounding check | Custom groundedness gate. | Current proof uses post-retrieval `AnswerPolicy`/`ApplyGuardrail` for the managed path. | Keep one `AnswerPolicy` across all paths. In-call guardrails are only for a verified `CUSTOM` agentic path. |
+| Grounding check | Custom groundedness gate. | Current proof uses post-retrieval `AnswerPolicy`/`ApplyGuardrail` for the managed path. | Keep one `AnswerPolicy` across all paths. No in-call grounding guardrail ([D-49](decision-log.md#d-49)). |
 | Citations | Custom. | Managed citations are proven for the baseline. | Normalize citation output across Managed KB and S3 Vectors engine. |
 | Doc-level access control | N/A; all indexed docs employee-readable. | MVP uses employee-readable corpus and IP allowlist. | Keep restricted content out of the index until per-user identity and document-level filtering are explicitly designed and proven. |
 

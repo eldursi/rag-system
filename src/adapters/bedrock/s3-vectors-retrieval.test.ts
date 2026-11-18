@@ -107,7 +107,7 @@ describe('S3VectorsRetrieval - agentic mode (RetrieveAndGenerate)', () => {
     expect(
       cfg?.knowledgeBaseConfiguration?.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults,
     ).toBe(12); // the default top-k
-    expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no guardrail configured
+    expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no prompt, no guardrail (D-49)
     // R2 default OFF: no query-decomposition orchestration unless enabled.
     expect(cfg?.knowledgeBaseConfiguration?.orchestrationConfiguration).toBeUndefined();
   });
@@ -139,18 +139,23 @@ describe('S3VectorsRetrieval - agentic mode (RetrieveAndGenerate)', () => {
     ]);
   });
 
-  it('attaches the in-call guardrail under generationConfiguration when configured (D5)', async () => {
+  // D-49: contextual grounding runs once per answer, in the Answer policy (ApplyGuardrail). The
+  // RetrieveAndGenerate request carries no guardrail: the config type no longer accepts one, and a
+  // stray value is never forwarded. Ticket 15 adds a separate non-grounding guardrail later.
+  it('sends no guardrail configuration on RetrieveAndGenerate (D-49)', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), {
       ...CONFIG,
+      generationPromptTemplate: 'Answer from $search_results$ for $query$',
+      // @ts-expect-error - the adapter no longer takes an in-call guardrail (D-49)
       guardrail: { guardrailId: 'gr-1', guardrailVersion: '2' },
     });
     await adapter.retrieve({ text: 'q' }, 'answer');
     const cmd = sent[0] as RetrieveAndGenerateCommand;
-    expect(
-      cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration
-        ?.guardrailConfiguration,
-    ).toEqual({ guardrailId: 'gr-1', guardrailVersion: '2' });
+    const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
+    expect(gen?.promptTemplate?.textPromptTemplate).toBe('Answer from $search_results$ for $query$');
+    expect(gen?.guardrailConfiguration).toBeUndefined();
+    expect(JSON.stringify(cmd.input)).not.toContain('guardrail');
   });
 
   it('guardrail intervention → refusal-eligible EMPTY evidence with both layers logged (D5)', async () => {
@@ -290,24 +295,21 @@ describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', ()
     expect(res.value.passages[0].modifiedAt).toBe(1717200000);
   });
 
-  // The generation prompt is sent under generationConfiguration.promptTemplate, merged with the
-  // guardrail when both are configured.
-  it('sends the generation prompt template (merged with the guardrail) on RetrieveAndGenerate', async () => {
+  // The generation prompt is sent under generationConfiguration.promptTemplate.
+  it('sends the generation prompt template on RetrieveAndGenerate', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning({ output: { text: 'a' }, citations: [] }, sent), {
       ...CONFIG,
-      guardrail: { guardrailId: 'g', guardrailVersion: '1' },
       generationPromptTemplate: 'Answer from $search_results$ for $query$',
     });
     await adapter.retrieve({ text: 'q' }, 'answer');
     const cmd = sent[0] as RetrieveAndGenerateCommand;
     const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
     expect(gen?.promptTemplate?.textPromptTemplate).toBe('Answer from $search_results$ for $query$');
-    expect(gen?.guardrailConfiguration?.guardrailId).toBe('g'); // both merged into one config
   });
 
-  // With neither guardrail nor prompt, generationConfiguration is omitted (Bedrock defaults).
-  it('omits generationConfiguration when neither guardrail nor prompt is set', async () => {
+  // With no prompt, generationConfiguration is omitted (Bedrock defaults).
+  it('omits generationConfiguration when no prompt is set', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning({ output: { text: 'a' }, citations: [] }, sent), CONFIG);
     await adapter.retrieve({ text: 'q' }, 'answer');

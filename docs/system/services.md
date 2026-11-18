@@ -65,8 +65,9 @@ logical IDs `KbServiceRole`, `KbOnEvent`, `KbIsComplete`, `KbProvider`, `Managed
 `infra/constructs/query-api-construct.ts`: `Guardrail` (`CfnGuardrail`, name
 `rag-grounding-guardrail-<backend>`) with a single `contextualGroundingPolicyConfig` filter
 `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
-`GuardrailVersion` (`CfnGuardrailVersion`). Used both in-call (passed into `RetrieveAndGenerate`)
-and post-answer via `ApplyGuardrail` (`src/adapters/bedrock/guardrails-grounding.ts`).
+`GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
+(`src/adapters/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
+attaches it in-call ([D-49](../decision-log.md#d-49)).
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 - `Retrieve`, `RetrieveAndGenerate` — `src/adapters/bedrock/s3-vectors-retrieval.ts`

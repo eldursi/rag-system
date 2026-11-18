@@ -43,6 +43,21 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-49"></a>
+### D-49 🟢 One grounding check per answer, in the Answer policy *(2026-11-18, ticket 45)*
+Each answer was checked for contextual grounding twice: once by the guardrail attached in-call to
+`RetrieveAndGenerate` (and to `AgenticRetrieveStream` on `CUSTOM`), and again by `AnswerPolicy`
+through `ApplyGuardrail`. That guardrail holds only the grounding policy, so the in-call copy added
+a second guardrail charge and one more evaluation hop per answer, and decided nothing the Answer
+policy does not decide again. Both retrieval adapters now send no guardrail configuration
+(`S3VectorsRetrieval`, `BedrockRetrieval`; `src/compose.ts` no longer passes one). Contextual
+grounding runs once per answer, in `AnswerPolicy.finalise`, the single answer gate (AGENTS.md
+rule 5). Result: one guardrail charge and one fewer hop per answer. The guardrail resource, its
+version and the `bedrock:ApplyGuardrail` grant stay, because the Answer policy uses them.
+Ticket 15 later attaches a separate, non-grounding guardrail in-call (prompt attack and content
+filters on the question, PII masking on the answer); it must not hold a grounding policy. This
+amends [D-08](#d-08) and closes the `[VERIFY]` in [D-32](#d-32) about the in-call grounding source.
+
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
 Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`
@@ -679,6 +694,8 @@ Contextual grounding is block/allow with a moderate-high threshold (0.7, uncalib
 **Live-corrected:** the in-call agentic guardrail works **only on `CUSTOM`** (rejected on `MANAGED`);
 on `MANAGED`, grounding runs post-retrieval. Contextual grounding needs all three inputs
 (`grounding_source` + `query` + `guard_content`). `AnswerPolicy` is the real cross-path gate.
+*(Amended 2026-11-18, [D-49](#d-49): no adapter attaches the grounding guardrail in-call any more;
+grounding runs only in `AnswerPolicy`.)*
 
 <a id="d-09"></a>
 ### D-09 🟢 No reranker in eu-west-1 - accepted handicap (ADR-0015 amendment)
