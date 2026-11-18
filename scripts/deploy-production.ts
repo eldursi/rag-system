@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
 import { ACCOUNT_ID } from '../infra/config.js';
-import { awsCliInferenceProfileResolver, checkModelResidency, residencyReport } from '../infra/model-residency.js';
+import { awsCliInferenceProfileResolver, checkModelResidency, guardrailProfileArn, residencyReport } from '../infra/model-residency.js';
 
 type Command = 'validate' | 'review' | 'deploy';
 export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
@@ -76,6 +76,8 @@ function assertModelResidency(config: DeploymentConfig): void {
   const models = [
     { name: 'modelArn', arn: c.modelArn },
     ...(c.answerabilityModelArn ? [{ name: 'answerabilityModelArn', arn: c.answerabilityModelArn }] : []),
+    // Ticket 15 (D-99): the guardrails may route through the EU guardrail profile (Standard tier).
+    { name: 'guardrailProfile', arn: guardrailProfileArn(config.region, config.expectedAccountId) },
   ];
   console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(config.region))));
 }

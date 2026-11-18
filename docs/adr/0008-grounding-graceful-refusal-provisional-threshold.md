@@ -51,3 +51,16 @@ enabled). **Live-verified:** the revenue case now refuses deterministically (3/3
 answers, and the golden-set `eval:live` is 9/9 = 100% including refusal 2/2 across repeated runs (was
 non-deterministic). The provisional grounding threshold (0.7) is still uncalibrated; calibrate it +
 the answerability judge together with the eval harness (roadmap R5, ADR-0002).
+
+**Amendment (2026-11-18 - ticket 15, [D-99](../decision-log.md#d-99)): safeguard tier and a separate input-output guardrail.**
+Context `guardrailTier` selects the safeguard tier: `classic` (default) or `standard`. On `standard`,
+both guardrails use the EU cross-Region guardrail profile `eu.guardrail.v1:0`, and the input-output
+guardrail's content filters use the Standard tier. CloudFormation has no `TierConfig` on
+`ContextualGroundingPolicyConfig` yet, so the grounding filter itself stays on the Classic tier until it
+does `[VERIFY]`. A second guardrail, applied in-call by RetrieveAndGenerate, blocks prompt attacks and
+harmful content in the question and masks PII (ANONYMIZE) in the answer. It has no grounding filter:
+`AnswerPolicy` stays the only grounding check (D-49). A blocked question ends in the standard graceful
+refusal, with the trace event `guardrail-intervened` in the audit record. The grounding limits in
+eu-west-1 are query 1,000, source 50,000 (service quota) and response 5,000 characters; the
+ApplyGuardrail call clamps them. The thresholds are still provisional: the calibration of 0.7 on the
+Standard tier is ticket 13/14 work, so `classic` stays the default until the owner calibrates.

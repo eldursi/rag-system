@@ -106,6 +106,7 @@ export class RetrievalStack extends Stack {
       dailyCap,
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
+      guardrailTier: this.node.tryGetContext('guardrailTier'), // ticket 15, D-99
       opsTopic: props.opsTopic,
       apiProtection: this.node.tryGetContext('apiProtection'),
       tracingAndAccessLogs: true,

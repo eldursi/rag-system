@@ -115,8 +115,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
-  // The guardrail drives the post-answer GroundingPort (ApplyGuardrail) only: one grounding check
-  // per answer, in AnswerPolicy (D-49). Neither retrieval adapter attaches it in-call.
+  // The grounding guardrail drives the post-answer GroundingPort (ApplyGuardrail) only: one grounding
+  // check per answer, in AnswerPolicy (D-49). The s3-vectors adapter attaches only the separate
+  // non-grounding guardrail (IO_GUARDRAIL_*, ticket 15) in-call.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
@@ -166,6 +167,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
           // a custom value must contain both placeholders (D-58) - see resolveGenerationPromptTemplate.
           generationPromptTemplate: resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE),
+          // Ticket 15 (D-99): the non-grounding input-output guardrail, applied in-call.
+          inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
         })
       : new BedrockRetrieval(agentRuntime, {
           knowledgeBaseId,

@@ -122,6 +122,44 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(JSON.stringify(cmd.input)).not.toContain('guardrail');
   });
 
+  // Ticket 15 (D-99): a separate NON-grounding guardrail rides in-call. RetrieveAndGenerate applies it
+  // to the question (prompt attack, content filters) and the generated answer (PII masking).
+  // Grounding stays the single check in the Answer policy (D-49).
+  const IO_GUARDRAIL = { guardrailId: 'gr-io', guardrailVersion: '3' } as const;
+
+  it('attaches the input-output guardrail in-call when configured (ticket 15)', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
+    await adapter.generate({ text: 'q' });
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
+    expect(gen).toEqual({ guardrailConfiguration: { guardrailId: 'gr-io', guardrailVersion: '3' } });
+  });
+
+  // The 1,000-character limit is a contextual-grounding limit (ApplyGuardrail clamps it in
+  // guardrails-grounding.ts). The in-call guardrail has no grounding filter, so the rule here is the
+  // opposite: the whole question goes in unclamped, so the input filters screen every character.
+  it('sends a question over 1,000 characters whole to the input filters (ticket 15)', async () => {
+    const sent: unknown[] = [];
+    const long = 'x'.repeat(3_999);
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
+    await adapter.generate({ text: long });
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(cmd.input.input?.text).toBe(long);
+    expect(cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration?.guardrailConfiguration).toBeDefined();
+  });
+
+  // An output-only intervention (PII masked) still returns cited text: it is the answer, masked.
+  it('passes a PII-masked answer through with its citations (ticket 15)', async () => {
+    const masked = { ...happyResponse, output: { text: 'Mail {EMAIL} about the freeze.' }, guardrailAction: 'INTERVENED' };
+    const adapter = new S3VectorsRetrieval(clientReturning(masked), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
+    const result = await adapter.generate({ text: 'q' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.text).toBe('Mail {EMAIL} about the freeze.');
+    expect(result.value.evidence.passages.length).toBeGreaterThan(0);
+  });
+
   // D-57: temperature and max output tokens go through textInferenceConfig; top_p is never sent.
   it('sends temperature and maxTokens in textInferenceConfig, without topP (D-57)', async () => {
     const sent: unknown[] = [];

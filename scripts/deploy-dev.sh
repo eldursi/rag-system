@@ -161,8 +161,11 @@ preflight_deploy() {
     fi
   fi
 
-  # 6) Model residency (D-56): reuse check_model_residency; do not duplicate it.
+  # 6) Model residency (D-56): reuse check_model_residency; do not duplicate it. The EU guardrail
+  #    profile (Standard tier, ticket 15, D-99) is checked too; its id is EU_GUARDRAIL_PROFILE_ID in
+  #    infra/model-residency.ts.
   if [[ ${#resolved_arns[@]} -gt 0 ]]; then
+    resolved_arns+=("guardrailProfile=arn:aws:bedrock:$REGION:${expected_account:-$account}:guardrail-profile/eu.guardrail.v1:0")
     if out="$(check_model_residency "${resolved_arns[@]}" 2>&1)"; then
       pf_pass "model residency: every destination region is allowed"
     else

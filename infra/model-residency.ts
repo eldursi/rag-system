@@ -14,12 +14,28 @@ export const ALLOWED_MODEL_REGIONS: readonly string[] = [
   'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-central-2', 'eu-north-1', 'eu-south-1', 'eu-south-2',
 ];
 
+// The EU cross-Region guardrail profile. The Standard tier needs one (ticket 15, D-99). The guardrail
+// construct and the deploy check both build its ARN from this constant, so they cannot drift.
+export const EU_GUARDRAIL_PROFILE_ID = 'eu.guardrail.v1:0';
+
+export function guardrailProfileArn(region: string, account: string): string {
+  return `arn:aws:bedrock:${region}:${account}:guardrail-profile/${EU_GUARDRAIL_PROFILE_ID}`;
+}
+
 // GetInferenceProfile cannot resolve a guardrail profile, so its destinations come from the
 // documented table, keyed by source region (the lists differ per source):
 // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html
 const GUARDRAIL_PROFILE_DESTINATIONS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  'eu.guardrail.v1:0': { 'eu-west-1': ['eu-central-1', 'eu-west-1', 'eu-west-3', 'eu-north-1'] },
+  [EU_GUARDRAIL_PROFILE_ID]: { 'eu-west-1': ['eu-central-1', 'eu-west-1', 'eu-west-3', 'eu-north-1'] },
 };
+
+// The documented destination regions of the EU guardrail profile from one source region. The query
+// role needs bedrock:ApplyGuardrail on the profile ARN in each of them (guardrail-profiles-permissions).
+export function guardrailProfileDestinations(sourceRegion: string): readonly string[] {
+  const documented = GUARDRAIL_PROFILE_DESTINATIONS[EU_GUARDRAIL_PROFILE_ID][sourceRegion];
+  if (!documented) throw new Error(`no documented destinations for guardrail profile ${EU_GUARDRAIL_PROFILE_ID} from ${sourceRegion}`);
+  return documented;
+}
 
 // Resolver port. Contract: GetInferenceProfile returns `type` and `models[].modelArn`; the
 // destination regions are the region segments of those model ARNs.

@@ -1,6 +1,6 @@
 # 15 — Guardrails: Standard grounding tier and input filters
 
-Status: ready-for-agent
+Status: done
 Blocked by: 12, 13, 45
 Plan row: R15
 Spec: ../spec.md
@@ -22,3 +22,10 @@ Infrastructure (guardrail fitness) + quality (eval).
 Source: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
 
 ## Comments
+
+- 2026-11-18 (implementer, D-99): built the scoped part. (1) Context `guardrailTier` = `classic` (default) | `standard`; `standard` puts the EU guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) on both guardrails and the Standard tier on the input-output content filters; version descriptions name the tier. (2) `InputOutputGuardrail` (s3-vectors only): prompt attack + 5 content filters on input, PII ANONYMIZE on output, no grounding filter, versioned, sent in-call by `S3VectorsRetrieval` (`generationConfiguration.guardrailConfiguration`, env `IO_GUARDRAIL_ID`/`IO_GUARDRAIL_VERSION`). INTERVENED with no references = input block, refused with trace `guardrail-intervened`, which `AnswerPolicy` now carries into the audit; INTERVENED with references = PII mask, masked text passes to grounding. (3) `EU_GUARDRAIL_PROFILE_ID`/`guardrailProfileArn` in `infra/model-residency.ts`; the residency check receives the profile ARN from `deploy-production.ts` and `deploy-dev.sh --preflight`.
+- Deviation: CloudFormation has no `TierConfig` on `ContextualGroundingPolicyConfig` (the Bedrock API has `tierConfig`), so the grounding filter itself stays Classic even on `standard` until CloudFormation adds it [VERIFY].
+- Done-when item 3: the 1,000-character limit is a grounding limit; the in-call guardrail has no grounding filter, so the tested rule is that the whole question (up to the 4,000-character edge limit) reaches the input filters unclamped.
+- Left open: the live calibration of 0.7 on the Standard tier is ticket 13/14 work, so `classic` stays the default; the ~20 prompt-injection golden-set cases are not written (eval); `guardrailTier` is not in the production context contract.
+- Checks: `pnpm run check` run 1 green (vitest 774 passed + 1 todo in 84 files); run 2 failed only on a 5 s timeout in `tests/static-stacks.test.ts`, which passes alone (4/4); typecheck, lint, mermaid, eval gate and synth each exit 0. `mkdocs build --strict` exit 0. Python suites not run (no Python change).
+
