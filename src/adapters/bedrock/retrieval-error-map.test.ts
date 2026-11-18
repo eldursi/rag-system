@@ -1,16 +1,11 @@
-// The failure vocabulary both production adapters share, and the one place the degrade/surface
-// decision is made.
+// The failure vocabulary both production adapters share.
 //
-// `toRetrievalError` had no test. It is 28 lines of pure classification with no AWS dependency, and
-// it decides something with a real consequence: the Router fails soft on a *transient* retrieval
-// error when exact evidence exists, and surfaces everything else. Move one error name across that
-// line and a persistent, operator-actionable failure — a wrong knowledge-base id, a revoked IAM
-// permission, an exhausted quota — starts returning a quietly degraded answer instead. Under load
-// that reads as "quality got worse", not "the system is misconfigured".
-//
-// So these tests are mostly about the SPLIT, not the individual names. The split is asserted
-// against the Router's own transient check rather than a copy of it, because a copy is the thing
-// that drifts.
+// `toRetrievalError` is 28 lines of pure classification with no AWS dependency. Until ticket 43
+// (D-53) the Router failed soft on a *transient* retrieval error when exact evidence existed, so
+// the transient/permanent split had a consequence and these tests read it out of the Router. Every
+// question is now generated, grounded and capped: the Router has no degrade path, and the split
+// only names the failure for the audit record and the operator. The first test pins that the
+// degrade path stays gone.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { toRetrievalError } from './retrieval-error-map.js';
@@ -23,45 +18,12 @@ function awsError(name: string, message = 'boom'): Error {
   return e;
 }
 
-/**
- * The kinds the Router treats as degradable, read out of the Router itself.
- *
- * Hard-coding the set here would let this file keep passing while the Router changed underneath
- * it — which is exactly how a safety rule stops being enforced without anyone noticing.
- */
-function routerTransientKinds(): Set<string> {
-  const router = readFileSync(new URL('../../modules/router/router.ts', import.meta.url), 'utf8');
-  const start = router.indexOf('const transient =');
-  // End at the statement, not a fixed number of characters: a comment below it that happened to
-  // name a retrieval kind would otherwise be read as part of the set.
-  const statement = router.slice(start, router.indexOf(';', start));
-  const kinds = [...statement.matchAll(/'(retrieval\/[a-z-]+)'/g)].map((m) => m[1]!);
-  return new Set(kinds);
-}
-
-const TRANSIENT = routerTransientKinds();
-
-describe('the degrade/surface split (the part with a consequence)', () => {
-  it.each([
-    ['AccessDeniedException', 'the deploy role lost a permission'],
-    ['ResourceNotFoundException', 'the knowledge-base id is wrong'],
-    ['ServiceQuotaExceededException', 'a quota is exhausted, which persists under load'],
-    ['ValidationException', 'we shaped the query wrongly'],
-  ])('%s surfaces and is never degraded (%s)', (name) => {
-    const kind = toRetrievalError(awsError(name)).kind;
-    expect(TRANSIENT.has(kind), `${name} -> ${kind}, which the Router would degrade`).toBe(false);
-  });
-
-  // These double as the emptiness check: an extraction that silently returned nothing would make
-  // every "is never degraded" assertion above trivially true, and each of these fail. Verified by
-  // mutating the extraction to match nothing - so a separate vacuity test would be ceremony.
-  it.each([
-    ['ThrottlingException'],
-    ['InternalServerException'],
-    ['DependencyFailedException'],
-    ['BadGatewayException'],
-  ])('%s is degradable, because retrying it can succeed', (name) => {
-    expect(TRANSIENT.has(toRetrievalError(awsError(name)).kind)).toBe(true);
+describe('no degrade path (ticket 43, D-53)', () => {
+  it('the Router no longer fails soft on transient retrieval errors', () => {
+    // Read out of the Router itself, not a copy: a reintroduced `const transient =` set would be the
+    // exact-lane fail-soft coming back without a decision.
+    const router = readFileSync(new URL('../../modules/router/router.ts', import.meta.url), 'utf8');
+    expect(router.includes('const transient =')).toBe(false);
   });
 });
 
@@ -74,6 +36,9 @@ describe('the individual mappings', () => {
     ['TimeoutError', 'retrieval/timeout'],
     ['RequestTimeout', 'retrieval/timeout'],
     ['ThrottlingException', 'retrieval/backend-unavailable'],
+    ['InternalServerException', 'retrieval/backend-unavailable'],
+    ['DependencyFailedException', 'retrieval/backend-unavailable'],
+    ['BadGatewayException', 'retrieval/backend-unavailable'],
   ] as [string, RetrievalError['kind']][])('%s -> %s', (name, kind) => {
     expect(toRetrievalError(awsError(name)).kind).toBe(kind);
   });

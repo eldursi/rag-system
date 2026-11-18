@@ -14,10 +14,19 @@ export interface RagCitation {
   modifiedAt?: number;
 }
 
+/**
+ * A document the backend's exact lookup found that the answer does not cite (D-53). A link to
+ * show, never a citation. Pinned by `contracts/query-response.contract.json` `relatedLinkFields`.
+ */
+export const RAG_RELATED_LINK_FIELDS = ['title', 'url'] as const;
+export type RagRelatedLink = { [K in (typeof RAG_RELATED_LINK_FIELDS)[number]]: string };
+
 /** A successful `/query` response (response v2). */
 export interface RagAnswer {
   answer: string;
   citations: RagCitation[];
+  /** Optional: a backend from before D-53 does not send it, and the client does not parse it yet. */
+  related?: RagRelatedLink[];
   refused: boolean;
   degraded: boolean;
   contextUsagePercent: number;

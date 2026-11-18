@@ -43,6 +43,27 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-53"></a>
+### D-53 🟢 Every question is generated, grounded and capped; exact hits become `related` links *(2026-11-18, ticket 43)*
+The exact lane is removed. It answered any question that matched a loose identifier pattern with
+the top exact chunk and no model call. Ordinary questions matched: "read/write" and "ci/cd" as
+repos, "UTF-8" and "EU-WEST-1" as Jira keys. The grounding check compared that chunk with itself,
+and the lane skipped the daily cap. Now the Router runs one lane for every question: freshness gate,
+cost guard, exact lookup (only on detected identifiers), generate, Answer policy. Each answered
+question consumes one unit of the cap. An exact hit that the answer does not cite is returned in
+`related` as `{ title, url }`, never as a citation. RetrieveAndGenerate generates only from
+Knowledge Base retrieval and cannot take caller-supplied passages; supplying exact documents as
+Evidence is decided on the Converse path (ticket 16). An exact-lookup backend failure still stops
+the request with `lookup/backend-unavailable`. The exact fail-soft path is gone, so the response
+field `degraded` is always `false`.
+Changed pinned tests: `classifier-ambiguity.test.ts` (an error code is now a jira-key in the answer
+lane, not the exact lane), `classifier.test.ts`, `router.test.ts` (exact-lane and fail-soft cases
+replaced) and `tests/lane-reachability.test.ts` (`reachableLanes` is now `agentic` only).
+`contracts/query-response.contract.json` pins `relatedLinkFields`, checked by
+`tests/fitness/query-response-contract.fitness.test.ts` and the `rag-chat-core` contract test.
+
+Tests changed with this entry also include `src/adapters/bedrock/retrieval-error-map.test.ts`: the degrade/surface block read the Router's transient set, which no longer exists; it now pins that no degrade path returns, and the 3 transient SDK names map to `retrieval/backend-unavailable`.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):

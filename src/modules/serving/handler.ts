@@ -6,7 +6,7 @@ import { match } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
 import type { Answer, Query, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
-import type { Router } from '../router/router.js';
+import type { RelatedLink, Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditOutcome } from '../ports/audit-log-port.js';
 import { withRequestDeadline } from './request-deadline.js';
 import { classify } from '../router/classifier.js';
@@ -40,9 +40,11 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
-  // True when the answer shipped from a degraded path (exact fail-soft) - surfaced so the UI can
-  // badge it, mirroring the audit record (Codex review Findings 2 & 3).
+  // Always false since D-53: the exact fail-soft path it reported was removed with the exact lane.
+  // Kept so the response shape and its clients do not change in the same step.
   readonly degraded: boolean;
+  // Documents the exact lookup found that the answer does not cite: links, never citations (D-53).
+  readonly related: readonly RelatedLink[];
   // Share of retrieved passages the answer actually cited, 0–100 ("percentage of context" from
   // docs/10). 0 on a refusal (nothing cited) or when no context was retrieved.
   readonly contextUsagePercent: number;
@@ -260,7 +262,8 @@ export async function handleQuery(
         answer: answer.text,
         citations: answer.citations,
         refused: answer.refused,
-        degraded: routed.degraded ?? false,
+        degraded: false,
+        related: routed.related ?? [],
         // Percentage of retrieved context the answer cited: cited passages / retrieved passages.
         // 0 when nothing was retrieved (denominator absent) or nothing cited (refusal).
         contextUsagePercent,
@@ -287,10 +290,6 @@ export async function handleQuery(
     idempotencyKey: req.idempotencyKey,
     traceId, // correlate the user-facing response with the audit record
     trace: routed.result.ok && routed.result.value.refused ? routed.result.value.trace : undefined,
-    // Carry the exact-tier fail-soft signal into the audit record so degraded answers are
-    // visible for tuning/incident response (Codex review Findings 2 & 3).
-    degraded: routed.degraded,
-    degradationKind: routed.degradationKind,
     // What the answer actually rested on. Without these a flagged answer cannot be diagnosed: the
     // record would say "answered" and nothing about the evidence behind it.
     citedUris,

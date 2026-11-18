@@ -13,10 +13,11 @@ import { readFileSync } from 'node:fs';
 import { TIERS } from '../../src/core/entities/entities.js';
 import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
 import { REQUEST_ERROR_KINDS } from '../../src/adapters/serving/lambda-handler.js';
+import { RELATED_LINK_FIELDS } from '../../src/modules/router/router.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[]; errorKinds: string[] };
+) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[] };
 
 describe('fitness: /query response contract (backend side)', () => {
   it('Tier is exactly the contract lane set', () => {
@@ -31,9 +32,14 @@ describe('fitness: /query response contract (backend side)', () => {
     expect(emitted.sort()).toEqual([...contract.errorKinds].sort());
   });
 
+  // D-53: an exact-lookup hit the answer does not cite reaches the caller as a `related` link.
+  it('a related link carries exactly the contract fields', () => {
+    expect([...RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
+  });
+
   // Order is not part of the contract, but duplicates and emptiness would make the check vacuous.
   it('the contract lane set is well formed', () => {
-    for (const set of [contract.lanes, contract.errorKinds]) {
+    for (const set of [contract.lanes, contract.errorKinds, contract.relatedLinkFields]) {
       expect(set.length).toBeGreaterThan(0);
       expect(new Set(set).size).toBe(set.length);
     }

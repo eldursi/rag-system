@@ -10,11 +10,24 @@
 // The backend half is `tests/fitness/query-response-contract.fitness.test.ts`.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { RAG_BACKEND_ERROR_KINDS, RAG_LANES, errorTitle, errorTone, laneLabel } from '../src/types.js';
+import {
+  RAG_BACKEND_ERROR_KINDS,
+  RAG_LANES,
+  RAG_RELATED_LINK_FIELDS,
+  errorTitle,
+  errorTone,
+  laneLabel,
+} from '../src/types.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[]; errorKinds: string[] };
+) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[] };
+
+describe('/query related-link contract (client side)', () => {
+  it('RAG_RELATED_LINK_FIELDS is exactly the contract related-link fields', () => {
+    expect([...RAG_RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
+  });
+});
 
 describe('/query response contract (client side)', () => {
   it('RAG_LANES is exactly the contract lane set', () => {
