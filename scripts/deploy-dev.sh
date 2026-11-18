@@ -13,7 +13,8 @@
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
 # --yes skips the interactive IAM-change confirmation (needed when no terminal is attached, for
 # example a coding agent); the diff you must read is the preview run you did before.
-# --preflight runs read-only account checks (identity, region, bootstrap, models, alert email) and
+# --preflight runs read-only account checks (identity, region, bootstrap, models, alert email and its
+# confirmed subscription) and
 # prints a fix per failure; --deploy runs the same checks first and stops on a failure.
 # Override auto-detection with env vars if you need to:
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup (e.g. the tagged application inference
@@ -37,7 +38,7 @@ check_model_residency() {
 
 # Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
-# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-* and get-anomaly-monitors), plus
+# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
 # from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (also anomalyMonitorArn / ANOMALY_MONITOR_ARN). Models: MODEL_ARN or MODEL_PROFILE_ID, plus
@@ -172,6 +173,25 @@ preflight_deploy() {
   # 7) Alert email.
   if [[ "$email" == *?@?* ]]; then pf_pass "opsAlertEmail is set"
   else pf_fail "opsAlertEmail is not set" "pass --context opsAlertEmail=you@example.com or export OPS_ALERT_EMAIL (without it alarms have nowhere to go)"; fi
+
+  # 7b) Alert delivery (D-94, failure mode O1): AWS delivers nothing to an email subscription until the
+  #     recipient confirms it. Only a redeploy can check: on a first deploy the topic does not exist yet.
+  local topic subs
+  if ! out="$(aws sns list-topics --region "$REGION" --output json 2>/dev/null)"; then
+    pf_warn "cannot list SNS topics (aws sns list-topics denied)" "needs sns:ListTopics; check that the ops alert email subscription is confirmed in the SNS console"
+  else
+    topic="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const t=(JSON.parse(s).Topics??[]).find(x=>/:RagIngestionStack-OpsAlerts/.test(x.TopicArn));if(t)console.log(t.TopicArn)}catch{}})' <<<"$out")"
+    if [[ -z "$topic" ]]; then pf_pass "no OpsAlerts topic yet (first deploy)"
+    elif ! subs="$(aws sns list-subscriptions-by-topic --topic-arn "$topic" --region "$REGION" --output json 2>/dev/null)"; then
+      pf_warn "cannot list subscriptions of ${topic##*:} (aws sns list-subscriptions-by-topic denied)" "needs sns:ListSubscriptionsByTopic; check that the ops alert email subscription is confirmed in the SNS console"
+    else
+      case "$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=(JSON.parse(s).Subscriptions??[]).filter(x=>x.Protocol==="email");console.log(e.some(x=>x.SubscriptionArn==="PendingConfirmation")?"pending":e.length?"confirmed":"none")}catch{console.log("none")}})' <<<"$subs")" in
+        pending) pf_warn "ops alert email subscription on ${topic##*:} is PendingConfirmation: alarms reach nobody" "click the AWS Notifications email (subject \"AWS Notification - Subscription Confirmation\") sent to the opsAlertEmail address" ;;
+        confirmed) pf_pass "ops alert email subscription is confirmed" ;;
+        *) pf_warn "${topic##*:} has no email subscription: alarms reach nobody" "deploy with --context opsAlertEmail=you@example.com, then click the AWS Notifications email" ;;
+      esac
+    fi
+  fi
 
   # 8) Cost-allocation tag: WARN only. AWS lists a tag only after tagged resources exist, and in an
   #    Organization only the management account can activate it.

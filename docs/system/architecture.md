@@ -431,7 +431,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
-| **AWS Budgets (global)** | Daily 50 USD ACTUAL-cost budget, **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
+| **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile set by `modelArn` (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
 | **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py` | `package.json` |
 
@@ -534,15 +534,15 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    contextual grounding, and a `200`-with-`refused:true` response shape. The threshold is explicitly
    *uncalibrated* and named as such (ADR-0008, D-08).
 6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic agentic
-   query-count cap (day-one default 10 per UTC day), a kill-switch item, and a daily Budgets alarm → circuit-breaker Lambda that flips
-   that item. *Rationale:* per-team attribution is infeasible on flat managed pricing
-   (ADR-0005, AGENTS.md rule 6). **"Org-wide" means this project, not the whole account (ADR-0018).** The
-   daily `CfnBudget` is filtered to `user:project$rag-system`
+   query-count cap (day-one default 10 per UTC day), a kill-switch item, and a monthly Budgets alarm → circuit-breaker Lambda that flips
+   that item (D-84; the daily budget only alerts). *Rationale:* per-team attribution is infeasible on flat managed pricing
+   (ADR-0005, AGENTS.md rule 6). **"Org-wide" means this project, not the whole account (ADR-0018).** Both
+   `CfnBudget`s are filtered to `user:project$rag-system`
    (`infra/constructs/cost-control-construct.ts`, `COST_TAG_FILTER` in `infra/config.ts`) and
    `buildApp()` stamps that tag on every resource in every stack via `Tags.of(app)`
    (`infra/app.ts`). Before the filter the budget was **unfiltered, i.e. account-wide**, and
-   `project-agent` shares this AWS account (D-21) — so its spend could reach 100 % of *our* 50
-   USD/day ceiling, trip the circuit breaker, write the kill-switch item and stop `/query`
+   `project-agent` shares this AWS account (D-21) — so its spend could reach 100 % of *our*
+   budget ceiling, trip the circuit breaker, write the kill-switch item and stop `/query`
    answering. *Trade-off, and it fails silently:* the filter only matches spend once `project` is
    **activated as a cost-allocation tag** in the Billing console (Billing → Cost allocation tags →
    User-defined); until then it matches nothing, the budget never fires, and the money backstop is
@@ -709,6 +709,6 @@ Do not use this historical list to override the current sections.
 10. **Unverifiable from this repository [unverified].** Whether the deployed stacks currently match
     this code, the live endpoint IDs in `README.md`, the account number, the outcome of
     the ADR-0017 cutover spot check, and **whether the `project` cost-allocation tag has been
-    activated in the Billing console** — which decides whether the tag-scoped daily Budget
+    activated in the Billing console** — which decides whether the tag-scoped Budgets
     (ADR-0018) is protecting anything or is silently inert. Nothing in the tree can confirm live
     AWS state — these are documented from `docs/archive/STEP0_CONSOLE_GATE.md` evidence, not from code.

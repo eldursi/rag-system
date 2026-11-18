@@ -185,11 +185,14 @@ configured. File: `infra/constructs/sync-workflow-construct.ts`.
 `put-secret-value`. Rotation is manual (`docs/17_secrets_and_tokens.md`).
 
 ### 17. AWS Budgets
-`CostControl/DailyBudget` (`CfnBudget`) — `budgetType: COST`, `timeUnit: DAILY`, default limit
-**50 USD**, notification `ACTUAL > 100 %` → the SNS topic → the circuit-breaker Lambda → kill-switch
-item in DynamoDB. `infra/constructs/cost-control-construct.ts`.
+`CostControl/MonthlyBudget` (`CfnBudget`) — `budgetType: COST`, `timeUnit: MONTHLY`, default limit
+**50 USD** (context `monthlyBudgetUsd`), notification `ACTUAL > 100 %` → the breaker SNS topic → the
+circuit-breaker Lambda → kill-switch item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
+100 % go to OpsAlerts. `CostControl/DailyBudget` — `timeUnit: DAILY`, default limit **20 USD** (context
+`dailyBudgetUsd`), `ACTUAL > 100 %` → OpsAlerts only: it alerts and never trips the kill-switch (D-84).
+`infra/constructs/cost-control-construct.ts`.
 
-**Scoped to this project, not to the account.** The budget carries
+**Scoped to this project, not to the account.** Both budgets carry
 `costFilters: { TagKeyValue: ['user:project$rag-system'] }` — AWS Budgets tag-filter grammar
 `user:<TagKey>$<TagValue>`, built from `COST_TAG_KEY` / `COST_TAG_VALUE` / `COST_TAG_FILTER` in
 `infra/config.ts`. The matching tag is stamped on **every** resource in **every** stack by
@@ -325,8 +328,8 @@ version parameter, which is infrastructure, not app config.
 **Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
 access** in eu-west-1 for Titan Text Embeddings V2 and at least one Claude model via its `eu.`
 inference profile; `cdk bootstrap` for the account+region; and **activation of the `project`
-cost-allocation tag** in the Billing console, without which the tag-scoped daily budget (§17) matches
-no spend and never fires.
+cost-allocation tag** in the Billing console, without which the tag-scoped budgets (§17) match
+no spend and never fire.
 
 ---
 
@@ -339,9 +342,9 @@ no spend and never fires.
 `IngestionStack` template would have been applied by CloudFormation as an **update to
 project-agent's live `IngestionStack`**.
 
-**What the cost tag fixes.** The daily `CfnBudget` (§17) used to have **no `costFilters`**, which in
-AWS Budgets means *account-wide*. So project-agent's spend counted against this project's 50 USD/day
-ceiling; at 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item,
+**What the cost tag fixes.** The daily `CfnBudget` (§17), which then tripped the kill-switch, used to have
+**no `costFilters`**, which in AWS Budgets means *account-wide*. So project-agent's spend counted against
+this project's 50 USD/day ceiling (since D-84 the monthly budget trips it, with the same tag filter); at 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item,
 and `DynamoCostGuard` then blocks every cost-incurring path — i.e. **project-agent's bill could take
 rag-system's `/query` offline**. The `user:project$rag-system` tag filter plus the app-wide
 `Tags.of(app)` stamp scopes the budget to this project's own resources and closes that path.

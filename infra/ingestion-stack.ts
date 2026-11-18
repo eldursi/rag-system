@@ -115,7 +115,7 @@ export class IngestionStack extends Stack {
     // GitLab token for ingestion - new secret owned by THIS stack (ADR-0016): populated
     // manually by the owner, manual rotation. The RagStack secret is not shared or migrated.
     const gitlabToken = new Secret(this, 'GitlabToken', {
-      description: 'GitLab personal access token (read_repository) for the export Lambda (IngestionStack)',
+      description: 'GitLab personal access token (read_api) for the export Lambda (IngestionStack)',
       // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,
       // not a re-sync. It follows the same removalPolicy as every other stateful resource here.
       removalPolicy,

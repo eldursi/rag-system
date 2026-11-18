@@ -17,6 +17,7 @@ const SCRIPT = join(REPO, 'scripts', 'deploy-dev.sh');
 const run = promisify(execFile);
 const ACCOUNT = '123456789012';
 const MONITOR_ARN = 'arn:aws:ce::123456789012:anomalymonitor/11111111-2222-3333-4444-555555555555';
+const OPS_TOPIC_ARN = `arn:aws:sns:eu-west-1:${ACCOUNT}:RagIngestionStack-OpsAlerts0A1B2C3D-AbCdEfGh1234`;
 const PROFILE_ARN = `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.anthropic.fake-v1:0`;
 
 // The fake is steered by env vars so one script serves every scenario.
@@ -41,6 +42,16 @@ case "$1 $2" in
       service) echo '{"AnomalyMonitors":[{"MonitorArn":"${MONITOR_ARN}","MonitorName":"Default-Services-Monitor","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}]}' ;;
       denied) echo "An error occurred (AccessDeniedException) when calling the GetAnomalyMonitors operation" >&2; exit 254 ;;
       *) echo '{"AnomalyMonitors":[]}' ;;
+    esac ;;
+  "sns list-topics")
+    case "\${FAKE_OPS_TOPIC:-none}" in
+      none) echo '{"Topics":[{"TopicArn":"arn:aws:sns:eu-west-1:${ACCOUNT}:other-project-alerts"}]}' ;;
+      *) echo '{"Topics":[{"TopicArn":"arn:aws:sns:eu-west-1:${ACCOUNT}:other-project-alerts"},{"TopicArn":"${OPS_TOPIC_ARN}"}]}' ;;
+    esac ;;
+  "sns list-subscriptions-by-topic")
+    case "\${FAKE_OPS_TOPIC:-none}" in
+      pending) echo '{"Subscriptions":[{"SubscriptionArn":"PendingConfirmation","Protocol":"email","Endpoint":"ops@example.com","TopicArn":"${OPS_TOPIC_ARN}"}]}' ;;
+      *) echo '{"Subscriptions":[{"SubscriptionArn":"${OPS_TOPIC_ARN}:0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b","Protocol":"email","Endpoint":"ops@example.com","TopicArn":"${OPS_TOPIC_ARN}"}]}' ;;
     esac ;;
   *) echo "fake aws: unexpected $*" >&2; exit 99 ;;
 esac
@@ -80,7 +91,7 @@ describe('deploy-dev.sh --preflight', () => {
     // Residency (D-56) runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model residency: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
-    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors)$/);
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
   });
 
   it('passes the lifecycle check and the 1-token probe of the profile ARN', async () => {
@@ -180,6 +191,29 @@ describe('deploy-dev.sh --preflight', () => {
     const { code, stdout } = await preflight(GOOD, { FAKE_MONITORS: 'denied' });
     expect(code).toBe(0);
     expect(stdout).toContain('WARN cannot list Cost Anomaly monitors');
+  });
+
+  // D-94 (failure mode O1): an unconfirmed email subscription delivers no alarm at all.
+  it('warns when the existing OpsAlerts email subscription is still PendingConfirmation', async () => {
+    const { code, stdout, calls } = await preflight(GOOD, { FAKE_OPS_TOPIC: 'pending' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('WARN ops alert email subscription on RagIngestionStack-OpsAlerts0A1B2C3D-AbCdEfGh1234 is PendingConfirmation');
+    expect(stdout).toContain('click the AWS Notifications email');
+    expect(calls).toContain(`sns list-subscriptions-by-topic --topic-arn ${OPS_TOPIC_ARN}`);
+  });
+
+  it('passes when the existing OpsAlerts email subscription is confirmed', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_OPS_TOPIC: 'confirmed' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('PASS ops alert email subscription is confirmed');
+    expect(stdout).not.toContain('WARN ops alert');
+  });
+
+  it('passes as a first deploy when no OpsAlerts topic exists yet', async () => {
+    const { code, stdout, calls } = await preflight(GOOD, { FAKE_OPS_TOPIC: 'none' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('PASS no OpsAlerts topic yet (first deploy)');
+    expect(calls).not.toContain('sns list-subscriptions-by-topic');
   });
 
   it('checks the judge model too when ANSWERABILITY_MODEL_ARN is set', async () => {
