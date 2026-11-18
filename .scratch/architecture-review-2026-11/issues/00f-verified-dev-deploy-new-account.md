@@ -6,7 +6,7 @@ Plan row: R27 (agent ready)
 Spec: ../spec.md
 
 ## What to build
-This is the deployer's only ticket. It starts after every build ticket is done on the builder machine and pushed. On the new machine, a coding agent with limited scope follows `docs/deploy-to-a-new-aws-account.md` from a fresh clone to a dev deploy in the new AWS account. It changes configuration only (the files the guide lists as deployer-editable) and never application or infrastructure code; if a code change looks necessary, it stops and reports. Every place where the agent had to guess, ask, or read code becomes a fix on the builder machine.
+This is the deployer's only ticket. It starts after every build ticket is done on the builder machine and pushed. On the new machine, a coding agent with limited scope follows `docs/deploy-dev-from-a-laptop.md` (was `docs/deploy-to-a-new-aws-account.md` until D-117) from a fresh clone to a dev deploy in the new AWS account. It changes configuration only (the files the guide lists as deployer-editable) and never application or infrastructure code; if a code change looks necessary, it stops and reports. Every place where the agent had to guess, ask, or read code becomes a fix on the builder machine.
 
 ## Done when
 - [ ] Fresh clone of the pushed branch shows the spec, all tickets and the plan (`ls .scratch/architecture-review-2026-11/issues | wc -l` matches the builder machine).

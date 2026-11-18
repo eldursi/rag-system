@@ -6,20 +6,20 @@
 In an AWS account, it is easy to create resources and hard to clean them up afterwards.
 
 For account preparation and a development deployment, one command at a time, use
-[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-`docs/deploy-to-a-new-aws-account.md`). We used to write that procedure out here as well. But when 1
+[deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md) (repo path:
+`docs/deploy-dev-from-a-laptop.md`). We used to write that procedure out here as well. But when 1
 procedure lives in 2 places, the 2 copies drift apart. So this page now points to that guide. This
 page keeps only what is not in the guide: the production procedure, the proof that you need before
 trial traffic, the principal-engineer review and the stop conditions.
 
-[DEPLOY.md](DEPLOY.md) lists the commands and flags. `deployment/README.md` is the checked-in
+Its "Reference" part lists the commands and flags. `deployment/README.md` is the checked-in
 contract for the production configuration.
 
 ## Choose the correct path first
 
 | Your goal | Allowed path | Do not do |
 |---|---|---|
-| Prove the system in a disposable development account | Follow [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), which names the two target stacks explicitly. | Use `--all`, or set `env=prod`. |
+| Prove the system in a disposable development account | Follow [deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md), which names the two target stacks explicitly. | Use `--all`, or set `env=prod`. |
 | Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `pnpm run deploy:production` from a laptop. |
 | Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Build a copy of the old stack to retire it. The old `RagStack` code was deleted (D-109). |
 
@@ -62,8 +62,8 @@ history, Git, or a CI artifact.
 ## Account preparation and a development deployment
 
 We once wrote both procedures out here, and again step by step in
-[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-`docs/deploy-to-a-new-aws-account.md`). Two copies of 1 procedure are 1 copy too many. The
+[deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md) (repo path:
+`docs/deploy-dev-from-a-laptop.md`). Two copies of 1 procedure are 1 copy too many. The
 step-by-step guide also says what a good result looks like after each command, and what to do when a
 command fails. **Follow that guide first. Then come back here** for the production path and the
 launch gate below.

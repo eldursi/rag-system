@@ -40,8 +40,8 @@ pnpm run check                       # tsc + eslint + tests + synth - must be gr
 pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN>
 # any-change, NOT never: CDK then shows IAM and security-group changes and waits. This page gets
 # followed under pressure, which is exactly when a silent security change is worst - and it is the
-# flag every other deploy path in the repo uses for these two stacks (DEPLOY.md, deploy-dev.sh,
-# package.json, docs/12). `never` is used only for the static docs-site stack (DEPLOY.md) - not
+# flag every other deploy path in the repo uses for these two stacks (the dev deploy guide, deploy-dev.sh,
+# package.json, docs/12). `never` is used only for the static docs-site stack (deploy-dev-from-a-laptop.md) - not
 # because it has no IAM (it synthesizes FOUR IAM/policy resources: an OAC bucket policy,
 # the BucketDeployment role + policy, and the auto-delete-objects role) but because none of it is
 # hand-written: it is CDK boilerplate that moves only when the construct or the CDK version does.
@@ -157,7 +157,7 @@ You must reset the switch by hand to resume.
 > The budget filters on the tag `user:project$rag-system`. Until someone **activates** the `project`
 > cost-allocation tag in Billing, that filter matches **no spend**. Then the alarm never fires, and
 > the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
-> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 48 hours (D-84). You cannot
+> `docs/deploy-dev-from-a-laptop.md` Step 14). Activation is not retroactive and takes up to 48 hours (D-84). You cannot
 > activate the tag before the first deploy, because the tag key appears only after a tagged
 > resource exists. Step 3 of the operational-readiness drill below proves that the automatic path is
 > live. **Until that drill has passed, assume the automatic breaker does not exist, and stop

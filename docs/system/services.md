@@ -231,7 +231,7 @@ target budgets; `tests/fitness/wiring.fitness.test.ts` asserts it on the 2 targe
 > breaker never fires, and the money backstop is **inert rather than wrong-but-loud**. Activation
 > applies only to usage recorded *after* it is switched on — it does not backfill — and can take up
 > to **24 h** to take effect. Verify with a tag-scoped Cost Explorer query before relying on the
-> breaker. See `DEPLOY.md` §"Prerequisites that `cdk deploy` CANNOT create".
+> breaker. See `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why".
 
 ### 18. Amazon CloudFront + AWS Certificate-free default domain
 `infra/constructs/static-site-construct.ts`: `Site/Distribution` with
@@ -248,7 +248,7 @@ conditioned on `iam:PassedToService = bedrock.amazonaws.com`, and S3 grants are 
 
 ### 20. AWS CloudFormation / CDK
 `cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
-bootstrap S3 bucket/ECR repo/SSM version parameter in the account — `DEPLOY.md` §2). `custom-resources.Provider`
+bootstrap S3 bucket/ECR repo/SSM version parameter in the account — `docs/deploy-dev-from-a-laptop.md` Step 8). `custom-resources.Provider`
 is used for the managed-KB lifecycle. Production safety is `--context env=prod` →
 `RemovalPolicy.RETAIN` + stack `terminationProtection`.
 
@@ -265,7 +265,7 @@ on unresolvable credentials. Not a runtime dependency.
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
 | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`; `MODEL_ARN` overrides it. Since 2026-11-18 the dev account passes a tagged application inference profile copied from this profile, so model spend carries `project=rag-system` (D-56). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
-| *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 4, `docs/17_secrets_and_tokens.md` §2 |
+| *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `docs/deploy-dev-from-a-laptop.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `docs/deploy-dev-from-a-laptop.md` Step 6, `docs/17_secrets_and_tokens.md` §2 |
 | *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation (code only: no stack deploys it). AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
 
 **No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states S3 Vectors
@@ -355,13 +355,13 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 `CONFLUENCE_SPACES`, `TRIGGER_INGESTION`, `AWS_REGION`.
 
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
-`http://localhost:3000` if unset — see the warning in `DEPLOY.md`).
+`http://localhost:3000` if unset — `frontend/apps/standalone/src/App.tsx` `RAG_API_BASE_URL`).
 
 **Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
 `MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),
 `RAG_BASE_URL`, `RAG_SMOKE_GROUNDED_Q`, `RAG_SMOKE_OUT_OF_CORPUS_Q` (`scripts/smoke.mjs`).
 
-**Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
+**Account-level toggles that no IaC can create** (`docs/deploy-dev-from-a-laptop.md` Steps 6 and 14): Bedrock **model
 access** in eu-west-1 for the embedding model (Titan Text Embeddings V2 unless `embeddingModelArn`
 names another) and at least one Claude model via its `eu.`
 inference profile; `cdk bootstrap` for the account+region; and **activation of the `project`

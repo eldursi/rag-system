@@ -1,0 +1,102 @@
+# Code tour: one question through the code
+
+This page follows 1 question from the employee's browser to the audit record. Each step names the
+file and the symbol (a function, class or constant name) that does the work. Search for the symbol to
+find the line: names stay correct after a refactor, line numbers do not
+([architecture.md](architecture.md) explains this rule).
+
+Facts on this page were checked against the code at commit `03bb0f5` on 2026-11-18. The page came
+from tab 5 of the retired System Map ([D-117](../decision-log.md#d-117)). Which languages the code
+uses and why, and every dependency, are in [languages-and-dependencies.md](languages-and-dependencies.md).
+
+Some words used below:
+
+- A **port** is an interface in `src/modules/ports/`. The core code calls the port and does not know
+  which AWS service is behind it.
+- An **adapter** is a class in `src/adapters/` that implements a port with a real AWS service, or a
+  fake for tests.
+- A **seam** is a place where you can plug in a new adapter without editing the code that calls it.
+- A **Draft** is the generated text, its evidence and the retrieval trace, before the answer gate
+  checks it.
+
+## The path, layer by layer
+
+| # | Layer | What happens | File and symbol | What can stop it |
+|---|---|---|---|---|
+| 1 | Browser | The chat widget in Backstage sends `{text}`. The view-model turns the reply into what the screen shows, including the index age. | `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView` | `RagClient` never throws. It returns a result value. |
+| 2 | Backstage backend | The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user, D-93) and, when `rag.proxySecret` is set, the proxy secret header. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`; `apiProtection.ts` `protectRequest` | No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. |
+| 3 | API Gateway | A public REST API. Mode `none` adds nothing; mode `secret-header` adds a secret the Lambda checks (ADR-0019, ADR-0020). | `infra/api-protection.ts` `MODES`; `infra/constructs/query-api-construct.ts` `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` | 20 requests per second, burst 40: 429. |
+| 4 | Edge (the Lambda entry) | Checks the proxy secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort. | `src/adapters/serving/entry.ts` `handler`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000) | Wrong secret or origin: 403. Bad body: 400. Not JSON: 415. |
+| 5 | Serving | Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
+| 6 | Query pipeline | Classifies the question once, then runs the fixed lane: freshness gate, cost guard, exact lookup, generation, answer policy (D-53, D-69). | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `classify`; `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate.authorizeAnswering` | Operator pause: 503. A stale index still answers and warns (D-75). A lookup fault only drops the related links (D-98). |
+| 7 | Cost guard | 1 DynamoDB transaction checks the kill switch and counts the question. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAgenticCall` | Over the daily cap (`DEFAULT_DAILY_CAP` 10 in `infra/config.ts`) or kill switch on: 429. |
+| 8 | Generation | `AnswerGenerationPort.generate` returns a Draft. The default adapter calls `RetrieveAndGenerate`: top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`), with the input-output guardrail inside the call. | `src/modules/ports/answer-generation-port.ts` `AnswerGenerationPort`; `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; `src/adapters/bedrock/knowledge-base-retrieval.ts` | Timeout: 504. Empty text or a blocked question: an empty Draft, so the answer policy refuses. |
+| 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the answerability judge (D-49). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
+| 10 | Audit | Writes the audit record with the retrieval trace and the latency. An answered question fails closed: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
+
+The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is the only place
+that names adapters (AGENTS.md rule 3).
+
+## 3 seams
+
+### AnswerGenerationPort: how an answer is generated
+
+The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrieval trace)
+([D-68](../decision-log.md#d-68)). On the S3 Vectors engine it has 2 adapters:
+
+- `S3VectorsRetrieval` (`src/adapters/bedrock/s3-vectors-retrieval.ts`): `RetrieveAndGenerate`. The
+  default.
+- `ConverseGeneration` (`src/adapters/bedrock/converse-generation.ts`): `Retrieve`, then an optional
+  Rerank in eu-central-1, then `Converse`. `parseCitationMarkers` turns `[n]` markers into citations.
+  An unknown marker gives an empty Draft, so the answer policy refuses. It is built but off: context
+  `generationPath` (D-100).
+
+`src/compose.ts` picks the adapter from 2 settings: `RETRIEVAL_BACKEND` and `GENERATION_PATH`. A third
+class, `BedrockRetrieval`, served the deleted Managed KB stack. It stays in the code until ticket 61
+decides it. All production adapters pass 1 shared test:
+`src/adapters/bedrock/answer-generation-seam.test.ts`.
+
+### The env contract: every query Lambda setting in 1 file
+
+`contracts/query-lambda-env.contract.json` lists every environment variable of the query Lambda:
+required or optional, the default, who reads it, and the CDK context key that sets it
+([D-104](../decision-log.md#d-104)).
+
+- The infrastructure writes the variables through `queryLambdaEnvironment`
+  (`infra/constructs/query-api-construct.ts`).
+- The Lambda reads them through `readConfig` (`src/compose.ts`).
+- `cdk synth` fails on a variable that the contract does not list. A cold start fails on a missing
+  required variable. `tests/fitness/env-contract.fitness.test.ts` pins both sides.
+
+### The input-output guardrail: a second filter inside the call
+
+A guardrail is a Bedrock filter that checks text. The system has 2:
+
+- The grounding guardrail, called by the answer policy. It is the only grounding check (D-49).
+- The input-output guardrail ([D-99](../decision-log.md#d-99)), sent inside `RetrieveAndGenerate`. It
+  blocks prompt attacks and harmful questions, and masks personal data in the answer. CDK declares it
+  as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
+  `IO_GUARDRAIL_ID`.
+
+When it blocks with no references, `S3VectorsRetrieval` returns an empty Draft. The trace says
+`guardrail-intervened/input` or `guardrail-intervened/output` ([D-108](../decision-log.md#d-108)). The
+Converse path does not send this guardrail (failure mode Q7.10 in [failure-modes.md](failure-modes.md)).
+
+## Where to change what
+
+| I want to… | File | Test that pins it |
+|---|---|---|
+| Change the model, the temperature or the answer length | CDK context `modelArn`, `generationTemperature`, `generationMaxTokens`; parsers and defaults in `infra/config.ts` (`DEFAULT_GENERATION_TEMPERATURE` 0.2, `DEFAULT_GENERATION_MAX_TOKENS` 800). The tagged model profile copy is declared in `infra/retrieval-stack.ts` (D-107). | `tests/model-config.test.ts`, `tests/model-residency.test.ts`, `tests/silent-limits.test.ts` |
+| Change retrieval settings (top-k, the deprecated filter) | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`vectorSearchConfiguration`) | `src/adapters/bedrock/knowledge-base-retrieval.test.ts` |
+| Add a generation path | A new class that implements `AnswerGenerationPort`, wired in `src/compose.ts` | `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` |
+| Change refusal or grounding rules | `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`) | `src/modules/answering/answer-policy.test.ts`, `tests/fitness/guardrail-version.fitness.test.ts` |
+| Add an error or change a status code | `src/core/errors/errors.ts`, then `statusForError` in `src/modules/serving/handler.ts` | `src/modules/serving/handler.test.ts`, `tests/fitness/query-response-contract.fitness.test.ts` |
+| Add a response or audit field | `QueryOutcome` in `src/modules/router/router.ts`, then `toResponse` or `toAuditRecord` in `handler.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts` |
+| Change what an answer shows | `frontend/packages/rag-chat-core/src/answer-view.ts` (both surfaces render it) | `frontend/packages/rag-chat-core/test/answer-view.test.ts` |
+| Add an AWS resource | `infra/constructs/` | A new or extended test in `tests/fitness/` (rule 9) |
+| Add a document source | 1 adapter in `ingestion/<source>_export/adapter.py` (`list_changes`, `fetch`), its own construct, a `branches` entry in `infra/ingestion-stack.ts` | `ingestion/tests/test_engine.py`, `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`, `tests/ingestion-engine-synth.test.ts` |
+| Add a kind of identifier for related links | `src/modules/router/classifier.ts` (`detectIdentifiers`) | `src/modules/router/classifier.test.ts`, `classifier-ambiguity.test.ts` |
+| Add an API protection mode | `infra/api-protection.ts` (`MODES`), the edge check in `src/adapters/serving/lambda-handler.ts` (`hasProxySecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/apiProtection.ts`. A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/fitness/query-api.fitness.test.ts` |
+| Add a query Lambda setting | 1 row in `contracts/query-lambda-env.contract.json`; written by `queryLambdaEnvironment`, read by `readConfig` | `tests/fitness/env-contract.fitness.test.ts` |
+| Change the sync time budget or timeout | `BUDGET_RESERVE_MS` in `ingestion/common/engine.py`; `EXPORT_TIMEOUT` in `infra/constructs/python-export-lambda.ts` | `ingestion/tests/test_run_budget.py`, `tests/ingestion-engine-synth.test.ts` |
+| Add or rename an alarm | 1 of the 6 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/fitness/alarm-names.fitness.test.ts` (D-114, D-115) |

@@ -28,7 +28,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
 | I want to… | Go to |
 |---|---|
 | **Deploy to the company account** | `DEPLOYER.md` (repo root). It is the only page the deployer reads. |
-| **Deploy to a dev account from a laptop** | [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) → [Secrets & tokens](17_secrets_and_tokens.md). Never for the company account. |
+| **Deploy to a dev account from a laptop** | [Deploy to a dev account from a laptop](deploy-dev-from-a-laptop.md) → [Secrets & tokens](17_secrets_and_tokens.md). Never for the company account. |
 | **Read the launch gate and stop conditions** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |
 | **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) (dated record) |
 | **Operate it: alarms and first actions** | [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md) |
@@ -128,13 +128,14 @@ Dated history lives in the [archive](archive/index.md).
 - [Diagrams and data flows](02_architecture_diagrams.md) · [System diagrams](system/diagrams.md) · [AWS architecture diagram](aws-architecture.html)
 - [Glossary](CONTEXT.md) - the meaning of each term. [Domain model](04_domain_model.md) - who owns each concept, and the rules the tests check.
 - [Services](system/services.md) · [Dependencies](system/dependencies.md) · [Failure modes](system/failure-modes.md) · [Data-flow inventory](system/data-flow-inventory.md)
+- [Code tour](system/code-tour.md) - one question through the code, and where to change what. [Languages and dependencies](system/languages-and-dependencies.md). [Alternatives and cost](system/alternatives-and-cost.md) - the AWS options compared, the cost model, the cost brakes. [Build record 2026-11](build-record-2026-11.md) - the dated record of the November build.
 
 **Deploy and operate**
 
 - `DEPLOYER.md` (repo root) - the start page for the company account. The deploy steps for production are there.
-- [Deploy to a new AWS account](deploy-to-a-new-aws-account.md) - the laptop deploy to a dev account, step by step. Never for the company account.
+- [Deploy to a dev account from a laptop](deploy-dev-from-a-laptop.md) - the laptop deploy to a dev account, step by step, then every flag. Never for the company account.
 - [Production path and launch gate](manual-cdk-deployment.md) - the launch gate, `env=prod`, first sync and the proof needed before trial traffic.
-- [Secrets and tokens](17_secrets_and_tokens.md) · [Connecting data sources](13_connecting_data_sources.md) · [Dev deploy reference](DEPLOY.md)
+- [Secrets and tokens](17_secrets_and_tokens.md) · [Connecting data sources](13_connecting_data_sources.md)
 - [GitLab CI pipeline](ci-pipeline.md) · [Operations runbook](RUNBOOK.md)
 - [Live proof 2026-11-18](live-proof-2026-11-18.md) · [Verification of deploy 8](verification-2026-11-18.md) - dated evidence from the dev account.
 

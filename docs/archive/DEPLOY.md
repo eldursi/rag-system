@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-117).** Historical record; it describes the deploy reference as it was on 2026-11-18 at commit 03bb0f5, when it lived at the repo root as `DEPLOY.md` (symlinked as `docs/DEPLOY.md`). Its still-true content moved to `docs/deploy-dev-from-a-laptop.md` ("Reference"). Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Deploying the RAG system (`cdk deploy`)
 
 > **Start page for the company account: `DEPLOYER.md` (repo root).** This page is the reference for every CDK context flag and the deploy commands. It is not a deploy procedure for the company account.
@@ -15,7 +17,7 @@
 > `docs/deploy-to-a-new-aws-account.md`): one command per step, a "Worked when" check for each, and the
 > human-only steps marked.
 >
-> **Human-operated deployment guide:** [manual-cdk-deployment.md](manual-cdk-deployment.md) (repo
+> **Human-operated deployment guide:** [manual-cdk-deployment.md](../manual-cdk-deployment.md) (repo
 > path: `docs/manual-cdk-deployment.md`) separates the safe local development path from the
 > protected production path, includes a copyable checklist, and records the principal-engineer
 > review. It holds the launch gate and the stop conditions.
@@ -26,7 +28,7 @@ on 2026-11-18 (D-109).
 
 | Stack | Role | Status |
 |---|---|---|
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **Deployed in the dev account.** First proved on 2026-07-28; last redeployed and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **Deployed in the dev account.** First proved on 2026-07-28; last redeployed and proved on 2026-11-18 ([live proof](../live-proof-2026-11-18.md)). |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public in mode `none`, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console (dev only, ticket 20). One-way dependency on `RagIngestionStack`. | **Deployed in the dev account**, same dates: a grounded question gets a cited answer and an out-of-corpus question is refused. The dev default model is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused; `modelArn` is configuration (D-45, D-52). |
 
 > **The target you deploy is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
@@ -236,7 +238,7 @@ in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
 ## Workflow discipline (AGENTS.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
-- Tear down dev with the 3 steps in [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)": delete the vector index first. Prod uses RETAIN.
+- Tear down dev with the 3 steps in [RUNBOOK.md](../RUNBOOK.md), "Teardown (dev)": delete the vector index first. Prod uses RETAIN.
 
 ## Cutover (ADR-0017)
 The ~30-question side-by-side cutover spot check compared the old Managed KB engine with the S3 Vectors

@@ -17,7 +17,9 @@
 > code disagree, the code is reported as the fact and the disagreement is listed in
 > [Known gaps or drift](#8-known-gaps-or-drift). Where nothing in the repo proves a claim, it is
 > marked **[unverified]**. Diagrams for everything here live in
-> [`diagrams.md`](diagrams.md).
+> [`diagrams.md`](diagrams.md). One question traced through the code, the seams and "where to change
+> what" are in [`code-tour.md`](code-tour.md); the 2 languages and every dependency are in
+> [`languages-and-dependencies.md`](languages-and-dependencies.md).
 >
 > This page describes the **current repository shape**, not a claim that an AWS account contains
 > those resources. Authoritative current status is [`docs/decision-log.md`](../decision-log.md);

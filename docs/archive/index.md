@@ -59,3 +59,11 @@ The files below keep their original wording. Tests skip this folder (`HISTORICAL
 |---|---|---|
 | [00_README.md](00_README.md) | 2026-11-18 | Second start page; merged into the docs home, `docs/index.md`. |
 | [12_production_deployment.md](12_production_deployment.md) | 2026-11-18 | Second production page; its still-true steps moved to `docs/manual-cdk-deployment.md`. |
+
+## Pages replaced by the documentation consolidation (D-117)
+
+| File | Date | Why it is history |
+|---|---|---|
+| [DEPLOY.md](DEPLOY.md) | 2026-11-18 | Deploy flag reference at the repo root; its still-true content moved to `docs/deploy-dev-from-a-laptop.md` ("Reference"). |
+| [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) | 2026-11-18 | Laptop deploy guide; every step moved unchanged to `docs/deploy-dev-from-a-laptop.md`. |
+| [rag-system-map-2026-11-18.html](rag-system-map-2026-11-18.html) | 2026-11-18 | The hand-written System Map (8 tabs), as exported to the repo root. Its content moved into repo pages, and the generated Handbook replaced it. A PDF export sits next to it (`rag-system-map-2026-11-18.pdf`). |
