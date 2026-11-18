@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The one architecture diagram of the talk. Slides 6-12 all render this component, so the boxes
+// The one architecture diagram of the talk. Slides 6-11 and 14 all render this component, so the boxes
 // never move; only the highlight changes. Every node and every arrow is an SVG group with an id
 // (n-* and e-*). A scene is a list of steps; each step names the arrow and the node it lights and
 // the numbered callout shown next to that arrow. The slide passes its click count as `step`.
@@ -71,7 +71,11 @@ const badges = [
 
 // Steps per scene: `edge` and `nodes` light up, `badges` light up, `say` is the callout
 // (max 8 words), `at` is where the callout sits. `n` numbers the callout and the arrow alike.
-type Step = { n?: number, edge?: string[], nodes?: string[], badges?: string[], say?: string, at?: [number, number], lane?: 'query' | 'sync' }
+// Spotlight (owner rule 2026-11-18): only the step's focus is in colour; everything else is
+// greyed out. Step 0 of each scene focuses its whole region; the clicks narrow inside it.
+// Regions in talk order: 1 front door, 2 gates, 3 retrieval and generation, 4 answer gate and
+// audit, 5 sync lane, 6 operate and pay, 7 everything lit (`all`).
+type Step = { n?: number, edge?: string[], nodes?: string[], badges?: string[], say?: string, at?: [number, number], lane?: 'query' | 'sync', all?: boolean }
 const TOP: [number, number] = [0, 8]
 const BOTTOM: [number, number] = [0, 752]
 const scenes: Record<string, Step[]> = {
@@ -81,54 +85,45 @@ const scenes: Record<string, Step[]> = {
     { lane: 'sync', edge: ['s1', 's2', 's3', 's4', 's5', 'vec'], nodes: ['sync', 'sources', 'export', 'corpus', 'dynamo', 'bedrock', 'vectors'], say: 'Keep it fresh: dashed arrows, twice a day', at: BOTTOM },
   ],
   ask1: [
-    { nodes: ['backstage'], say: 'An employee asks inside Backstage', at: TOP },
+    { nodes: ['backstage', 'apigw'], say: 'The front door: Backstage, then API Gateway', at: TOP },
     { n: 1, lane: 'query', edge: ['q1'], nodes: ['apigw'], say: 'POST /query with an idempotency key', at: TOP },
     { n: 2, lane: 'query', edge: ['q2'], nodes: ['lambda'], say: 'One lane for every question', at: TOP },
     { n: 3, lane: 'query', edge: ['q3'], nodes: ['dynamo'], say: 'Pause check, then cap: no paid work yet', at: TOP },
   ],
   ask2: [
-    { nodes: ['lambda'], say: 'Both gates passed: now it costs money', at: TOP },
+    { lane: 'query', edge: ['q4', 'vec'], nodes: ['bedrock', 'vectors'], badges: ['gin'], say: 'Retrieval and generation: Bedrock, S3 Vectors', at: TOP },
     { n: 4, lane: 'query', edge: ['q4'], nodes: ['bedrock'], badges: ['gin'], say: 'RetrieveAndGenerate; input guardrail screens the question', at: TOP },
     { n: 5, lane: 'query', edge: ['vec'], nodes: ['vectors'], say: 'Top 12 chunks; deprecated pages filtered out', at: TOP },
   ],
   ask3: [
-    { nodes: ['lambda'], say: 'A draft answer with citations is back', at: TOP },
+    { lane: 'query', edge: ['q6', 'q7'], nodes: ['lambda', 'backstage'], badges: ['gground', 'audit'], say: 'Answer gate, audit, and the reply', at: TOP },
     { n: 6, lane: 'query', edge: ['q6'], nodes: ['bedrock'], badges: ['gground'], say: 'Grounding check: below 0.7 means refuse', at: TOP },
     { n: 7, lane: 'query', nodes: ['lambda'], badges: ['audit'], say: 'Audit record written, or no answer', at: TOP },
     { n: 8, lane: 'query', edge: ['q7'], nodes: ['backstage'], say: 'Answer, citations, index age, traceId', at: TOP },
   ],
   fresh1: [
-    { nodes: ['sync'], say: 'EventBridge starts the sync at 03:00, 15:00 UTC', at: BOTTOM },
+    { lane: 'sync', edge: ['s1', 's2', 's3'], nodes: ['sync', 'sources', 'export', 'corpus'], say: 'The sync lane: 03:00 and 15:00 UTC', at: BOTTOM },
     { n: 1, lane: 'sync', edge: ['s1'], nodes: ['export'], say: 'Lease the source, then run its exporter', at: BOTTOM },
     { n: 2, lane: 'sync', edge: ['s2'], nodes: ['sources', 'export'], say: 'Fetch only changed GitLab and Confluence pages', at: BOTTOM },
     { n: 3, lane: 'sync', edge: ['s3'], nodes: ['corpus'], say: 'SHA-gated write; deleted pages are tombstoned', at: BOTTOM },
   ],
   fresh2: [
-    { nodes: ['corpus'], say: 'Changed documents are in the corpus bucket', at: BOTTOM },
+    { lane: 'sync', edge: ['s5', 'vec', 's4'], nodes: ['corpus', 'bedrock', 'vectors', 'dynamo'], say: 'From corpus to index, then commit', at: BOTTOM },
     { n: 4, lane: 'sync', edge: ['s5'], nodes: ['bedrock'], say: 'KB ingestion job: chunk, embed (Titan V2)', at: BOTTOM },
     { n: 5, lane: 'sync', edge: ['vec'], nodes: ['vectors'], say: 'Vectors land in the S3 Vectors index', at: BOTTOM },
     { n: 6, lane: 'sync', edge: ['s4'], nodes: ['dynamo'], say: 'Complete run only: commit watermark, release lease', at: BOTTOM },
   ],
   operate: [
-    { nodes: ['lambda', 'dynamo'], say: 'Three stops: an alarm, a cap, a budget', at: TOP },
+    { nodes: ['lambda', 'dynamo'], badges: ['alarms', 'budget'], say: 'Operate and pay: alarms, cap, budget', at: TOP },
     { n: 1, lane: 'query', nodes: ['lambda'], badges: ['alarms'], say: '26 alarms page OpsAlerts by email', at: TOP },
     { n: 2, lane: 'query', edge: ['q3'], nodes: ['dynamo'], say: '10 questions a day, then HTTP 429', at: TOP },
     { n: 3, lane: 'query', nodes: ['dynamo'], badges: ['budget'], say: '50 USD a month trips the kill switch', at: TOP },
+    { all: true, say: 'All together: one system, two lanes', at: TOP },
   ],
 }
 
 const steps = computed(() => scenes[props.scene] ?? [])
 const current = computed(() => steps.value[Math.min(props.step, steps.value.length - 1)] ?? {})
-// Everything lit by an earlier step of this scene stays visible but quiet ("travelled").
-const travelled = computed(() => {
-  const s = new Set<string>()
-  steps.value.slice(0, Math.min(props.step, steps.value.length - 1)).forEach((st) => {
-    st.edge?.forEach(e => s.add(`e-${e}`))
-    st.nodes?.forEach(n => s.add(`n-${n}`))
-    st.badges?.forEach(b => s.add(`b-${b}`))
-  })
-  return s
-})
 const active = computed(() => {
   const s = new Set<string>()
   current.value.edge?.forEach(e => s.add(`e-${e}`))
@@ -136,13 +131,12 @@ const active = computed(() => {
   current.value.badges?.forEach(b => s.add(`b-${b}`))
   return s
 })
-// The overview opens with nothing dimmed.
-const neutral = computed(() => props.scene === 'overview' && props.step === 0)
+// The overview opens with nothing dimmed, and the summary step lights everything again.
+const neutral = computed(() => (props.scene === 'overview' && props.step === 0) || !!current.value.all)
 
 function state(id: string) {
   if (neutral.value) return 'idle'
   if (active.value.has(id)) return 'on'
-  if (travelled.value.has(id)) return 'past'
   return 'dim'
 }
 // Numbers on arrows: shown for the active step and the travelled ones.
@@ -176,7 +170,7 @@ const showLegend = computed(() => props.scene === 'overview' && props.step === 0
     <text x="1580" y="722" text-anchor="end" class="region-label">AWS eu-west-1</text>
 
     <!-- arrows -->
-    <g v-for="e in edges" :id="`e-${e.id}`" :key="`${scene}-${step}-${e.id}`" class="edge" :class="[e.lane, state(`e-${e.id}`), state(`e-${e.id}`) === 'on' ? `lane-${laneOf}` : '']">
+    <g v-for="e in edges" :id="`e-${e.id}`" :key="`${scene}-${e.id}`" class="edge" :class="[e.lane, state(`e-${e.id}`), state(`e-${e.id}`) === 'on' ? `lane-${laneOf}` : '']">
       <path :d="e.d" :pathLength="laneOf === 'query' && e.lane === 'query' ? 1 : undefined" class="line" />
       <polygon :points="head(e.d)" class="tip" />
       <g v-if="numbered.has(e.id)" class="num">
@@ -192,7 +186,7 @@ const showLegend = computed(() => props.scene === 'overview' && props.step === 0
     </g>
 
     <!-- nodes -->
-    <g v-for="b in boxes" :id="`n-${b.id}`" :key="`${scene}-${step}-${b.id}`" class="node" :class="state(`n-${b.id}`)">
+    <g v-for="b in boxes" :id="`n-${b.id}`" :key="`${scene}-${b.id}`" class="node" :class="state(`n-${b.id}`)">
       <rect :x="b.x" :y="b.y" :width="W" :height="H" rx="16" class="box" :class="{ ext: b.ext }" />
       <rect v-if="b.ext" :x="b.x + W / 2 - 34" :y="b.y + 10" width="68" height="68" rx="12" class="chip" />
       <image :href="`/icons/${b.icon}.svg`" :x="b.x + W / 2 - 30" :y="b.y + 14" width="60" height="60" />
@@ -201,7 +195,7 @@ const showLegend = computed(() => props.scene === 'overview' && props.step === 0
     </g>
 
     <!-- badges -->
-    <g v-for="b in badges" :id="`b-${b.id}`" :key="`${scene}-${step}-${b.id}`" class="badge" :class="[state(`b-${b.id}`), { amber: b.amber }]">
+    <g v-for="b in badges" :id="`b-${b.id}`" :key="`${scene}-${b.id}`" class="badge" :class="[state(`b-${b.id}`), { amber: b.amber }]">
       <circle :cx="b.x + 30" :cy="b.y + 30" r="32" class="ring" />
       <image :href="`/icons/${b.icon}.svg`" :x="b.x + 8" :y="b.y + 8" width="44" height="44" />
     </g>
@@ -248,8 +242,14 @@ html.dark svg.arch {
 
 <style scoped>
 .arch {
-  /* 440 of the 551 px canvas height: the SVG scales by 0.54, so 32 px text projects at 25 pt. */
+  /* 440 of the 551 px canvas height: the SVG scales by 0.54, so 32 px text projects at 25 pt.
+     Pinned to the same place on every slide, so the diagram never moves between slides (with the
+     fade transition in the slide frontmatter); only the spotlight changes. */
   display: block;
+  position: absolute;
+  top: 100px;
+  left: 0;
+  right: 0;
   height: 440px;
   width: auto;
   max-width: 100%;
@@ -283,16 +283,18 @@ html.dark svg.arch {
 .num circle { fill: var(--c-edge); }
 .num text { fill: #fff; font-size: 30px; font-weight: 700; }
 
-/* states: idle (overview start), on (this click), past (earlier click), dim (everything else) */
-.node, .edge, .badge, .sources { transition: opacity .35s ease; }
-.dim { opacity: .18; }
-.past { opacity: .55; }
+/* Spotlight states: idle (all lit), on (the focus of this click), dim (everything else, greyed). */
+.node, .edge, .badge, .sources { transition: filter .4s ease, opacity .4s ease; }
+.dim { filter: grayscale(.8) opacity(.25); }
+.node.on .box { filter: drop-shadow(0 0 10px var(--c-query)); }
+.on.edge.lane-sync .line { filter: drop-shadow(0 0 6px var(--c-sync)); }
+.on.edge.lane-query .line { filter: drop-shadow(0 0 6px var(--c-query)); }
 .on.edge .line { stroke-width: 7; }
 .on.lane-query .line { stroke: var(--c-query); }
 .on.lane-query .tip, .on.lane-query .num circle { fill: var(--c-query); }
 .on.lane-sync .line { stroke: var(--c-sync); }
 .on.lane-sync .tip, .on.lane-sync .num circle { fill: var(--c-sync); }
-.node.on .box { stroke: var(--c-query); stroke-width: 5; animation: glow .45s ease-out 1; }
+.node.on .box { stroke: var(--c-query); stroke-width: 5; }
 
 /* Flow along the active arrow: a solid arrow draws itself on, a dashed arrow moves its dashes.
    Each runs once, in under 0.5 s, so the final frame is a still (the PDF shows that frame). */
@@ -300,15 +302,10 @@ html.dark svg.arch {
 .on.edge.sync .line { animation: flow .45s linear 1; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes flow { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }
-@keyframes glow {
-  0% { filter: drop-shadow(0 0 0 transparent); }
-  50% { filter: drop-shadow(0 0 14px var(--c-query)); }
-  100% { filter: drop-shadow(0 0 0 transparent); }
-}
 
 .badge .ring { fill: var(--c-box); stroke: var(--c-stroke); stroke-width: 3; }
 .badge.amber .ring { stroke: var(--c-amber); stroke-width: 5; }
-.badge.on .ring { stroke-width: 7; animation: glow .45s ease-out 1; }
+.badge.on .ring { stroke-width: 7; filter: drop-shadow(0 0 10px var(--c-query)); }
 .badge.on:not(.amber) .ring { stroke: var(--c-query); }
 
 .callout rect { fill: var(--c-callout); stroke: var(--c-query); stroke-width: 3; }
@@ -327,7 +324,7 @@ html.dark svg.arch {
 .lg-region { fill: none; stroke: var(--c-region); stroke-width: 3; stroke-dasharray: 10 6; }
 
 @media (prefers-reduced-motion: reduce) {
-  .on.edge .line, .node.on .box, .badge.on .ring, .callout { animation: none !important; }
+  .on.edge .line, .callout { animation: none !important; }
   .node, .edge, .badge, .sources { transition: none; }
 }
 </style>

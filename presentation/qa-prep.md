@@ -44,12 +44,15 @@ Read the page before the talk; quote its numbers, not these.
    which page an answer came from. Retrieval with citations is the cheapest design that can refuse.
    Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
 
-7. **Why S3 Vectors and not OpenSearch?**
-   S3 Vectors is a managed vector store with no cluster to run and a fraction of the cost at this
-   size; the Knowledge Base does chunking, embedding and retrieval on top of it. OpenSearch
-   Serverless would add a minimum hourly cost and an index to operate. The index mode is ENHANCED,
-   verified live.
-   Backing: `docs/research/managed-services-review-2026-11-18.md`, ADR-0011, D-106.
+7. **Why S3 Vectors, and not a Managed KB, OpenSearch or pgvector?**
+   We started in June on a Bedrock Managed Knowledge Base, but Bedrock runs its store, it has no
+   GitLab connector, and its Confluence connector cannot drop a `deprecated` page; in July the owner
+   chose our own Knowledge Base on S3 Vectors for the lowest running cost and full control (ADR-0015,
+   ADR-0017, reconfirmed in D-52). Against the other stores, S3 Vectors has no cluster and costs cents
+   a month at this size, while OpenSearch Serverless bills by the hour even when idle and Aurora
+   pgvector adds a cost floor and a database to run. The price we accept is semantic-only search and
+   our own exporters; the index mode is ENHANCED, verified live.
+   Backing: deck slides 16, 17 and 22; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
    AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
@@ -67,15 +70,19 @@ Read the page before the talk; quote its numbers, not these.
 
 10. **What is not proven yet?**
     A full sync against a real company GitLab project and Confluence space (the dev token is a
-    placeholder), the GitLab CI pipeline's first run, tagged spend in Cost Explorer, and the 48-hour
-    stale warning. Everything else in the verification page ran live on 2026-11-18.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why".
+    placeholder), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
+    and the 48-hour stale warning. Tagged spend is not proven either: on 2026-11-18 the `project` cost
+    tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 25.
 
 11. **What comes next?**
-    Group discovery with a `catalog-info.yaml` opt-in (a reviewed proposal, not built), images and
-    architecture diagrams in the corpus (a research spike first), the Converse generation path A/B,
-    the shared-secret mode in production, and a Budgets action in place of the breaker Lambda.
-    Backing: tickets 57, 62, 21, 55, 60.
+    Soon: turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
+    access would need a new design), the first real sync of company GitLab and Confluence, and the
+    cost tag plus the first month of real cost. Later: images and architecture diagrams (a research
+    spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
+    removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
+    (design 57 v3, a proposal) and the Converse A/B (ticket 21).
+    Backing: deck slides 25 and 26; tickets 57, 62, 63, 21; D-47, D-95.
 
 12. **How does my team get its docs in?**
     Today: the source owner attests the repo or space is readable by every employee, and the
@@ -87,13 +94,13 @@ Read the page before the talk; quote its numbers, not these.
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
    press the presenter key named in its README): read every note aloud, note the time at slides
-   6, 12 and 18 against the marks in the notes.
+   6, 12 and 18 against the marks in the notes (min 5.5, 13.5 and 19.5).
 2. Run-through 2, standing, with a timer: cut what pushed you past the marks; the 2 slides marked
    "skip if behind" go first.
 3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
    build.
 4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what
-   would you have done differently?" before the trade-off slides.
+   would you have done differently?" before the "what we considered" slides (16 to 22).
 5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop; the 45-second
    demo is a recording made with `scripts/try-it.sh` while deploy 9 is live, never a live call.
 6. After the talk: write the questions you did not expect into this file.
