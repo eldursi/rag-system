@@ -1,0 +1,40 @@
+# ingestion/ - source export (Python stdlib, plus the boto3 in the Lambda runtime)
+
+Rules: see the root AGENTS.md.
+
+## What lives here
+- `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
+- `common/handler.py` - `run_export`, the one Lambda body: lease, then engine, then summary; also commit and release.
+- `common/lease.py` - the only writer of the source record: lease and Source Watermark (D-70).
+- `common/retry.py` - transient-error retries for every source request (D-61).
+- `common/aws_adapters.py` - the S3 store and the KB trigger.
+- `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
+- `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
+- `confluence_export/storage_markdown.py` - Confluence storage format to Markdown (D-62).
+
+## Entry points
+- Lambda: `gitlab_export.handler.lambda_handler`, `confluence_export.handler.lambda_handler` (pinned by `../tests/ingestion-engine-synth.test.ts`).
+
+## Seams
+- `SourceAdapter` (`common/engine.py`): a new source is a new adapter; the engine stays unchanged.
+- `GitLabSource`, `ConfluenceSource` (`ports.py` in each source package): fakes replace the network.
+
+## Rules for this area
+- An incomplete listing must raise. A key missing from `seen_keys` is Tombstoned.
+- `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to quarantine (D-61).
+- Write only changed bytes (I1). The state object is written only when its bytes change.
+- No source package imports another; `common/` names no source.
+- No third-party package at runtime: the asset ships without a bundling step (`requirements.txt`).
+
+## Tests that pin the rules
+- `tests/test_engine.py` (seam, package isolation), `tests/test_error_policy.py` (D-61),
+  `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
+  `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44).
+- Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
+
+## Gotchas
+- Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
+  F4 = lease before the first write; F5 = the exact-row rewrite window.
+- The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
+- With the sync workflow on, `TRIGGER_INGESTION=false`: the workflow starts the KB ingestion job.
+- `README.md` predates D-50 and D-75; trust this file and the engine docstring first.

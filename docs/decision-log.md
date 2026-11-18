@@ -15,6 +15,10 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-85"></a>
+### D-85 🟢 The root `AGENTS.md` holds rules; each area holds its own navigation file *(2026-11-18, owner request, code-quality review criterion 5)*
+Docs-only; no code or test change. Six area files map their folder: `src/AGENTS.md`, `infra/AGENTS.md`, `ingestion/AGENTS.md`, `frontend/AGENTS.md`, `tests/AGENTS.md` and `eval/AGENTS.md`. Each has at most 40 lines in Simplified Technical English and lists what lives in the folder, the entry points, the seams, the tests that pin the rules and the gotchas. Each points to the root for rules in 1 line, "Rules: see the root AGENTS.md", so each rule has one source. Next to each, a 1-line `CLAUDE.md` holds `@AGENTS.md`, so Claude Code loads the area file when it works in that folder (the root pattern, [D-64](#d-64)). The root "Where to look" gets 1 pointer line per area; the path is now root → area file → source file. The area files state facts by D- or ADR number, never by status. `src/adapters/README.md` is deleted: it cited SDK 3.1073.0, "Pending (gate)" items and the superseded ADR-0009, and `src/AGENTS.md` now holds its live facts. A new rule goes in the root file; a new entry point, seam or gotcha goes in the area file.
+
 <a id="d-81"></a>
 ### D-81 🟢 Every diagram shows the system as merged on 2026-11-18 (D-80) *(2026-11-18, diagrams refresh, owner request)*
 Docs-only; no code, test or file move. Each diagram caption now reads "as of 2026-11-18, D-80". Removed from every diagram: the Jira tier (D-47), the exact lane and `routeExact` fail-soft (D-53), attachments and BDA (D-71), the IP allowlist and resource policy (D-48), the in-call guardrail (D-49), `RetrievalPort` (D-68), per-source sync code and manifests (D-50), the 28-hour refusal (D-75) and npm (D-46). The legacy `RagStack` stays where it still synthesizes, labelled legacy (ticket 25). What each now shows:

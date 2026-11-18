@@ -1,0 +1,31 @@
+# tests/ - repo-level tests (vitest)
+
+Rules: see the root AGENTS.md.
+
+## What lives here
+- `fitness/*.fitness.test.ts` - architecture rules. They change only with an ADR or a decision-log entry (rule 9).
+- `*.test.ts` - repo guards: CDK synth checks, deploy scripts, documentation drift, toolchain, contracts.
+- `support/live-docs.ts` - `LIVE_DOCS`, the set of Markdown files that describe the system now.
+  Dated records (decision log, ADRs, `../docs/archive/`) are excluded by path in `HISTORICAL`.
+- Unit tests do not live here: they sit next to their code in `../src/` (`../vitest.config.ts` includes both).
+  The ingestion tests are in `../ingestion/tests/`; the frontend tests are in `../frontend/packages/*/test/`.
+
+## Entry points
+- All: `pnpm run test` (part of `pnpm run check`). One file: `pnpm exec vitest run tests/<file>`.
+
+## Seams
+- `support/live-docs.ts` is shared by `doc-drift.test.ts` (documents state the numbers the code defines)
+  and `doc-unsafe-commands.test.ts` (documents give no dangerous command). A new doc check reads `LIVE_DOCS`.
+
+## Tests that pin the rules
+- Layering (rule 3): `fitness/no-aws-in-core`, `fitness/adapters`, `port-fake-coverage.test.ts`.
+- EU only (rule 1): `fitness/region`; model residency: `model-residency.test.ts`.
+- Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version`.
+- Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`.
+- Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`.
+- Toolchain: `toolchain-pnpm.test.ts`, `toolchain-version.test.ts`, `doctor-script.test.ts`.
+
+## Gotchas
+- A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.
+- `runtime-upgrade.fitness.test.ts` sits in `tests/`, not in `fitness/`; it still runs.
+- A live Markdown file is checked by the doc tests. Write `pnpm`, never the old package manager command (D-46).

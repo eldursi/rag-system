@@ -23,6 +23,12 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
+- **Query Lambda** → `src/AGENTS.md`
+- **Infra and deploy scripts** → `infra/AGENTS.md`
+- **Ingestion exporters** → `ingestion/AGENTS.md`
+- **Chat UIs** → `frontend/AGENTS.md`
+- **Repo tests and fitness tests** → `tests/AGENTS.md`
+- **Eval harness** → `eval/AGENTS.md`
 - **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py`; one adapter per
   source in `ingestion/<source>_export/adapter.py`; retries in `ingestion/common/retry.py`; alarms and
   per-source Lambdas in `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
