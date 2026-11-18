@@ -243,3 +243,141 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
     expect(config.context.dailyCap).toBe(DEFAULT_DAILY_CAP);
   });
 });
+
+// D-84 (ticket 04): the monthly tag-scoped budget owns the automatic stop; the daily budget only
+// alerts; Cost Anomaly Detection watches the project tag (management account) or AWS services.
+type Resource = { Properties?: Record<string, unknown> };
+type BudgetNotification = {
+  Notification: { NotificationType: string; ComparisonOperator: string; Threshold: number; ThresholdType: string };
+  Subscribers: { SubscriptionType: string; Address: unknown }[];
+};
+type BudgetProps = {
+  Budget: { TimeUnit: string; BudgetLimit: { Amount: number }; CostFilters?: { TagKeyValue?: string[] } };
+  NotificationsWithSubscribers?: BudgetNotification[];
+};
+
+function budget(timeUnit: 'DAILY' | 'MONTHLY', t: Template = retrievalT): BudgetProps {
+  const all = Object.values(t.findResources('AWS::Budgets::Budget')).map((r) => (r as Resource).Properties as BudgetProps);
+  const matches = all.filter((b) => b.Budget.TimeUnit === timeUnit);
+  expect(matches, `expected exactly one ${timeUnit} budget`).toHaveLength(1);
+  return matches[0];
+}
+
+// The logical id of the topic the circuit-breaker Lambda subscribes to.
+function breakerTopicId(): string {
+  const subs = Object.values(retrievalT.findResources('AWS::SNS::Subscription'))
+    .filter((s) => (s as Resource).Properties?.Protocol === 'lambda')
+    .map((s) => (s as Resource).Properties?.TopicArn as { Ref?: string });
+  const budgetTopic = subs.find((arn) => arn.Ref?.includes('BudgetAlarmTopic'));
+  expect(budgetTopic, 'no Lambda subscription on the Budgets topic').toBeTruthy();
+  return budgetTopic?.Ref as string;
+}
+
+const isBreakerTopic = (address: unknown): boolean => JSON.stringify(address) === JSON.stringify({ Ref: breakerTopicId() });
+const isOpsTopic = (address: unknown): boolean => JSON.stringify(address).includes('OpsAlerts');
+
+describe('fitness: cost controls - the monthly budget owns the automatic stop (D-84)', () => {
+  it('a monthly budget scoped to the project cost-allocation tag exists, default 50 USD', () => {
+    const monthly = budget('MONTHLY');
+    expect(monthly.Budget.CostFilters?.TagKeyValue).toEqual(['user:project$rag-system']);
+    expect(monthly.Budget.BudgetLimit.Amount).toBe(50);
+  });
+
+  it('carries exactly 4 notifications: ACTUAL 50/80/100 and FORECASTED 100', () => {
+    const shapes = (budget('MONTHLY').NotificationsWithSubscribers ?? [])
+      .map((n) => `${n.Notification.NotificationType}:${n.Notification.Threshold}:${n.Notification.ThresholdType}`)
+      .sort();
+    expect(shapes).toEqual(['ACTUAL:100:PERCENTAGE', 'ACTUAL:50:PERCENTAGE', 'ACTUAL:80:PERCENTAGE', 'FORECASTED:100:PERCENTAGE']);
+  });
+
+  // A Budgets notification takes 1 SNS subscriber, so ACTUAL 100% goes to the breaker topic; the
+  // ops topic hears about the trip through the KillSwitchEngaged alarm (guard 3b).
+  it('ACTUAL 100% trips the circuit breaker; the 3 early warnings go to OpsAlerts', () => {
+    for (const n of budget('MONTHLY').NotificationsWithSubscribers ?? []) {
+      const addresses = n.Subscribers.map((s) => s.Address);
+      if (n.Notification.NotificationType === 'ACTUAL' && n.Notification.Threshold === 100) {
+        expect(addresses.some(isBreakerTopic), 'monthly ACTUAL 100% does not reach the breaker').toBe(true);
+      } else {
+        expect(addresses.every(isOpsTopic), `${n.Notification.NotificationType} ${n.Notification.Threshold}% must go to OpsAlerts only`).toBe(true);
+      }
+    }
+  });
+
+  it('the daily budget is alert-only: tag-scoped, default 20 USD, never wired to the breaker', () => {
+    const daily = budget('DAILY');
+    expect(daily.Budget.CostFilters?.TagKeyValue).toEqual(['user:project$rag-system']);
+    expect(daily.Budget.BudgetLimit.Amount).toBe(20);
+    const addresses = (daily.NotificationsWithSubscribers ?? []).flatMap((n) => n.Subscribers.map((s) => s.Address));
+    expect(addresses.length).toBeGreaterThan(0);
+    expect(addresses.some(isBreakerTopic), 'the daily budget must not trip the breaker').toBe(false);
+    expect(addresses.every(isOpsTopic)).toBe(true);
+  });
+
+  it('both budget amounts are CDK context (dailyBudgetUsd, monthlyBudgetUsd)', () => {
+    const tuned = new App({ context: { dailyBudgetUsd: '15', monthlyBudgetUsd: '120' } });
+    const t = Template.fromStack(buildRetrievalStack(tuned, buildIngestionStack(tuned, false), false));
+    expect(budget('DAILY', t).Budget.BudgetLimit.Amount).toBe(15);
+    expect(budget('MONTHLY', t).Budget.BudgetLimit.Amount).toBe(120);
+  });
+});
+
+describe('fitness: cost controls - Cost Anomaly Detection (D-84)', () => {
+  function synth(context: Record<string, string>): { retrieval: Template; ingestion: Template } {
+    const a = new App({ context });
+    const ing = buildIngestionStack(a, false);
+    const ret = buildRetrievalStack(a, ing, false);
+    return { retrieval: Template.fromStack(ret), ingestion: Template.fromStack(ing) };
+  }
+
+  // AWS: tag monitors "can only be created in the management account"; a member account gets the
+  // AWS-services monitor. The default is a member account.
+  it('member account (default): one AWS-services monitor', () => {
+    retrievalT.resourceCountIs('AWS::CE::AnomalyMonitor', 1);
+    retrievalT.hasResourceProperties('AWS::CE::AnomalyMonitor', { MonitorType: 'DIMENSIONAL', MonitorDimension: 'SERVICE' });
+  });
+
+  it('management account: one customer-managed monitor on the project tag', () => {
+    const { retrieval } = synth({ organizationManagementAccount: 'true' });
+    retrieval.resourceCountIs('AWS::CE::AnomalyMonitor', 1);
+    const monitor = Object.values(retrieval.findResources('AWS::CE::AnomalyMonitor'))[0] as Resource;
+    expect(monitor.Properties?.MonitorType).toBe('CUSTOM');
+    expect(monitor.Properties?.MonitorDimension).toBeUndefined();
+    expect(JSON.parse(monitor.Properties?.MonitorSpecification as string)).toEqual({ Tags: { Key: 'project', Values: ['rag-system'] } });
+  });
+
+  it('the subscription alerts OpsAlerts immediately at 10 USD or more through ThresholdExpression', () => {
+    const subs = Object.values(retrievalT.findResources('AWS::CE::AnomalySubscription')) as Resource[];
+    expect(subs).toHaveLength(1);
+    const p = subs[0].Properties ?? {};
+    expect(p.Frequency).toBe('IMMEDIATE');
+    expect(p.Threshold, 'Threshold is deprecated; use ThresholdExpression').toBeUndefined();
+    expect(JSON.parse(p.ThresholdExpression as string)).toEqual({
+      Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_ABSOLUTE', MatchOptions: ['GREATER_THAN_OR_EQUAL'], Values: ['10'] },
+    });
+    const subscribers = p.Subscribers as { Type: string; Address: unknown }[];
+    expect(subscribers).toHaveLength(1);
+    expect(subscribers[0].Type).toBe('SNS');
+    expect(isOpsTopic(subscribers[0].Address)).toBe(true);
+  });
+
+  // Budgets and Cost Anomaly Detection publish to OpsAlerts only when its policy lets them, and an
+  // encrypted topic drops their messages silently (same rule as guard 1c).
+  it('the OpsAlerts topic lets budgets and costalerts publish for this account only, and stays unencrypted', () => {
+    const { ingestion } = synth({});
+    const statements = Object.values(ingestion.findResources('AWS::SNS::TopicPolicy')).flatMap((p) =>
+      ((p as Resource).Properties?.PolicyDocument as { Statement: Record<string, unknown>[] }).Statement);
+    for (const service of ['budgets.amazonaws.com', 'costalerts.amazonaws.com']) {
+      const s = statements.filter((st) => JSON.stringify(st.Principal).includes(service));
+      expect(s, `no ${service} publish statement on OpsAlerts`).toHaveLength(1);
+      const conditions = s[0].Condition as Record<string, Record<string, unknown>>;
+      expect(conditions.StringEquals['aws:SourceAccount']).toEqual({ Ref: 'AWS::AccountId' });
+    }
+    const ops = Object.entries(ingestion.findResources('AWS::SNS::Topic')).filter(([id]) => id.includes('OpsAlerts'));
+    expect(ops).toHaveLength(1);
+    expect((ops[0][1] as Resource).Properties?.KmsMasterKeyId).toBeUndefined();
+  });
+
+  it('organizationManagementAccount accepts only true or false', () => {
+    expect(() => synth({ organizationManagementAccount: 'yes' })).toThrow(/true or false/);
+  });
+});

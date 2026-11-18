@@ -66,6 +66,20 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withWarn(0))).toThrow(/indexWarnAfterHours/);
   });
 
+  // D-84: budget amounts and the account type are optional reviewed context; unset -> stack defaults.
+  it('validates and emits the budget amounts and organizationManagementAccount when present (D-84)', () => {
+    const withCost = (extra: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...extra } });
+    const args = contextArguments(parseDeploymentConfig(withCost({ dailyBudgetUsd: 20, monthlyBudgetUsd: 50, organizationManagementAccount: true })));
+    expect(args).toContain('dailyBudgetUsd=20');
+    expect(args).toContain('monthlyBudgetUsd=50');
+    expect(args).toContain('organizationManagementAccount=true');
+    const plain = contextArguments(parseDeploymentConfig(valid)).join(' ');
+    expect(plain).not.toMatch(/BudgetUsd|organizationManagementAccount/);
+    expect(() => parseDeploymentConfig(withCost({ monthlyBudgetUsd: 0 }))).toThrow(/monthlyBudgetUsd/);
+    expect(() => parseDeploymentConfig(withCost({ dailyBudgetUsd: 'x' }))).toThrow(/dailyBudgetUsd/);
+    expect(() => parseDeploymentConfig(withCost({ organizationManagementAccount: 'yes' }))).toThrow(/organizationManagementAccount/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   describe('custom generation prompt templates', () => {
