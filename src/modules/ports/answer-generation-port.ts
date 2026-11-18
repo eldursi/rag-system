@@ -13,8 +13,8 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 //     deleted by ticket 25.
 //   - The Converse adapter (ticket 16) goes next to them: `Retrieve` through
 //     `knowledge-base-retrieval.ts`, optional Rerank as a step inside the adapter (not a port),
-//     then Converse. Citation-marker parsing lives next to Citation resolution in the Answer
-//     policy, not in the adapter.
+//     then Converse. Citation-marker parsing (`parseCitationMarkers`) lives in that adapter,
+//     `converse-generation.ts` (D-100); the Answer policy only sees the resulting Draft.
 // Every production adapter passes `src/adapters/bedrock/answer-generation-seam.test.ts`.
 //
 // ---------------------------------------------------------------------------------------------

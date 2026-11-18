@@ -1,6 +1,7 @@
-// CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack (deleted at
-// cutover) plus the ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to
-// FOUR: buildApp() appends RagDocsStack only when `--context docsStack=true` is set (D-51).
+// CDK app entry point. Synthesizes the 2 ADR-0016/0017 target stacks by default,
+// RagIngestionStack and RagRetrievalStack (D-105). Optional stacks sit behind context flags:
+// buildApp() appends RagDocsStack only when `--context docsStack=true` is set (D-51), and the
+// legacy RagStack only when `--context legacyStack=true` is set.
 // The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
 // project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
 // Every stack is pinned to eu-west-1 (AGENTS.md rule 1); the region fitness test asserts it.
