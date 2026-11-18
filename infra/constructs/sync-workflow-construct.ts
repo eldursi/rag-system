@@ -15,6 +15,12 @@
 // releasing it only after the watermark decision. A run that cannot take the lease exports
 // nothing, alerts, and skips the branch.
 //
+// One writer (D-70, ticket 49): this workflow writes no DynamoDB item. The shared ingestion
+// engine, inside each exporter Lambda, is the only writer of the source record (`lock#` lease and
+// `source#` watermark, contracts/source-record.contract.json). The branch invokes the same Lambda
+// with `action: commit` (watermark + lease release in one transaction, only while still owner) or
+// `action: release` (every other path).
+//
 // Freshness (F3): a branch records its source watermark only when BOTH the ingestion job reached
 // COMPLETE with zero document failures AND the exporter reported a COMPLETE export. An export
 // that preserved an unreadable file indexes what it could read, alerts, and leaves the watermark
@@ -51,7 +57,7 @@ import {
   JsonPath,
   type IChainable,
 } from 'aws-cdk-lib/aws-stepfunctions';
-import { LambdaInvoke, CallAwsService, SnsPublish, DynamoPutItem, DynamoDeleteItem, DynamoAttributeValue } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { LambdaInvoke, CallAwsService, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -59,7 +65,6 @@ import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { Metric, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
-import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -93,7 +98,7 @@ export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
 
 // The watermark heartbeat (F5). The DynamoDB watermark item is what query admission reads, but a
 // CloudWatch alarm cannot read a DynamoDB item - so the branch publishes this metric on the
-// markFresh success path, and the alarm watches the metric's SILENCE instead. Published ONLY there,
+// commit success path, and the alarm watches the metric's SILENCE instead. Published ONLY there,
 // it is absent for every cause that withholds a watermark: a failed run, a 4-hour machine timeout,
 // an abort, an incomplete export (which SUCCEEDS - see notifyIncomplete), and "EventBridge never
 // fired the rule at all", which no state-machine metric can ever see.
@@ -160,9 +165,8 @@ export interface SyncWorkflowConstructProps {
   // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
   // topic (the only caller today).
   readonly opsTopic: ITopic;
-  // Evidence-owned state: the branch writes its source snapshot ONLY after the same job it
-  // started has completed without document failures. This table is read by QueryApi admission.
-  readonly freshnessTable: ITable;
+  // No control table here (D-70): the branch's source record (lease and watermark) is written only
+  // by the engine inside each exporter Lambda, which the workflow invokes to commit or release.
 }
 
 export class SyncWorkflowConstruct extends Construct {
@@ -189,7 +193,7 @@ export class SyncWorkflowConstruct extends Construct {
     // ConflictExceptions; nightly latency is irrelevant). Built back-to-front.
     let tail: IChainable = new Succeed(this, 'SyncComplete');
     for (const branch of [...props.branches].reverse()) {
-      tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, props.freshnessTable, tail);
+      tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, tail);
     }
 
     this.stateMachine = new StateMachine(this, 'SyncMachine', {
@@ -301,7 +305,6 @@ export class SyncWorkflowConstruct extends Construct {
     branch: SyncBranch,
     kbArn: string,
     kbId: string,
-    freshnessTable: ITable,
     onSuccess: IChainable,
   ): IChainable {
     const n = branch.name;
@@ -309,17 +312,17 @@ export class SyncWorkflowConstruct extends Construct {
     const syncFailed = new Fail(this, `SyncFailed-${n}`, { cause: `${n} ingestion did not complete` });
 
     // Release the source lease (F4) so a failed run does not lock the source out for the whole
-    // lease window. Conditional on still owning it: if this execution already expired and another
-    // run took over, taking ITS lease away would be the bug. A refused or failed delete is
-    // therefore expected and simply falls through - lease expiry is the backstop.
-    const releaseLock = (id: string): DynamoDeleteItem =>
-      new DynamoDeleteItem(this, id, {
-        table: freshnessTable,
-        key: { pk: DynamoAttributeValue.fromString(`lock#${n}`) },
-        conditionExpression: 'leaseOwner = :me',
-        expressionAttributeValues: {
-          ':me': DynamoAttributeValue.fromString(JsonPath.stringAt('$$.Execution.Name')),
-        },
+    // lease window. D-70 (ticket 49): the ENGINE releases it - this invokes the exporter Lambda
+    // with `action: release` - because the engine is the only writer of the source record. The
+    // engine deletes the lease only if this execution still owns it: if this execution already
+    // expired and another run took over, taking ITS lease away would be the bug. A failed release
+    // simply falls through - lease expiry is the backstop. Release is idempotent, so the default
+    // Lambda service-exception retries are safe.
+    const releaseLock = (id: string): LambdaInvoke =>
+      new LambdaInvoke(this, id, {
+        lambdaFunction: branch.exportFn,
+        payloadResponseOnly: true,
+        payload: TaskInput.fromObject({ action: 'release', owner: JsonPath.stringAt('$$.Execution.Name') }),
         resultPath: JsonPath.DISCARD,
       });
 
@@ -403,30 +406,38 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: `$.${n}Status`,
     });
     getJob.addCatch(notifyFail, { resultPath: '$.error' });
-    const markFresh = DynamoPutItem.jsonPath(this, `MarkFresh-${n}`, {
-      table: freshnessTable,
-      item: {
-        pk: DynamoAttributeValue.fromString(`source#${n}`),
-        snapshotCapturedAt: DynamoAttributeValue.fromString(JsonPath.stringAt(`$.${n}Export.snapshotCapturedAt`)),
-        indexedAt: DynamoAttributeValue.fromString(JsonPath.stringAt('$$.State.EnteredTime')),
-        jobId: DynamoAttributeValue.fromString(JsonPath.stringAt(`$.${n}Job.JobId`)),
-      },
-      resultPath: JsonPath.DISCARD,
+    // D-70 (ticket 49): the engine commit. The exporter Lambda, invoked with `action: commit`,
+    // writes the source watermark (`source#<n>`, with `partial`) and deletes the lease in ONE
+    // DynamoDB transaction, conditional on this execution still owning the lease. The workflow
+    // writes no DynamoDB item itself; the item shape is contracts/source-record.contract.json.
+    // A refused commit (lease lost, so nothing written) raises, and the catch alerts and fails.
+    // The commit is idempotent (a retry finds its own job id on the watermark), so the default
+    // Lambda service-exception retries are safe here, unlike on the export task.
+    const commit = new LambdaInvoke(this, `CommitSource-${n}`, {
+      lambdaFunction: branch.exportFn,
+      payloadResponseOnly: true,
+      payload: TaskInput.fromObject({
+        action: 'commit',
+        owner: JsonPath.stringAt('$$.Execution.Name'),
+        export: JsonPath.objectAt(`$.${n}Export`),
+        jobId: JsonPath.stringAt(`$.${n}Job.JobId`),
+      }),
+      resultPath: `$.${n}Commit`,
     });
-    markFresh.addCatch(notifyFail, { resultPath: '$.error' });
+    commit.addCatch(notifyFail, { resultPath: '$.error' });
 
     // F5: the watermark heartbeat. A CloudWatch alarm cannot read the DynamoDB watermark item, so
     // this metric is what makes the watermark observable to an alarm at all. It sits on the
-    // VERIFIED-FRESH path only - the same Choice branch that leads to markFresh - so it is absent
+    // VERIFIED-FRESH path only - the same Choice branch that leads to the commit - so it is absent
     // for every outcome that withholds a watermark: a failed run, the 4h machine timeout, an abort,
     // an incomplete export (which SUCCEEDS), and a nightly rule that never fired.
     //
-    // Deliberately AFTER the PutItem. A heartbeat means the durable source watermark exists; if it
-    // preceded PutItem, a DynamoDB failure could leave query admission stale while the successful
+    // Deliberately AFTER the commit. A heartbeat means the durable source watermark exists; if it
+    // preceded the commit, a DynamoDB failure could leave query admission stale while the successful
     // metric held the freshness alarm in OK for 26 hours. The reverse failure is safe: a watermark
     // without a heartbeat remains answerable, but the failed metric publication is alerted now and
-    // its absence pages again at the freshness threshold. The lease invariant remains explicit:
-    // both successful watermark outcomes still converge on the one shared release.
+    // its absence pages again at the freshness threshold. The commit already released the lease,
+    // so the failure path's release after a failed publish finds nothing it owns, by design.
     const publishWatermark = new CallAwsService(this, `PublishWatermark-${n}`, {
       service: 'cloudwatch',
       action: 'putMetricData',
@@ -449,20 +460,21 @@ export class SyncWorkflowConstruct extends Construct {
     });
     // A duplicate datapoint is harmless (the alarm only asks whether the SUM is at least 1), so a
     // retry here is safe and keeps a transient CloudWatch throttle from costing a whole night's
-    // watermark. Exhausting it alerts, releases the lease, and fails loudly - same as markFresh.
+    // watermark. Exhausting it alerts and fails loudly - same as a failed commit.
     publishWatermark.addRetry({ maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2 });
     publishWatermark.addCatch(notifyFail, { resultPath: '$.error' });
 
-    // One release for both watermark outcomes, reached only AFTER the branch has recorded or
-    // deliberately withheld its source watermark - so the lease genuinely spans export through
-    // indexing, and a run that lost ownership can never mark its source fresh.
+    // The release for the withheld-watermark outcome, reached only AFTER the branch has decided
+    // not to record its watermark - so the lease genuinely spans export through indexing. The
+    // recorded outcome needs no release: the commit deleted the lease in the same transaction,
+    // so a run that lost ownership can never mark its source fresh.
     const release = releaseLock(`ReleaseLock-${n}`);
     // A failed release leaves the lease to expire on its own. That is a delay, not a correctness
     // problem, and failing here would starve the next branch of its own sync.
     release.addCatch(onSuccess, { resultPath: JsonPath.DISCARD });
     release.next(onSuccess);
-    markFresh.next(publishWatermark);
-    publishWatermark.next(release);
+    commit.next(publishWatermark);
+    publishWatermark.next(onSuccess);
 
     // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
     // that S3 holds the whole source. When a listed file could not be read, the exporter preserves
@@ -482,7 +494,7 @@ export class SyncWorkflowConstruct extends Construct {
 
     const exportVerdict = new Choice(this, `ExportComplete-${n}`)
       // The verified-fresh path: durable watermark, then its observable heartbeat, then release.
-      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), markFresh)
+      .when(Condition.booleanEquals(`$.${n}Export.exportComplete`, true), commit)
       .otherwise(notifyIncomplete);
 
     const failedDocs = `$.${n}Status.Job.Statistics.NumberOfDocumentsFailed`;

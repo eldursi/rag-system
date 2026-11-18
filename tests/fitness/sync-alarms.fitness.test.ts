@@ -121,12 +121,14 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       // the watermark. Publishing first would let a failed PutItem suppress the stale-evidence
       // alarm for the whole freshness window even though query admission correctly closes at 28h.
       const choice = States[`ExportComplete-${source}`] as { Choices: { Next: string }[]; Default: string };
-      expect(choice.Choices.map((c) => c.Next)).toEqual([`MarkFresh-${source}`]);
+      expect(choice.Choices.map((c) => c.Next)).toEqual([`CommitSource-${source}`]);
       expect(choice.Default).toBe(`NotifyIncomplete-${source}`);
       // TOKEN is the partition ({ Ref: 'AWS::Partition' }), replaced by the flattener above.
       expect(States[publish].Resource).toBe('arn:TOKEN:states:::aws-sdk:cloudwatch:putMetricData');
-      expect(States[`MarkFresh-${source}`].Next).toBe(publish);
-      expect(States[publish].Next).toBe(`ReleaseLock-${source}`);
+      expect(States[`CommitSource-${source}`].Next).toBe(publish);
+      // D-70: the commit released the lease in the same transaction as the watermark, so the
+      // heartbeat hands straight on; nothing after it touches the lease.
+      expect(States[publish].Next).not.toMatch(/ReleaseLock/);
       // The incomplete-export branch deliberately withholds the watermark, so nothing on the way
       // from it to the shared release may publish the heartbeat.
       expect(States[`NotifyIncomplete-${source}`].Next).toBe(`ReleaseLock-${source}`);

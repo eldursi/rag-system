@@ -191,10 +191,10 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     });
     // P6a: only the job started by this branch can advance its source watermark. A conflict fails
     // the workflow (no AttachLatestJob fallback), and COMPLETE with any document failure cannot
-    // flow to MarkFresh.
+    // flow to the engine commit (D-70: CommitSource replaces the workflow's own MarkFresh PutItem).
     const definition = JSON.stringify(configured.toJSON());
-    expect(definition).toContain('MarkFresh-gitlab');
-    expect(definition).toContain('MarkFresh-confluence');
+    expect(definition).toContain('CommitSource-gitlab');
+    expect(definition).toContain('CommitSource-confluence');
     expect(definition).toContain('NumberOfDocumentsFailed');
     // A COMPLETE job with a MISSING failure statistic must not be read as a clean zero. The
     // presence guard is what makes that fall through to the failure rule instead.
@@ -236,15 +236,15 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
 
     for (const branch of ['gitlab', 'confluence']) {
-      // The ingestion verdict hands off to the completeness gate, never straight to MarkFresh.
+      // The ingestion verdict hands off to the completeness gate, never straight to the commit.
       expect(definition).toContain(`"Next":"ExportComplete-${branch}"`);
       expect(definition).toContain(`"ExportComplete-${branch}":{"Type":"Choice"`);
       expect(definition).toContain(`"Variable":"$.${branch}Export.exportComplete"`);
       expect(definition).toContain('"BooleanEquals":true');
 
-      // The gate is the ONE entry point: exactly one transition into MarkFresh exists.
-      const intoMarkFresh = definition.split(`"Next":"MarkFresh-${branch}"`).length - 1;
-      expect(intoMarkFresh).toBe(1);
+      // The gate is the ONE entry point: exactly one transition into the commit exists.
+      const intoCommit = definition.split(`"Next":"CommitSource-${branch}"`).length - 1;
+      expect(intoCommit).toBe(1);
 
       // An incomplete export alerts and continues to the next branch. It must not be a Fail -
       // one source's unreadable file cannot starve the other source of its own verified snapshot.
@@ -308,24 +308,30 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       const conflict = definition.slice(definition.indexOf(`"NotifyConflict-${branch}":{`));
       const conflictState = conflict.slice(0, conflict.indexOf('}}') + 2);
       expect(conflictState).not.toContain('ReleaseLock');
-      expect(conflictState).not.toContain('MarkFresh');
+      expect(conflictState).not.toContain('CommitSource');
 
-      // Release is conditional on still owning the lease: an expired run must never strip the
-      // lease from whoever took over.
+      // D-70: the lease ends through the ENGINE, never a workflow DynamoDB task. The commit and
+      // the release both carry this execution's name, which the engine checks against the lease
+      // owner, so an expired run can never strip the lease from whoever took over.
       expect(definition).toContain(`"ReleaseLock-${branch}"`);
-      expect(definition).toContain('"ConditionExpression":"leaseOwner=:me"');
-      expect(definition).toContain('":me":{"S.$":"$$.Execution.Name"}');
+      expect(definition).toContain(`"ReleaseLockOnFailure-${branch}"`);
+      expect(definition).toContain('{"action":"release","owner.$":"$$.Execution.Name"}');
+      expect(definition).toContain(
+        `{"action":"commit","owner.$":"$$.Execution.Name","export.$":"$.${branch}Export","jobId.$":"$.${branch}Job.JobId"}`,
+      );
 
-      // Both watermark outcomes - recorded or deliberately withheld - lead to the same release,
-      // so the lease genuinely spans export through indexing. The recorded path publishes its
-      // heartbeat only AFTER the durable watermark, so a failed PutItem cannot mask stale state.
-      const marked = definition.slice(definition.indexOf(`"MarkFresh-${branch}":{`));
-      expect(marked.slice(0, marked.indexOf('}}'))).toContain(`PublishWatermark-${branch}`);
-      const published = definition.slice(definition.indexOf(`"PublishWatermark-${branch}":{`));
-      expect(published.slice(0, published.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
+      // The verified path commits (watermark + lease release in one transaction), then publishes
+      // its heartbeat, so a failed commit cannot mask stale state. The withheld path releases.
+      const committed = definition.slice(definition.indexOf(`"CommitSource-${branch}":{`));
+      expect(committed.slice(0, committed.indexOf('"Next"') + 40)).toContain(`"Next":"PublishWatermark-${branch}"`);
       const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
       expect(incomplete.slice(0, incomplete.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
     }
+
+    // D-70 (ticket 49): the workflow writes no DynamoDB item itself - no watermark, no lease.
+    expect(definition).not.toMatch(/dynamodb:/i);
+    expect(definition).not.toContain('source#');
+    expect(definition).not.toContain('lock#');
   });
 
   // The property that makes handing a lapsed lease to another execution SAFE rather than merely
@@ -392,10 +398,11 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     }
   });
 
-  // The control table also holds the urgent-withdrawal pause and the source watermarks. An
-  // exporter must be able to take its lease and nothing else: a blanket table grant would let an
-  // exporter bug clear an operator's pause or forge a verified watermark.
-  it('exporters can write only their own lease row on the control table', () => {
+  // The control table also holds the urgent-withdrawal pause. Since D-70 (ticket 49) the engine,
+  // running in each exporter, is the only writer of its OWN source record (`lock#<source>` and
+  // `source#<source>`), and nothing else: a blanket table grant would let an exporter bug clear an
+  // operator's pause or write the other source's watermark.
+  it('exporters can write only their own source record on the control table', () => {
     const configured = Template.fromStack(
       buildIngestionStack(
         new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
@@ -416,14 +423,18 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     // exporter take, forge or delete the other source's lease - defeating across sources the
     // mutual exclusion the lease provides within one.
     const keys = scoped.map((st) => JSON.stringify(st));
-    expect(keys.some((t) => t.includes('lock#gitlab'))).toBe(true);
-    expect(keys.some((t) => t.includes('lock#confluence'))).toBe(true);
+    for (const [own, other] of [['gitlab', 'confluence'], ['confluence', 'gitlab']]) {
+      const mine = keys.filter((t) => t.includes(`lock#${own}`));
+      expect(mine.length).toBe(1);
+      expect(mine[0]).toContain(`source#${own}`);
+      expect(mine[0]).not.toContain(`#${other}`);
+    }
     for (const text of keys) {
       expect(text).not.toContain('lock#*');
+      expect(text).not.toContain('source#*');
       // ForAllValues is true when the request carries no values at all; Null closes that on Allow.
       expect(text).toContain('Null');
-      // Never the pause item or a source watermark.
-      expect(text).not.toContain('source#');
+      // Never the pause item.
       expect(text).not.toContain('"pause"');
     }
   });

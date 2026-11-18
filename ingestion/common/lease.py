@@ -10,14 +10,25 @@ A source is therefore leased before the first mutation and held through indexing
 
 * The exporter takes the lease as its FIRST action, in the same process that does the writing, so
   there is no window between proving ownership and using it.
-* The sync workflow releases it only after the branch has recorded (or deliberately withheld) the
-  source watermark, so a run that lost ownership can never mark its source fresh.
+* The lease ends only after the branch has recorded (or deliberately withheld) the source
+  watermark, so a run that lost ownership can never mark its source fresh.
 * Expiry is safe by construction rather than by timing luck: the lease outlives the exporter's own
   Lambda timeout by a wide margin, so a lapsed lease proves the writer is dead, not merely slow.
   An expired owner cannot still be writing when ownership transfers.
 
-Attribute names are a cross-language contract with the release step in
-infra/constructs/sync-workflow-construct.ts - keep them in sync. They are also deliberately NOT
+One writer (ticket 49, D-70): this module is the only writer of the source record - the lease
+(`lock#<source>`) and the Source Watermark (`source#<source>`). The sync workflow writes no
+DynamoDB item; it invokes the exporter Lambda again with `action` set (see common.handler):
+
+* `commit` after a COMPLETE job with zero document failures and a complete export: ONE
+  TransactWriteItems puts the watermark and deletes the lease on the condition that this run
+  still owns it. There is no separate ConditionCheck on the lease, because DynamoDB refuses two
+  actions on one item in a transaction; the conditional Delete is the ownership check.
+* `release` on every other path: delete the lease only if still owned. Lease expiry stays the
+  backstop.
+
+The item shape is pinned by contracts/source-record.contract.json, which the TypeScript reader
+(src/adapters/dynamo/dynamo-freshness-gate.ts) tests too. Attribute names are deliberately NOT
 DynamoDB reserved words (`owner` is reserved; `leaseOwner` is not), so the expressions stay
 readable without attribute-name aliases.
 """
@@ -29,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 log = logging.getLogger(__name__)
 
 LOCK_PK_PREFIX = "lock#"
+WATERMARK_PK_PREFIX = "source#"
 OWNER_ATTR = "leaseOwner"
 EXPIRES_ATTR = "leaseExpiresAt"
 
@@ -57,6 +69,11 @@ class SourceLocked(Exception):
     """
 
 
+class LeaseLost(Exception):
+    """The commit found the lease owned by another run, or gone. Nothing was written: the
+    transaction is all-or-nothing. Raised (not returned) so the workflow alerts and fails."""
+
+
 def _iso(moment: datetime) -> str:
     """UTC ISO-8601 with a Z suffix - lexicographic order matches chronological order, which is
     what makes the plain string comparison in the condition expression correct."""
@@ -68,6 +85,34 @@ def _is_conditional_failure(exc: Exception) -> bool:
     if not isinstance(response, dict):
         return False
     return response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
+
+
+def _is_ownership_cancellation(exc: Exception) -> bool:
+    """A cancelled transaction whose reason is a failed condition (the lease Delete's).
+    [VERIFY] botocore exposes `CancellationReasons` at the top of the error response."""
+    response = getattr(exc, "response", None)
+    if not isinstance(response, dict) or response.get("Error", {}).get("Code") != "TransactionCanceledException":
+        return False
+    return any(r.get("Code") == "ConditionalCheckFailed" for r in response.get("CancellationReasons") or [])
+
+
+def watermark_item(source: str, export: dict, job_id: str, indexed_at: str) -> dict:
+    """The Source Watermark for one verified run (contracts/source-record.contract.json).
+
+    ``export`` is the summary the export returned (``engine.export_summary``). Only a complete
+    export may be recorded (F3). ``partial`` is true while documents could not be updated
+    (quarantined); the next commit with none clears it, because the Put replaces the item."""
+    if export.get("exportComplete") is not True:
+        raise ValueError(f"refusing to record a watermark for {source}: the export was not complete")
+    if not job_id:
+        raise ValueError(f"refusing to record a watermark for {source}: no ingestion job id")
+    return {
+        "pk": f"{WATERMARK_PK_PREFIX}{source}",
+        "snapshotCapturedAt": export["snapshotCapturedAt"],
+        "indexedAt": indexed_at,
+        "jobId": job_id,
+        "partial": export["quarantined"] > 0,
+    }
 
 
 class DynamoSourceLease:
@@ -105,6 +150,39 @@ class DynamoSourceLease:
             raise
         log.info("acquired %s lease for %s until %s", source, owner, expires_at)
         return expires_at
+
+    def commit(self, source: str, owner: str, export: dict, job_id: str, now: datetime | None = None) -> dict:
+        """Record the watermark and release the lease in one transaction, only while ``owner``
+        still holds the lease. Raises :class:`LeaseLost` (nothing written) otherwise.
+
+        A retry of a commit that already landed finds its own job id on the watermark and
+        returns without writing. Returns the item written."""
+        item = watermark_item(source, export, job_id, _iso(now or datetime.now(timezone.utc)))
+        table_name = self._table.name
+        try:
+            self._table.meta.client.transact_write_items(
+                TransactItems=[
+                    {"Put": {"TableName": table_name, "Item": item}},
+                    {
+                        "Delete": {
+                            "TableName": table_name,
+                            "Key": {"pk": f"{LOCK_PK_PREFIX}{source}"},
+                            "ConditionExpression": _RELEASE_CONDITION,
+                            "ExpressionAttributeValues": {":me": owner},
+                        }
+                    },
+                ]
+            )
+        except Exception as exc:  # noqa: BLE001 - re-raised unless the lease Delete's condition failed
+            if not _is_ownership_cancellation(exc):
+                raise
+            current = self._table.get_item(Key={"pk": item["pk"]}, ConsistentRead=True).get("Item")
+            if current and current.get("jobId") == job_id:
+                log.info("%s watermark for job %s was already committed", source, job_id)
+                return current
+            raise LeaseLost(f"{owner} no longer owns the {source} lease; watermark not recorded") from exc
+        log.info("committed %s watermark for job %s (partial=%s)", source, job_id, item["partial"])
+        return item
 
     def release(self, source: str, owner: str) -> None:
         """Give up ownership. Losing the lease to a new owner is not an error - it means this
@@ -184,3 +262,26 @@ def locked_summary(captured_at: str) -> dict:
         "ingest_triggered": False,
         "snapshotCapturedAt": captured_at,
     }
+
+
+def settle_source(table_factory, env, event) -> dict:
+    """The workflow's two entry points after the export (ticket 49): ``commit`` or ``release``.
+
+    The source comes from this Lambda's own ``SOURCE_NAME``, never from the event, so a branch can
+    only settle its own source. ``owner`` is the execution name the lease was taken for.
+    """
+    action = event["action"]
+    source = env.get("SOURCE_NAME", "")
+    table_name = env.get("CONTROL_TABLE_NAME")
+    owner = event.get("owner")
+    if not source or not table_name or not owner:
+        raise ValueError(f"{action} needs SOURCE_NAME, CONTROL_TABLE_NAME and the lease owner")
+    # The lease duration only matters when acquiring; commit and release never take a lease.
+    lease = DynamoSourceLease(table_factory(table_name), lease_seconds=0)
+    if action == "commit":
+        item = lease.commit(source, owner, event["export"], event["jobId"])
+        return {"committed": True, "partial": item["partial"]}
+    if action == "release":
+        lease.release(source, owner)
+        return {"released": True}
+    raise ValueError(f"unknown source-record action {action!r}")

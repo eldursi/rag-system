@@ -189,7 +189,6 @@ export class IngestionStack extends Stack {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
         opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
-        freshnessTable: this.freshnessTable,
       });
     }
   }

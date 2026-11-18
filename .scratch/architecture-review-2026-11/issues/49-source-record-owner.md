@@ -1,6 +1,6 @@
 # 49 — One owner and one contract for the source record
 
-Status: ready-for-agent
+Status: done
 Blocked by: 27
 Plan row: R26 (shape)
 Spec: ../spec.md
@@ -24,3 +24,5 @@ Ingestion (engine with fakes) + contract tests + infrastructure (sync-workflow f
 From the 2026-11-18 architecture review, candidate 3 (strong). `partial` is cleared by the next commit in which no project is stale and nothing is quarantined.
 
 ## Comments
+
+2026-11-18 (implementer, D-70): done. The engine (`ingestion/common/lease.py`) now writes the whole source record: `DynamoSourceLease.commit` (one `TransactWriteItems`: `Put source#`, conditional `Delete lock#`), `release`, and `watermark_item` with `partial` (true when the run quarantined documents). The workflow invokes the exporter Lambda with `action: commit` (`CommitSource-<n>`, replaces `MarkFresh-<n>`) or `action: release` (`ReleaseLock-<n>`, `ReleaseLockOnFailure-<n>`). It has no DynamoDB task, and the `freshnessTable` prop is gone from `SyncWorkflowConstruct`. Each exporter's IAM grant now covers `lock#<source>` and `source#<source>`. Deviations: a commit retry that already landed is accepted (it finds its own `jobId`), so the commit task keeps the default Lambda retries; `indexedAt` is now the commit time in the Lambda, not `$$.State.EnteredTime`. Counts: vitest 638 passed + 1 todo + 1 failed in 78 files (the failure is `tests/toolchain-pnpm.test.ts` on `tests/block-non-dev-deploy-hook.test.ts`, which this ticket does not touch); ingestion 267 OK; `mkdocs build --strict` OK; `pnpm run synth` OK; eval suites skipped (guard).

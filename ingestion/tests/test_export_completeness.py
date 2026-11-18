@@ -149,7 +149,7 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
 
 
 class TestExporterSummaryContract(unittest.TestCase):
-    """``exportComplete`` is the field the Step Functions branch gates MarkFresh on."""
+    """``exportComplete`` is the field the Step Functions branch gates the engine commit on."""
 
     def test_summary_reports_incompleteness_alongside_the_snapshot(self):
         store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()

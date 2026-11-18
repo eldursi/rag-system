@@ -14,7 +14,9 @@ Everything else is the engine's: SHA-gated writes of bodies and sidecars (unchan
 never rewritten - invariant I1), exact-index rows (an identifier is indexed only when exactly one
 current document claims it), Tombstones, completeness, saving the sync state, the unconditional
 StartIngestionJob trigger (a failed job self-heals next run) and the run summary returned to
-Step Functions. The source lease lives in ``common.lease`` and is taken by ``common.handler``.
+Step Functions. The source record (lease and Source Watermark, D-70) is written only by
+``common.lease``: ``common.handler`` takes the lease, then commits or releases it when the
+workflow asks.
 
 Error policy (ticket 06, D-61): transient HTTP errors are retried inside the source clients by
 ``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
@@ -436,7 +438,7 @@ def snapshot_captured_at(now: datetime | None = None) -> str:
 
 
 def export_summary(result: SyncResult, captured_at: str) -> dict:
-    """The run summary returned to Step Functions. ``exportComplete`` gates MarkFresh (F3) and
+    """The run summary returned to Step Functions. ``exportComplete`` gates the commit (F3) and
     ``sourceLocked`` the conflict branch; the snapshot marker is reported even when incomplete,
     because the gate, not a missing field, withholds the watermark."""
     return {
