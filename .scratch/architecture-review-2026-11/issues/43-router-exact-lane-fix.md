@@ -1,6 +1,6 @@
 # 43 — Router: every question is generated, grounded and capped
 
-Status: done (checkpoint red: see Comments)
+Status: done
 Blocked by: none
 Plan row: R26 (accuracy)
 Spec: ../spec.md
@@ -36,3 +36,4 @@ which reads the removed Router fail-soft check (`const transient =`) from source
 was refused by the permission classifier, so it is left for review. `pnpm run check` stopped at the test
 step, so the eval gate and `cdk synth` did not run.
 Deviations: frontend `related` is typed as optional and `client.ts` does not parse it yet (ticket 50 scope).
+- 2026-11-18 (chief of staff): the red checkpoint was `retrieval-error-map.test.ts`; the owner approved replacing its degrade/surface block (recorded in D-53, merge d342153). Checkpoint 3 on 11ce278 is green: vitest 699 passed + 1 todo.
