@@ -109,6 +109,9 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withKeys({ generationPath: 'invoke' }))).toThrow(/generationPath/);
     expect(() => parseDeploymentConfig(withKeys({ guardrailTier: 'premium' }))).toThrow(/guardrailTier/);
     expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:us-west-2::foundation-model/amazon.rerank-v1:0' }))).toThrow(/rerankerModelArn/);
+    // D-111: the only Rerank client calls eu-central-1 (RERANK_REGION), so any other EU region is a
+    // reviewed config that fails every reranked request at runtime.
+    expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.rerank-v1:0' }))).toThrow(/eu-central-1/);
     expect(() => parseDeploymentConfig(withKeys({ embeddingModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/x' }))).toThrow(/embeddingModelArn/);
   });
 

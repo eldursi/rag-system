@@ -16,6 +16,16 @@ prose. If you are about to re-argue something, check here first.
 ---
 
 <a id="d-107"></a>
+### D-111 🟢 A production `rerankerModelArn` must be in eu-central-1 *(2026-11-18, Codex final review Medium 1; amends [D-104](#d-104))*
+- **What.** `parseDeploymentConfig` now refuses a reranker ARN outside eu-central-1. Before, any EU Region passed, but the only Rerank client (`src/adapters/bedrock/client.ts`, `RERANK_REGION`) always calls eu-central-1, so a reviewed config could deploy an ARN that fails every reranked Converse request at runtime.
+- **Alternatives.** Keep the EU-wide check and rely on the runtime error (rejected: a reviewed production config must not fail only at runtime); make the client's Region follow the ARN (rejected: Rerank exists in the EU only in eu-central-1 per D-56, so there is nothing to follow).
+- **Test.** `tests/deployment-config.test.ts`: an eu-west-1 reranker ARN throws with `eu-central-1` in the message. The default path is unaffected (the key is optional).
+
+### D-112 🟢 Dated research notes are excluded from the live-document tests *(2026-11-18, Codex final review Low 1; repo hygiene audit)*
+- **What.** `tests/support/live-docs.ts` (the drift checks) and `tests/toolchain-pnpm.test.ts` (the no-`npm`/`npx` rule) exclude `docs/research/`, as they already exclude `docs/archive/`, `docs/plans/` and the ADRs.
+- **Why.** A research note quotes its sources as they were on the day it was written, including other projects' `npm` install commands and the word "nightly" from the GitLab docs. Those quotes are evidence, not instructions to this repo. Rewriting them would falsify the citation.
+- **Alternative.** Keep the notes in the live set and reword the quotes (rejected for the reason above). Live pages keep every check; the exclusion covers only `docs/research/`.
+
 ### D-107 🟢 CDK creates the tagged application inference profile; nobody makes it by hand *(2026-11-18, ticket 58, managed-services review recommendation 1; amends [D-56](#d-56))*
 - **What changed.** An application inference profile is a copy of a model profile that carries your own tags. Until now the deployer made one by hand (`aws bedrock create-inference-profile`, tag `project=rag-system`) and passed its ARN as `modelArn`. Now `RagRetrievalStack` declares it as `AWS::Bedrock::ApplicationInferenceProfile` (`CfnApplicationInferenceProfile`, present in the installed `aws-cdk-lib` 2.277.0). The deployer passes only the `eu.` system profile as `modelArn`. The stack copies it, tags the copy with `COST_TAG_KEY=COST_TAG_VALUE` (`project=rag-system`, the same constants the budget filter uses), and sets the query Lambda's `MODEL_ARN` to the copy's `InferenceProfileArn`. A different `answerabilityModelArn` gets its own copy; the same ARN reuses the generation copy.
 - **Hand-made profiles still work.** A `modelArn` that is already an `application-inference-profile` ARN passes through unwrapped, so a deployer who made one by hand is not broken, and a copy of a copy is never made.

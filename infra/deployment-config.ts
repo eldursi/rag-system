@@ -204,8 +204,10 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   if (context.rerankerModelArn !== undefined) {
     rerankerModelArn = string(context.rerankerModelArn, 'context.rerankerModelArn');
     const region = RERANKER_MODEL_ARN.exec(rerankerModelArn)?.[1];
-    if (!region || !ALLOWED_MODEL_REGIONS.includes(region)) {
-      throw new Error(`context.rerankerModelArn must be a Bedrock foundation-model ARN in ${ALLOWED_MODEL_REGIONS.join(', ')}`);
+    // D-111: the Rerank client is pinned to eu-central-1 (the only EU Region with Rerank), so a
+    // reranker ARN anywhere else passes review and then fails every reranked request at runtime.
+    if (region !== 'eu-central-1') {
+      throw new Error('context.rerankerModelArn must be a Bedrock foundation-model ARN in eu-central-1, the only EU Region with Rerank (D-56, D-111)');
     }
   }
   const embeddingModelArn = context.embeddingModelArn === undefined
