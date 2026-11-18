@@ -221,7 +221,46 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(true);
     expect('answer' in res.body && res.body.answer).toBe(REFUSAL_TEXT);
     expect(checks).toEqual([]);
-    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened', detail: 'INTERVENED' }] });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'INTERVENED' }] });
+  });
+
+  // D-108: an off-topic question whose uncited reply the PII filter masked is not an input block.
+  // The audit record names both reasons; the response body stays the plain refusal, with no trace.
+  it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged (D-108)', async () => {
+    const masked = {
+      send: async () => ({
+        sessionId: 's',
+        output: { text: 'The search results do not say what the capital of {ADDRESS} is.' },
+        citations: [{ retrievedReferences: [] }],
+        guardrailAction: 'INTERVENED',
+      }),
+    };
+    const router = new Router({
+      freshnessGate: new FakeFreshnessGate(),
+      generation: new S3VectorsRetrieval(masked, {
+        knowledgeBaseId: 'kb',
+        modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
+        inputOutputGuardrail: { guardrailId: 'gr-io', guardrailVersion: '1' },
+      }),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
+    const audit = new FakeAuditLog();
+
+    const res = await handleQuery(router, audit, { text: 'What is the capital of France?', idempotencyKey: 't59' });
+
+    expect(res.status).toBe(200);
+    expect('answer' in res.body && res.body.answer).toBe(REFUSAL_TEXT);
+    expect(res.body).not.toHaveProperty('trace');
+    expect(JSON.stringify(res.body)).not.toMatch(/guardrail|no-evidence/);
+    expect(audit.events[0]).toMatchObject({
+      outcome: 'refused',
+      trace: [
+        { step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' },
+        { step: 1, type: 'no-evidence' },
+      ],
+    });
   });
 
   // Verifies cost-cap errors map to 429, because callers should see a throttling/budget style

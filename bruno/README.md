@@ -63,7 +63,7 @@ A refusal is a 200 with `refused: true`, `citations: []` and the fixed sentence
 - The grounding check failed: the answer was not supported by the passages.
 - The answerability judge said the answer is a non-answer.
 - The input guardrail blocked the question as a prompt attack (D-99). The audit record keeps the trace
-  `guardrail-intervened`. The body does not carry it.
+  `guardrail-intervened/input` (D-108). The body does not carry it.
 - The answer was very long (D-105). The grounding check reads only the first 5,000 characters of an
   answer. If the answer is longer, the service refuses instead of shipping an unchecked tail. The audit
   record keeps the trace `grounding:input-truncated`.

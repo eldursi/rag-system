@@ -74,6 +74,12 @@ export function resolveGenerationPromptTemplate(raw: string | undefined): string
   return raw;
 }
 
+// The text RetrieveAndGenerate returns in place of an answer when the input-output guardrail blocks
+// the question: its `blockedInputMessaging` in infra/constructs/query-api-construct.ts. RetrieveAndGenerate
+// returns no guardrail assessment, so this text is the only field that tells an input block from an
+// output intervention (D-108). tests/fitness/guardrail-version.fitness.test.ts pins the 2 strings equal.
+export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be processed.';
+
 export class S3VectorsRetrieval implements AnswerGenerationPort {
   constructor(
     private readonly client: RuntimeClient,
@@ -140,24 +146,25 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
   }
 
   // Maps the R&G response to a Draft. Two deliberate refusal-eligible cases (D-37) return
-  // an EMPTY Draft rather than an error, so AnswerPolicy issues its standard graceful refusal:
-  //  1. the in-call input-output guardrail (ticket 15, D-99) blocked the question: guardrailAction
-  //     INTERVENED with no cited references. The trace event `guardrail-intervened` is the refusal
-  //     kind the Answer policy carries into the audit record. An INTERVENED answer WITH references
-  //     is an output PII mask: the masked text is the answer and passes through to grounding;
-  //  2. an answer with ZERO retrieved references ("I don't know"-style output) - uncitable, so it
-  //     must refuse rather than ship an unsupported answer (C1/R1).
+  // an EMPTY Draft rather than an error, so AnswerPolicy issues its standard graceful refusal. The
+  // trace names the reason; the Answer policy carries it into the audit record only (D-108):
+  //  1. `guardrail-intervened/input`: the in-call input-output guardrail (ticket 15, D-99) blocked
+  //     the question. guardrailAction is INTERVENED and the text is the guardrail's blocked-input
+  //     message. R&G returns no guardrail assessment, so that message is the only evidence;
+  //  2. `no-evidence`: the answer cites ZERO retrieved references ("I don't know"-style output), so
+  //     it must refuse rather than ship an unsupported answer (C1/R1). When the guardrail also
+  //     changed that answer (PII masked), `guardrail-intervened/output` comes first. An INTERVENED
+  //     answer WITH references is a masked answer: it passes through to grounding.
   // The retrieval trace lists the cited references only, without scores: that is all
   // RetrieveAndGenerate returns.
   private toDraft(out: RetrieveAndGenerateCommandOutput): Result<Draft, RetrievalError> {
     const intervened = out.guardrailAction !== undefined && out.guardrailAction !== 'NONE';
-    const hasReferences = (out.citations ?? []).some((c) => (c.retrievedReferences ?? []).length > 0);
-    if (intervened && !hasReferences) {
-      const trace: TraceEvent[] = [
-        { step: 0, type: 'guardrail-intervened', detail: String(out.guardrailAction) },
-      ];
-      return ok(emptyDraft(trace));
+    if (intervened && out.output?.text === IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE) {
+      return ok(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: String(out.guardrailAction) }]));
     }
+    const outputIntervention: TraceEvent[] = intervened
+      ? [{ step: 0, type: 'guardrail-intervened/output', detail: String(out.guardrailAction) }]
+      : [];
     const passages: Passage[] = [];
     const citations: Citation[] = [];
     for (const c of (out.citations ?? []) as SdkCitation[]) {
@@ -174,7 +181,7 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
     }
     if (passages.length === 0) {
       // Answer with no supporting references is uncitable - refusal-eligible empty Draft (case 2).
-      return ok(emptyDraft([{ step: 0, type: 'rag-no-references' }]));
+      return ok(emptyDraft([...outputIntervention, { step: outputIntervention.length, type: 'no-evidence' }]));
     }
     return ok({
       text,

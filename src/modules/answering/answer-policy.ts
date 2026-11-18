@@ -61,7 +61,7 @@ export class AnswerPolicy {
     // ApplyGuardrail would either 502 on empty content or "pass" vacuously and ship an empty
     // answer. We also refuse when no citation resolves: a high-accuracy answer that can't be
     // backed by a real passage must not ship (C1) - honest refusal over an uncited guess.
-    // The generation adapter's trace (for example `guardrail-intervened`, ticket 15, D-99: the in-call
+    // The generation adapter's trace (for example `guardrail-intervened/input`, ticket 15, D-99, D-108: the in-call
     // input guardrail blocked the question) is carried on the refusal, so the audit records its kind.
     const citations = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
