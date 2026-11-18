@@ -24,7 +24,7 @@ deploys them in the correct order.
 
 | Stack | What it contains |
 |---|---|
-| `RagIngestionStack` | The document bucket, the GitLab and Confluence exporters, the search index (a Bedrock Knowledge Base on S3 Vectors), the sync workflow that runs at 03:00 and 15:00 UTC, the 2 empty token secrets, and the `OpsAlerts` email topic. |
+| `RagIngestionStack` | The document bucket, the GitLab and Confluence exporters, the search index (a Bedrock Knowledge Base on S3 Vectors), the sync workflow that runs at 03:00 and 15:00 UTC, the 2 token secrets (`GitlabToken` and `ConfluenceToken`: CDK creates each one with a random placeholder value, and you replace it with the real token after the deploy), and the `OpsAlerts` email topic. |
 | `RagRetrievalStack` | The `/query` and `/feedback` API, the query Lambda function, the 2 guardrails (Bedrock filters that check questions and answers), the tagged copy of the model profile, the daily question cap, the budgets and the kill switch, and the audit log. |
 
 Deploy no other stack. The deploy job refuses any other list of stacks.
@@ -64,16 +64,32 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 3. **Confluence spaces** (`confluenceSpaces`). "Which Confluence space keys may the system index?
    What is the site name (the part before `.atlassian.net`)?"
 4. **The 2 tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
-   AWS after the deploy?" Section 2, item 5 lists what each token needs.
+   AWS after the deploy?" Section 2, item 5 lists what each token needs. Also ask:
+   - "Is the Confluence token a scoped API token (it needs the gateway address with the cloud id) or a
+     classic API token (it uses the site address)?" The default on this page is scoped. The type decides
+     `confluenceBaseUrl`. A wrong type gives HTTP 401 in every Confluence sync.
+   - "What is the email address of the Confluence service account?" It goes into the secret JSON in
+     section 4, step 9.
 5. **Daily cap and budget** (`dailyCap`, `monthlyBudgetUsd`). "How many questions per day may the
    whole company ask? What monthly spend in USD may stop the service?" Section 3 gives the rule
    that links the 2 numbers.
 6. **Alert email** (`opsAlertEmail`). "Which email address receives alarms, and who reads it?"
 7. **AWS account** (`expectedAccountId`). "What is the 12-digit account id? Who has administrator
-   access to it?" That person does the human-only steps.
-8. **Approval.** "Who reads the deploy diff and gives the written yes? Who may click the deploy job?"
+   access to it? Give the name." That person does the human-only steps.
+8. **Approval.** "Who reads the deploy diff and gives the written yes (the approver)? Who clicks the
+   manual `deployment:production` job (this can be another person)? Both must be allowed on the
+   `production` environment."
 9. **Cost tag.** "Who can sign in to the AWS Organizations management account?" Item 7 below shows
    how to find out if the target account is that account.
+
+10. **The GitLab project and the runner.** "Which company GitLab project (full path) will hold this
+    repository? Does it exist already?" Then the runner facts, from the person who runs the runners:
+    - Which tags does the runner have? Does it accept untagged jobs? (No job here has `tags:`.)
+    - Is the runner protected (it runs only jobs on protected branches)?
+    - Are the AWS credentials protected CI/CD variables, or does the runner have its own AWS role?
+    - If the runner is an EC2 machine: is the instance metadata hop limit 2 or more?
+11. **The Backstage owner.** "Who owns the Backstage deployment?" In `secret-header` mode (answer 1)
+    this person receives the `RAG_PROXY_SECRET` value (section 4, step 9). Skip it in mode `none`.
 
 Do not ask anything else. Every other value on this page follows from a rule.
 
@@ -125,8 +141,16 @@ Do each check below. Write down every value: section 3 uses them.
      several projects, use a group access token on a group that holds all of them.
    - **Confluence token.** A scoped API token of an Atlassian service account, with the scopes
      `read:space:confluence` and `read:page:confluence`. A scoped token is called through the
-     Atlassian gateway, so `confluenceBaseUrl` needs the site's cloud id. Get it with
-     `curl -s https://<site>.atlassian.net/_edge/tenant_info`: it prints `{"cloudId":"…"}`.
+     Atlassian gateway, so `confluenceBaseUrl` needs the site's cloud id (the id of the Atlassian
+     site). You read it live; it is not a guess. This is not an AWS call, so you can run it yourself.
+     **Live read 1, the Confluence cloud id.**
+     1. Run `curl -s https://<site>.atlassian.net/_edge/tenant_info`. This is the documented way:
+        the URL `https://<site>.atlassian.net/_edge/tenant_info` is the endpoint itself, and it
+        needs no login.
+     2. Expected output shape: `{"cloudId":"<uuid>"}`.
+     3. Write down the `<uuid>`. Set `confluenceBaseUrl` to `https://api.atlassian.com/ex/confluence/<uuid>`.
+     4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
+     With a classic token, skip this read: use `https://<site>.atlassian.net`.
    - Check: the human confirms that both tokens exist. Do not read, print or store a token
      yourself. The tokens go into Secrets Manager only after the deploy (section 4, step 8).
 
@@ -138,14 +162,23 @@ Do each check below. Write down every value: section 3 uses them.
      - It prints your account id: this is the **management account**.
      - It prints another id: this is a **member account**.
      - It fails with `AWSOrganizationsNotInUseException`: this is a **standalone account**.
-   - Second check: `aws ce get-anomaly-monitors --region us-east-1 --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn" --output text`
+   - **Live read 2, the anomaly monitor ARN.** Second check, in 2 steps:
+     1. List every monitor in the account:
+        `aws ce get-anomaly-monitors --region us-east-1 --query 'AnomalyMonitors[].[MonitorName,MonitorArn]' --output text`
+        Expected output shape: 0 or more lines, each `<MonitorName><TAB>arn:aws:ce::<ACCOUNT_ID>:anomalymonitor/<uuid>`.
+     2. Confirm which one is the AWS-services monitor (type `DIMENSIONAL`, dimension `SERVICE`; a custom
+        monitor does not count against the limit):
+        `aws ce get-anomaly-monitors --region us-east-1 --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn" --output text`
+     - The list is empty: no monitor exists. Leave `anomalyMonitorArn` out. The stack creates the monitor.
+     - The list holds an AWS-services monitor: pass its ARN as `anomalyMonitorArn`. If you leave it out,
+       the deploy rolls back with `Limit exceeded`.
    - Then set the keys by this rule:
 
      | Account | Second check prints | Set |
      |---|---|---|
      | management account | anything | `"organizationManagementAccount": true`. Leave out `anomalyMonitorArn`. The stack then watches the `project` tag, which does not count against the limit of 1. |
-     | member or standalone | an ARN | `"anomalyMonitorArn": "<that ARN>"`. Leave out `organizationManagementAccount`. |
-     | member or standalone | nothing | Leave out both keys. |
+     | member or standalone | an ARN (an AWS-services monitor) | `"anomalyMonitorArn": "<that ARN>"`. Leave out `organizationManagementAccount`. |
+     | member or standalone | nothing (empty list) | Leave out both keys. |
 
    - If a call is denied, ask the human to run it (section 1, "Where the AWS commands run").
 
@@ -267,7 +300,7 @@ Replace each `<…>` by the rule below the block.
 | `modelArn` | yes | `"arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0"` | The model that writes answers. The stack copies it into a profile with the tag `project=rag-system`, so the budget sees model spend. | A non-eu-west-1 or non-profile ARN fails validation. A non-EU destination fails the residency check. A Legacy model makes Bedrock refuse every call. |
 | `dailyCap` | yes | `10` | The number of questions the whole company may ask per UTC day. | Must be a positive integer. Too low: users get HTTP 429 early. Too high: more spend. |
 | `allowedOrigins` | yes | `[]` | Web addresses whose browser pages may call the API directly. Keep `[]`. | A wildcard or a path is refused. |
-| `gitlabProjects` | yes, not empty | `["acme/platform/handbook"]` | The approved GitLab projects to index, as full project paths. Never a group. | Empty is refused. A wrong path cannot be listed: the alarm `StaleProjects-gitlab` fires and answers carry `index.partial: true`. |
+| `gitlabProjects` | yes, not empty | `["acme/platform/handbook"]` | The approved GitLab projects to index, as full project paths. Never a group. | Empty is refused. A wrong path cannot be listed: the alarm `StaleProjectAlarm` fires (it counts the metric `StaleProjects-gitlab`) and answers carry `index.partial: true`. |
 | `gitlabBaseUrl` | yes | `"https://gitlab.com"` | The root address of the GitLab host, without `/api/v4`. | Must be `https` with no user, query or fragment. The placeholder is refused. A wrong host makes every sync fail. |
 | `confluenceSpaces` | yes, not empty | `["ENG"]` | The approved Confluence space keys to index. | Empty is refused. A wrong key behaves like a wrong GitLab path. |
 | `confluenceBaseUrl` | yes | `"https://api.atlassian.com/ex/confluence/<cloudId>"` | The Confluence address. A scoped token needs this gateway form. A classic API token uses `https://<site>.atlassian.net`. | `https://example.atlassian.net` is refused. The wrong form for the token type gives 401 errors in the sync. |
@@ -309,6 +342,19 @@ token is real. Only the first sync proves those (section 6, check 3).
 ---
 
 ## 4. Deploy through GitLab CI
+
+0. **Put this repository into the company GitLab.** The remote of this repository is GitHub, and the
+   pipeline has never run in a real GitLab (D-103, `docs/ci-pipeline.md`). GitLab can run the jobs
+   only after the code is in a GitLab project.
+   1. Use the project path from owner answer 10. If the project does not exist, the deployer creates it,
+      or the owner creates it and gives you access.
+   2. Push the branch that holds this repository to that project. Make its default branch protected.
+   3. Set the CI/CD variable `DEPLOYMENT_ENABLED` to `true`, with **Protected** ticked. Set the AWS
+      identity as protected CI/CD variables, or confirm that the runner has its role (section 2, item 8).
+   4. Do not name this project in `deployment/production.json`. Check: no key there needs it.
+      `gitlabProjects` and `gitlabBaseUrl` name the projects that the system **reads**, not the project
+      that holds this code. So the file stays as section 3 shows.
+   - Worked when: the pipeline of the pushed branch starts and shows the 7 validation jobs.
 
 A **manual job** waits until a person clicks **Run** in the GitLab pipeline page. The 2 deploy jobs
 are manual. The **review artifact** is the file `deployment-review.json`. The review job writes it,
@@ -436,9 +482,9 @@ and the deploy job deploys only the git commit, configuration file, account and 
    - Until the tokens are in, every sync fails with HTTP 401 and the alarm
      `SyncFailedExecutions` fires. That is expected.
    - **`secret-header` mode only.** `RagRetrievalStack` made a secret whose logical id contains
-     `ProxySecret`, with a random value. The human gives Backstage the same value. Follow the 2 steps
+     `ProxySecret` (`infra/api-protection.ts`), with a value that CDK generated at random. The human may keep that value. The human gives Backstage the same value. Follow the 2 steps
      in `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode": the
-     Backstage deployment reads the value from Secrets Manager into `RAG_PROXY_SECRET`, and the
+     Backstage deployment (owned by the person from owner answer 11) reads the value from Secrets Manager into `RAG_PROXY_SECRET`, and the
      backend plugin reads it as `rag.proxySecret`. Nobody prints the value, and you never see it.
 
 10. **Human only: activate the cost tag.** This step makes the budgets see the spend. The person from
@@ -591,9 +637,9 @@ Report every command and its output.
 | Laptop deploy stops at the IAM approval prompt | The CDK prompt needs a terminal, and an agent has none. | Laptop dev path only: the human who read the diff runs `./scripts/deploy-dev.sh --deploy --yes`. The CI job has no prompt. |
 | `TagKeysNotFoundException` in `Errors` when activating the tag | Billing does not know the tag key yet. That takes up to 24 hours after the first tagged resource. | Section 4, step 10: wait, then run it again. |
 | `Cannot find module '@backstage/backend-plugin-api'` | The 2 Backstage plugins have their own lock files and are not installed. | In `frontend/`, run `pnpm run backstage:install` once, then `pnpm run backstage:check`. |
-| Sync `FAILED`, with `HTTP Error 401: Unauthorized` in `Export-gitlab` | The GitLab secret still holds its generated value, or the token is wrong or expired. | Section 4, step 9. The token needs the scope `read_api`. Then run check 3 again. |
+| Sync `FAILED`, with `HTTP Error 401: Unauthorized` in `Export-gitlab` | The GitLab secret still holds the random placeholder value that CDK made, or the token is wrong or expired. | Section 4, step 9. The token needs the scope `read_api`. Then run check 3 again. |
 | Sync `FAILED`, with 401 in the Confluence export | The token type does not match the `confluenceBaseUrl` form, or the token lacks a scope. | A scoped token needs the gateway form and the 2 scopes of section 2, item 5. A classic token needs the site form. |
-| Answers carry `"partial":true` in `index` | A project or space could not be listed, or a document was set aside. Alarms `StaleProjects-<source>` or `QuarantineAlarm` say which. | Check the token, the scope and the project path. See `docs/RUNBOOK.md`, "Known operational caveats". |
+| Answers carry `"partial":true` in `index` | A project or space could not be listed, or a document was set aside. The alarms `StaleProjectAlarm` (it counts the metric `StaleProjects-<source>`; `addStaleProjectAlarm` in `infra/constructs/python-export-lambda.ts`, id `StaleProject`) or `QuarantineAlarm` say which. | Check the token, the scope and the project path. See `docs/RUNBOOK.md`, "Known operational caveats". |
 | `/query` answers 403 `request/forbidden` from Backstage | `secret-header` mode, and Backstage holds no secret or another value. | Section 4, step 9, last item. |
 
 Other messages:
