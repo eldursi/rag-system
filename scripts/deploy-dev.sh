@@ -9,8 +9,10 @@
 # Bedrock (never typed), then diffs+deploys.
 #
 # Usage:
-#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--deploy] [extra cdk context flags...]
+#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--preflight|--deploy] [extra cdk context flags...]
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
+# --preflight runs read-only account checks (identity, region, bootstrap, models, alert email) and
+# prints a fix per failure; --deploy runs the same checks first and stops on a failure.
 # Override auto-detection with env vars if you need to:
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup (e.g. the tagged application inference
 #                           profile, docs/17_secrets_and_tokens.md)
@@ -30,6 +32,150 @@ cd "$(dirname "$0")/.."
 check_model_residency() {
   pnpm exec tsx infra/model-residency.ts "$@"
 }
+
+# Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
+# One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
+# exit 1 on any FAIL. Only read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-*).
+# Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
+# from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL. Models: MODEL_ARN or MODEL_PROFILE_ID, plus
+# ANSWERABILITY_MODEL_ARN when set.
+pf_failed=0
+pf_pass() { printf 'PASS %s\n' "$1"; }
+pf_warn() { printf 'WARN %s\n     note: %s\n' "$1" "$2"; }
+pf_fail() { printf 'FAIL %s\n     fix: %s\n' "$1" "$2"; pf_failed=$((pf_failed + 1)); }
+
+# Value of `--context key=value` (or `-c key=value`) in the arguments, else the env fallback.
+pf_context() {
+  local key="$1" fallback="$2"
+  shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --context|-c) if [[ "${2:-}" == "$key="* ]]; then printf '%s' "${2#"$key"=}"; return; fi; shift ;;
+      "--context=$key="*) printf '%s' "${1#"--context=$key="}"; return ;;
+    esac
+    shift
+  done
+  printf '%s' "$fallback"
+}
+
+# Read one dotted path from JSON on stdin; prints nothing when it is absent.
+pf_json() {
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{let v=JSON.parse(s);for(const k of process.argv[1].split("."))v=v?.[k];if(v!=null)console.log(typeof v==="object"?JSON.stringify(v):v)}catch{}})' "$1"
+}
+
+preflight_deploy() {
+  pf_failed=0
+  local expected_account email account out
+
+  expected_account="$(pf_context expectedAccountId "${EXPECTED_ACCOUNT_ID:-}" "$@")"
+  email="$(pf_context opsAlertEmail "${OPS_ALERT_EMAIL:-}" "$@")"
+
+  # 1) Identity. Without credentials nothing else can run, so stop here.
+  if ! out="$(aws sts get-caller-identity --region "$REGION" --output json 2>/dev/null)" || [[ -z "$(pf_json Account <<<"$out")" ]]; then
+    pf_fail "AWS credentials not resolvable" 'eval "$(aws configure export-credentials --profile <your-profile> --format env)", or run with AWS_PROFILE=<your-profile>'
+    printf 'preflight: %d failed\n' "$pf_failed"
+    return 1
+  fi
+  account="$(pf_json Account <<<"$out")"
+  if [[ -z "$expected_account" ]]; then
+    pf_fail "expectedAccountId is not set (signed in to $account)" "pass --context expectedAccountId=<12-digit account id> or export EXPECTED_ACCOUNT_ID"
+  elif [[ "$account" == "$expected_account" ]]; then
+    pf_pass "account $account matches expectedAccountId"
+  else
+    pf_fail "account $account is not expectedAccountId $expected_account" "sign in to account $expected_account (AWS_PROFILE=<profile for $expected_account>), or correct expectedAccountId"
+  fi
+
+  # 2) Region.
+  if [[ "$REGION" == "eu-west-1" ]]; then pf_pass "region $REGION"
+  else pf_fail "region $REGION is not eu-west-1" "unset REGION or set REGION=eu-west-1 (the stacks refuse any other region)"; fi
+
+  # 3) CDK bootstrap.
+  if aws cloudformation describe-stacks --stack-name CDKToolkit --region "$REGION" >/dev/null 2>&1; then
+    pf_pass "CDK bootstrap stack CDKToolkit exists in $REGION"
+  else
+    pf_fail "CDK bootstrap stack CDKToolkit not found in $REGION" "pnpm exec cdk bootstrap aws://${expected_account:-$account}/$REGION"
+  fi
+
+  # 4) Models: profile -> base models -> availability. Residency (D-56) runs once on the resolved ARNs.
+  local -a specs=() resolved_arns=()
+  specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}}")
+  if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then specs+=("answerabilityModelArn|$ANSWERABILITY_MODEL_ARN"); fi
+  local spec name ident profile arn bases base avail auth ent agr reg anthropic=0
+  for spec in "${specs[@]}"; do
+    name="${spec%%|*}"; ident="${spec#*|}"
+    if ! profile="$(aws bedrock get-inference-profile --inference-profile-identifier "$ident" --region "$REGION" --output json 2>/dev/null)"; then
+      pf_fail "$name: cannot resolve inference profile $ident" "enable Bedrock model access, or pass MODEL_ARN=<profile arn> (and ANSWERABILITY_MODEL_ARN) of an existing profile; needs bedrock:GetInferenceProfile"
+      continue
+    fi
+    arn="$(pf_json inferenceProfileArn <<<"$profile")"
+    resolved_arns+=("$name=${arn:-$ident}")
+    bases="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).models??[];console.log([...new Set(m.map(x=>String(x.modelArn).split("foundation-model/")[1]).filter(Boolean))].join("\n"))})' <<<"$profile")"
+    if [[ -z "$bases" ]]; then
+      pf_fail "$name: profile $ident lists no base models" "check the profile in the Bedrock console; pass a different MODEL_ARN"
+      continue
+    fi
+    while IFS= read -r base; do
+      if [[ "$base" == anthropic.* ]]; then anthropic=1; fi
+      if ! avail="$(aws bedrock get-foundation-model-availability --model-id "$base" --region "$REGION" --output json 2>/dev/null)"; then
+        pf_fail "$name: cannot read availability of $base" "needs bedrock:GetFoundationModelAvailability; check the model id in the Bedrock console"
+        continue
+      fi
+      auth="$(pf_json authorizationStatus <<<"$avail")"; ent="$(pf_json entitlementAvailability <<<"$avail")"
+      agr="$(pf_json agreementAvailability.status <<<"$avail")"; reg="$(pf_json regionAvailability <<<"$avail")"
+      if [[ "$auth" == "AUTHORIZED" && "$ent" == "AVAILABLE" && "$agr" == "AVAILABLE" ]]; then
+        pf_pass "$name: $base usable (regionAvailability ${reg:-unknown}, reported only: profile-only models can differ)"
+      else
+        pf_fail "$name: $base not usable (authorization ${auth:-?}, entitlement ${ent:-?}, agreement ${agr:-?})" "enable access to $base in the Bedrock console (Model catalog), or accept its agreement in AWS Marketplace; Anthropic models also need the use case below"
+      fi
+    done <<<"$bases"
+  done
+
+  # 5) Anthropic use case (one-time per account; needed for Anthropic models before Claude Opus 4.7).
+  if [[ "$anthropic" == 1 ]]; then
+    if aws bedrock get-use-case-for-model-access --region "$REGION" >/dev/null 2>&1; then
+      pf_pass "Anthropic use case is on file"
+    else
+      pf_fail "Anthropic use case not submitted" "aws bedrock put-use-case-for-model-access --region $REGION --form-data <base64 form>, or submit it once in the Bedrock console (Model catalog, Anthropic)"
+    fi
+  fi
+
+  # 6) Model residency (D-56): reuse check_model_residency; do not duplicate it.
+  if [[ ${#resolved_arns[@]} -gt 0 ]]; then
+    if out="$(check_model_residency "${resolved_arns[@]}" 2>&1)"; then
+      pf_pass "model residency: every destination region is allowed"
+    else
+      pf_fail "model residency: $(printf '%s' "$out" | tail -n 1)" "use an eu. inference profile whose destination regions are all in infra/model-residency.ts (D-56)"
+    fi
+  fi
+
+  # 7) Alert email.
+  if [[ "$email" == *?@?* ]]; then pf_pass "opsAlertEmail is set"
+  else pf_fail "opsAlertEmail is not set" "pass --context opsAlertEmail=you@example.com or export OPS_ALERT_EMAIL (without it alarms have nowhere to go)"; fi
+
+  # 8) Cost-allocation tag: WARN only. AWS lists a tag only after tagged resources exist, and in an
+  #    Organization only the management account can activate it.
+  out="$(aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --output json 2>/dev/null || true)"
+  if [[ "$(pf_json CostAllocationTags.0.Status <<<"$out")" == "Active" ]]; then pf_pass "cost-allocation tag project is Active"
+  else pf_warn "cost-allocation tag project is not Active" "AWS shows the tag only after tagged resources exist; activate it in Billing, Cost allocation tags (the management account in an Organization)"; fi
+
+  if [[ $pf_failed -gt 0 ]]; then printf 'preflight: %d failed\n' "$pf_failed"; return 1; fi
+  printf 'preflight: all checks passed\n'
+}
+
+# --preflight runs the checks and stops; --deploy runs them first and refuses to continue on a FAIL.
+for pf_arg in "$@"; do
+  if [[ "$pf_arg" == "--preflight" ]]; then
+    preflight_deploy "$@" && exit 0
+    exit 1
+  fi
+done
+for pf_arg in "$@"; do
+  if [[ "$pf_arg" == "--deploy" ]]; then
+    preflight_deploy "$@" || { echo "ERROR: preflight failed; fix the lines above, then run again." >&2; exit 1; }
+    echo
+    break
+  fi
+done
 
 # Fail early with a clear message if credentials are not resolvable (the classic cdk
 # "Unable to resolve AWS account" trap). AWS_PROFILE or exported creds must be present.

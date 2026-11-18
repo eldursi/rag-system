@@ -230,6 +230,15 @@ public IP automatically.
 
 ### Step 5: Look before you leap
 
+First run the read-only preflight. It checks the account, region, CDK bootstrap, model access and
+alert email, and prints a `fix:` line under each failure ([D-67](decision-log.md#d-67)):
+
+```bash
+./scripts/deploy-dev.sh --preflight --context expectedAccountId=<your-12-digit-id> --context opsAlertEmail=you@example.com
+```
+
+`--deploy` runs the same checks first and stops if one fails. Then preview:
+
 ```bash
 ./scripts/deploy-dev.sh
 ```

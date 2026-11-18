@@ -1,0 +1,128 @@
+// `scripts/deploy-dev.sh --preflight` (ticket 00d, D-67): read-only account checks with one fix line
+// per failure. These tests spawn the real script with a FAKE `aws` first on PATH that returns canned
+// JSON per call and logs every call, so nothing here reaches AWS.
+// Own file with a 30 s timeout: the residency check spawns tsx (see tests/deploy-script-cli.test.ts).
+import { describe, it, expect, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = join(REPO, 'scripts', 'deploy-dev.sh');
+const run = promisify(execFile);
+const ACCOUNT = '123456789012';
+const PROFILE_ARN = `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.anthropic.fake-v1:0`;
+
+// The fake is steered by env vars so one script serves every scenario.
+const FAKE_AWS = `#!/usr/bin/env bash
+echo "$*" >> "$FAKE_AWS_LOG"
+case "$1 $2" in
+  "sts get-caller-identity") echo "{\\"Account\\":\\"\${FAKE_ACCOUNT:-${ACCOUNT}}\\"}" ;;
+  "cloudformation describe-stacks") [ "\${FAKE_BOOTSTRAP:-yes}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+  "bedrock get-inference-profile")
+    echo '{"inferenceProfileArn":"${PROFILE_ARN}","type":"SYSTEM_DEFINED","models":[{"modelArn":"arn:aws:bedrock:eu-west-1::foundation-model/anthropic.fake-v1:0"},{"modelArn":"arn:aws:bedrock:eu-central-1::foundation-model/anthropic.fake-v1:0"}]}' ;;
+  "bedrock get-foundation-model-availability")
+    echo "{\\"modelId\\":\\"anthropic.fake-v1:0\\",\\"authorizationStatus\\":\\"AUTHORIZED\\",\\"entitlementAvailability\\":\\"AVAILABLE\\",\\"regionAvailability\\":\\"\${FAKE_REGION_AVAIL:-NOT_AVAILABLE}\\",\\"agreementAvailability\\":{\\"status\\":\\"\${FAKE_AGREEMENT:-AVAILABLE}\\"}}" ;;
+  "bedrock get-use-case-for-model-access") echo '{"formData":"e30="}' ;;
+  "ce list-cost-allocation-tags") echo "{\\"CostAllocationTags\\":[{\\"TagKey\\":\\"project\\",\\"Status\\":\\"\${FAKE_COST_TAG:-Active}\\"}]}" ;;
+  *) echo "fake aws: unexpected $*" >&2; exit 99 ;;
+esac
+`;
+
+function setup(): { PATH: string; log: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'rag-fake-aws-'));
+  writeFileSync(join(dir, 'aws'), FAKE_AWS);
+  chmodSync(join(dir, 'aws'), 0o755);
+  return { PATH: `${dir}:${process.env.PATH}`, log: join(dir, 'calls.log') };
+}
+
+async function preflight(args: string[], env: Record<string, string> = {}) {
+  const { PATH, log } = setup();
+  writeFileSync(log, '');
+  try {
+    const { stdout, stderr } = await run('bash', [SCRIPT, ...args], {
+      cwd: REPO,
+      env: { ...process.env, PATH, FAKE_AWS_LOG: log, MODEL_ARN: '', ANSWERABILITY_MODEL_ARN: '', MODEL_PROFILE_ID: '', ...env },
+    });
+    return { code: 0, stdout, stderr, calls: readFileSync(log, 'utf8') };
+  } catch (error) {
+    const e = error as { code?: number; stdout?: string; stderr?: string };
+    return { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '', calls: readFileSync(log, 'utf8') };
+  }
+}
+
+const GOOD = ['--preflight', '--context', `expectedAccountId=${ACCOUNT}`, '--context', 'opsAlertEmail=ops@example.com'];
+const fixLines = (out: string) => out.split('\n').filter((l) => l.trim().startsWith('fix:'));
+
+describe('deploy-dev.sh --preflight', () => {
+  it('passes when every input is right, and makes only read calls', async () => {
+    const { code, stdout, calls } = await preflight(GOOD);
+    expect(stdout).toContain('preflight: all checks passed');
+    expect(code).toBe(0);
+    expect(stdout).not.toContain('FAIL');
+    // Residency (D-56) runs through the existing function on the resolved profile ARN.
+    expect(stdout).toContain('model residency: every destination region is allowed');
+    const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|ce list-cost-allocation-tags)$/);
+  });
+
+  it('does not fail on regionAvailability, it only reports it', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_REGION_AVAIL: 'NOT_AVAILABLE' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('regionAvailability NOT_AVAILABLE, reported only');
+  });
+
+  it('fails with 3 fix lines for a wrong account, a missing bootstrap and an unavailable base model', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_ACCOUNT: '999999999999', FAKE_BOOTSTRAP: 'no', FAKE_AGREEMENT: 'NOT_AVAILABLE' });
+    expect(code).toBe(1);
+    expect(fixLines(stdout)).toHaveLength(3);
+    expect(stdout).toContain('FAIL account 999999999999 is not expectedAccountId 123456789012');
+    expect(stdout).toContain('pnpm exec cdk bootstrap aws://123456789012/eu-west-1');
+    expect(stdout).toContain('anthropic.fake-v1:0 not usable');
+    expect(stdout).toContain('preflight: 3 failed');
+  });
+
+  it('fails when the region is not eu-west-1', async () => {
+    const { code, stdout } = await preflight(GOOD, { REGION: 'us-east-1' });
+    expect(code).toBe(1);
+    expect(stdout).toContain('FAIL region us-east-1 is not eu-west-1');
+  });
+
+  it('fails when expectedAccountId or opsAlertEmail is missing', async () => {
+    const { code, stdout } = await preflight(['--preflight'], { EXPECTED_ACCOUNT_ID: '', OPS_ALERT_EMAIL: '' });
+    expect(code).toBe(1);
+    expect(stdout).toContain('FAIL expectedAccountId is not set');
+    expect(stdout).toContain('FAIL opsAlertEmail is not set');
+  });
+
+  it('accepts expectedAccountId and opsAlertEmail from the environment', async () => {
+    const { code } = await preflight(['--preflight'], { EXPECTED_ACCOUNT_ID: ACCOUNT, OPS_ALERT_EMAIL: 'ops@example.com' });
+    expect(code).toBe(0);
+  });
+
+  it('warns about an inactive cost tag and still passes', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_COST_TAG: 'Inactive' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('WARN cost-allocation tag project is not Active');
+    expect(fixLines(stdout)).toHaveLength(0);
+  });
+
+  it('checks the judge model too when ANSWERABILITY_MODEL_ARN is set', async () => {
+    const { code, calls } = await preflight(GOOD, { ANSWERABILITY_MODEL_ARN: PROFILE_ARN });
+    expect(code).toBe(0);
+    expect(calls.match(/bedrock get-inference-profile/g)).toHaveLength(4); // 2 per model: preflight lookup + residency lookup
+  });
+
+  it('--deploy refuses to continue when preflight fails', async () => {
+    const { code, stdout, stderr } = await preflight(['--deploy', '--context', 'expectedAccountId=999999999999', '--context', 'opsAlertEmail=ops@example.com']);
+    expect(code).toBe(1);
+    expect(stderr).toContain('preflight failed');
+    expect(stdout).not.toContain('cdk deploy');
+    expect(stdout).not.toContain('Model ARN:');
+  });
+});
