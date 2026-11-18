@@ -74,6 +74,9 @@ watermark heartbeat and the S3 layout do not change.
 6. Today's code you replace or touch: `infra/constructs/sync-workflow-construct.ts`, `infra/ingestion-stack.ts` (the `branches` array), `infra/constructs/ingestion-construct.ts`, `confluence-ingestion-construct.ts`, `ingestion/common/lease.py`, `ingestion/common/engine.py`, `tests/fitness/sync-alarms.fitness.test.ts` (the D-98 simulator), `tests/fitness/alarm-names.fitness.test.ts`, `docs/RUNBOOK.md` (alarm table), `docs/system/failure-modes.md`, `docs/system/diagrams.md`, `presentation/slidev/` (the state-machine slide and `sync-states-notes.md`).
 7. Facts: `docs/research/kb-ingestion-orchestration-2026-11-18.md` (AWS quota: 1 concurrent ingestion job per KB and per data source, 5 per account; none adjustable).
 
+### Codex verdict on v2 (2026-11-18): approve with changes
+0 Blocker, 3 Medium, 4 Low (`.claude/reports/codex-design-69-review-2026-11-18.md`). The 3 Medium findings are gates before 69e wires the new machines: M1 the per-source time budget (up to 151 min each) can exceed IngestAll's 180 min timeout with 2 sources: reserve time per remaining source or set a per-item deadline that guarantees StopIngestionJob and the release; M2 `InputValid?` must compare each usable `exportFunctionArn` and `dataSourceId` with the configured value (or drop those authority fields from the input), else a swapped ARN strands the real lease; M3 assert in the synthesized definition that `StartIngestAll.Name` and every Map `owner` use `$$.Execution.Name`, and restrict `states:StartExecution` on IngestAll to the ExportAll role. Fold them in during 69c/69d; add the 3 simulator cases Codex names.
+
 ### Step 0: gates before any code
 - Codex approved v2 (or its Blockers/Highs are folded into the design and re-reviewed).
 - The owner approved the diagram.
