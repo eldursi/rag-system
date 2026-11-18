@@ -37,15 +37,6 @@ types live only here** (invariant #2) - never in `core` or `modules`.
   entrypoint wiring `createProductionApp` from env). The office/VPN IP allowlist is the REST
   resource policy's job, not the Lambda (ADR-0009, invariant #12). **Pending (gate):** deploy.
 
-## Intentionally absent (blocked by the bake-off gate - ADR-0013 / ADR-0011)
-
-These production adapters call real AWS or bake in pricing/API-shape assumptions, so they
-**must not** be implemented until the console gate (#1) + bake-off (#2) record live evidence:
-
-| Adapter | Port | Ticket | API |
-|---|---|---|---|
-| `jira` | `LiveDataPort` | #13 | Jira REST |
-
 GitLab (and Confluence/attachment) ingestion has no TS port - `IngestionSourcePort` was deleted
 2026-07-17 (owner-confirmed): it had zero production adapters and no `compose.ts` wiring. Python
 owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`,

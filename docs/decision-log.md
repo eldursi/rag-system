@@ -63,6 +63,18 @@ built assets fails at synth with the path and the build command. `buildApp(conte
 same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
 chat stack and the dev-only `GET /` console route (other tickets).
 
+<a id="d-47"></a>
+### D-47 🟢 The Jira live tier is deleted *(owner, 2026-11-18)*
+Removed: the Jira adapters and client (`src/adapters/jira/`), `LiveDataPort` and `FakeLiveData`, the
+Router's live overlay, the `liveDegraded` audit field, the `live/timeout` and `live/unavailable`
+error kinds (errors, handler, frontend type, response contract) and the `JIRA_*` environment
+variables. Reasons: the owner deferred it, no deploy setting ever enabled it, and reading Jira
+through an unauthenticated API would bypass the employee-readable rule of
+[ADR-0010](adr/0010-index-only-employee-readable-corpus.md). Exact identifiers declared in GitLab
+front matter still resolve through the exact index; the `jira-key` identifier kind stays. The
+declared `live` lane stays in the `Tier` union and the contract (unreachable, as before). Re-adding
+a live tier starts from a new ticket. A test (`tests/no-live-tier.test.ts`) keeps the identifiers out.
+
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
 Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`

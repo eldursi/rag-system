@@ -88,8 +88,6 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'retrieval/permanent',
   'lookup/not-found',
   'lookup/backend-unavailable',
-  'live/timeout',
-  'live/unavailable',
   'cost/over-cap',
   'cost/kill-switch',
   'cost/backend-unavailable',
@@ -164,8 +162,6 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'retrieval/timeout':
     case 'retrieval/permanent':
     case 'lookup/backend-unavailable':
-    case 'live/timeout':
-    case 'live/unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
     case 'ingestion/source-unavailable':

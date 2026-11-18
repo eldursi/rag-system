@@ -8,12 +8,7 @@ import { FakeRetrieval } from './adapters/fake/fake-retrieval.js';
 import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from './adapters/fake/fake-grounding.js';
-import { FakeLiveData } from './adapters/fake/fake-live-data.js';
 import { FakeFreshnessGate } from './adapters/fake/fake-freshness-gate.js';
-import { JiraLiveData } from './adapters/jira/jira-live-data.js';
-import { NoopLiveData } from './adapters/jira/noop-live-data.js';
-import { makeJiraHttp } from './adapters/jira/client.js';
-import type { LiveDataPort } from './modules/ports/live-data-port.js';
 import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import type { FoundationModel } from './modules/agentic/agentic-config.js';
@@ -49,7 +44,6 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
     costGuard: new FakeCostGuard(opts.dailyCap),
     freshnessGate: new FakeFreshnessGate(opts.freshnessState),
     answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingTrace)),
-    liveData: new FakeLiveData(),
   });
 }
 
@@ -193,7 +187,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: answerabilityModelArn(env) })
         : undefined,
     ),
-    liveData: buildLiveData(env),
   });
 
   // Feedback store: DynamoDB when a table is configured (RetrievalStack), else a no-op (the legacy
@@ -208,18 +201,4 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   });
 
   return { router, auditLog, feedback };
-}
-
-// Selects the live Jira adapter (ticket #13). The live tier is WIRED but OFF until Jira is
-// configured: only when JIRA_BASE_URL + JIRA_EMAIL + JIRA_API_TOKEN are ALL present do we build
-// the real JiraLiveData; otherwise NoopLiveData returns nothing and the exact tier answers from
-// documents alone. Kept env-driven (not a hard require) so the system stays local-first - the
-// owner supplies Jira config when they want live enrichment. [Follow-up when enabling Jira: inject
-// JIRA_API_TOKEN from Secrets Manager rather than a plain env var, mirroring the Confluence secret.]
-function buildLiveData(env: NodeJS.ProcessEnv): LiveDataPort {
-  const baseUrl = env.JIRA_BASE_URL;
-  const email = env.JIRA_EMAIL;
-  const apiToken = env.JIRA_API_TOKEN;
-  if (!baseUrl || !email || !apiToken) return new NoopLiveData();
-  return new JiraLiveData(makeJiraHttp({ baseUrl, email, apiToken }));
 }

@@ -71,7 +71,6 @@ function statusForError(error: AppError): number {
     case 'lookup/not-found':
       return 400;
     case 'retrieval/timeout':
-    case 'live/timeout':
       return 504;
     case 'retrieval/invalid-query': // our query-shaping/backend-contract bug, NOT a caller error
     case 'retrieval/backend-unavailable':
@@ -79,7 +78,6 @@ function statusForError(error: AppError): number {
     case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
-    case 'live/unavailable':
     case 'ingestion/source-unavailable':
     case 'ingestion/write-failed':
       return 502;
@@ -138,7 +136,6 @@ function messageForError(error: AppError): string {
 
     // Our problem, not theirs: say so, and say it is being seen.
     case 'retrieval/timeout':
-    case 'live/timeout':
       return 'The search took too long and was stopped. Please try again.';
     case 'retrieval/invalid-query':
       return 'That question could not be processed. Try rephrasing it.';
@@ -148,7 +145,6 @@ function messageForError(error: AppError): string {
     case 'cost/backend-unavailable':
     case 'freshness/backend-unavailable':
     case 'grounding/backend-unavailable':
-    case 'live/unavailable':
     case 'audit/backend-unavailable':
     case 'ingestion/source-unavailable':
     case 'ingestion/write-failed':
@@ -299,7 +295,6 @@ export async function handleQuery(
     // record would say "answered" and nothing about the evidence behind it.
     citedUris,
     contextUsagePercent: answered ? contextUsagePercent : undefined,
-    liveDegraded: routed.liveDegraded, // Jira live overlay soft-failed (ticket #13)
   });
   if (!logged.ok) {
     return {

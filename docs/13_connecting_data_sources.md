@@ -130,19 +130,9 @@ for unchanged content), bounded per run, and fail-soft. Extracted text is attrib
 
 ---
 
-## Jira (live status overlay, not ingestion)
-Jira issue status changes too fast to index, so the exact tier fetches it **live** at query time and
-merges it fail-soft (a Jira outage → doc-only answer, `liveDegraded` audited). It is **OFF until all
-three env vars are set** on the query Lambda (`compose.ts`): `JIRA_BASE_URL`, `JIRA_EMAIL`,
-`JIRA_API_TOKEN`. Otherwise the production default is a no-op. A query mentioning a Jira key
-(e.g. `SRE-204`) then leads its answer with the current issue status.
-
----
-
 ## Quick reference
 | Source | Turn on with | Secret | Cadence |
 |---|---|---|---|
 | GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (webhook = documented next step) |
 | Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
 | Confluence images | `bdaProfileArn` | (uses Confluence secret) | 04:00 UTC (per-exporter schedule) |
-| Jira live | `JIRA_*` env on the query Lambda | Jira API token | live per query |

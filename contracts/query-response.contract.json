@@ -31,8 +31,6 @@
     "retrieval/permanent",
     "lookup/not-found",
     "lookup/backend-unavailable",
-    "live/timeout",
-    "live/unavailable",
     "cost/over-cap",
     "cost/kill-switch",
     "cost/backend-unavailable",

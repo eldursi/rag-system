@@ -68,17 +68,17 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 | Area | Current deployed proof | Target architecture |
 |---|---|---|
 | CDK boundary | One deployed `RagStack`. | Two stacks: `IngestionStack` and `RetrievalStack`. |
-| Source sync | GitLab export to S3 is proven. Jira live lookup exists. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. Jira changing tickets stay live; curated Jira snapshots are optional only for stable postmortems or runbooks. |
+| Source sync | GitLab export to S3 is proven. | GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. Curated Jira snapshots are optional only for stable postmortems or runbooks. |
 | Document processing | S3 data source ingestion proves the path for the seed corpus. | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Bedrock Data Automation is added for useful multimodal content. |
 | Retrieval | Managed Bedrock Knowledge Base, exact lookup, and agentic retrieval are the live baseline. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `RetrievalPort`.** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted - no measured bake-off. |
-| Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit, IP allowlist, and Jira live adapter. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
+| Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit, and IP allowlist. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
 
 ## 30-Second Summary
 
 - Goal: colleagues ask natural-language questions and get grounded answers with citations.
 - Current state: the single-stack Bedrock proof works against the live API.
 - Target state: split the system into four planes and two CDK stacks.
-- Main sources: GitLab and custom Confluence-to-S3 exports. Jira stays live lookup for changing tickets.
+- Main sources: GitLab and custom Confluence-to-S3 exports.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, manifests, tombstones, and exact-index records.
 - Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (2026-07-28, live-verified); cutover to prod is the remaining gate.
 - Legacy retrieval: Managed Knowledge Base - still live, deleted once the cutover spot check passes.
@@ -102,7 +102,7 @@ Generation currently runs on **Claude Sonnet 4.5** (Haiku 4.5 model access not y
 11. **`10_next_phase_vertical_slices.md`** - the active build plan (2026-07-14, ADR-0017): the S3 Vectors engine as production target, built as `IngestionStack` + `RetrievalStack`, with slice-0 live proofs first and a side-by-side cutover check before the Managed KB path is deleted.
 12. **`11_s3_vectors_build_design.md`** - the detailed per-part engineering design for that build (stacks, sync state machine, adapter contract, cutover procedure, cost estimate, `[VERIFY]` register).
 13. **`12_production_deployment.md`** - deploy the S3 Vectors engine to a **separate production account** (bootstrap, model access, `env=prod` RETAIN + termination protection, secrets, prod safeguards).
-14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token/webhook), **Confluence** (spaces/creds/multimodal), and the **Jira** live tier.
+14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token/webhook) and **Confluence** (spaces/creds/multimodal).
 15. **`14_rag_quality_roadmap.md`** - prioritized retrieval/answer-quality improvements (R1–R9) for the managed KB; R1 (deterministic refusal) is DONE.
 16. **`15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **It predates D-26 (2026-09-22) and carries its own warning saying so - for "what's left" TODAY, start at the [board](PROJECT-PLAN.md), which is authoritative for status.** This page is still the right read for the phasing and the definition of done.
 17. **`16_aws_architecture_review.md`** - scorecard vs AWS's canonical RAG best practices (Well-Architected GenAI Lens, Bedrock KB, SRA); where we're on-pattern vs the two real gaps.
