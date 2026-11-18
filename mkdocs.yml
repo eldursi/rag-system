@@ -163,6 +163,7 @@ nav:
       - Presentation diagram with AWS icons (2026-11-18): diagrams/README.md
       - HTML presentation tools compared (2026-11-18): research/presentation-tools-2026-11-18.md
       - Presenting an architecture, best practices (2026-11-18): research/architecture-presentation-practices-2026-11-18.md
+      - Knowledge Base ingestion concurrency and orchestration (2026-11-18): research/kb-ingestion-orchestration-2026-11-18.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
