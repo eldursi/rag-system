@@ -25,8 +25,8 @@ Two machines, split by stage, not by source:
 Lease rule: ExportAll takes it; the machine that finishes the source releases it (commit, the
 incomplete path, or a failure path); ExportAll releases it itself when it does not start IngestAll.
 Unchanged: the exporters, the commit transaction, the watermark heartbeat, the S3 layout.
-Diagrams: `docs/diagrams/sync-redesign-proposal-2026-11-18.*` (console style, to be redrawn for
-this shape); the Mermaid draft shown to the owner on 2026-11-18 ("Shape C").
+Diagram: `docs/diagrams/sync-redesign-proposal-2026-11-18.png` (console style; 35 states in 2 machines vs 33 today; a new source costs 5 states, all in ExportAll).
+Open design points from the drawing: the lease is held from the export until IngestAll finishes that source, so the 4 h lease must cover the queue wait; if IngestAll still runs when the next ExportAll starts, the leases decide (the new run sees `locked` and skips): write that case into the failure modes.
 Alternatives considered the same day: one machine with a Parallel export state then serial
 ingestion ("Shape B": simplest, but copies the ingestion stage per source and the first-finished
 export waits for the slower one); a parent with one child execution per source ("Shape A": per-source
