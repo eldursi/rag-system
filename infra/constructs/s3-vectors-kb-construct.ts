@@ -1,6 +1,6 @@
 // S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
 // Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda,
-// unlike ManagedKbConstruct). Design: docs/11_s3_vectors_build_design.md Part 1.
+// unlike ManagedKbConstruct). Design: docs/archive/11_s3_vectors_build_design.md Part 1.
 //
 // [VERIFY at first dev deploy - docs/11 register items 1/3/7/8]: the live create lifecycle, the
 // index parameter set (float32/1024/cosine) against the KB's requirements, the metadata caps
@@ -13,7 +13,7 @@
 // wrong; that erred toward claiming headroom the architecture does not have), the chunking option set (one-way door: chunking
 // cannot change after data-source creation), and the least-privilege s3vectors:* action names -
 // the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
-// deploy records the exact set. Evidence lands in docs/STEP0_CONSOLE_GATE.md.
+// deploy records the exact set. Evidence lands in docs/archive/STEP0_CONSOLE_GATE.md.
 import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
 import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
 import { CfnVectorBucket, CfnIndex } from 'aws-cdk-lib/aws-s3vectors';

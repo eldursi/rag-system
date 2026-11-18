@@ -76,7 +76,7 @@ endpoint, with the machine you are presenting from inside the IP allowlist (ADR-
 
 > **As of 2026-09-28 there is no endpoint that can answer, and no configuration makes one.** Decide
 > this when you schedule the talk, not on the morning. Production has never been deployed
-> ([board](../docs/PROJECT-PLAN.md)), and a dev deploy cannot answer either — not for want of a
+> ([board, archived](../docs/archive/PROJECT-PLAN.md)), and a dev deploy cannot answer either — not for want of a
 > setting, but because only a **completed sync** writes the freshness watermark the gate requires,
 > and a sync needs the real source credentials that blocker 2 is waiting on. Forcing
 > `seedSampleCorpus` on alongside configured projects looks like the way round it and is not; the

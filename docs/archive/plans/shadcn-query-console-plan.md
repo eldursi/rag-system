@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Implementation plan: shadcn AI query console (S3)
 
 **Status:** proposal, not yet built. Backlog item **S3** in `docs/PROJECT-PLAN.md`. Supersedes the

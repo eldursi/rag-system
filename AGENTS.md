@@ -17,8 +17,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
-- **Progress and open items** → `docs/PROJECT-PLAN.md` (the board; update it every slice). This file holds
-  rules, not status.
+- **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. The old board
+  is archived (`docs/archive/PROJECT-PLAN.md`, 2026-11-18, D-80). This file holds rules, not status.
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
@@ -71,7 +71,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 1. Write a failing test that encodes the row's **Done when**. Done: it fails for the intended reason.
 2. Implement the smallest change inside the row. Done: the new test passes.
 3. Run the green checkpoint below. Done: all 4 exit 0, with test counts recorded.
-4. Record it: a `docs/decision-log.md` entry, the board row in `docs/PROJECT-PLAN.md`, and the ADR
+4. Record it: a `docs/decision-log.md` entry, the ticket's `Status:` line, and the ADR
    amendment the row names. Done: `mkdocs build --strict` exits 0.
 
 ## Commands

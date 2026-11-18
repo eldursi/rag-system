@@ -1,6 +1,8 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Implementation plan: bounding the sidecar against the 1 KB metadata cap
 
-**Status: option A BUILT (2026-09-24, [D-44](../decision-log.md#d-44)); option B still open.**
+**Status: option A BUILT (2026-09-24, [D-44](../../decision-log.md#d-44)); option B still open.**
 `repo` and `path` no longer reach the sidecar. Measured result: envelope 597 → 491, the realistic
 enterprise document 969 → **717 (95% → 70%)**, and the deeper path that exceeded the cap 1045 →
 **755**. `path` is now charged once rather than twice. The numbers in §1 below are the *pre-fix*
@@ -28,8 +30,8 @@ change to the cap itself, the chunking, or the retrieval filter.
 > realistic page and a long-titled one stay under the cap, mutation-checked by adding a plausible
 > `breadcrumb` field. Attachments remain genuinely out of scope — `captureAttachments` is `false`
 > in the production config and the gate enforces it, so that premise still holds.
-**Depends on / touches:** [D-25](../decision-log.md#d-25) as amended (the binding cap),
-[ADR-0010](../adr/0010-index-only-employee-readable-corpus.md) (indexing only approved content), the F3 completeness contract,
+**Depends on / touches:** [D-25](../../decision-log.md#d-25) as amended (the binding cap),
+[ADR-0010](../../adr/0010-index-only-employee-readable-corpus.md) (indexing only approved content), the F3 completeness contract,
 `ingestion/gitlab_export/content.py`, `ingestion/gitlab_export/manifest.py`.
 **New ADR needed?** **Probably yes for option B** — silently omitting an approved document is an
 ADR-0010-adjacent choice. Options A and C are below the ADR bar and would be `D-#` entries.

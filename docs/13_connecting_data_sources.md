@@ -1,7 +1,7 @@
 # Connecting data sources
 
 How to point the RAG system at real content: **GitLab** repos (with an optional push webhook),
-**Confluence** spaces (page text), and the live **Jira** overlay. All source
+and **Confluence** spaces (page text). There is no Jira source (D-47). All source
 config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
 redeploy, not a code change.
 

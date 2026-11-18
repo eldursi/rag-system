@@ -1,11 +1,11 @@
 # Operations Runbook - RAG System (S3 Vectors engine)
 
-How to operate the deployed system: deploy, verify, respond to incidents, and tear down. Grounded
-in the live dev deployment (2026-07-28, acct `284455008985`/eu-west-1). Companion to `DEPLOY.md`
-(first-time setup) and `docs/STEP0_CONSOLE_GATE.md` (live evidence). Commands assume:
+How to operate the deployed system: deploy, verify, respond to incidents, and tear down. Written
+for a dev deployment in eu-west-1 (account ids and URLs are not recorded; read them from your own stack outputs). Companion to `DEPLOY.md`
+(first-time setup) and `docs/archive/STEP0_CONSOLE_GATE.md` (2026-07 live evidence). Commands assume:
 
 ```bash
-export AWS_PROFILE=<your rag-system profile>   # shares acct 284455008985 with project-agent - deploy ONLY Rag* stacks
+export AWS_PROFILE=<your rag-system profile>   # may share its account with project-agent (D-21) - deploy ONLY Rag* stacks
 export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 ```
 
@@ -45,13 +45,16 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
   `missing required env var: MODEL_ARN`, so **every `/query` 502s**. Neither shows up in
   `cdk diff` or the deploy output; the smoke test on the line below is what catches both, which is
   why it is part of the deploy block and not an optional extra.
-- Generation currently runs on **Claude Sonnet 4.5** (`eu.anthropic.claude-sonnet-4-5-...`) because
-  **Haiku 4.5 model access is not yet enabled**. To move to the cheaper Haiku: enable it in Bedrock →
-  Model access (eu-west-1), then redeploy `RagRetrievalStack` with the Haiku profile ARN.
+- The generation model is configuration (`modelArn`, D-45); the dev default is Claude Sonnet 4.5, which AWS lists as Legacy (D-52). To use another model: enable it in Bedrock →
+  Model access (eu-west-1), then redeploy `RagRetrievalStack` with that model's `eu.` profile ARN.
 
 ## Verify (smoke test)
 `RAG_BASE_URL=".../prod/" pnpm run smoke`. Asserts UI 200, grounded
 cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
+
+**CI verification jobs (`stage: validate` in `.gitlab-ci.yml`):** `backend`, `ingestion`, `eval-harness`,
+`documentation`, `frontend`, `backstage-plugin`. Each one can be run by hand with the command in its job.
+`tests/doc-drift.test.ts` fails if a job is missing from this list.
 
 **The gate itself was fault-injected on 2026-09-27**, before any deploy existed to test it against -
 because a verification tool nobody has seen fail is not known to work. Pointed at a local server

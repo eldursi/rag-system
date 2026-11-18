@@ -15,6 +15,13 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-80"></a>
+### D-80 🟢 Historical docs move to `docs/archive/`; the current docs follow D-45 to D-79 *(2026-11-18, docs archive sweep)*
+Docs-only. 28 files moved with `mv`, names kept, each with a banner that says it is history: `HANDOFF`, `NEXT_AGENT_HANDOFF`, `PROJECT-PLAN`, `review-log`, `STEP0_CONSOLE_GATE`, docs `03`, `08`, `09`, `10`, `11`, `15`, `16`, `CLAUDE_CRITICAL_REVIEW_PROMPT`, `07_architecture_review_2026_07_12.html`, the 7 files of `architecture-review-2026-07-12/` (one is `styles.css`), and 7 plans from `docs/plans/` (to `docs/archive/plans/`). `docs/archive/index.md` lists each with its date. `docs/adr/`, this log, `docs/plans/README.md`, `docs/plans/architecture-review-2026-11-plan.md` and `.scratch/` stay. `mkdocs.yml` has one `Archive` nav section (strict mode needs every page listed). Inbound links were rewritten to the new paths, including the two plan links in this log.
+Tests that skip the folder: `HISTORICAL` in `tests/support/live-docs.ts` (`docs/archive/`) and the `history` exclude list in `tests/toolchain-pnpm.test.ts` (`docs/archive`). `tests/doc-drift.test.ts` read `docs/NEXT_AGENT_HANDOFF.md` to check that it names every `stage: validate` job; it now reads `docs/RUNBOOK.md`, which has that list under "Verify (smoke test)". No assertion was weakened.
+The progress board `docs/PROJECT-PLAN.md` is archived: `AGENTS.md` now says progress lives in the ticket `Status:` lines and this log. Current docs were corrected in place for the IP allowlist (D-48), Jira (D-47), attachments and BDA (D-71), the exact lane (D-53), the in-call guardrail (D-49), npm (D-46), the 28-hour refusal (D-75), `RetrievalPort` (D-68), the models (D-45, D-52), root dependency versions (D-66), the dev account id and live URLs, and `CLAUDE.md` as a fact source (D-64).
+Open: the diagram pages (`docs/system/diagrams.md`, `docs/02_architecture_diagrams.md`, `docs/*.html`) and `ingestion/README.md` (ticket 18) are untouched. `docs/plans/architecture-review-2026-11-plan.md` L32 and `IMPLEMENTATION_HANDOFF.md` still cite the board as live.
+
 <a id="d-78"></a>
 ### D-78 🟢 Every answer shows the index age; a stale or partial index shows a visible warning *(2026-11-18, ticket 10; builds on D-75, D-60)*
 `@rag/chat-core` parses `index` (`updatedAt`, `stale`, `partial`) on answers and on error bodies. The parse is all-or-nothing: an object missing a field, or with a wrong type, is dropped, and a backend from before D-75 sends none. `toAnswerView` and `toErrorView` (D-60) decide the wording once and return `index?: { age, warnings }`; the key is absent when there is no index. `age` reads "Index updated 3 hours ago" ("just now", minutes, hours, days), or "Index has not been updated yet" when `updatedAt` is null. `stale` adds "The index may be out of date. This answer could miss recent changes."; `partial` adds "Some sources could not be updated." No operator terms (watermark, threshold) reach the reader. `rag-chat-ui` and the Backstage plugin only draw it, on answers, Refusals and errors that carry an index (an `Alert` in the plugin, a styled notice in chat-ui). `toAnswerView` and `toErrorView` take an optional `now` for tests.
@@ -320,7 +327,7 @@ The owner selected an optional all-employee experimental trial with **GitLab and
 
 Fresh guarded attempts consume a new allowance, including retries; saved-answer replay is deferred and required audit stays fail-closed ([ADR-0007 amendment](adr/0007-cost-control-mechanism-query-count-cap.md)). The pilot has a **28-hour routine freshness target** and uses an **all-query pause for urgent withdrawal** until removal is verified. The cost kill switch alone is insufficient for this pause. Exceeding 28 hours also pauses all query paths. Pause propagation and in-flight behavior require implementation evidence, not a promise to recall delivered answers.
 
-The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the operator and alert recipient; recovery is tested manual restore/rebuild when available, without promised recovery time or out-of-hours response. Audit logs, operational logs and feedback are retained for **one month**. Hiba explicitly confirmed the complete plan and closed the owner decision interview; implementation and release evidence remain pending. See the [improvement plan](plans/final-improvements-plan.md).
+The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the operator and alert recipient; recovery is tested manual restore/rebuild when available, without promised recovery time or out-of-hours response. Audit logs, operational logs and feedback are retained for **one month**. Hiba explicitly confirmed the complete plan and closed the owner decision interview; implementation and release evidence remain pending. See the [improvement plan](archive/plans/final-improvements-plan.md).
 
 ---
 
@@ -368,7 +375,7 @@ separate decision on its own merits, not part of this one.
 
 **Scope and honesty.** This is headroom, not a bound: a long enough path still tips over, and the
 behaviour when it does is unchanged. Option B in
-[`plans/sidecar-metadata-cap-plan.md`](plans/sidecar-metadata-cap-plan.md) (skip the document and
+[`plans/sidecar-metadata-cap-plan.md`](archive/plans/sidecar-metadata-cap-plan.md) (skip the document and
 report it, the F3 shape) remains the real bound and still wants an ADR, because it quietly shrinks
 an ADR-0010-approved corpus. Below the ADR bar as a `D-#` because nothing is omitted, no citation
 changes and no consumer is touched. The DynamoDB exact-lookup index still stores `repo` and `path`

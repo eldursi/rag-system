@@ -39,7 +39,7 @@ confidence (arxiv 2509.01476).*
 `RetrieveAndGenerate` `orchestrationConfiguration` supports `QUERY_DECOMPOSITION` - rewrites/splits
 multi-part questions and retrieves per sub-query. **Our best partial substitute for the missing managed
 multi-hop.** Config flag, no infra. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on
-precise identifier/numeric queries - our exact tier already covers those (arxiv 2504.08231). Decomposition
+precise identifier/numeric queries - the exact-identifier lookup (shown as `related` links, D-53) already covers those (arxiv 2504.08231). Decomposition
 is `RetrieveAndGenerate`-only (not plain `Retrieve`).
 
 ### R3. Wide retrieve + prompt-side reordering (the reranker replacement)  ·  effort S

@@ -11,6 +11,7 @@
     <title>RAG Architecture Review - Home</title>
   </head>
   <body>
+<p style="margin:0;padding:10px 16px;background:#fff4d6;color:#4a3b00;border-bottom:1px solid #e0c96a;font:14px/1.4 sans-serif"><strong>Archived 2026-11-18.</strong> Historical record; it describes the system as it was on 2026-07-12. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.</p>
     <a class="skip-link" href="#main">Skip to main content</a>
     <header class="site-header">
       <div class="header-inner">
@@ -36,7 +37,7 @@
           <p class="eyebrow">Architecture thesis</p>
           <h1 class="page-title" id="home-title">The RAG system is four planes, not one stack.</h1>
           <div role="note" style="margin:0 0 1.2rem;padding:0.8rem 1.05rem;border:1px solid #d9a441;border-left:4px solid #b47814;border-radius:8px;background:#fbf1dc;color:#5a3f0e;font-size:0.86rem;line-height:1.55;">
-            <strong style="color:#7a3d0a;">⚠ Historical snapshot - 2026-07-12.</strong> This review predates <strong style="color:#7a3d0a;">ADR-0017</strong> (2026-07-14) and frames the S3 Vectors path as a <em>measured challenger</em> to be decided by a bake-off. That was superseded: the owner <strong style="color:#7a3d0a;">chose</strong> the S3 Vectors engine as the target (a ~30-question cutover spot check decides, not a measured comparison), and the two-stack split is now <strong style="color:#7a3d0a;">built in code</strong>, not yet deployed. For current state see <code>CLAUDE.md</code>, <code>docs/10_next_phase_vertical_slices.md</code>, and the <a href="../overview.html" style="color:#8a4a0a;text-decoration:underline;">guided walkthrough</a>. Kept intact as a point-in-time record.
+            <strong style="color:#7a3d0a;">⚠ Historical snapshot - 2026-07-12.</strong> This review predates <strong style="color:#7a3d0a;">ADR-0017</strong> (2026-07-14) and frames the S3 Vectors path as a <em>measured challenger</em> to be decided by a bake-off. That was superseded: the owner <strong style="color:#7a3d0a;">chose</strong> the S3 Vectors engine as the target (a ~30-question cutover spot check decides, not a measured comparison), and the two-stack split is now <strong style="color:#7a3d0a;">built in code</strong>, not yet deployed. For current state see <code>CLAUDE.md</code>, <code>docs/10_next_phase_vertical_slices.md</code>, and the <a href="../../overview.html" style="color:#8a4a0a;text-decoration:underline;">guided walkthrough</a>. Kept intact as a point-in-time record.
           </div>
           <p class="lead">The current system proves the Bedrock path. The proposed target separates source sync, document processing, retrieval strategy, and serving. Historic pre-gate plans and earlier architecture drafts are background only.</p>
           <div class="chip-row" aria-label="Core decisions">

@@ -131,7 +131,7 @@ Rotating a token = another `put-secret-value` (no redeploy).
 | Where | Value |
 |---|---|
 | Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The API is public (ADR-0019), so the browser needs no IP setup. |
-| Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API (set `proxy.reviveConsumedRequestBodies: true` - both plugin requests are POSTs with JSON bodies). `rag.apiBaseUrl` is OPTIONAL: the plugin asks Backstage's `discoveryApi` where the proxy is, which stays correct when app and backend are served from different origins (D-30). Backstage SSO gates users of the plugin, but the API itself does not enforce that route (ADR-0019). See `docs/plans/frontend-chat-architecture-plan.md`. |
+| Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API (set `proxy.reviveConsumedRequestBodies: true` - both plugin requests are POSTs with JSON bodies). `rag.apiBaseUrl` is OPTIONAL: the plugin asks Backstage's `discoveryApi` where the proxy is, which stays correct when app and backend are served from different origins (D-30). Backstage SSO gates users of the plugin, but the API itself does not enforce that route (ADR-0019). See `docs/archive/plans/frontend-chat-architecture-plan.md`. |
 
 ## 6. What is NOT needed (avoid over-provisioning)
 - **No customer Bedrock model access for the legacy `RagStack`** (MANAGED KB) - but you don't deploy `RagStack` to a fresh prod account anyway (only `RagIngestionStack` + `RagRetrievalStack`).
@@ -142,4 +142,4 @@ Rotating a token = another `put-secret-value` (no redeploy).
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.
 - `/query` + `/feedback` are public and unauthenticated (ADR-0019); there is no IP allowlist.
 - Cost is bounded by the org-wide **daily cap + kill-switch** (`docs/RUNBOOK.md` to operate it).
-- Consider the AWS-SRA follow-ups in `16_aws_architecture_review.md` (KMS CMK, VPC/PrivateLink) before handling sensitive corpora.
+- Consider the AWS-SRA follow-ups in `docs/archive/16_aws_architecture_review.md` (KMS CMK, VPC/PrivateLink) before handling sensitive corpora.

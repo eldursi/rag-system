@@ -2,7 +2,7 @@
 
 A Backstage **frontend plugin** that adds an "Ask the docs" page backed by the RAG backend's
 `/query` + `/feedback` API. It is the Backstage leg of
-[`docs/plans/frontend-chat-architecture-plan.md`](../../../docs/plans/frontend-chat-architecture-plan.md):
+[`docs/archive/plans/frontend-chat-architecture-plan.md`](../../../docs/archive/plans/frontend-chat-architecture-plan.md):
 headless logic lives in `@rag/chat-core` (shared with the standalone app and `@rag/chat-ui`); this
 package renders that logic with **Backstage-native Material-UI** components so it matches the host
 app's theme instead of clashing with it (`@rag/chat-ui`'s Tailwind/shadcn styling is deliberately
@@ -138,11 +138,11 @@ there is no IP allowlist:
 
 - `allowedOrigins` contains the exact public Backstage browser origin, for example
   `https://backstage.example.com`. The proxy may retain the browser `Origin` when it calls API
-  Gateway; allowing that exact origin makes the Lambda's P1 origin admission deterministic while
-  the API Gateway source-IP policy still prevents a browser from bypassing Backstage.
+  Gateway; allowing that exact origin makes the Lambda's P1 origin admission deterministic. The
+  API itself has no source-IP policy (ADR-0019), so a browser can also reach the API directly.
 
-Do not add an API Gateway credential header to this generic proxy template. The RAG API's current
-admission boundary is the reviewed source-IP resource policy, and a shared injected credential
+Do not add an API Gateway credential header to this generic proxy template. The RAG API has no
+admission boundary (public, ADR-0019; the IP allowlist was removed), and a shared injected credential
 would turn every signed-in Backstage user into an unrestricted upstream caller. A future API-level
 identity design needs a separate ADR and a purpose-built backend plugin.
 

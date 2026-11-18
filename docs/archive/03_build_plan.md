@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-07-16. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # RAG System - Production Build Plan (v3.4)
 
 > Companion to `01_architecture.md`. Re-cuts the work around the 2026-07-12 rethink: four architecture planes, `IngestionStack` + `RetrievalStack`, and S3-first multimodal ingestion. *(The original "measured comparison" between the Managed KB path and the S3 Vectors engine was superseded by ADR-0017 - see the banner below.)*
@@ -89,7 +91,7 @@ Accuracy leads; it does not trail.
 Works through its interface with a real adapter; emits metrics; has a failure mode + DLQ; integration-tested against a real test account; least-privilege IAM; idempotent where it writes state; contributes to/passes the eval gate where it touches retrieval/answers.
 
 ## Slices (accuracy-front-loaded)
-> **Two views of the same work - read this.** The **slices below are the narrative + definition-of-done** (the "what good looks like" per area). The **grabbable execution units are the 16 vertical tracer-bullet tickets in [`08_tickets.md`](./08_tickets.md)** - that's what you pick up and build, with explicit `Blocked by` dependencies. Slice numbers and ticket numbers do **not** map 1:1 (tickets are thinner vertical slices). When in doubt, the tickets are the source of truth for *order*; the slices are the source of truth for *done*.
+> **Two views of the same work - read this.** The **slices below are the narrative + definition-of-done** (the "what good looks like" per area). The **grabbable execution units are the 16 vertical tracer-bullet tickets in [`08_tickets.md`](08_tickets.md)** - that's what you pick up and build, with explicit `Blocked by` dependencies. Slice numbers and ticket numbers do **not** map 1:1 (tickets are thinner vertical slices). When in doubt, the tickets are the source of truth for *order*; the slices are the source of truth for *done*.
 - **0 - Skeleton & ports.** Folders, `Result`/errors, all ports + fakes, CDK app, CI (no-AWS-in-core lint; **boundary/real-seam fitness test per ADR-0012** - boundary ports = 1 real + 1 fake, real seams = ≥2 production adapters; region fitness test). *Exit:* builds; `cdk synth` green; stub router on fakes.
 - **0.5 - Environments & pipeline.** dev/staging/prod accounts; GitLab CI; prod manual-approval gate with `cdk diff`. *Exit:* empty stack deploys to staging via pipeline.
 - **1 - IngestionStack + S3 evidence spine.** S3 raw/normalized evidence, metadata sidecars, exact index, Step Functions sync, Managed Knowledge Base path, and S3 Vectors engine. *Exit:* both retrieval candidates receive the same corpus and sync status is visible.

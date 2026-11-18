@@ -78,9 +78,9 @@ pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 detects your public IP, so neither is typed.
 
 **A development deployment does not produce a `/query` that answers.** With no source configured
-the query Lambda refuses to start; with one configured the seeded corpus switches off and the
-freshness gate has no watermark to clear. That is the fail-closed design, not a misconfiguration,
-and there is no flag combination around it - see the guide above and the open item on the board.
+the query Lambda refuses to start; with one configured the seeded corpus switches off and nothing is indexed, so every question is refused
+(`index.stale: true`, D-75). That is the fail-closed design, not a misconfiguration,
+and there is no flag combination around it - see the guide above and the open item in the decision log (D-72).
 
 ## Human-approved production deployment
 

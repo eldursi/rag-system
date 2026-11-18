@@ -3,8 +3,8 @@
 **Owner:** Hiba Eldursi. **Planning status:** final and explicitly confirmed on 22 September 2026.
 
 **Implementation status (updated 2026-09-23): substantially implemented, locally proven only.** The
-slices are on branch `fix/final-review-findings`; `docs/PROJECT-PLAN.md` is the detailed live board.
-Read [the current next-agent handoff](docs/NEXT_AGENT_HANDOFF.md) first for the authoritative
+slices are on branch `fix/final-review-findings`; `docs/archive/PROJECT-PLAN.md` is the detailed live board.
+Read [the current next-agent handoff](docs/archive/NEXT_AGENT_HANDOFF.md) first for the authoritative
 end-of-session state, latest commits, validation, remaining work and non-deployment boundary. In
 short: the seven findings of the 2026-09-23 final review (F1-F7) are fixed, as are defects found in
 those fixes, the post-review controls, durable freshness-heartbeat ordering, and the typed query
@@ -18,11 +18,11 @@ Baseline originally reviewed: `73a4189`. This file and the repository evidence b
 
 ## Read in this order
 
-1. [Current next-agent handoff](docs/NEXT_AGENT_HANDOFF.md): exact current state, validation and remaining work.
+1. [Current next-agent handoff](docs/archive/NEXT_AGENT_HANDOFF.md): exact current state, validation and remaining work.
 2. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md): repository invariants, one-slice-per-session workflow and validation requirements.
-3. [Final improvements plan](docs/plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
+3. [Final improvements plan](docs/archive/plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
 4. [ADR-0002](docs/adr/0002-defer-eval-harness-keep-week-one-smoke-test.md) and [ADR-0007](docs/adr/0007-cost-control-mechanism-query-count-cap.md): read the **2026-09-22 amendments**. Older prose about a small-only pilot or retry idempotency does not override them. Read other ADRs referenced by the slice before changing that boundary.
-5. [Decision log D-26](docs/decision-log.md#d-26), [project board](docs/PROJECT-PLAN.md) and [glossary](CONTEXT.md).
+5. [Decision log D-26](docs/decision-log.md#d-26), [project board](docs/archive/PROJECT-PLAN.md) and [glossary](CONTEXT.md).
 6. [Evidence bundle](review-evidence/2026-09-22/README.md), especially the [offline reproductions](review-evidence/2026-09-22/reproductions/README.md). Earlier independent recommendations are historical inputs; the final plan resolves their disagreements.
 
 ## Confirmed decisions — do not repeat the owner interview
@@ -81,11 +81,11 @@ No AWS deployment, source implementation or commit was performed by the planning
 ## Suggested prompt for the next model (SUPERSEDED)
 
 > The prompt below asks the next model to implement the plan "one slice per session, starting with
-> P0". That is no longer the state. A more accurate instruction: read `docs/PROJECT-PLAN.md` for
+> P0". That is no longer the state. A more accurate instruction: read `docs/archive/PROJECT-PLAN.md` for
 > status, `docs/decision-log.md` D-26 to **D-44** for the contracts (D-44 is the highest; this line said D-35), and
-> `docs/plans/post-review-remediation-plan.md` for what is still open. Do not treat local green as
+> `docs/archive/plans/post-review-remediation-plan.md` for what is still open. Do not treat local green as
 > evidence - D-35 records two gates that were themselves broken.
 
 ## Original suggested prompt
 
-> Read `IMPLEMENTATION_HANDOFF.md` and its authoritative references. Implement the owner-confirmed `docs/plans/final-improvements-plan.md` one slice per session, starting with P0. Use the saved evidence, preserve unrelated changes, and do not repeat settled planning questions. Run the required checks, update the project board with actual evidence, and report remaining integration dependencies honestly. Do not deploy AWS resources as part of the first local slice.
+> Read `IMPLEMENTATION_HANDOFF.md` and its authoritative references. Implement the owner-confirmed `docs/archive/plans/final-improvements-plan.md` one slice per session, starting with P0. Use the saved evidence, preserve unrelated changes, and do not repeat settled planning questions. Run the required checks, update the project board with actual evidence, and report remaining integration dependencies honestly. Do not deploy AWS resources as part of the first local slice.

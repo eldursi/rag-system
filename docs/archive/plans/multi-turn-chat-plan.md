@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Implementation plan: multi-turn conversational follow-ups (S1)
 
 **Status:** proposal, not yet built.

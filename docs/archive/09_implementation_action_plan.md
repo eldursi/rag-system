@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on its date. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # RAG System - Implementation Action Plan For The Proposed Architecture
 
 > This is the later-implementation plan for the target architecture (ADR-0017: the **S3 Vectors engine** as the chosen production target - a ~30-question cutover spot check decides, no measured bake-off). It combines the two subagent reviews (ingestion/document-processing and retrieval/serving). The two-stack engine + hardening is now **built in code** and **deployed to dev (2026-07-28, live-verified)**; the slice-1 live-verification checks (S3 Vectors KB lifecycle, `eu.` Haiku profile ID, sidecar-vs-metadata-cap) landed 2026-07-28, and the remaining gate is the ~30-question cutover spot check. Not an implementation ticket list yet; use it to update `08_tickets.md`. Active plan: `docs/10_next_phase_vertical_slices.md`.

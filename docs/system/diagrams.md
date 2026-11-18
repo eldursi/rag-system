@@ -6,7 +6,7 @@ Six views of the same system, each drawn from the code cited in
 default. The legacy single `RagStack` is shown only where it is still load-bearing.
 
 > **Status boundary:** these are the current CDK/runtime design, not proof of deployed resources.
-> The current source configuration is text-only; attachment capture was deleted (D-71). See [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md) for acceptance still required.
+> The current source configuration is text-only; attachment capture was deleted (D-71). See [`NEXT_AGENT_HANDOFF.md`](../archive/NEXT_AGENT_HANDOFF.md) for acceptance still required.
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and

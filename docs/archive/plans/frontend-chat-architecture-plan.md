@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-07-29. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # Implementation plan: dual-deployment chat frontend (Backstage plugin + standalone app)
 
 **Status:** ✅ BUILT + hosted (2026-07-29). `frontend/` ships `@rag/chat-core` + `@rag/chat-ui` +

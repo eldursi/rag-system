@@ -1,3 +1,5 @@
+> **Archived 2026-11-18.** Historical record; it describes the system as it was on 2026-07-14. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.
+
 # S3 Vectors Build - Detailed Design By Part (2026-07-14, ADR-0017)
 
 > Companion to `10_next_phase_vertical_slices.md` (the slice/milestone order). This document

@@ -15,12 +15,12 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 | Concept | Definition | Owner |
 |---|---|---|
 | **Query** | Raw request: text + source network metadata + filters; no per-user identity in MVP (ADR-0009/0019 accepted risk) | ours |
-| **QueryClassification** | Tier decision: simple / exact / agentic / live; plus extracted identifiers | ours (classifier) |
+| **QueryClassification** | Identifier detection; every question takes the one agentic lane (D-53) | ours (classifier) |
 | **RetrievalMode** | `simple` (`Retrieve`) or `answer` (`AgenticRetrieveStream` on the Managed KB / `RetrieveAndGenerate` on S3 Vectors) | ours (router) → managed call |
 | **Evidence** | Retrieved passages backing an answer; for agentic (with `generateResponse=true`) also carries the managed synthesised answer (`generatedAnswer`) + trace | managed result, wrapped by us |
 | **Sufficiency** | Judgement that evidence is enough to answer | **managed** (agentic loop evaluates + stops); we no longer compute it for agentic |
 | **TraceEvent** | Per-step record of the agentic loop (sub-query, retrieve, status, warnings) | managed, surfaced by us for diagnosis |
-| **ExactMatch** | Deterministic identifier → chunk hit (Jira key, route, flag, error code, service/repo) | ours (DynamoDB) |
+| **ExactMatch** | Deterministic identifier → chunk hit, returned as a `related` link, never as the answer (D-53) (Jira key, route, flag, error code, service/repo) | ours (DynamoDB) |
 | **Answer** | Generated response grounded in Evidence | managed (or ours if `generateResponse=false`) |
 | **Citation** | Thin INTERNAL pointer: index span → passage ref (in Evidence) | managed shape, surfaced by us |
 | **ResponseCitation** | Caller-facing resolved citation: supporting passage snippet + title/URL (C1 verifiable at the boundary) | ours (AnswerPolicy resolves it) |
@@ -29,7 +29,7 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 
 ## Invariants (test oracles)
 - **C1 - Citation integrity:** every Citation references a result actually in the Evidence. (Managed citations are index spans into the returned results - verify the span resolves.)
-- **G1 - Grounding:** an Answer passes the Guardrail contextual-grounding check or is refused. For contextual grounding, the decision is block/allow; other Guardrails policies may have different actions. Threshold is provisional and calibrated with the eval harness (ADR-0008). **Live-corrected placement:** enforced **post-retrieval** by `AnswerPolicy` via `ApplyGuardrail` (needs `grounding_source` + `query` + `guard_content`) on the `MANAGED` default - the in-call `policyConfiguration` guardrail is rejected on `MANAGED`, allowed only on `CUSTOM`. Verified live: grounded → cited answer; out-of-corpus → graceful refusal.
+- **G1 - Grounding:** an Answer passes the Guardrail contextual-grounding check or is refused. For contextual grounding, the decision is block/allow; other Guardrails policies may have different actions. Threshold is provisional and calibrated with the eval harness (ADR-0008). **Live-corrected placement:** enforced **post-retrieval** by `AnswerPolicy` via `ApplyGuardrail` (needs `grounding_source` + `query` + `guard_content`) on the `MANAGED` default - the in-call `policyConfiguration` guardrail is rejected on `MANAGED`, allowed only on `CUSTOM`; no adapter attaches one since D-49 (one grounding check). Verified live: grounded → cited answer; out-of-corpus → graceful refusal.
 - **R1 - Refusal:** when Evidence is insufficient, the system **refuses gracefully** ("I couldn't find a grounded answer in the docs") rather than guesses, and logs the block with its `traceEvent`. (Agentic loop's stop condition + answer policy + ADR-0008.)
 - **F1 - Freshness:** a tombstoned/removed GitLab doc is not cited. (Ingestion tombstone + connector incremental sync.)
 - **I1 - Incremental ingestion (no wasteful re-embed):** *what we control* - the GitLab export writes an S3 object **only on real content change** (SHA-gated, idempotent - never rewrite an identical object with a fresh timestamp), so we never *trigger* reprocessing of unchanged objects. *What we do not control* - whether the managed KB re-parses/re-embeds, and how fast a delete stops being cited, is the connector's behaviour, not ours to guarantee. So I1 is a claim about our writes, not a proof about the managed sync. Verify with **delete/rename canary tests per source**, a **freshness SLO**, and an app-side **stale-source denylist** for deletion lag. Holds for the scheduled path and the future on-merge webhook (push only changed files).
@@ -41,5 +41,5 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 ## What stays ours (and why)
 - **QueryClassification / routing** - primarily an accuracy/latency lever, and a **cost** lever *only on the `CUSTOM`-capable FM path* (ADR-0006: `MANAGED` uses flat API pricing, so routing usually saves little money there; on `CUSTOM`-capable, routing cheap queries away from the agentic loop genuinely saves money); the SOTA adaptive-RAG pattern.
 - **ExactMatch** - deterministic identifier coverage the managed semantic/hybrid path is still weaker on.
-- **LiveContext** - Jira changes too fast to index.
+- ~~**LiveContext**~~ - removed with the Jira tier (D-47).
 - **Reservation / Tombstone** - cost and freshness guarantees.

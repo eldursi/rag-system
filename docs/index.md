@@ -1,6 +1,6 @@
 # RAG System
 
-**An internal, org-wide, high-accuracy RAG assistant over your GitLab, Confluence, and Jira docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
+**An internal, org-wide, high-accuracy RAG assistant over your GitLab and Confluence docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
 
 Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. No hallucinated answers, no per-user auth to manage for the MVP, one org-wide cost cap.
 
@@ -29,25 +29,19 @@ Ask a question in plain English; get a grounded answer with citations back to th
 |---|---|
 | **Deploy this on a fresh AWS account** | [Deploy guide](DEPLOY.md) → [Secrets & tokens](17_secrets_and_tokens.md) |
 | **Understand the architecture** | [Core architecture](01_architecture.md) · [AWS architecture diagram](aws-architecture.html) |
-| **See how it maps to AWS best practices** | [AWS architecture review](16_aws_architecture_review.md) |
+| **See how it maps to AWS best practices** | [AWS architecture review](archive/16_aws_architecture_review.md) |
 | **Learn the domain language** | [Glossary](CONTEXT.md) |
 | **Know why each decision was made** | [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) |
-| **Check what's built vs. still open** | [Production readiness](15_production_readiness.md) · [status tables below](#live-today-vs-target-architecture) |
+| **Check what's built vs. still open** | [Production readiness](archive/15_production_readiness.md) · [status tables below](#live-today-vs-target-architecture) |
 
 ## Live (dev) endpoints
 
-These are the current dev deployments in `eu-west-1`. Replace them with your own after a fresh-account deploy.
-
-| Surface | URL | Stack |
-|---|---|---|
-| Docs site (this site) | <https://dmrk48kaxes01.cloudfront.net/> | `RagDocsStack` |
-| Chat app | <https://d2d74m9yuabw9c.cloudfront.net/> | `RagWebStack` |
-| `/query` API (public) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` | `RagRetrievalStack` |
+Dev URLs change on each recreate, so none is recorded here. Read them from the stack outputs: `QueryApiEndpoint` (public `/query`) on `RagRetrievalStack`, and the CloudFront URLs on `RagDocsStack` (this site) and `RagWebStack` (chat app).
 
 ## How it works, in one picture
 
 ```
-  GitLab / Confluence / Jira
+  GitLab / Confluence
             │  (Python ingestion: SHA-gated, .md-only for GitLab,
             │   custom Confluence→S3 export)
             ▼
@@ -74,21 +68,21 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. Two things are live and one architecture is chosen:
 
-- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - deployed and serving.
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**; the chat app and docs site above run against it.
+- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. Deploy status today: [decision log](decision-log.md).
+- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**; the chat app and docs site run against it.
 - ⏳ **Cutover** - the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
 
 ---
 
 ## Live today vs target architecture
 
-*"Live today" = deployed and serving. "Target" = the chosen architecture (ADR-0017), now deployed to dev; the open gates for the architecture switch are the cutover spot check and the parked eval harness. The destination-account experimental trial is a separate workstream with its own open slices - see the [project board](PROJECT-PLAN.md).*
+*"Live today" = deployed and serving. "Target" = the chosen architecture (ADR-0017), now deployed to dev; the open gates for the architecture switch are the cutover spot check and the parked eval harness. The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
 
 | Area | Live today (deployed proof) | Target architecture (ADR-0017) |
 |---|---|---|
 | CDK shape | One `RagStack`. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
-| Sources | GitLab export to S3; Jira live adapter. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. Jira stays live for changing tickets. |
-| Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index, then Bedrock Data Automation for multimodal content. |
+| Sources | GitLab export to S3. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |
+| Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index. Attachments and Bedrock Data Automation were deleted (D-71). |
 | Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, Titan V2, `RetrieveAndGenerate` + `eu.` Claude. |
 | Serving | API Gateway REST, Query Lambda, cost guard, audit. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |
 
@@ -98,7 +92,7 @@ Use this status model while reading the rest of the docs:
 |---|---|
 | **Live / deployed** | Exists and serving in AWS today. |
 | **Built, not yet cut over** | Coded, tested, deployed to dev; awaiting the cutover spot check. |
-| **Still verify** | Must be proven in *your* target account before launch: Confluence behavior, S3 Vectors limits, Bedrock Data Automation quality, pricing (first bill), real-query quality. |
+| **Still verify** | Must be proven in *your* target account before launch: Confluence behavior, S3 Vectors limits, pricing (first bill), real-query quality. |
 | **Historic / superseded** | Older pre-gate plans and earlier drafts - context only. Current docs and ADRs win. |
 | **Excluded** | Deliberately out of scope. OpenSearch and other high standing-cost search platforms are excluded on cost. |
 
@@ -111,7 +105,7 @@ The architecture question was decided by **owner choice, not a measured bake-off
 - [Documentation index](00_README.md) - the full map, with verified facts
 - [Core architecture](01_architecture.md) · [Diagrams & data flows](02_architecture_diagrams.md) · [AWS architecture diagram](aws-architecture.html)
 - [Deploy guide](DEPLOY.md) · [Secrets & tokens (fresh account)](17_secrets_and_tokens.md) · [Operations runbook](RUNBOOK.md)
-- [Build plan](03_build_plan.md) · [Implementation tickets](08_tickets.md) · [Glossary](CONTEXT.md)
+- [Build plan](archive/03_build_plan.md) · [Implementation tickets](archive/08_tickets.md) · [Glossary](CONTEXT.md)
 - [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md)
 
-*The Markdown documentation is the source of truth for architecture. The [visual architecture review](architecture-review-2026-07-12/index.html) is a point-in-time static report.*
+*The Markdown documentation is the source of truth for architecture. The [visual architecture review](archive/architecture-review-2026-07-12/index.html) is a point-in-time static report.*

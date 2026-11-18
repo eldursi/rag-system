@@ -8,7 +8,7 @@
 // Current state: RagStack was deployed and live-verified on 2026-06-23 and keeps serving until
 // cutover. The ADR-0017 S3 Vectors engine (RagIngestionStack + RagRetrievalStack) was DEPLOYED and
 // LIVE-VERIFIED IN DEV on 2026-07-28 - KB lifecycle proven native, seed corpus indexed 10/10,
-// /query returned both a grounded cited answer and an honest refusal (docs/STEP0_CONSOLE_GATE.md).
+// /query returned both a grounded cited answer and an honest refusal (docs/archive/STEP0_CONSOLE_GATE.md).
 // The open gate is no longer the first dev deploy; it is the ~30-question cutover spot check, after
 // which the endpoint flips and RagStack is deleted. See DEPLOY.md + docs/10.
 import { App, Stack, RemovalPolicy, Tags, Token, type StackProps } from 'aws-cdk-lib';
