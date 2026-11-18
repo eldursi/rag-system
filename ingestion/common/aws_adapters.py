@@ -1,0 +1,66 @@
+"""boto3-backed implementations of the engine's ports, shared by every source.
+
+Imported only by Lambda handlers, never by tests, so test collection needs no boto3. The managed
+KB sync operation is live-confirmed as StartIngestionJob.
+"""
+from __future__ import annotations
+
+import logging
+
+from .engine import content_type_for
+from .ports import NoopKbSync
+
+log = logging.getLogger(__name__)
+
+
+class S3ObjectStore:
+    """The one ObjectStore over a single bucket. Content type follows the key's extension."""
+
+    def __init__(self, s3_client, bucket: str) -> None:
+        self._s3 = s3_client
+        self._bucket = bucket
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+        except self._s3.exceptions.NoSuchKey:
+            return None
+
+    def put(self, key: str, body: bytes) -> None:
+        self._s3.put_object(Bucket=self._bucket, Key=key, Body=body, ContentType=content_type_for(key))
+
+    def delete(self, key: str) -> None:
+        # S3 DeleteObject is idempotent (deleting a missing key returns 204) - safe for re-runs.
+        self._s3.delete_object(Bucket=self._bucket, Key=key)
+
+
+class BedrockKbSync:
+    """KbSync that triggers the managed KB's incremental S3 sync."""
+
+    def __init__(self, bedrock_agent_client, knowledge_base_id: str, data_source_id: str) -> None:
+        self._client = bedrock_agent_client
+        self._kb_id = knowledge_base_id
+        self._ds_id = data_source_id
+
+    def start_ingest(self) -> None:
+        # The trigger is UNCONDITIONAL nightly (common.engine). If a previous job is still
+        # running, the API raises ConflictException - benign here (a sync is already in flight),
+        # so swallow it; any other error propagates so the run fails loudly.
+        try:
+            self._client.start_ingestion_job(knowledgeBaseId=self._kb_id, dataSourceId=self._ds_id)
+            log.info("triggered KB ingestion job kb=%s ds=%s", self._kb_id, self._ds_id)
+        except getattr(self._client, "exceptions", _NoExceptions).ConflictException:
+            log.info("KB ingestion job already running kb=%s ds=%s; skipping", self._kb_id, self._ds_id)
+
+
+class _NoExceptions:
+    # Fallback so the except clause is well-typed even if a client lacks `.exceptions`.
+    class ConflictException(Exception):
+        pass
+
+
+def kb_sync(session, env, knowledge_base_id: str, data_source_id: str):
+    """TRIGGER_INGESTION=false means the Step Functions sync workflow owns StartIngestionJob."""
+    if env.get("TRIGGER_INGESTION", "true").lower() == "false":
+        return NoopKbSync()
+    return BedrockKbSync(session.client("bedrock-agent"), knowledge_base_id, data_source_id)

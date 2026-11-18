@@ -1,6 +1,6 @@
 # 27 — Shared ingestion engine with one adapter per source
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R19
 Spec: ../spec.md
@@ -22,3 +22,23 @@ Ingestion (`run_sync` with fakes) + infrastructure.
 Least privilege stays per function (Lambda guide: one role per function; GenAI Lens GENSEC01-BP01/BP03). Tickets 06, 07 and 18 build on the engine so each is written once.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-50): Engine in `ingestion/common/engine.py` (adapter seam:
+  `list_changes(state)` -> `Changes`, `fetch(ref)` -> `Document | None`, plus the adapter's own
+  `decode_state`/`encode_state` so existing manifests stay readable until ticket 18). One shared
+  handler body `common/handler.py` `run_export` takes the lease; one S3 store and KB trigger in
+  `common/aws_adapters.py`; one `SyncResult`, one `export_summary`, one `snapshot_captured_at`.
+  Adapters: `gitlab_export/adapter.py`, `confluence_export/adapter.py`. Existing ingestion tests
+  unchanged: 189 before, 189 of 204 after (15 new in `tests/test_engine.py`). Synth test
+  `tests/ingestion-engine-synth.test.ts` (8). Checkpoint: `npm run check` 554 passed + 1 todo in
+  66 files; ingestion 204; `mkdocs build --strict` exit 0; eval suite not run (shell guard).
+  Deviations: (1) the handler strings stay per source (`gitlab_export.handler.lambda_handler`,
+  `confluence_export.handler.lambda_handler`), each a composition root calling `run_export`,
+  because fitness tests pin them; `run_export` refuses a `SOURCE_NAME` that does not match the
+  adapter. (2) No CDK loop: infra is unchanged and the synth test pins it. (3) Confluence page
+  sidecars are now rewritten only when their bytes change (before: also on every body change),
+  and `.md` objects get `text/markdown; charset=utf-8` like GitLab's. (4) A captured attachment
+  whose provenance sidecar changed without a version change is downloaded again (before: sidecar
+  only); attachment capture has never been switched on and ticket 38 deletes it.
+  `attachment_extract/handler.py` now imports the shared store and KB trigger from `common`.
+

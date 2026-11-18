@@ -8,27 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from common.engine import Identifier  # the engine owns exact-index identifiers (ticket 27)
+
 # Exact-lookup identifier kinds - MUST stay in sync with IdentifierKind in
 # src/core/entities/entities.ts ('jira-key' | 'feature-flag' | 'route' | 'service-repo').
 # Ingestion only emits identifiers a doc author *declares* in front matter; heuristic
 # detection from prose is the classifier's job (ticket #9), not ingestion's - we do not
 # invent identifiers here.
 IDENTIFIER_KINDS = frozenset({"jira-key", "feature-flag", "route", "service-repo"})
-
-
-@dataclass(frozen=True)
-class Identifier:
-    """A deterministic exact-lookup key, written to the DynamoDB exact index."""
-
-    kind: str
-    value: str
-
-    @property
-    def key(self) -> str:
-        # Composite key - MUST match DynamoExactLookup.identifierKey in
-        # src/adapters/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`), or exact-tier
-        # lookups will silently miss everything ingestion writes.
-        return f"{self.kind}#{self.value}"
 
 
 @dataclass(frozen=True)
@@ -115,6 +102,8 @@ class SyncPlan:
     identifier_puts: tuple[tuple[Identifier, SourceDoc], ...]
     identifier_deletes: tuple[Identifier, ...]
     conflicts: int
+    # The engine plan this GitLab-shaped view was made from; build_next continues from it.
+    engine_plan: object = field(default=None, compare=False, repr=False)
 
     @property
     def changed(self) -> bool:
@@ -126,22 +115,6 @@ class SyncPlan:
             or bool(self.identifier_puts)
             or bool(self.identifier_deletes)
         )
-
-
-@dataclass(frozen=True)
-class SyncResult:
-    written: int  # docs whose .md was (re)written
-    sidecars_written: int
-    tombstoned: int
-    unchanged: int  # I1: docs skipped because content was identical
-    identifiers_written: int
-    identifiers_removed: int
-    conflicts: int  # identifiers dropped because >1 doc claimed them
-    ingest_triggered: bool
-    # F3: did we actually read every file the source listed? Defaulted True so older call sites
-    # stay valid, but the exporter always sets it explicitly from the listing.
-    export_complete: bool = True
-    incomplete: int = 0  # count of preserved-but-unread files
 
 
 @dataclass
