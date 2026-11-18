@@ -23,6 +23,7 @@ body:json {
 assert {
   res.status: eq 400
   res.body.kind: eq request/malformed
+  res.body.error: eq missing idempotency key
 }
 
 docs {

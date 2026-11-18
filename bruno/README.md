@@ -1,5 +1,11 @@
 # Bruno collection: rag-system query API
 
+Bruno is a desktop app and command line tool that sends HTTP requests and checks the replies.
+This collection calls the rag-system API and checks that each reply has the expected status and body.
+It has 8 requests.
+
+## Run it in the Bruno app
+
 1. Install [Bruno](https://www.usebruno.com/).
 2. In Bruno, choose Open Collection and select the `bruno/rag-system` folder.
 3. Pick the environment in the top right: `dev` (the live dev endpoint) or `template`.
@@ -8,8 +14,63 @@
 4. Run requests one by one, or run the whole folder. Run `Query - grounded question` before
    `Feedback - thumbs up`: it captures the `traceId` that the feedback request sends.
 
-Cost: each query request that has an idempotency key spends 1 of the 10 daily questions
-(org-wide cap). Requests 1, 2 and 3 spend 3 questions. Request 4 is rejected before the cost guard and
-spends none. A fresh `idempotencyKey` is generated on each run.
+## Run it with the Bruno CLI
 
-`Query console (dev only)` calls `GET /`. The production API does not serve it (D-51 amendment).
+1. Install the CLI once (it is not a dependency of this repo): `pnpm add -g @usebruno/cli`.
+2. From the `bruno/rag-system` folder, run `bru run --env dev`.
+3. The CLI runs the requests in their `seq` order and prints each assertion as pass or fail.
+   It exits with a non-zero code when one fails.
+4. To run one request: `bru run "Query - out of corpus.bru" --env dev`.
+
+## The secret header (`proxySecret`)
+
+The API has 2 protection modes (`apiProtection`, ADR-0020):
+
+- `none` (default): anyone with the URL can call the API.
+- `secret-header`: the API accepts a request only when it carries the header `x-rag-proxy-secret`
+  with the right value. Otherwise it answers 403 with `kind: request/forbidden`.
+
+The collection sends `x-rag-proxy-secret: {{proxySecret}}` on every request. The environment variable
+`proxySecret` is empty in `dev` and `template`. In mode `none` the API ignores the header, so you change nothing.
+In mode `secret-header`, set `proxySecret` to the secret value in the Bruno app and mark it as a secret
+variable, so Bruno keeps it out of the file. Do not write the value into any file in this repo.
+
+## What each request proves
+
+Each query that carries an idempotency key (a caller-chosen text that ties a request to its audit record;
+a fresh one is generated on each run) spends 1 of the 10 daily questions (org-wide cap).
+
+| seq | Request | What it proves | Spends a question |
+| --- | --- | --- | --- |
+| 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId`, the `index` fields and a `related` list (it can be empty). `lookupFault` and `trace` are not in the body. | yes |
+| 2 | `Query - out of corpus` | A question the docs cannot answer gets status 200, `refused: true` and no citations. | yes |
+| 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. | yes |
+| 4 | `Query - missing idempotency key` | A body with no idempotency key gets 400 `request/malformed` at the edge. | no |
+| 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
+| 6 | `Query console (dev only)` | `GET /` serves the diagnostic console. The production API does not serve it (D-51 amendment). | no |
+| 7 | `Query - wrong proxy secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `proxySecret` is empty (mode `none`) Bruno skips this request. | no |
+| 8 | `Query - prompt attack blocked` | A prompt-attack question is refused like any other refusal: status 200, `refused: true`, no citations, the fixed refusal sentence. | yes |
+
+Requests 1, 2, 3 and 8 spend 4 questions per run. Request 7 sends no idempotency key on purpose, so even
+if the API is in mode `none` it answers 400 and spends none.
+
+## What a refusal can mean
+
+A refusal is a 200 with `refused: true`, `citations: []` and the fixed sentence
+"I couldn't find a grounded answer in the docs." The body never says why. These causes all look the same:
+
+- The docs hold no passage that answers the question.
+- The grounding check failed: the answer was not supported by the passages.
+- The answerability judge said the answer is a non-answer.
+- The input guardrail blocked the question as a prompt attack (D-99). The audit record keeps the trace
+  `guardrail-intervened`. The body does not carry it.
+- The answer was very long (D-105). The grounding check reads only the first 5,000 characters of an
+  answer. If the answer is longer, the service refuses instead of shipping an unchecked tail. The audit
+  record keeps the trace `grounding:input-truncated`.
+
+## Fields that are not in the body
+
+- `related` is a list of links to documents found by the exact lookup. It can be `[]`. A failure of the
+  lookup does not change the status: the service answers without `related` links (D-98).
+- `lookupFault` (the lookup failure message) is written to the audit record only. It never appears in the body.
+- `trace` (the reason for a refusal) is written to the audit record only. It never appears in the body.
