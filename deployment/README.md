@@ -71,10 +71,13 @@ The query Lambda's environment variables, and the context key that sets each one
 `--context legacyStack=true` (D-105), the production config does not accept that key, and the
 production target is always the 2 stacks above.
 
-`context.modelArn` is normally a tagged application inference profile. When you create one with
-`aws bedrock create-inference-profile --description ...`, the description must match
-`([0-9a-zA-Z:.][ _-]?)+`: no parentheses, commas or semicolons (see
-`docs/17_secrets_and_tokens.md` section 2a).
+`context.modelArn` is the `eu.` system inference profile, for example the `eu.` Claude Haiku 4.5
+profile. You do not create an application inference profile by hand: CDK creates it. An
+application inference profile is a copy of a model profile that carries your own tags.
+`RagRetrievalStack` copies `modelArn` into one with the tag `project=rag-system`, and the query
+Lambda calls that copy. The tag lets the budget see model spend (D-107). `answerabilityModelArn`,
+when set to a different model, gets its own copy. If you already made an application inference
+profile by hand, you can put its ARN in `modelArn`; the stack then uses it as it is.
 
 The production commands are intentionally GitLab-oriented:
 

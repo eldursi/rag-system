@@ -88,6 +88,9 @@ export interface QueryApiConstructProps {
   readonly modelArn?: string;
   // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
   readonly answerabilityModelArn?: string;
+  // s3-vectors only: the source profiles that modelArn and answerabilityModelArn were copied from
+  // (D-107). Invoking an application profile also needs bedrock:InvokeModel on its source.
+  readonly modelSourceArns?: readonly string[];
   // s3-vectors only: false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default
   // (on). Settable so no variable is read that infrastructure cannot set (D-104); ticket 42 decides
   // whether the judge stays.
@@ -421,6 +424,7 @@ export class QueryApiConstruct extends Construct {
             `arn:aws:bedrock:*::foundation-model/*`,
             ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
             ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
+            ...(props.modelSourceArns ?? []),
           ],
         }),
       );

@@ -26,6 +26,12 @@ echo "$*" >> "$FAKE_AWS_LOG"
 case "$1 $2" in
   "sts get-caller-identity") echo "{\\"Account\\":\\"\${FAKE_ACCOUNT:-${ACCOUNT}}\\"}" ;;
   "cloudformation describe-stacks") [ "\${FAKE_BOOTSTRAP:-yes}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+  "cloudformation describe-stack-resources")
+    case "\${FAKE_STACK_PROFILE:-nostack}" in
+      present) echo '{"StackResources":[{"LogicalResourceId":"GenerationProfile","PhysicalResourceId":"arn:aws:bedrock:eu-west-1:${ACCOUNT}:application-inference-profile/abc123","ResourceType":"AWS::Bedrock::ApplicationInferenceProfile","ResourceStatus":"CREATE_COMPLETE"}]}' ;;
+      missing) echo '{"StackResources":[{"LogicalResourceId":"CostTable","PhysicalResourceId":"t","ResourceType":"AWS::DynamoDB::Table","ResourceStatus":"CREATE_COMPLETE"}]}' ;;
+      *) echo "An error occurred (ValidationError) when calling the DescribeStackResources operation: Stack with id RagRetrievalStack does not exist" >&2; exit 254 ;;
+    esac ;;
   "bedrock get-inference-profile")
     echo '{"inferenceProfileArn":"${PROFILE_ARN}","type":"SYSTEM_DEFINED","models":[{"modelArn":"arn:aws:bedrock:eu-west-1::foundation-model/anthropic.fake-v1:0"},{"modelArn":"arn:aws:bedrock:eu-central-1::foundation-model/anthropic.fake-v1:0"}]}' ;;
   "bedrock get-foundation-model-availability")
@@ -91,7 +97,7 @@ describe('deploy-dev.sh --preflight', () => {
     // Residency (D-56) runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model residency: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
-    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|cloudformation describe-stack-resources|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
   });
 
   it('passes the lifecycle check and the 1-token probe of the profile ARN', async () => {
@@ -220,6 +226,38 @@ describe('deploy-dev.sh --preflight', () => {
     const { code, calls } = await preflight(GOOD, { ANSWERABILITY_MODEL_ARN: PROFILE_ARN });
     expect(code).toBe(0);
     expect(calls.match(/bedrock get-inference-profile/g)).toHaveLength(4); // 2 per model: preflight lookup + residency lookup
+  });
+
+  // D-107: CDK creates the tagged application inference profile. After a deploy, the preflight
+  // checks that RagRetrievalStack holds it; without it model spend is untagged and the budget is blind.
+  describe('the stack application inference profile (D-107)', () => {
+    it('passes as a first deploy when RagRetrievalStack does not exist yet', async () => {
+      const { code, stdout, calls } = await preflight(GOOD);
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS no RagRetrievalStack yet (first deploy): CDK creates the tagged application inference profile');
+      expect(calls).toContain('cloudformation describe-stack-resources --stack-name RagRetrievalStack');
+    });
+
+    it('passes when the deployed stack holds its profile', async () => {
+      const { code, stdout } = await preflight(GOOD, { FAKE_STACK_PROFILE: 'present' });
+      expect(code).toBe(0);
+      expect(stdout).toContain(`PASS RagRetrievalStack holds its tagged application inference profile arn:aws:bedrock:eu-west-1:${ACCOUNT}:application-inference-profile/abc123`);
+    });
+
+    it('warns, and does not fail, when the deployed stack has no profile', async () => {
+      const { code, stdout } = await preflight(GOOD, { FAKE_STACK_PROFILE: 'missing' });
+      expect(code).toBe(0);
+      expect(stdout).toContain('WARN RagRetrievalStack has no application inference profile: model spend is untagged');
+      expect(stdout).toContain('deploy again with --deploy');
+    });
+
+    it('does not look for a stack profile when MODEL_ARN is already an application profile', async () => {
+      const handMade = `arn:aws:bedrock:eu-west-1:${ACCOUNT}:application-inference-profile/handmade1`;
+      const { code, stdout, calls } = await preflight(GOOD, { MODEL_ARN: handMade, FAKE_STACK_PROFILE: 'missing' });
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS modelArn is an application inference profile; the stack uses it as it is');
+      expect(calls).not.toContain('describe-stack-resources');
+    });
   });
 
   it('--deploy refuses to continue when preflight fails', async () => {
