@@ -89,7 +89,8 @@ def _is_conditional_failure(exc: Exception) -> bool:
 
 def _is_ownership_cancellation(exc: Exception) -> bool:
     """A cancelled transaction whose reason is a failed condition (the lease Delete's).
-    [VERIFY] botocore exposes `CancellationReasons` at the top of the error response."""
+    botocore merges the modeled error members (`CancellationReasons`) into the top level of
+    `exc.response` (botocore/endpoint.py `_add_modeled_error_fields`, checked 2026-11-18)."""
     response = getattr(exc, "response", None)
     if not isinstance(response, dict) or response.get("Error", {}).get("Code") != "TransactionCanceledException":
         return False
@@ -160,6 +161,11 @@ class DynamoSourceLease:
         returns without writing. Returns the item written."""
         item = watermark_item(source, export, job_id, _iso(now or datetime.now(timezone.utc)))
         table_name = self._table.name
+        # Plain Python values are correct here, NOT AttributeValue maps: the table comes from
+        # `session.resource("dynamodb").Table(...)`, and boto3 registers its serializer on that
+        # resource's `meta.client` for every DynamoDB operation (boto3/dynamodb/transform.py,
+        # DynamoDBHighLevelResource). Pre-serialising with TypeSerializer would serialise twice.
+        # A bare `boto3.client("dynamodb")` would need the maps.
         try:
             self._table.meta.client.transact_write_items(
                 TransactItems=[
@@ -177,8 +183,11 @@ class DynamoSourceLease:
         except Exception as exc:  # noqa: BLE001 - re-raised unless the lease Delete's condition failed
             if not _is_ownership_cancellation(exc):
                 raise
+            # A retry is only ours while no other run holds the lease (review 2026-11-18): a
+            # delayed retry after a new run acquired it must not report the old commit as fresh.
+            lock = self._table.get_item(Key={"pk": f"{LOCK_PK_PREFIX}{source}"}, ConsistentRead=True).get("Item")
             current = self._table.get_item(Key={"pk": item["pk"]}, ConsistentRead=True).get("Item")
-            if current and current.get("jobId") == job_id:
+            if (not lock or lock.get(OWNER_ATTR) == owner) and current and current.get("jobId") == job_id:
                 log.info("%s watermark for job %s was already committed", source, job_id)
                 return current
             raise LeaseLost(f"{owner} no longer owns the {source} lease; watermark not recorded") from exc
