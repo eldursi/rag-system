@@ -2,6 +2,8 @@
 // app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
 import { describe, it, expect } from 'vitest';
 import { answerabilityModelArn, createFakeRouter, createProductionApp } from './compose.js';
+import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
+import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 
 const FULL_ENV = {
   KNOWLEDGE_BASE_ID: 'kb-1',
@@ -143,5 +145,34 @@ describe('API protection mode', () => {
 
   it('fails fast on an unknown mode', () => {
     expect(() => createProductionApp({ ...FULL_ENV, API_PROTECTION: 'iam' })).toThrow(/API_PROTECTION/);
+  });
+});
+
+// Ticket 16 (D-100): GENERATION_PATH selects the generation adapter on the s3-vectors engine.
+// Unset is RetrieveAndGenerate, today's behaviour and the rollback; an unknown value fails at cold start.
+describe('generation path switch', () => {
+  const S3V = {
+    ...FULL_ENV,
+    RETRIEVAL_BACKEND: 's3-vectors',
+    MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
+  } as NodeJS.ProcessEnv;
+  const generationOf = (env: NodeJS.ProcessEnv): unknown =>
+    (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
+
+  it('keeps RetrieveAndGenerate when the switch is unset or says so', () => {
+    expect(generationOf(S3V)).toBeInstanceOf(S3VectorsRetrieval);
+    expect(generationOf({ ...S3V, GENERATION_PATH: 'retrieve-and-generate' })).toBeInstanceOf(S3VectorsRetrieval);
+  });
+
+  it('wires the Converse adapter when the switch says converse, with or without a reranker', () => {
+    expect(generationOf({ ...S3V, GENERATION_PATH: 'converse' })).toBeInstanceOf(ConverseGeneration);
+    expect(
+      generationOf({ ...S3V, GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: 'arn:aws:bedrock:eu-central-1::foundation-model/r' }),
+    ).toBeInstanceOf(ConverseGeneration);
+  });
+
+  it('fails fast on an unknown path, and on converse with the legacy engine', () => {
+    expect(() => createProductionApp({ ...S3V, GENERATION_PATH: 'invoke' })).toThrow(/GENERATION_PATH/);
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PATH: 'converse' })).toThrow(/GENERATION_PATH/);
   });
 });

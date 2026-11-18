@@ -2,7 +2,7 @@
 //
 // Answer generation is the project's real seam (ADR-0012): `BedrockRetrieval` (legacy managed KB,
 // deleted by ticket 25) and `S3VectorsRetrieval` (RetrieveAndGenerate, the ADR-0017 target) today;
-// the Converse adapter (ticket 16) joins this list. It replaces the D-37 parity suite: until
+// the Converse adapter (ticket 16, D-100) is on this list too. It replaces the D-37 parity suite: until
 // 2026-09-24 the two engines disagreed on an error mode, and each had its own unit test pinning its
 // own behaviour, so both suites were green while the implementations contradicted each other.
 //
@@ -12,6 +12,8 @@
 import { describe, it, expect } from 'vitest';
 import { BedrockRetrieval } from './bedrock-retrieval.js';
 import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
+import { ConverseGeneration } from './converse-generation.js';
+import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 
 const KB = 'kb-seam';
@@ -38,8 +40,26 @@ function throwing(name: string) {
 // RetrieveAndGenerate body with no `output`. For the legacy engine it is a stream that ends with NO
 // result event; a result event with an EMPTY result set is the ordinary "found nothing" case.
 // The suite asserts on the SITUATION, not on a literal payload shape.
+//
+// For Converse (ticket 16) the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
+// here; its own tests are in converse-generation.test.ts). "An answer with zero references" is a
+// Retrieve that finds nothing: the adapter then calls no model. The citation span is the one value
+// that differs per engine: RetrieveAndGenerate reports its own span; Converse spans the answer text
+// before the marker. So each entry states its span; everything else in the Draft is shared.
+function converseFake(retrieved: unknown[], converse: unknown) {
+  return {
+    async send(command: unknown): Promise<unknown> {
+      return command instanceof RetrieveCommand ? { retrievalResults: retrieved } : converse;
+    },
+  };
+}
+const FREEZE_RESULT = { content: { text: 'Freeze policy text' }, location: { s3Location: { uri: SOURCE } }, metadata: { title: 'Policy' } };
+const converse = (client: { send(c: unknown): Promise<unknown> }) =>
+  new ConverseGeneration(client, client, { knowledgeBaseId: KB, modelArn: MODEL });
+
 const ADAPTERS: ReadonlyArray<{
   name: string;
+  citedSpan: { startIndex: number; endIndex: number };
   citedAnswer: () => AnswerGenerationPort;
   answerWithoutReferences: () => AnswerGenerationPort;
   malformedResponse: () => AnswerGenerationPort;
@@ -47,6 +67,7 @@ const ADAPTERS: ReadonlyArray<{
 }> = [
   {
     name: 'BedrockRetrieval (legacy managed KB)',
+    citedSpan: { startIndex: 4, endIndex: 16 },
     citedAnswer: () =>
       new BedrockRetrieval(
         {
@@ -73,6 +94,7 @@ const ADAPTERS: ReadonlyArray<{
   },
   {
     name: 'S3VectorsRetrieval (RetrieveAndGenerate, ADR-0017 target)',
+    citedSpan: { startIndex: 4, endIndex: 16 },
     citedAnswer: () =>
       new S3VectorsRetrieval(
         {
@@ -101,6 +123,15 @@ const ADAPTERS: ReadonlyArray<{
     malformedResponse: () => new S3VectorsRetrieval({ async send() { return { sessionId: 's' }; } }, { knowledgeBaseId: KB, modelArn: MODEL }),
     failing: (name) => new S3VectorsRetrieval(throwing(name), { knowledgeBaseId: KB, modelArn: MODEL }),
   },
+  {
+    name: 'ConverseGeneration (Retrieve + Converse, ticket 16 experiment)',
+    citedSpan: { startIndex: 0, endIndex: ANSWER.length },
+    citedAnswer: () =>
+      converse(converseFake([FREEZE_RESULT], { output: { message: { role: 'assistant', content: [{ text: `${ANSWER} [1]` }] } } })),
+    answerWithoutReferences: () => converse(converseFake([], { output: { message: { content: [{ text: 'an unsupported claim' }] } } })),
+    malformedResponse: () => converse(converseFake([FREEZE_RESULT], {})),
+    failing: (name) => converse(throwing(name)),
+  },
 ];
 
 describe('AnswerGenerationPort: every production adapter returns the same Draft', () => {
@@ -114,7 +145,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
         expect(res.value.evidence.passages).toEqual([
           { text: 'Freeze policy text', sourceUri: SOURCE, key: 'gitlab/policy.md', title: 'Policy' },
         ]);
-        expect(res.value.evidence.citations).toEqual([{ startIndex: 4, endIndex: 16, passageRef: 0 }]);
+        expect(res.value.evidence.citations).toEqual([{ ...adapter.citedSpan, passageRef: 0 }]);
         // Neither path returns a score for a cited reference here; `score` is absent, not 0.
         expect(res.value.retrievalTrace).toEqual([{ key: 'gitlab/policy.md', cited: true }]);
       });
