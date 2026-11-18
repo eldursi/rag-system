@@ -1,14 +1,17 @@
-// Router tests: exercise routing policy on fake adapters so the application contract is
-// proven before real AWS adapters exist.
+// Query pipeline tests (D-69): drive the Router through the serving seam, `handleQuery`, on fake
+// adapters - a request in, a response and an audit record out. Cases that only restated a handler
+// test (over-cap 429, graceful refusal, a fresh allowance per retry) live in handler.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
+import { handleQuery, type QueryResponse } from '../serving/handler.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
+import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { ok, err } from '../../core/result/result.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
@@ -34,18 +37,16 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
   };
 }
 
-// Groups Router behavior by externally visible routing outcome, because the module is the
-// central policy orchestrator in the architecture.
-describe('Router (on fakes)', () => {
-  // Verifies the default non-identifier path reaches retrieval and AnswerPolicy, because v1
-  // intentionally routes plain questions to agentic mode.
-  it('answers an agentic query end-to-end', async () => {
-    const router = new Router(deps());
-    const res = await router.route({ text: 'How do services depend on each other?' });
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.value.refused).toBe(false);
-  });
+// One request through the serving seam.
+function ask(router: Router, text: string): Promise<QueryResponse> {
+  return handleQuery(router, new FakeAuditLog(), { text, idempotencyKey: 'pipeline-test' });
+}
 
+function kindOf(res: QueryResponse): string | undefined {
+  return 'kind' in res.body ? res.body.kind : undefined;
+}
+
+describe('Query pipeline (at handleQuery, on fakes)', () => {
   // D-53: every question takes the answer lane - generated, Answer policy, daily cap. These four
   // used to match loose identifier patterns ("read/write" and "ci/cd" as repos, "UTF-8" and
   // "EU-WEST-1" as Jira keys) and were answered with the top exact chunk and no model call.
@@ -64,9 +65,9 @@ describe('Router (on fakes)', () => {
       'Why is the file not UTF-8?',
       'Which services run in EU-WEST-1?',
     ]) {
-      const outcome = await router.routeWithMetadata({ text });
-      expect(outcome.tier, text).toBe('agentic');
-      expect(outcome.result, text).toEqual({ ok: true, value: expect.objectContaining({ text: 'Generated answer.', refused: false }) });
+      const res = await ask(router, text);
+      expect(res.status, text).toBe(200);
+      expect(res.body, text).toMatchObject({ lane: 'agentic', answer: 'Generated answer.', refused: false });
     }
     expect(modes).toEqual(['answer', 'answer', 'answer', 'answer']);
   });
@@ -86,16 +87,14 @@ describe('Router (on fakes)', () => {
         }]);
       },
     };
-    const outcome = await new Router(deps({ exactLookup })).routeWithMetadata({ text: 'Explain /checkout' });
+    const res = await ask(new Router(deps({ exactLookup })), 'Explain /checkout');
 
-    expect(outcome.related).toEqual([
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.related).toEqual([
       { title: EXACT_CONTRACT_FIXTURE.exact_row.title, url: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri },
     ]);
-    expect(outcome.result.ok).toBe(true);
-    if (outcome.result.ok) {
-      expect(outcome.result.value.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
-      expect(outcome.result.value.citations.map((c) => c.snippet)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.text);
-    }
+    expect(res.body.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
+    expect(res.body.citations.map((c) => c.snippet)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.text);
   });
 
   it('does not repeat an exact hit under related when the answer already cites it', async () => {
@@ -105,63 +104,56 @@ describe('Router (on fakes)', () => {
         return ok([{ identifier: identifiers[0], passage: cited }]);
       },
     };
-    const outcome = await new Router(deps({ exactLookup })).routeWithMetadata({ text: 'status of PROJ-1234' });
-    expect(outcome.result.ok).toBe(true);
-    expect(outcome.related).toEqual([]);
+    const res = await ask(new Router(deps({ exactLookup })), 'status of PROJ-1234');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ related: [] });
   });
 
   it('charges the daily cap for an identifier question like any other', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
-    const first = await router.route({ text: 'status of PROJ-1234' });
-    const second = await router.route({ text: 'status of PROJ-1234' });
-    expect(first.ok).toBe(true);
-    expect(second).toEqual({ ok: false, error: expect.objectContaining({ kind: 'cost/over-cap' }) });
+    const first = await ask(router, 'status of PROJ-1234');
+    const second = await ask(router, 'status of PROJ-1234');
+    expect(first.status).toBe(200);
+    expect(kindOf(second)).toBe('cost/over-cap');
   });
 
   it('blocks Exact Match before lookup when an urgent pause is latched', async () => {
     let lookupCalls = 0;
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('paused'), exactLookup }));
-    const result = await router.route({ text: 'Explain /checkout' });
-    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/paused' }) });
+    const res = await ask(router, 'Explain /checkout');
+    expect(kindOf(res)).toBe('freshness/paused');
     expect(lookupCalls).toBe(0);
   });
 
-  // The freshness gate FAILING is not the same as the gate SAYING no, and only the second had a
-  // test of its own. A DynamoDB outage returns `freshness/backend-unavailable`, and the safe
-  // reading of "I cannot tell you whether the corpus is current" is the same as "it is not" - the
-  // 28-hour rule is fail-closed and has no operator escape hatch (D-27).
-  //
-  // Mutation-checked: flipping `if (!freshness.ok)` to proceed went red ONLY in
-  // handler.test.ts's two "does not leak internal detail to the caller" cases - tests about
-  // message redaction, which happen to notice because the caller receives something different.
-  // Rewrite those to assert only on redaction, as their names say they do, and answering from an
-  // unverifiable corpus would ship silently. This test exists so the behaviour is guarded for its
-  // own reason.
-  // The two dependency-OUTAGE paths. Both already behaved correctly - a typed error, surfaced, no
-  // throw across the boundary (invariant #4) - but deleting either `if (!x.ok) return ...` left the
-  // whole suite green, so the behaviour was true by luck rather than by guard.
-  //
-  // This is the same class as the freshness and grounding gaps found alongside them: every
-  // "the dependency SAID NO" path (over-cap, kill-switch, paused, stale, ungrounded) had a
-  // purpose-built test, while "the dependency BROKE" paths did not. An outage is precisely when
-  // these run, so they are worth pinning.
+  // The dependency-OUTAGE paths. Every "the dependency SAID NO" path (over-cap, kill-switch,
+  // paused, stale, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
+  // own, because an outage is precisely when these run. Each must surface a typed error, never an
+  // answer and never a throw.
   it('surfaces a typed error when the exact-lookup backend is down, rather than answering', async () => {
     const exactLookup: ExactLookupPort = {
       async lookup() { return err({ kind: 'lookup/backend-unavailable', message: 'ddb down' }); },
     };
-    const result = await new Router(deps({ exactLookup })).route({ text: 'Explain /checkout' });
-    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'lookup/backend-unavailable' }) });
+    const res = await ask(new Router(deps({ exactLookup })), 'Explain /checkout');
+    expect(res.status).toBe(502);
+    expect(kindOf(res)).toBe('lookup/backend-unavailable');
   });
 
+  // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
+  // identifier question is surfaced like any other (D-53).
   it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
     const retrieval: RetrievalPort = {
       async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
     };
-    const result = await new Router(deps({ retrieval })).route({ text: 'How does checkout work?' });
-    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'retrieval/backend-unavailable' }) });
+    for (const text of ['How does checkout work?', 'status of PROJ-1234']) {
+      const res = await ask(new Router(deps({ retrieval })), text);
+      expect(kindOf(res), text).toBe('retrieval/backend-unavailable');
+    }
   });
 
+  // A DynamoDB outage returns `freshness/backend-unavailable`, and the safe reading of "I cannot
+  // tell you whether the corpus is current" is the same as "it is not" - the 28-hour rule is
+  // fail-closed and has no operator escape hatch (D-27).
   it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;
@@ -169,12 +161,11 @@ describe('Router (on fakes)', () => {
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('unavailable'), costGuard, exactLookup }));
 
-    // Both lanes: the gate runs before the tier branch, so neither may proceed on an unknown state.
-    const agentic = await router.route({ text: 'How does checkout work?' });
-    const exact = await router.route({ text: 'Explain /checkout' });
+    const plain = await ask(router, 'How does checkout work?');
+    const identifier = await ask(router, 'Explain /checkout');
 
-    expect(agentic).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/backend-unavailable' }) });
-    expect(exact).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/backend-unavailable' }) });
+    expect(kindOf(plain)).toBe('freshness/backend-unavailable');
+    expect(kindOf(identifier)).toBe('freshness/backend-unavailable');
     expect(authorizations).toBe(0);
     expect(lookupCalls).toBe(0);
   });
@@ -182,38 +173,17 @@ describe('Router (on fakes)', () => {
   it('blocks generated answering before the cost guard when a source is stale', async () => {
     let authorizations = 0;
     const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
-    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard }));
-    const result = await router.route({ text: 'How does checkout work?' });
-    expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'freshness/stale-or-unknown' }) });
+    const res = await ask(new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard })), 'How does checkout work?');
+    expect(kindOf(res)).toBe('freshness/stale-or-unknown');
     expect(authorizations).toBe(0);
   });
 
-  // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
-  // identifier question is surfaced like any other (D-53).
-  it('surfaces a retrieval failure on an identifier question instead of answering from the exact hit', async () => {
-    const failingRetrieval: RetrievalPort = {
-      async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'down' }); },
-    };
-    const outcome = await new Router(deps({ retrieval: failingRetrieval })).routeWithMetadata({ text: 'status of PROJ-1234' });
-    expect(outcome.result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'retrieval/backend-unavailable' }) });
-  });
-
-  // Verifies agentic routing honors the cost guard, because B1 requires cap enforcement before
-  // expensive retrieval work.
-  it('blocks an agentic query with cost/over-cap when the daily cap is exhausted (B1)', async () => {
-    const router = new Router(deps({ costGuard: new FakeCostGuard(0) }));
-    const res = await router.route({ text: 'how does billing work end to end?' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('cost/over-cap');
-  });
-
-  // Verifies a kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit
-  // log records the right cause (Codex L5).
+  // A kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit log
+  // records the right cause (Codex L5).
   it('maps a kill-switch block to cost/kill-switch', async () => {
-    const router = new Router(deps({ costGuard: new FakeCostGuard(2000, true) }));
-    const res = await router.route({ text: 'how does billing work end to end?' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('cost/kill-switch');
+    const res = await ask(new Router(deps({ costGuard: new FakeCostGuard(2000, true) })), 'how does billing work end to end?');
+    expect(res.status).toBe(429);
+    expect(kindOf(res)).toBe('cost/kill-switch');
   });
 
   // An admission result can be ambiguous at the network boundary. Do not try retrieval after a
@@ -231,30 +201,8 @@ describe('Router (on fakes)', () => {
         return new FakeRetrieval().retrieve({ text: 'unused' }, 'answer');
       },
     };
-    const router = new Router(deps({ costGuard: unavailable, retrieval }));
-    const res = await router.route({ text: 'how does billing work end to end?' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('cost/backend-unavailable');
+    const res = await ask(new Router(deps({ costGuard: unavailable, retrieval })), 'how does billing work end to end?');
+    expect(kindOf(res)).toBe('cost/backend-unavailable');
     expect(retrievalCalls).toBe(0);
-  });
-
-  // Verifies AnswerPolicy refusal is applied after retrieval, because no answer path should
-  // ship ungrounded text.
-  it('refuses gracefully on an agentic query when the answer is ungrounded', async () => {
-    const router = new Router(deps({ answerPolicy: new AnswerPolicy(new FakeGrounding(false)) }));
-    const res = await router.route({ text: 'how does billing work end to end?' });
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.value.refused).toBe(true);
-  });
-
-  // Each routing execution takes a fresh CostGuard allowance. Transport request-key correlation
-  // belongs at the serving boundary and cannot turn this domain call into a replay.
-  it('counts successive agentic executions as fresh paid attempts', async () => {
-    const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
-    const first = await router.route({ text: 'how does billing work end to end?' });
-    const retry = await router.route({ text: 'how does billing work end to end?' });
-    expect(first.ok).toBe(true);
-    expect(retry.ok).toBe(false);
-    if (!retry.ok) expect(retry.error.kind).toBe('cost/over-cap');
   });
 });

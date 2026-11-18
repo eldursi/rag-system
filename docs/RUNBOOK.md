@@ -199,9 +199,9 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
 
   **The two paths differ on audit failure, and it matters when a record is missing.** An *answered*
   request fails **closed**: if the audit write fails, `handler.ts` returns the audit error instead of
-  the answer, so a delivered answer always has a record (ADR-0009). An *edge-rejected* request —
-  disallowed origin, wrong content-type, malformed body — is **best-effort**: `lambda-handler.ts`
-  swallows an audit failure deliberately, so that a flood of malformed requests cannot amplify an
+  the answer, so a delivered answer always has a record (ADR-0019). An *edge-rejected* request —
+  disallowed origin, wrong content-type, malformed body — is **best-effort**: the serving module's
+  `AUDIT_FAILURE_POLICY` swallows an audit failure deliberately, so that a flood of malformed requests cannot amplify an
   audit-backend problem into a 500 outage. So **absence of a record for a rejected request does not
   prove the request never arrived.** Absence of a record for an answer would be a real defect.
 
@@ -209,7 +209,7 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
   runs no Lambda, so it produces no audit record at all — look in API Gateway execution logs, not here.
 
   **Diagnosing a 👎 report.** The record carries `sourceIp`, `queryText`, `tier`, `outcome`,
-  `status`, `traceId`, the `degraded`/`degradationKind` flags, `errorDetail` (the AWS message or
+  `status`, `traceId`, `errorDetail` (the AWS message or
   pause reason the response deliberately withholds), and — for an answer — `citedUris` and
   `contextUsagePercent`. Those last two are what let you tell the two failure modes apart:
 

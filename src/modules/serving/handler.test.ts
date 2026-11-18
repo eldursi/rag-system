@@ -1,7 +1,8 @@
 // Serving handler tests: prove transport-agnostic /query behavior, including ADR-0009 audit
 // logging, before the API Gateway/Lambda adapter exists.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
+import { classify } from '../router/classifier.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
@@ -12,6 +13,13 @@ import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
+import type { AuditLogPort } from '../ports/audit-log-port.js';
+
+// The real classifier, wrapped in a spy so a test can count how often a request is classified.
+vi.mock('../router/classifier.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../router/classifier.js')>();
+  return { ...actual, classify: vi.fn(actual.classify) };
+});
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
 // response that unexpectedly succeeded fails here, with a readable message, instead of silently
@@ -377,14 +385,16 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 describe('handleQuery survives an unexpected failure below it', () => {
   const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1', idempotencyKey: 'k9' };
 
-  // A Router that rejects the way a real bug would: a TypeError from inside an adapter, not a
-  // typed Result and not the deadline.
+  // A Router whose adapter rejects the way a real bug would: a TypeError, not a typed Result and
+  // not the deadline.
   function throwingRouter(message: string) {
-    return {
-      routeWithMetadata: async () => {
-        throw new TypeError(message);
-      },
-    } as unknown as Router;
+    return new Router({
+      freshnessGate: { authorizeAnswering: async () => { throw new TypeError(message); } },
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
   }
 
   it('returns a typed 502 and still writes the audit record (no deadline)', async () => {
@@ -423,7 +433,13 @@ describe('handleQuery survives an unexpected failure below it', () => {
   // timeout, not "we have a bug".
   it('still reports a real deadline as a timeout, not as an unexpected failure', async () => {
     const audit = new FakeAuditLog();
-    const never = { routeWithMetadata: () => new Promise(() => {}) } as unknown as Router;
+    const never = new Router({
+      freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
     const res = await handleQuery(never, audit, { ...REQ, deadlineMs: 5 });
 
     expect(res.status).toBe(504);
@@ -484,5 +500,65 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(event.outcome).not.toBe('answered');
     expect(event.citedUris).toBeUndefined();
     expect(event.contextUsagePercent).toBeUndefined();
+  });
+});
+
+// D-69: one Query pipeline run gives one outcome; the response and the audit record are two
+// projections of it, and the audit failure policy depends only on the request kind (ADR-0019).
+describe('one outcome, two projections', () => {
+  const REQ = { text: 'how long are logs retained?', sourceIp: '10.0.0.2', idempotencyKey: 'k48', traceId: 't48' };
+
+  function routerWithGate(authorizeAnswering: () => Promise<never>) {
+    return new Router({
+      freshnessGate: { authorizeAnswering },
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
+  }
+
+  it('classifies a request once on the answer, timeout and unexpected-error paths', async () => {
+    const cases = [
+      { router: createFakeRouter(), deadlineMs: undefined, status: 200 },
+      { router: routerWithGate(() => new Promise(() => {})), deadlineMs: 5, status: 504 },
+      { router: routerWithGate(async () => { throw new TypeError('bug'); }), deadlineMs: 5_000, status: 502 },
+    ];
+    for (const { router, deadlineMs, status } of cases) {
+      vi.mocked(classify).mockClear();
+      const res = await handleQuery(router, new FakeAuditLog(), { ...REQ, deadlineMs });
+      expect(res.status).toBe(status);
+      expect(vi.mocked(classify), `status ${status}`).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('gives the response and the audit record the same status, lane and traceId', async () => {
+    const routers = [createFakeRouter(), createFakeRouter({ grounded: false }), createFakeRouter({ dailyCap: 0 })];
+    for (const router of routers) {
+      const audit = new FakeAuditLog();
+      const res = await handleQuery(router, audit, REQ);
+      expect(audit.events).toHaveLength(1);
+      expect(audit.events[0]).toMatchObject({
+        status: res.status,
+        tier: res.body.lane,
+        traceId: res.body.traceId,
+        sourceIp: REQ.sourceIp,
+        queryText: REQ.text,
+      });
+    }
+  });
+
+  it('fails closed on a failed audit write for a routed request that ended in an error', async () => {
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(true), REQ);
+    expect(res.status).toBe(502);
+    expect(errorBody(res).kind).toBe('audit/backend-unavailable');
+  });
+
+  it('fails closed, without throwing, when the audit write throws', async () => {
+    const throwing: AuditLogPort = { recordQuery: async () => { throw new Error('sink down'); } };
+    const res = await handleQuery(createFakeRouter(), throwing, REQ);
+    expect(res.status).toBe(502);
+    expect('answer' in res.body).toBe(false);
+    expect(errorBody(res).kind).toBe('audit/backend-unavailable');
   });
 });

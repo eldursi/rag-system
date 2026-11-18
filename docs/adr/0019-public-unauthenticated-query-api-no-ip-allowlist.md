@@ -2,8 +2,8 @@
 
 - **Status:** accepted (owner decision, 2026-11-18)
 - **Supersedes:** [ADR-0009](0009-no-sso-ip-allowlist-for-query.md) (no SSO; IP allowlist for
-  `/query`). The audit requirement of ADR-0009 is kept and restated below.
-- **Decision log:** D-48.
+  `/query`). The audit requirement of ADR-0009 is replaced by the policy per request kind below.
+- **Decision log:** D-48; audit policy per request kind amended by D-69 (2026-11-18).
 
 ## Decision
 
@@ -36,16 +36,20 @@ effectively public to anyone who learns the URL".
 
 ## Audit policy
 
-The audit requirement of ADR-0009 stays, with this explicit split:
+The audit requirement of ADR-0009 ("every request is logged") is replaced by this policy per
+request kind:
 
 - **Answered requests fail closed.** The system writes the audit record before it returns an
   answer. If the audit write fails, the caller gets an error and no answer. No audit means no answer.
+  This covers every request that reaches the Query pipeline, including one that ends in a typed
+  error (cost cap, freshness pause, timeout): it returns the audit error instead (D-69).
 - **Rejected requests are logged best effort.** A request that the edge rejects (for example a
   malformed body) gets an audit record with outcome `rejected`. If that write fails, the system
   still returns the original rejection (a 400 stays a 400). No data was accessed, so a missing
   record is acceptable.
 
-Both kinds of record carry the source IP, the timestamp and the outcome. Without an allowlist the
+One function builds both kinds of record, and the policy is stated once in code
+(`AUDIT_FAILURE_POLICY`, `src/modules/serving/handler.ts`). Both kinds of record carry the source IP, the timestamp and the outcome. Without an allowlist the
 source IP is the only caller attribute, and it is coarse.
 
 ## Options considered and rejected for now

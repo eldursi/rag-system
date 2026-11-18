@@ -153,6 +153,13 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('still returns 400 if the audit write for a rejected request throws', async () => {
+    const throwing = { recordQuery: async () => { throw new Error('sink down'); } };
+    const handler = makeApiGatewayHandler(createFakeRouter({}), throwing);
+    const res = await handler(event('{not json'));
+    expect(res.statusCode).toBe(400);
+  });
+
   it('rejects an untrusted browser origin before writing feedback', async () => {
     const feedback = new FakeFeedback();
     const handler = makeFeedbackHandler(feedback, { trustedOrigins: ['https://backstage.example.test'] });

@@ -1,7 +1,7 @@
 // AuditLogPort contract: records the coarse request audit data required by ADR-0009 while
 // keeping the concrete sink (CloudWatch or another immutable store) outside core/modules.
 import type { Tier, TraceEvent } from '../../core/entities/entities.js';
-import type { AppError, AuditLogError, RetrievalError } from '../../core/errors/errors.js';
+import type { AppError, AuditLogError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
 // 'rejected' = the request failed edge validation (bad JSON/body/missing idempotency key) before
@@ -29,11 +29,6 @@ export interface QueryAuditEvent {
   // found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
   readonly traceId?: string;
   readonly trace?: readonly TraceEvent[];
-  // Records an exact-tier fail-soft: the request was answered from deterministic exact evidence
-  // after the supplementary Retrieve failed. Captured so degradation is visible for tuning and
-  // incident response, never silently swallowed (ADR-0009; Codex review Findings 2 & 3).
-  readonly degraded?: boolean;
-  readonly degradationKind?: RetrievalError['kind'];
   // WHICH documents the answer cited, and how much of the retrieved context it used.
   //
   // Without these the audit record cannot explain an answer. A user flags a bad one with 👎 and a
