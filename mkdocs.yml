@@ -91,6 +91,7 @@ nav:
       - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
       - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
       - Sidecar Metadata Cap (proposal): plans/sidecar-metadata-cap-plan.md
+      - Architecture Review 2026-11 (proposal): plans/architecture-review-2026-11-plan.md
   - Design & Build:
       - Build Plan: 03_build_plan.md
       - Implementation Tickets: 08_tickets.md

@@ -162,6 +162,7 @@ is exactly the kind of artefact that parses fine and throws on load.
 | **P6b — operational readiness** | `CODE-COMPLETE` (2026-09-23) | Target audit and operational logs are configured for 30 days; feedback now receives a DynamoDB `ttl` at 30 days and `FeedbackTable` enables that TTL. |
 | **P7 — destination integration and pilot** | `IN PROGRESS` (2026-09-23) | The Backstage plugin ships a fail-closed host configuration template (`credentials: require`, POST-only proxy, non-routable API target) and a repeatable isolated install/typecheck/build/package gate. |
 | **P8b — evaluated general-use gate** | `IN PROGRESS` (2026-09-23) | Added a fail-closed P8b promotion-record validator. |
+| **M1 — configurable models, EU-only** | `CODE-COMPLETE` (2026-11-18) | [D-45](decision-log.md#d-45): `answerabilityModelArn` (optional judge model), `MODEL_PROFILE_ID` in `deploy-dev.sh`, and non-EU inference profiles refused in dev synth and the production config. `npm run check` 65 files / 546 passed / 1 todo. Not deployed. |
 
 ### Post-review hardening (2026-09-23, beyond F1-F7)
 

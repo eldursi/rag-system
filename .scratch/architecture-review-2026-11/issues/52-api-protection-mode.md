@@ -1,0 +1,24 @@
+# 52 — API protection as configuration, matching the target account's pattern
+
+Status: needs-info
+Blocked by: 11
+Plan row: R10 (access)
+Spec: ../spec.md
+
+## What to build
+The deployer may change only configuration, so the protection pattern the target account already uses for APIs behind Backstage must be built here first. Add a context setting `apiProtection` to the query construct with `none` (the behaviour after ticket 11 removes the IP allowlist; used in the test account) and the ONE mode the target account uses, as reported by the deployer-side agent (see `../deployer-questions.md`). Likely candidates, to be confirmed, not all built: (a) IAM authorization, with the Backstage backend signing requests (SigV4); (b) a private API reached through an `execute-api` VPC endpoint and a resource policy on `aws:SourceVpce`; (c) a shared secret header added by the Backstage proxy and checked by a Lambda authorizer; (d) an API key with a usage plan, only together with another mode (AWS: "Don't use API keys for authentication or authorization to control access to your APIs"). The deployer then sets `apiProtection` and its inputs (for example the VPC endpoint id or role ARN) in the deploy config only. Update the ADR from ticket 11 to record the chosen mode.
+
+## Done when
+- [ ] The construct synthesizes with `apiProtection = none` and with the chosen mode (fitness tests for each).
+- [ ] The chosen mode's inputs are listed in the deploy guide as deployer-editable settings (ticket 00e).
+- [ ] A test proves an unauthenticated request is refused in the chosen mode.
+- [ ] The ADR from ticket 11 records the chosen mode and why.
+- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+
+## Test seam
+Infrastructure (query-api fitness) + one live check in the test account.
+
+## Notes
+Needs info: the protection pattern used by the other APIs in the target account, from the deployer-side agent. Ask early: it is code, so it must be built before handoff. Private APIs: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html ; IAM authorization: https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html
+
+## Comments
