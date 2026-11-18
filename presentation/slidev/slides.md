@@ -355,19 +355,19 @@ clicks: 4
 # July: which store should hold the vectors?
 
 <div class="opts tight">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/s3vectors.svg" /> S3 Vectors</b><span>Managed, EU, cheapest</span><em>¢/mo</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>OpenSearch Serverless</b><span>Hourly minimum, always on</span><em>$/h</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Aurora pgvector</b><span>Cost floor, a database to run</span><em>ops</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/s3vectors.svg" /> S3 Vectors</b><span>EU, cheapest</span><em>¢/mo</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>OpenSearch Serverless</b><span>Always-on minimum</span><em>$/h</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Aurora pgvector</b><span>A database to run</span><em>ops</em></div>
 </div>
 
-<p v-click class="verdict"><b>Kept:</b> S3 Vectors; we accept semantic-only search.</p>
+<p v-click class="verdict">Hybrid search only on RDS, OpenSearch Serverless, MongoDB: we chose cents a month plus our own exact index.</p>
 
 <!--
 [min 18.5] Once the Knowledge Base was ours, we had to pick its vector store.
 Click 1: S3 Vectors: AWS runs it, it is in eu-west-1, and at about 100 users it costs cents to a few dollars a month (ADR-0017). Live: KB type VECTOR, storage S3_VECTORS, index mode ENHANCED (managed-services review). The price: 1 KB and 35 keys of metadata per vector (D-25, D-44).
 Click 2: OpenSearch Serverless gives hybrid keyword and vector search, but it bills by the hour even when idle, and it is a cluster to size. It was excluded on standing cost (architecture.md section 6, decision 1).
 Click 3: Aurora with pgvector: a cost floor and an operations burden, for search that is still semantic only (ADR-0015, rejected candidates, 2026-07-12).
-Click 4: the accepted risk is semantic-only retrieval: no keyword arm, and no reranker in eu-west-1 (D-09). The exact-lookup table covers identifiers. Deployed and verified in dev on 2026-07-28 (D-02).
+Click 4: the accepted risk is semantic-only retrieval, and no reranker in eu-west-1 (D-09). The trade-off in 4 sentences. Hybrid search runs a keyword search and a vector search together and merges the results. It matters for exact identifiers such as ticket keys or error codes, because a vector search matches meaning, not spelling, and AWS calls pure dense search over such a corpus an anti-pattern. Bedrock supports hybrid only on Amazon RDS, OpenSearch Serverless and MongoDB Atlas; MongoDB Atlas also needs a dedicated cluster that runs all the time (about 60 USD a month and up, [VERIFY]) and is a third-party processor for the EU rule, while S3 Vectors is semantic only. So we cover identifiers with the exact index in DynamoDB (identifiers from page front matter, returned as `related` links) and with metadata filters. We revisit this if the golden set shows identifier questions failing (best-practices check, practice 12 and deviation 1; alternatives-and-cost.md). Deployed and verified in dev on 2026-07-28 (D-02).
 Expected question: "Did you measure quality?" Not yet: the gate was a 30-question spot check, not a bake-off (D-03).
 -->
 
