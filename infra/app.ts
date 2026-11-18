@@ -200,12 +200,16 @@ export function buildApp(context?: Record<string, unknown>): App {
   // (D-21), and an unfiltered budget would let its spend trip our kill-switch.
   Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE);
   // Legacy engine (ADR-0017): keeps serving until the cutover soak completes, then is deleted.
-  new RagStack(app, 'RagStack', {
-    env: ENV,
-    terminationProtection: isProd,
-    removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
-    queryConsole: !isProd,
-  });
+  // Opt-in by `--context legacyStack=true` (review M6, D-105): its controls are weaker, so a plain
+  // `cdk synth` or `--all` never builds it.
+  if (parseBoolean(app.node.tryGetContext('legacyStack'), false)) {
+    new RagStack(app, 'RagStack', {
+      env: ENV,
+      terminationProtection: isProd,
+      removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+      queryConsole: !isProd,
+    });
+  }
   // Target engine (ADR-0016/0017): IngestionStack owns the evidence; RetrievalStack owns /query.
   const ingestion = buildIngestionStack(app, isProd);
   buildRetrievalStack(app, ingestion, isProd);

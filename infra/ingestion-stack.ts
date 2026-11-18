@@ -7,7 +7,7 @@
 // Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
 // freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
 // ingestion-internal, consumed by the sync workflow. RetrievalStack must not reach deeper.
-import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+import { App, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
@@ -70,6 +70,10 @@ export class IngestionStack extends Stack {
       encryption: BucketEncryption.S3_MANAGED,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
+      // Review L2 (D-105): versioning keeps the previous sync manifest under ingestion-state/, so a
+      // lost or overwritten manifest cannot strand orphans. Old versions expire after 30 days.
+      versioned: true,
+      lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(30) }],
       removalPolicy,
       autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
     });

@@ -179,7 +179,7 @@ Severity:
 
 | # | Failure | Blast radius | Detection | Probe | Gap |
 |---|---|---|---|---|---|
-| Q9.1 | The audit write fails or is rejected for a routed request. The answer is withheld (`src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`, `writeAudit`, `handleQuery`; adapter `CloudWatchAuditLog`). | 502 `audit/backend-unavailable` after paid work. | `Api5xxAlarm` only. `AuditDeliveryFailed` counts rejected requests only (`lambda-handler.ts` `reportingDeliveryFailure`). | Unit test `handler.test.ts`; a live probe needs an IAM change. | alarm missing, Low: new ticket. |
+| Q9.1 | The audit write fails or is rejected for a routed request. The answer is withheld (`src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`, `writeAudit`, `handleQuery`; adapter `CloudWatchAuditLog`). | 502 `audit/backend-unavailable` after paid work. | `AuditDeliveryFailedAlarm` and `Api5xxAlarm`: the edge passes the wrapped port to `handleQuery` (`lambda-handler.ts` `reportingDeliveryFailure`, D-105). | Unit tests `handler.test.ts`, `lambda-handler.test.ts`; a live probe needs an IAM change. | covered (D-105). |
 | Q9.2 | The audit record stores the full question and the source IP for 1 month (`infra/retrieval-stack.ts`, log group `/rag/audit-retrieval`). | Personal data in a question is kept 1 month. | none | `aws logs tail /rag/audit-retrieval --since 10m`. | See S8. |
 
 ### Q10. Response

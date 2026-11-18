@@ -38,7 +38,8 @@ export interface GuardrailsGroundingConfig {
 // the source is 50 text units (not the 100 the user guide quotes), the query 1, the response 5;
 // 1 text unit = 1,000 characters, none adjustable. The edge accepts 4,000-character questions
 // (D-32), so each input is clamped here, not rejected: retrieval still sees the whole question, and
-// the trace records the clamp. AWS does not document the behaviour on exceed.
+// the trace records the clamp. AWS does not document the behaviour on exceed. A clamped answer
+// is refused, because its tail was never checked (review M2, D-105).
 const GROUNDING_SOURCE_MAX_CHARS = 50_000;
 const QUERY_MAX_CHARS = 1_000;
 const GUARD_CONTENT_MAX_CHARS = 5_000;
@@ -144,7 +145,9 @@ export class GuardrailsGrounding implements GroundingPort {
           f.action === 'BLOCKED' ||
           (typeof f.score === 'number' && typeof f.threshold === 'number' && f.score < f.threshold),
       );
-      if (ungrounded) {
+      // FAIL CLOSED on a clamped answer (review M2): the guardrail checked only the first
+      // GUARD_CONTENT_MAX_CHARS characters, so the rest is unchecked and the answer must not ship.
+      if (ungrounded || answer.truncated) {
         return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });

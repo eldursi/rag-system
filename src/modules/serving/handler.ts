@@ -232,7 +232,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
     idempotencyKey: request.idempotencyKey,
     traceId, // correlate the user-facing response with the audit record
-    trace: answer?.refused ? answer.trace : undefined,
+    trace: answer?.trace, // a refusal's reason, or a fail-open judge outage on an answer (D-105)
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
     // store. A citation without a sourceUri is dropped rather than recorded as a blank. Absent on
     // an error: "cited nothing" and "never got that far" are different statements.

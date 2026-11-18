@@ -198,4 +198,17 @@ describe('AnswerPolicy', () => {
       expect(res.value.citations).toHaveLength(1);
     }
   });
+
+  // Review L4: failing open must not be silent. The shipped answer carries an
+  // `answerability/backend-unavailable` trace event, which the audit record keeps.
+  it('fails open with an answerability/backend-unavailable trace event for the audit record', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.refused).toBe(false);
+    expect(res.value.trace).toEqual([
+      { step: 0, type: 'answerability/backend-unavailable', detail: 'fake judge outage' },
+    ]);
+  });
 });

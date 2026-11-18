@@ -11,7 +11,7 @@ Document status:
 - Version: `v3.4`.
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
 - ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). Deploy status today: the decision log. The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
-- The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it.
+- The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it. It synthesizes only with `--context legacyStack=true` (D-105).
 
 !!! warning "This page predates the destination-account trial workstream"
     The cutover spot check is the remaining gate for the **legacy-to-S3-Vectors architecture

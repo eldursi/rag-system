@@ -64,8 +64,9 @@ export class ObservabilityConstruct extends Construct {
     const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', FilterPattern.stringValue('$.errorKind', '=', 'retrieval/permanent'));
 
     // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
-    // the fitness test pins the two together) when a best-effort rejected-request audit write
-    // fails. Lambda writes text-format lines, so this is a term match, not a JSON pattern.
+    // the fitness test pins the two together) when an audit write fails: a best-effort rejected
+    // request, or a fail-closed answered one that then withholds the answer (review M10, D-105).
+    // Lambda writes text-format lines, so this is a term match, not a JSON pattern.
     const auditDeliveryFailed = new MetricFilter(this, 'AuditDeliveryFailedFilter', {
       logGroup: props.queryFn.logGroup,
       metricNamespace: QUERY_METRICS_NAMESPACE,
@@ -147,7 +148,7 @@ export class ObservabilityConstruct extends Construct {
         topic,
         metric: auditDeliveryFailed,
         threshold: 1,
-        alarmDescription: 'Rejected-request audit records not delivered (best-effort audit write failed)',
+        alarmDescription: 'Query audit records not delivered (a rejected-request write failed, or an answered query failed closed)',
       });
       opsAlarm(this, 'CapReachedAlarm', {
         topic,

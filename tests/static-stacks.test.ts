@@ -52,11 +52,23 @@ describe('the optional docs stack needs an explicit context flag (D-51)', () => 
     for (const context of [undefined, { webStack: 'true' }, { docsStack: 'true', webStack: 'true' }]) {
       expect(names(context)).not.toContain('RagWebStack');
     }
-    expect(names({ webStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack', 'RagStack']);
+    expect(names({ webStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
   });
 
   it('a flag with no build folder fails with a clear message, not a silent skip', () => {
     if (existsSync(DOCS_SITE_PATH)) return; // a real build exists here; nothing to prove
     expect(() => names({ docsStack: 'true' })).toThrow(/docsStack.*site/);
+  });
+});
+
+// Review M6 (D-105): the legacy RagStack has weaker controls, so a plain `cdk synth` or `--all`
+// must not build it. It synthesizes only under `--context legacyStack=true` until ticket 25.
+describe('the legacy RagStack needs an explicit context flag (D-105)', () => {
+  it('a plain synth has only the 2 target stacks', () => {
+    expect(names()).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
+  });
+
+  it('legacyStack=true adds RagStack', () => {
+    expect(names({ legacyStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack', 'RagStack']);
   });
 });

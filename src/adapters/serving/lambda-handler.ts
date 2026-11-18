@@ -98,7 +98,8 @@ const MAX_IDEMPOTENCY_KEY_CHARS = 256;
 export const AUDIT_DELIVERY_FAILED = 'audit-delivery-failed';
 
 // A rejected request is audited best effort (ADR-0019), so its failed write never changes the
-// response. This wrapper makes the failure visible: one log line per failed or thrown write.
+// response; an answered one fails closed. This wrapper makes either failure visible: one log line
+// per failed or thrown write.
 function reportingDeliveryFailure(auditLog: AuditLogPort): AuditLogPort {
   return {
     recordQuery: async (event) => {
@@ -122,6 +123,9 @@ export function makeApiGatewayHandler(
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
   proxySecret?: ProxySecret, // set only in secret-header mode (ADR-0020)
 ): (event: ApiGatewayProxyEvent, context?: LambdaInvocationContext) => Promise<ApiGatewayProxyResult> {
+  // Both audit paths log a failed write: the best-effort rejected path and the fail-closed answered
+  // path, so the audit-failure alarm sees the one that withholds answers too (review M10).
+  const reportedAuditLog = reportingDeliveryFailure(auditLog);
   return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
@@ -135,7 +139,7 @@ export function makeApiGatewayHandler(
       idempotencyKey = '',
       kind: (typeof REQUEST_ERROR_KINDS)[number] = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
-      await auditRejected(reportingDeliveryFailure(auditLog), { status, note, queryText, idempotencyKey, sourceIp });
+      await auditRejected(reportedAuditLog, { status, note, queryText, idempotencyKey, sourceIp });
       return json(status, { error, kind }, origin, browserPolicy);
     };
 
@@ -188,7 +192,7 @@ export function makeApiGatewayHandler(
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
     };
-    const response = await handleQuery(router, auditLog, req);
+    const response = await handleQuery(router, reportedAuditLog, req);
     return json(response.status, response.body, origin, browserPolicy);
   };
 }

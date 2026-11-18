@@ -17,6 +17,8 @@ import type { AwsSendClient } from '../aws-send-client.js';
 export type DocClient = AwsSendClient;
 
 const SECONDS_PER_DAY = 86_400;
+// A TransactionConflict cancellation wrote nothing, so a retry cannot double-count (review M1).
+const MAX_TRANSACTION_ATTEMPTS = 3;
 
 export interface DynamoCostGuardConfig {
   readonly tableName: string;
@@ -62,6 +64,19 @@ export class DynamoCostGuard implements CostGuardPort {
     const day = this.today();
     const now = this.nowSec();
     const counterTtl = now + this.counterTtlDays * SECONDS_PER_DAY;
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome = await this.transact(day, counterTtl);
+      if (outcome !== 'conflict') return outcome;
+      if (attempt >= MAX_TRANSACTION_ATTEMPTS) {
+        return err({ kind: 'cost/backend-unavailable', message: 'transaction conflict persisted after retries' });
+      }
+    }
+  }
+
+  private async transact(
+    day: string,
+    counterTtl: number,
+  ): Promise<Result<Authorization, CostGuardError> | 'conflict'> {
     try {
       await this.client.send(
         new TransactWriteCommand({
@@ -98,7 +113,7 @@ export class DynamoCostGuard implements CostGuardPort {
 
   // Maps a TransactionCanceledException to the right decision via CancellationReasons (aligned to
   // the TransactItems order); anything else is a real backend failure.
-  private classify(e: unknown): Result<Authorization, CostGuardError> {
+  private classify(e: unknown): Result<Authorization, CostGuardError> | 'conflict' {
     const error = e as { name?: string; CancellationReasons?: CancellationReason[]; message?: string };
     if (error.name === 'TransactionCanceledException' && error.CancellationReasons) {
       const [kill, counter] = error.CancellationReasons;
@@ -108,6 +123,7 @@ export class DynamoCostGuard implements CostGuardPort {
       if (counter?.Code === 'ConditionalCheckFailed') {
         return ok({ decision: 'blocked', reason: 'org-wide daily cap reached', cause: 'cap' });
       }
+      if (error.CancellationReasons.some((reason) => reason.Code === 'TransactionConflict')) return 'conflict';
     }
     return err({ kind: 'cost/backend-unavailable', message: errorMessage(e) });
   }
