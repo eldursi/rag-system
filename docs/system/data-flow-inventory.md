@@ -1,0 +1,61 @@
+# Data-flow inventory (draft)
+
+**Status: draft, 2026-11-18 (ticket 33).** The owner has not yet filled the 3 items marked `OWNER:`.
+Every other cell comes from the code and infra of this repo: `infra/ingestion-stack.ts`,
+`infra/retrieval-stack.ts`, `infra/constructs/`, `src/adapters/` and `ingestion/`. Retention
+values are the configured values, not measured ones. Names are the CDK construct IDs; CloudFormation
+adds the stack prefix and a hash to the physical name.
+
+## EU residency
+
+- Both stacks deploy to eu-west-1 (`assertEuWest1`, rule 1 of `AGENTS.md`).
+- Model calls use `eu.` inference profiles, or application profiles whose destination Regions the
+  deploy check accepts (`assertEuModelArn`, `infra/model-residency.ts`, D-45, D-56). An `eu.` profile
+  keeps prompts inside the EU geography, not strictly in eu-west-1 (ADR-0017 accepted risk 5).
+- A reranker ARN can sit in eu-central-1, because the EU has Rerank only there (D-56). No reranker is
+  deployed today. If ticket 16 adds one, the query text and the retrieved passages go to
+  eu-central-1 for that call.
+- No Bedrock model invocation logging is configured in `infra/` (a search for `InvocationLogging`
+  found nothing). `[VERIFY]` the account-level setting in the console, because an account setting can
+  exist outside this repo.
+
+## Inventory
+
+| Data class | Where it lives (construct, Region) | Retention as configured | Writes | Reads |
+|---|---|---|---|---|
+| Query text | The audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1). Also in transit to Bedrock (see model prompts below). The query Lambda keeps no other copy. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Humans with CloudWatch Logs read access. `OWNER:` access role for humans. |
+| Answers | Returned to the caller only. The audit record holds the outcome, `citedUris`, context usage and the retrieval trace, not the answer text. | Not stored; the audit fields follow the 1-month rule | Query Lambda | The caller |
+| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1). Item: `traceId`, verdict, timestamp, optional `comment` and `sourceIp`. | `ttl` attribute set to 30 days at write (`DynamoFeedback`, `retentionDays` default 30). TTL deletion is asynchronous, so items can outlive 30 days. | Query Lambda (`feedbackTable.grantWriteData`) | Operator through the console or the eval harvest. `OWNER:` access role for humans. |
+| Citation snippets | Returned in the response only. The audit record stores source URIs, because "a snippet would copy document text into a second store" (`audit-log-port.ts`). The text itself lives in the corpus bucket and the vector index. | Not stored outside the corpus | Query Lambda | The caller |
+| Source exports in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`. SSE-S3, public access blocked, SSL enforced. | No `lifecycleRules`, no versioning. Objects stay until the SHA-gated sync tombstones them. `RETAIN` in production, `DESTROY` with `autoDeleteObjects` in dev. | GitLab and Confluence export Lambdas (`Ingestion`, `ConfluenceIngestion` constructs) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
+| Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1). | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `RetrieveAndGenerate` |
+| Sidecars | Metadata objects written beside each document under `gitlab/` and `confluence/` in `CorpusBucket` (`ingestion/common/metadata.py`). | Same as source exports. They are deleted with their document. | Export Lambdas | Knowledge Base role |
+| Exact-lookup rows | DynamoDB `ExactIndexTable` (`IngestionStack`). | No TTL; the engine rewrites and tombstones rows. | Export Lambdas | Query Lambda (`exactTable.grantReadData`) |
+| Sync state | Objects under `ingestion-state/` in `CorpusBucket`, outside every indexed prefix (`gitlab/manifest.json`, `confluence-manifest.json`). Source leases and freshness records live in DynamoDB `FreshnessTable`. | No lifecycle rule and no TTL on the state objects. Leases carry an expiry attribute (`leaseExpiresAt`). | Export Lambdas; the sync workflow commit and release actions | Export Lambdas; the query Lambda reads `FreshnessTable` before each answer |
+| Audit records | Log group `/rag/audit-retrieval`; the legacy `RagStack` has `/rag/audit`. Fields: timestamp, source IP, query text, outcome, status, trace id, cited URIs, retrieval trace. | 1 month | Query Lambda | Humans with CloudWatch Logs read access; the metric filters and dashboard in `ObservabilityConstruct`. `OWNER:` access role for humans. |
+| Cost counter and kill switch | DynamoDB `CostTable` (`RetrievalStack`). | `ttl` attribute; daily counters expire after 2 days (`infra/app.ts` comment) | Query Lambda; circuit-breaker Lambda (`CostControl`) | Query Lambda |
+| Model prompts and completions at Bedrock | Sent from the query Lambda to Bedrock `RetrieveAndGenerate` and `ApplyGuardrail` (the answerability judge too). Bedrock runs the call in an EU Region through the `eu.` profile. | Not stored by this repo. Bedrock keeps no invocation log unless the account enables one (see EU residency). | Query Lambda role | Bedrock service |
+| CloudWatch logs (operational) | One log group per Lambda and state machine, built by `opsLogGroup` (`infra/constructs/log-retention.ts`): query, UI, exporters, circuit breaker, sync machine (level ERROR), API access logs, KB logs. | 1 month, `DESTROY` | The function or service itself | Humans with CloudWatch Logs read access |
+| Dead-letter queues | SQS queues in `python-export-lambda.ts` and `SyncTargetDlq`. They hold failed event payloads, not corpus text. | 14 days (`retentionPeriod`) | Lambda and Step Functions failure paths | Operator |
+| Secrets | Secrets Manager: `GitlabToken`, `ConfluenceToken`, and `ProxySecret` in `secret-header` mode. | Until replaced; `removalPolicy` follows the stack | Operator by `put-secret-value`; CDK for the first `ProxySecret` value | Export Lambdas; the query Lambda for `ProxySecret` |
+
+Notes on the rows above:
+
+- The audit log keeps the raw source IP and the query text. The query text is the most sensitive
+  field (`audit-log-port.ts`). A caller can type personal data into a question, and the API is public
+  (ADR-0019), so treat the audit log group as personal data.
+- Feedback keeps `sourceIp` and the free-text `comment` for 30 days.
+- No record holds a per-user identity. The `x-rag-user` header from the Backstage plugin is a SHA-256
+  of the user entity ref (D-93).
+
+## Owner placeholders
+
+These 3 values are not in the code. Ticket 33 stays `needs-info` until the owner fills them.
+
+1. **Deletion SLA.** `OWNER:` how long after a request the system must delete a person's query text,
+   feedback comment or audit record, and a source document when its owner withdraws it. The code
+   offers 1 month by log expiry, 30 days by TTL, and an operator pause for urgent withdrawal (D-75).
+2. **Access role for humans.** `OWNER:` the IAM or SSO role that may read the audit log group, the
+   feedback table and the corpus bucket. No such role exists in this repo.
+3. **Source-owner recertification period.** `OWNER:` how often each source owner must re-attest that the
+   source is approved for org-wide retrieval (ADR-0010). The attestation gate exists; the period does not.

@@ -18,3 +18,16 @@ AGENTS.md invariant #3 required "every port ≥2 adapters (real + fake, or two r
 - This is a deliberate reversal of the original blunt rule; the no-AWS-in-core and author-owned-test guarantees are unchanged.
 
 **Amendment (2026-07-17, owner-confirmed): `IngestionSourcePort` deleted.** The TS-side stub (`src/modules/ports/ingestion-source-port.ts` + `FakeIngestion`) had zero production adapters and no `compose.ts` wiring - Python has always owned ingestion end-to-end. The ingestion seam this ADR described now lives Python-side as `KbSync`/`ObjectStore` Protocols in `ingestion/common/ports.py`, imported by each package's `ingestion/{gitlab_export,confluence_export,attachment_extract}/ports.py`. This does not change the boundary-vs-real-seam rule above - it only retires a TS port that never had a real adapter to classify.
+
+## Amendment - 2026-11-18 - Confluence and the ingestion seam
+
+The rule stands. The text above stays as written. Two statements about ingestion are out of date.
+
+- **Confluence is a custom exporter.** The line "native text Confluence is **not** an adapter -
+  it's data-source config on `ManagedKbConstruct`" no longer holds. Confluence page text is exported
+  to S3 by the Confluence exporter, which converts pages to Markdown (D-62) and runs on the shared
+  ingestion engine as one source adapter beside GitLab (D-50). Attachments are deleted (D-71).
+  Jira is deleted (D-47), and so is `LiveDataPort`.
+- **The Python ports file is gone.** `ingestion/common/ports.py` (`KbSync`, `ObjectStore`) was deleted;
+  the engine's one S3 store lives in `ingestion/common/aws_adapters.py` (D-88). The boundary-versus-real-seam
+  classification is unchanged.

@@ -16,3 +16,11 @@ Amend ADR-0006 (obsolete prices and caveats), ADR-0010 (premise was "who can rea
 Docs build.
 
 ## Comments
+
+- 2026-11-18: Amended ADR-0006, 0010 and 0016 and reworded 0004, 0012 and 0014, each as a dated
+  "Amendment - 2026-11-18" section appended after the old text (history unchanged). Facts come from
+  D-45..D-97, ADR-0019 and ADR-0020. Index rows in `docs/decision-log.md` now say "amended 2026-11-18" and
+  list the new D-refs; the missing ADR-0020 row is added. Ticket 17 (chunking) is not built, so the
+  one dependency is conditional: ADR-0016 says "if the chunking A/B (ticket 17) adopts section objects,
+  IngestionStack gains a second experimental Knowledge Base and the `gitlab-sections/` prefix". Re-check
+  that sentence when ticket 17 lands. "Blocked by 11" (ticket 11) was not verified by me. Test counts: see the report.

@@ -21,3 +21,28 @@ The single `RagStack` couples the index-building lifecycle to the serving lifecy
 ## Amendment - 2026-07-13: Standard workflow, not Express
 
 The "Express workflow" call above was wrong: Express workflows cap at **5 minutes**, and polling two `StartIngestionJob`s to COMPLETE on a real corpus will routinely exceed that. The sync state machine is a **Standard** workflow (still pennies at nightly frequency). Express may be reconsidered only with measured proof that both ingestion jobs reliably finish under the cap. (`docs/09` Phase 6 already said "Standard unless Express duration is proven safe"; this amendment makes the ADR agree with the plan.)
+
+## Amendment - 2026-11-18 - status, allowlist and sync shape
+
+The decision (two stacks, one-way dependency) stands and the text above stays as written. Several
+statements in it describe a target that the build no longer follows.
+
+- **Status.** The two stacks are built and synthesised (`infra/ingestion-stack.ts`,
+  `infra/retrieval-stack.ts`). "Pre-implementation" is out of date. The legacy `RagStack` still
+  exists until the cutover soak ends (ADR-0017).
+- **One Knowledge Base, not two.** ADR-0017 chose S3 Vectors, so IngestionStack owns one classic
+  Knowledge Base on S3 Vectors. The "both retrieval candidates" in IngestionStack are the legacy
+  `RagStack` engine and the target engine, not two candidates under comparison.
+- **The sync no longer runs both Knowledge Bases in parallel.** The state machine runs one branch per
+  source, sequentially, against the one Knowledge Base. Parallel `StartIngestionJob` calls on one
+  Knowledge Base only produce `ConflictException` errors (`sync-workflow-construct.ts`). A change-only
+  sync (D-77) and a resumable first sync (D-96) replaced the full nightly export.
+- **No IP allowlist.** RetrievalStack no longer has a resource-policy IP allowlist. It was deleted
+  by [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) (D-48). The optional
+  `secret-header` mode is a check in the Lambda ([ADR-0020](0020-api-protection-modes-none-and-secret-header.md)).
+- **Jira is not in the retrieval path.** The live tier was deleted (D-47), so the stack list above
+  has no Jira dependency.
+- **Conditional, ticket 17 (chunking, not built).** If the chunking A/B (ticket 17) adopts section
+  objects, IngestionStack gains a second, experimental Knowledge Base with its own S3 Vectors index
+  and a sibling prefix `gitlab-sections/`, and this ADR's ownership list must name them. If the A/B
+  does not adopt them, this amendment needs no change.
