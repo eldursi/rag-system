@@ -1,5 +1,7 @@
 # Deploying the RAG system (`cdk deploy`)
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is the reference for every CDK context flag and the deploy commands. It is not a deploy procedure for the company account.
+
 <!-- EDITORS: this file is symlinked into the docs site as docs/DEPLOY.md, so every relative link
      here resolves from docs/, NOT from the repo root. `deploy-to-a-new-aws-account.md` is therefore
      correct and `docs/deploy-to-a-new-aws-account.md` is NOT: prefixing it fails `mkdocs build
@@ -8,16 +10,15 @@
      root, e.g. on GitHub. That is a known consequence of the symlink, not a bug to fix - the
      published site is the surface CI enforces. -->
 
-> **Deploying to a new AWS account?** Start with
-> [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-> `docs/deploy-to-a-new-aws-account.md`). A deployer agent or a person follows it from a fresh clone:
-> one command per step, a "Worked when" check for each, the human-only steps marked, and the
-> list of settings the deployer may edit.
+> **Deploying to the company account?** Start with `DEPLOYER.md` (repo root).
+> **A dev account from a laptop:** [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+> `docs/deploy-to-a-new-aws-account.md`): one command per step, a "Worked when" check for each, and the
+> human-only steps marked.
 >
 > **Human-operated deployment guide:** [manual-cdk-deployment.md](manual-cdk-deployment.md) (repo
 > path: `docs/manual-cdk-deployment.md`) separates the safe local development path from the
 > protected production path, includes a copyable checklist, and records the principal-engineer
-> review. Read it before using CDK in a new AWS account.
+> review. It holds the launch gate and the stop conditions.
 
 `infra/` synthesizes **two** stacks by default (`cdk list`). One more stack is opt-in by a context flag:
 the docs site `RagDocsStack` (`--context docsStack=true`, D-51). The old single `RagStack` was deleted
@@ -30,7 +31,7 @@ on 2026-11-18 (D-109).
 
 > **The target you deploy is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > Because there are 2 stacks,
-> a **bare `cdk deploy` / `pnpm run deploy` does not work** - you must name the stack(s) or pass `--all`.
+> a **bare `cdk deploy` does not work**. Name both stacks: `RagIngestionStack RagRetrievalStack`. Do not use `--all`.
 
 ---
 
@@ -71,8 +72,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
    ```
 
-3. **Activate the `project` cost-allocation tag** (Billing console; **do this first — it is not
-   retroactive and can take up to 24 h**) - Console → **Billing and Cost Management → Cost
+3. **Activate the `project` cost-allocation tag after the first deploy** (`DEPLOYER.md` section 4,
+   step 10). Activation is not retroactive and can take up to 24 h. Console → **Billing and Cost Management → Cost
    allocation tags → User-defined cost allocation tags** → select **`project`** → **Activate**.
    (The key only appears in that list after at least one tagged resource exists, so on a brand-new
    account: deploy once, then come back and activate.)
@@ -101,9 +102,9 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    (`--context` or `EXPECTED_ACCOUNT_ID` / `OPS_ALERT_EMAIL`); `--deploy` runs it first.
 
 6. **GitLab / Confluence tokens** - put into the secrets CDK creates, *after* deploy (see below).
-   A dev deploy can be done without them, but it will not answer questions: the seeded sample
-   corpus lands in the bucket and is never indexed, so every question is refused for lack of evidence (a source with no
-   watermark answers with `index.stale: true`, D-75). See the dev-deploy warning below.
+   A dev deploy can be done without them, but it will not answer questions. A fresh dev deploy
+   answers only after 1 configured source has a real token and 1 completed sync (D-72). See the
+   dev-deploy warning below.
 
 ---
 
@@ -116,8 +117,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 > every `/query` returns **502**. Configure a source and the Lambda starts, but the seeded corpus
 > switches off (seeding is gated on `allowedProjects.length === 0`) and, with no sync run, there is
 > no watermark - so the answer carries `index.stale: true` (D-75) and, with nothing indexed, every question is refused.
-> Seeding requires no projects; serving requires at least one. **There is no flag combination that
-> yields a dev `/query` which answers** - recorded as an open item in the decision log (D-72).
+> Seeding requires no projects; serving requires at least one. **A fresh dev deploy answers only
+> after 1 configured source has a real token and 1 completed sync (D-72).**
 > `docs/deploy-to-a-new-aws-account.md` is the step-by-step version of this.
 
 > ⚠️ **`RagRetrievalStack` needs `--context modelArn=…` on EVERY deploy.** The default is
@@ -150,8 +151,7 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-
   2026-09-24 amendment to D-25: 2 KB filterable / 50 keys is the *raw S3 Vectors service* limit,
   while a Bedrock Knowledge Base **on** S3 Vectors - which is what this is - binds tighter, and an
   over-limit sidecar fails the ingestion job. This line previously carried the looser figure and
-  called 1 KB/35 "wrong", which errs in the dangerous direction: it claims headroom we do not have. The remaining gate **for the architecture switch** is the
-  ~30-question cutover spot check. The destination-account experimental trial is a separate
+  called 1 KB/35 "wrong", which errs in the dangerous direction: it claims headroom we do not have. The destination-account experimental trial is a separate
   workstream with open slices - see `docs/decision-log.md` and the archived
   `docs/archive/plans/final-improvements-plan.md`.
 
@@ -219,13 +219,13 @@ likely cannot answer this question"* - rather than leaving it to look like a bro
 ## Context flags
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
-| `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and authenticated Backstage server-side proxy remain available. |
+| `allowedOrigins` | Retrieval | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and authenticated Backstage server-side proxy remain available. |
 | `modelArn` | Retrieval | _(none)_ | **required** model ARN for `RetrieveAndGenerate`: an `eu.` inference profile (dev default Haiku 4.5), or a tagged application inference profile copied from one |
-| `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
-| `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
-| `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
-| `dailyCap` | Retrieval / Rag | `10` | day-one org-wide question cap per UTC day (every question counts, D-53); raise only after measured token cost and fairness review (ADR-0007) |
-| `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override. Range is **(0, 1]** — 0 is refused, because contextual grounding blocks what scores BELOW the threshold, so 0 blocks nothing while the guardrail still reports `BLOCK`/enabled. Default 0.7, provisional until calibration (ADR-0008). |
+| `gitlabProjects` | Ingestion | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
+| `confluenceSpaces` | Ingestion | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
+| `gitlabBaseUrl` | Ingestion | `https://gitlab.com` | self-managed GitLab base URL |
+| `dailyCap` | Retrieval | `10` | day-one org-wide question cap per UTC day (every question counts, D-53); raise only after measured token cost and fairness review (ADR-0007) |
+| `groundingThreshold` | Retrieval | adapter default | `AnswerPolicy` grounding threshold override. Range is **(0, 1]** — 0 is refused, because contextual grounding blocks what scores BELOW the threshold, so 0 blocks nothing while the guardrail still reports `BLOCK`/enabled. Default 0.7, provisional until calibration (ADR-0008). |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
 | `docsStack` | app | `false` | Add the docs site `RagDocsStack` (D-51) to the synth |
@@ -236,7 +236,7 @@ in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
 ## Workflow discipline (AGENTS.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.
 - **Prod → GitLab CI only**, with a manual-approval gate showing `cdk diff`. Never deploy prod from a laptop.
-- Tear down dev with `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
+- Tear down dev with the 3 steps in [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)": delete the vector index first. Prod uses RETAIN.
 
 ## Cutover (ADR-0017)
 The ~30-question side-by-side cutover spot check compared the old Managed KB engine with the S3 Vectors
@@ -257,5 +257,5 @@ ADR-0011, amendment). The first deploy gave these exact live shapes:
 - ✅ **Metadata sidecar** - the connector wants the **typed** `metadataAttributes`
   (`{value:{type:'STRING',stringValue:…}}`); ingestion emits that.
 
-The genuinely-open S3 Vectors items (first dev deploy, cutover) are recorded in `docs/decision-log.md` (history: `docs/archive/STEP0_CONSOLE_GATE.md`,
+The S3 Vectors history (first dev deploy, cutover) is recorded in `docs/decision-log.md` (history: `docs/archive/STEP0_CONSOLE_GATE.md`,
 `docs/archive/10_next_phase_vertical_slices.md`).

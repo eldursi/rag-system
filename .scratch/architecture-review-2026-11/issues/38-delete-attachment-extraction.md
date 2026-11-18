@@ -12,7 +12,7 @@ Remove Confluence attachment capture and Bedrock Data Automation extraction: the
 - [ ] No attachment or BDA code, construct, grant or setting remains.
 - [ ] Confluence page export tests still pass.
 - [ ] Decision-log entry added.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion + infrastructure.

@@ -11,7 +11,7 @@ Document, for Query text, Answers, feedback comments, Citation snippets, source 
 ## Done when
 - [ ] A table in the system docs covers every data class with all 5 fields.
 - [ ] `mkdocs build --strict` green.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build.

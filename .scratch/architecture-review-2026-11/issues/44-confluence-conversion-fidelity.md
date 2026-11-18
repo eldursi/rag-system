@@ -12,7 +12,7 @@ The Confluence page-to-text conversion loses content: table cells run together (
 - [x] Fixture tests: an internal page link renders with a resolvable URL; a table keeps cell boundaries; a code macro keeps its body in a fenced block; a link keeps its URL; headings keep their level; each listed macro type and an unknown macro convert to their defined text.
 - [x] Conversion is deterministic (same input, same bytes) (test).
 - [x] The re-index this causes is recorded as expected (one-time change of every Confluence object).
-- [x] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [x] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (Confluence adapter unit tests).

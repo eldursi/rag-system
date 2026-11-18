@@ -11,7 +11,7 @@ Emit metrics from the audit record (latency, Refusal, Tier, context usage, index
 ## Done when
 - [ ] `observability.fitness` covers the dashboard, alarms, tracing, access logs and audit-failure metric.
 - [ ] Handler test: on the RetrieveAndGenerate path the audit record carries the cited keys and cited flags, with `score` absent (scores are added on the Converse path by ticket 16).
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure (observability fitness) + query behaviour.

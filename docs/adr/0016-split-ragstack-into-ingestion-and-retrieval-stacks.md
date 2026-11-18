@@ -1,6 +1,6 @@
 # Split RagStack into IngestionStack + RetrievalStack; Step Functions owns KB sync
 
-**Status: accepted 2026-07-12 (architecture rethink session). Pre-implementation.**
+**Status: accepted 2026-07-12. Implemented; deployed to dev.**
 
 A CDK stack is one unit of deployment. The single `RagStack` ties the life cycle of building the index to the life cycle of serving queries. We cannot deploy, remove or change one without the other. If we host two retrieval candidates in one stack (the Managed Knowledge Base path and the S3 Vectors challenger of ADR-0015), a fault can reach more of the system. The user required separate CDK stacks for ingestion and for retrieval.
 

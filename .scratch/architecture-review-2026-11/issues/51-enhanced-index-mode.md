@@ -14,7 +14,7 @@ The dev vector bucket predates 2026-09-30, so its index is `CLASSIC`: metadata f
 - [ ] Smoke test and live eval re-run after the change; filtered-query p95 latency before and after recorded.
 - [ ] Every Knowledge Base filter the code sends uses supported operators (no `startsWith`/`stringContains` through the Knowledge Base) and at most 100 constraints (test on the request builders).
 - [ ] Ticket 34 lists the production `GetIndex` assertion.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Manual (`GetIndex`, smoke, live eval).

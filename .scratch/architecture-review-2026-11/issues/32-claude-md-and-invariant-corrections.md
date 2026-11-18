@@ -10,7 +10,7 @@ After ticket 00a has moved CLAUDE.md content (invariants 9 and 12 and the 2048 B
 
 ## Done when
 - [ ] AGENTS.md, the ADRs and `docs/system/` agree on these facts; `mkdocs build --strict` green.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build.

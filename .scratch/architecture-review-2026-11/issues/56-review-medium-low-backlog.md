@@ -51,3 +51,4 @@ Deferred, so Status stays ready-for-agent:
 
 Deviation: M2 refuses an answer longer than 5,000 characters (the guardrail still runs on the first 5,000) instead of capping tokens; the token range in `infra/config.ts` is unchanged.
 Checks: `pnpm run check` exit 0, vitest 821 passed + 1 todo in 86 files (15 new tests, 1 new file); `mkdocs build --strict` exit 0. Ingestion and eval suites not run (no `ingestion/` change; the guard refuses the eval command).
+- Doc check 2026-11-18 (consistency lint row 1.4): tickets 54 (D-101) and 26 (D-104) are done and closed none of M4, M5, L3, M7. These 4 items are now unowned; build them here or file a ticket.

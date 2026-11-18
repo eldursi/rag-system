@@ -38,7 +38,7 @@ variable, so Bruno keeps it out of the file. Do not write the value into any fil
 ## What each request proves
 
 Each query that carries an idempotency key (a caller-chosen text that ties a request to its audit record;
-a fresh one is generated on each run) spends 1 of the 10 daily questions (org-wide cap).
+a fresh one is generated on each run) spends 1 question of the org-wide daily cap (default 10; dev uses 40).
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |

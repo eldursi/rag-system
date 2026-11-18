@@ -125,7 +125,7 @@ ADR-0006 corrects an earlier pricing mistake. Agentic retrieval pricing depends 
 - `foundationModelType: MANAGED`: flat API pricing. Planning is handled by AWS. The working estimate is about `$0.006` per query only when the call averages about two underlying retrieves. Reconcile this with real usage and billing before budget approval.
 - `foundationModelType: CUSTOM`: token-metered. You pay for the model used in the planning loop. Sonnet-class planning is too expensive for the current budget estimate.
 
-Design consequence (FM mode only): use `MANAGED` unless accuracy forces `CUSTOM` - that FM-mode choice is still open (ADR-0004/0006). This is separate from the retrieval-engine choice, which is settled: **S3 Vectors is the target (ADR-0017)**, built in code, validated by the cutover spot check rather than a measured bake-off.
+Design consequence (FM mode only): the FM-mode choice (`MANAGED` or `CUSTOM`, ADR-0004/0006) applied to the legacy agentic path, which no stack deploys. This is separate from the retrieval-engine choice, which is settled: **S3 Vectors is the target (ADR-0017)**, built in code, validated by the cutover spot check rather than a measured bake-off.
 
 ---
 
@@ -140,8 +140,10 @@ This section keeps only the facts that affect architecture decisions. Low-level 
 
 ### Already Proven
 
+The first 3 and the last bullet are legacy Managed KB facts (history, D-109): no stack deploys that path today.
+
 - Managed Knowledge Base works in `eu-west-1`.
-- The current CDK custom resource can create the Managed Knowledge Base and S3 data source.
+- In 2026-06 a custom resource (deleted, D-109) created a Managed Knowledge Base and S3 data source.
 - The S3 data source can ingest a seed corpus.
 - `Retrieve` and `AgenticRetrieveStream` return cited answers against the live API.
 - `StartIngestionJob` is the ingestion operation used by the working implementation.
@@ -269,7 +271,7 @@ flowchart LR
 
 ## 6. The decoupling design (so you can change things around)
 
-Answer generation goes through `AnswerGenerationPort` (D-68; it was `RetrievalPort`). **Ports** define contracts; **adapters** hold AWS specifics. There are now **three production adapters** behind the port: the legacy Managed Knowledge Base (`BedrockRetrieval`, code only: no stack deploys it), the chosen S3 Vectors engine (`S3VectorsRetrieval`, RetrieveAndGenerate) and the Converse experiment (`ConverseGeneration`, `src/adapters/bedrock/converse-generation.ts`, D-100). `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33), picks the engine; on the S3 Vectors engine, `GENERATION_PATH` (context `generationPath`) picks between the 2 target adapters. So `AnswerGenerationPort` stays a real seam after ADR-0017's cutover deletes the legacy adapter.
+Answer generation goes through `AnswerGenerationPort` (D-68; it was `RetrievalPort`). **Ports** define contracts; **adapters** hold AWS specifics. Two adapters are deployable: `S3VectorsRetrieval` (the default, RetrieveAndGenerate) and `ConverseGeneration` (off by default, `src/adapters/bedrock/converse-generation.ts`, D-100). `BedrockRetrieval` (the legacy Managed Knowledge Base) is code only: no stack deploys it (ticket 61). `RETRIEVAL_BACKEND`, which is **required** and has no default (D-33), picks the engine; on the S3 Vectors engine, `GENERATION_PATH` (context `generationPath`) picks between the 2 target adapters. So `AnswerGenerationPort` stays a real seam after ADR-0017's cutover deletes the legacy adapter.
 
 **Terminology (used throughout these docs and the architecture reviews):**
 - **Module** - a unit of code with an interface (what callers see) and an implementation (what it hides). A **deep** module hides a lot behind a small interface; a **shallow** module's interface is nearly as complex as its implementation (it earns little).

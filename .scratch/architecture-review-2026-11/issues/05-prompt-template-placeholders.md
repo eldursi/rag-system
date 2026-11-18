@@ -12,7 +12,7 @@ A custom generation prompt template must contain both `$search_results$` and `$o
 - [ ] A template missing `$output_format_instructions$` fails at cold start and in `parseDeploymentConfig` (tests).
 - [ ] `off` still works; the default remains `off`.
 - [ ] D-23 corrected in the decision log.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (compose test "the generation-prompt guard is wired") + deployment-config tests.

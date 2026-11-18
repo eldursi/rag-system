@@ -1,8 +1,10 @@
 # GitLab CI pipeline
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is the reference for each CI job, the gates and the CI variables. The deploy steps are in `DEPLOYER.md` section 4.
+
 This page describes the GitLab CI pipeline. CI (continuous integration) is a set of automatic checks
 that run on every change. The pipeline is defined in `.gitlab-ci.yml` at the repo root. It has
-**not run yet**. The repo remote is GitHub, and the destination GitLab project does not exist. This
+**not run yet**. The repo remote is GitHub. The company GitLab project is named by the owner (`DEPLOYER.md`, owner answer 10). This
 page states what the file defines. Only a real run can prove that the pipeline works.
 
 ## Job graph

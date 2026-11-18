@@ -15,7 +15,7 @@ The freshness gate returns `available` or `blocked`. Only the operator pause giv
 - [ ] Handler test: the operator pause still yields 503.
 - [ ] `query-response.contract.json` pins `index` (TS and Python contract tests).
 - [ ] ADR-0002 and CONTEXT.md amended; the 28-hour refusal and its constant are gone.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (handler + router with fakes) + contract tests.

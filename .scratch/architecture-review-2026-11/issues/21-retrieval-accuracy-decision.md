@@ -1,7 +1,7 @@
 # 21 — Retrieval accuracy: query rewriting and reranking on evidence
 
 Status: ready-for-agent
-Blocked by: 12, 13, 16
+Blocked by: 13
 Plan row: R14
 Spec: ../spec.md
 
@@ -13,7 +13,7 @@ Stay on Knowledge Base + S3 Vectors (owner decision: cost). Measure two levers o
 - [ ] A lever that does not beat the baseline is switched off or removed.
 - [ ] Reranker calls stay in the EU (destination check, ticket 01).
 - [ ] ADR recorded.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (RetrievalPort adapter tests) + quality.
@@ -22,3 +22,4 @@ Query behaviour (RetrievalPort adapter tests) + quality.
 Managed Knowledge Base and S3 Vectors native hybrid search are out of scope: the first is ruled out by cost, the second is not reachable through a Knowledge Base.
 
 ## Comments
+- 2026-11-18 (consistency lint row 1.15): `Blocked by: 12, 13, 16` changed to `Blocked by: 13`. Tickets 12 and 16 are done. Live: 13. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

@@ -12,7 +12,7 @@ Each answer is checked twice: an in-call guardrail on `RetrieveAndGenerate` and 
 - [x] Adapter test: the RetrieveAndGenerate request carries no guardrail configuration.
 - [x] Handler test: an ungrounded answer is still refused by the Answer policy.
 - [x] Decision-log entry: one guardrail charge and one fewer hop per answer.
-- [x] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [x] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Query behaviour (adapter + handler tests).

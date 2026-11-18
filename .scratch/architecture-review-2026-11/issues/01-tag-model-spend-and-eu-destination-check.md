@@ -13,7 +13,7 @@ Accept an application inference profile as `modelArn` / `answerabilityModelArn`,
 - [ ] Tests (with a fake resolver) refuse: a profile with any destination outside `ALLOWED_MODEL_REGIONS`; a foundation-model ARN outside eu-west-1 (a reranker ARN in eu-central-1 passes); an application profile whose destinations include a non-allowed region. A profile whose destinations are all allowed passes.
 - [ ] `deploy:review` and `scripts/deploy-dev.sh` run the check and print each model's destination regions.
 - [ ] The creation steps for the tagged profile are in `docs/17_secrets_and_tokens.md`.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Infrastructure: `tests/deployment-config.test.ts`, `tests/model-config.test.ts`, plus a unit test of the resolver check with a fake.

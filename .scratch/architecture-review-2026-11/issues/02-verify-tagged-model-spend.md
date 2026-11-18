@@ -1,7 +1,7 @@
 # 02 — Verify model spend appears under the project tag
 
 Status: ready-for-human
-Blocked by: 01
+Blocked by: none
 Plan row: R1 (proof)
 Spec: ../spec.md
 
@@ -10,7 +10,7 @@ With the tagged profile deployed in dev and the `project` cost tag active, run a
 
 ## Done when
 - [ ] Cost Explorer evidence (date, amount, filter) recorded in `docs/decision-log.md`.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Manual.
@@ -19,3 +19,4 @@ Manual.
 Needs a dev deployment that can answer (a real source synced, or the seed corpus indexed) and tag activation (up to 48 h).
 
 ## Comments
+- 2026-11-18 (consistency lint row 1.22): `Blocked by: 01` changed to `Blocked by: none`. Ticket 01 is done. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

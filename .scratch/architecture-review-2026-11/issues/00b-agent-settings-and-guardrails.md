@@ -12,7 +12,7 @@ Spec: ../spec.md
 - [ ] `git ls-files .claude/settings.local.json` returns nothing; `.gitignore` covers it.
 - [ ] `.claude/settings.json` exists with allow, ask and deny rules and the hook; a test runs the hook script on `pnpm exec cdk deploy`, `pnpm run deploy`, `pnpm run deploy:production` (blocked) and `./scripts/deploy-dev.sh --deploy` (allowed).
 - [ ] The owner's approval of the rules is recorded in the decision log.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Hook script test + review.

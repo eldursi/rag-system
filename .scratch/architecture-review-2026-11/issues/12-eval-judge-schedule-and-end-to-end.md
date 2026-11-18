@@ -14,7 +14,7 @@ Make `/query` the only evaluation path: the live runner scores "expected source 
 - [ ] The direct-Retrieve runner and the Python half of the retrieval-parameters contract are removed with a decision-log entry; the deprecation-filter assertions still run (moved to the adapter tests); no test is weakened.
 - [ ] The schedule synthesizes; the CI job runs the offline scorer and fails on a below-bar fixture.
 - [ ] eu-west-1 availability of Bedrock RAG evaluation recorded with its source.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Quality (eval unit tests) + infrastructure.

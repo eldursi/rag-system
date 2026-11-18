@@ -6,7 +6,7 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence)
 
 ## Dev endpoints
 
-In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to the company account, follow [`DEPLOYER.md`](DEPLOYER.md). For a dev account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
 The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
@@ -64,9 +64,9 @@ the count with the last green checkpoint, not with a number written here.
 
 - **Deploying to the company account (start here):** [`DEPLOYER.md`](DEPLOYER.md), the 1-page deployer handbook.
 - **New dev account from a laptop:** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
-- **What the first dev deploy proved:** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
+- **What the first dev deploy proved (dated record):** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
 - **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
-- **Production:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) (the 1 production page, D-110).
+- **Production:** [`DEPLOYER.md`](DEPLOYER.md). [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) holds the launch gate and the stop conditions.
 - **Backstage install (both plugins):** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).

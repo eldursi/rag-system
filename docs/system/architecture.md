@@ -174,8 +174,8 @@ single `RagStack` was deleted on 2026-11-18 ([D-109](../decision-log.md#d-109)):
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
    changes `cdk synth`. There is no chat-app stack (ticket 20).
 
-Ten constructs and 3 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`) in `infra/constructs/`, plus 3 Lambdas in `infra/lambdas/` (the managed-KB custom
-resource, the Budgets circuit breaker and the opt-in `eval-runner`) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
+Ten constructs and 3 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`) in `infra/constructs/`, plus 2 Lambdas in `infra/lambdas/` (the Budgets circuit
+breaker and the opt-in `eval-runner`) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
 `INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`). `infra/region.ts` (`assertEuWest1`)
 is the one stack-level region check. `infra/api-protection.ts` is the registry of the 2

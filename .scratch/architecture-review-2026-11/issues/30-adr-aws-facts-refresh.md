@@ -11,7 +11,7 @@ Amend ADR-0011 (CloudFormation now has Knowledge Base type MANAGED), ADR-0015 (h
 ## Done when
 - [ ] Each amendment cites its AWS source and date.
 - [ ] `mkdocs build --strict` green.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build.

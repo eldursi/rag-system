@@ -12,7 +12,7 @@ Spec: ../spec.md
 - [ ] Each requirement either matches code and owner decisions or is marked open with an owner.
 - [ ] An answer-quality requirement exists and names the eval bars.
 - [ ] `mkdocs build --strict` green.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Docs build.

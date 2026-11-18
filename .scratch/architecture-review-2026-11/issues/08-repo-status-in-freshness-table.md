@@ -10,7 +10,7 @@ Superseded by the simplified freshness design (spec, 2026-11-18 revision): users
 
 ## Done when
 - [ ] Nothing to build.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 None.

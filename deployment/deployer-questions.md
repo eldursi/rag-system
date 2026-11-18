@@ -1,5 +1,7 @@
 # Questions for the deployer-side agent
 
+> Dated record of 2026-11-18 (pre-build questions; moved here by D-110). Later decisions: `DEPLOYER.md` section 2 replaced these questions, and it is the start page for the company account. Do not send this list.
+
 Paste this into the agent on the deployment computer. It knows the company Backstage and the other
 repos deployed to the target AWS account. Bring its answers back to the builder **before the build
 starts**: some answers need code, and the deployer may change only configuration.

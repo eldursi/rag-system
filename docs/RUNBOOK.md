@@ -1,18 +1,19 @@
 # Operations Runbook - RAG System (S3 Vectors engine)
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is for the operator: each alarm, what it means, the first action, and teardown. It does not deploy the company account.
+
 This page explains how to run the deployed system. It covers deploying, checking, handling
 incidents and tearing down. It is written for a development deployment in the AWS Region
 eu-west-1 (Ireland). The page does not record account ids or URLs, so read them from the outputs of
-your own stacks. A stack is one group of AWS resources that CloudFormation deploys together. Use this
-page with `DEPLOY.md` (first-time setup) and `docs/archive/STEP0_CONSOLE_GATE.md` (live evidence
-from 2026-07). The commands assume this setup:
+your own stacks. A stack is one group of AWS resources that CloudFormation deploys together. First-time setup:
+`DEPLOYER.md`. The D-21 account-sharing rule below applies to the dev account only. The commands assume this setup:
 
 ```bash
 export AWS_PROFILE=<your rag-system profile>   # may share its account with project-agent (D-21) - deploy ONLY Rag* stacks
 export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 ```
 
-> **Account-sharing rule (D-21):** rag-system and project-agent are 2 separate projects that share
+> **Account-sharing rule (D-21, dev account only):** rag-system and project-agent are 2 separate projects that share
 > ONE AWS account. Deploy or destroy only the **`Rag*`** stacks (`RagIngestionStack`,
 > `RagRetrievalStack`). Never touch `IngestionStack`, `AgentStack`, `AuthStack`, `WebStack` or `DocsStack`.
 
@@ -22,12 +23,16 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
-| `RagRetrievalStack` | `/query` REST API (public), cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
+| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and kill switch, 2 guardrails, audit, query console (dev only) | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
 
 ## Deploy a change
+> **Dev only; production goes only through GitLab CI.** The laptop commands below are for a dev
+> account. In production, change `deployment/production.json` in a merge request and run the 2
+> GitLab deploy jobs (`DEPLOYER.md` section 4).
+
 Run the commands below in order. The first one must pass before you deploy.
 
 ```bash
@@ -86,7 +91,7 @@ fail is not known to work. These are the results:
 
 So the smoke test catches the 2 faults that this page promises, and it tells them apart. Repeat the test the same way if `smoke.mjs` changes.
 
-## Emergency stop - kill-switch (blocks ALL agentic `/query` spend)
+## Emergency stop - kill switch (blocks all `/query` spend)
 The cost guard is the code that limits spending. On every question (since D-53 every question takes
 the one answer lane, still named `agentic` in the code), it checks a DynamoDB item with
 `pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
@@ -220,11 +225,11 @@ FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIn
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
 
 # Latch first, before investigating/removing sensitive evidence.
-pnpm run freshness:control pause --table "$FRESHNESS_TABLE" --operator Hiba --reason "<withdrawal or incident reason>"
+pnpm run freshness:control pause --table "$FRESHNESS_TABLE" --operator <your-name> --reason "<withdrawal or incident reason>"
 
 # Only after S3, exact index and semantic retrieval have EACH been checked and the evidence is
 # recorded. The reference identifies that verification; these flags are intentionally explicit.
-pnpm run freshness:control resume --table "$FRESHNESS_TABLE" --operator Hiba \
+pnpm run freshness:control resume --table "$FRESHNESS_TABLE" --operator <your-name> \
   --s3-verified --exact-verified --semantic-verified \
   --verification-reference "<incident/evidence reference>"
 ```
@@ -305,8 +310,7 @@ Procedure for 1 project, space or file:
    the 3 verified flags and a verification reference.
 
 We have tested the current code only on a development machine. We have not run it in the
-destination account. Keep the pause set until the P6a live drills (phase "sync completion and overlap" of the archived
-project plan, `docs/archive/PROJECT-PLAN.md`) prove the removal for each source.
+destination account. Keep the pause set until a live drill in the destination account proves the removal for each source.
 
 ## Cost cap
 The system limits the number of questions for the whole organisation each day. The default

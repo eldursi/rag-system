@@ -1,5 +1,7 @@
 # Human-operated AWS CDK deployment: the production path and the launch gate
 
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page holds the launch gate, the principal-engineer review and the stop conditions. The deploy steps are in `DEPLOYER.md` section 4.
+
 **This page covers the production deployment and the decision to launch.** It is strict on purpose.
 In an AWS account, it is easy to create resources and hard to clean them up afterwards.
 
@@ -82,13 +84,13 @@ The script `./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `m
 ARN live from Bedrock (or takes `MODEL_ARN`), so you do not type it. There is no IP allowlist, so
 it does not read your IP address (D-48).
 
-**A development deployment does not give you a `/query` that answers.** There are 2 cases. If you
+**A fresh development deployment does not give you a `/query` that answers.** There are 2 cases. If you
 configure no source, the query Lambda (the function that answers the requests) refuses to start. If
 you configure a source, the seeded corpus switches off and nothing is indexed, so every question is
 refused because there is no evidence to cite. Each response also carries `index.stale: true`
 (D-75: a stale index is a warning on the answer, not a block). This is the fail-closed design: the
-system refuses when it is unsure. It is not a mistake in your setup, and no combination of flags avoids it. See the guide
-above and the open item in the decision log (D-72).
+system refuses when it is unsure. It is not a mistake in your setup. A fresh dev deploy answers only after 1 configured source has a
+real token and 1 completed sync (D-72).
 
 ## Human-approved production deployment
 

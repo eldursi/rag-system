@@ -1,12 +1,14 @@
 # Deploying to a new AWS account
 
-This guide takes a fresh clone to a working dev deploy in a new AWS account. A coding agent (the
-deployer) can follow it from top to bottom. A person can follow it too.
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This guide is for a laptop deploy to a dev account only. Never use it for the company account.
+
+This guide takes a fresh clone to a working dev deploy in a new dev AWS account. A coding agent or a
+person can follow it from top to bottom.
 
 Every step has a command or a named human action. Every step ends with a **Worked when** line that a
 command can check. If a check fails, stop at that step. Do not go on.
 
-[manual-cdk-deployment.md](manual-cdk-deployment.md) covers production. [DEPLOY.md](DEPLOY.md) is the
+`DEPLOYER.md` covers production. [DEPLOY.md](DEPLOY.md) is the
 flag reference for the deploy script.
 
 ---
@@ -16,7 +18,7 @@ flag reference for the deploy script.
 | Role | Does | Does not |
 |---|---|---|
 | **Builder** (the builder machine, with dev AWS access) | Implements the tickets, runs measurements, pushes the code. | Deploy to the new account. |
-| **Deployer** (this guide) | Configures and deploys from a fresh clone. Starts here. | Edit code, tests, infrastructure, scripts or docs. |
+| **Deployer** (this guide, dev account only) | Configures and deploys to a dev account from a fresh clone. The company account starts at `DEPLOYER.md`. | Edit code, tests, infrastructure, scripts or docs. |
 
 The deployer **stops and reports** when a step fails and the fix needs a code change. Report the step
 number, the command and its full output. The builder makes the fix.
@@ -66,14 +68,15 @@ owner approval, `apiProtection` stays at its default `none` for this guide (the 
 secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
-permissions boundary for this account. The CDK bootstrap qualifier. Answers pending from the
-deployer-side questions. Until they are filled in, assume none apply, and report any that you meet.
+permissions boundary for this account. The CDK bootstrap qualifier. For the company account,
+`DEPLOYER.md` section 2 answers these. For a dev account, assume none apply, and report any that you meet.
 
 **DEPLOYER-FILL: alert destination.** Whether alarms go to one email address, a list, or an existing
-SNS topic or chat channel. Until filled in, use one email address from the human.
+SNS topic or chat channel. For the company account, `DEPLOYER.md` section 2 answers this. For a dev
+account, use one email address from the human.
 
-**DEPLOYER-FILL: CI.** How other repos deploy to this account. This guide does not use CI. Fill this
-in only to record it for the production plan.
+**DEPLOYER-FILL: CI.** How other repos deploy to this account. This guide does not use CI. For the
+company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 
 ---
 
@@ -460,6 +463,6 @@ against anything that holds real data.
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
-- **Production.** Follow [manual-cdk-deployment.md](manual-cdk-deployment.md). It needs GitLab CI.
+- **Production.** Follow `DEPLOYER.md`.
 - **Launch.** A green deploy is not a launch decision. The launch checks are in
   [manual-cdk-deployment.md](manual-cdk-deployment.md) under "Required post-deployment proof".

@@ -19,6 +19,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
+  In a `done` ticket, the dated Comments entry is the record; its **Done when** boxes may stay unticked.
 - **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. The old board
   is archived (`docs/archive/PROJECT-PLAN.md`, 2026-11-18, D-80). This file holds rules, not status.
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
@@ -35,9 +36,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   scope and stops on a time budget, D-96); one adapter per source in `ingestion/<source>_export/adapter.py`;
   HTTP, config and retries in `ingestion/common/{http,config,retry}.py`; alarms and per-source Lambdas in
   `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
-- **New machine or new AWS account** → tickets `00a`–`00f` in the folder above come first; they make the toolchain check, the deploy preflight and the new-account guide reliable.
-- **Deploying** → `docs/deploy-to-a-new-aws-account.md` (dev) and `docs/manual-cdk-deployment.md` (production).
-  What the first dev deploy proved: `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
+- **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
+- **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-to-a-new-aws-account.md` (laptop, dev account only).
+  What the first dev deploy proved (dated record): `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
   `frontend/packages/backstage-plugin-rag/README.md`.
 - **CI pipeline** → `docs/ci-pipeline.md` (jobs, gates, variables, local checks; D-103).
 - **Personal data and retention** → `docs/system/data-flow-inventory.md`.
@@ -54,8 +55,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
 5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
-   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. An agentic call always
-   sets `maxAgentIteration` (2 or 3).
+   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. The code-only agentic path
+   (managed-kb, ticket 61) sets `maxAgentIteration` to 2 or 3.
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
    filter, and no per-team cost logic exists. Cost-reducing options win ties.
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed

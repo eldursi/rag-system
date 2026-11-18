@@ -12,7 +12,7 @@ The plugin renders the shared chat component with a Backstage-aware client and a
 - [x] No duplicated answer/Citation components in the plugin.
 - [x] `backstage:check` green; a contract test fails on a renamed field.
 - [x] Cap and pause states tested.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Frontend (plugin tests, `backstage:check`).

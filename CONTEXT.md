@@ -26,10 +26,6 @@ _Avoid_: layers, arms, lanes
 The S3 record of raw source files, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. A sidecar is a small JSON file stored next to each document that holds its metadata.
 _Avoid_: bucket dump, vector store
 
-**Source sync plane**:
-The part that fetches approved content from GitLab and from our own Confluence-to-S3 exports. There is no Jira source (D-47).
-_Avoid_: ingestion plane when talking only about source fetch
-
 ### Retrieval core
 
 **Knowledge Base**:
@@ -40,16 +36,9 @@ _Avoid_: vector store, index, KB (in prose)
 Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the `managed-kb` engine in `src/compose.ts` uses it, and no stack deploys that engine now. By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
 _Avoid_: multi-hop search, agent loop
 
-**Simple Retrieval**:
-One retrieval pass, with no splitting into sub-queries. This is the `Retrieve` path. No route has selected it since D-68. Every question takes the one answer lane.
-_Avoid_: vanilla RAG, basic search
-
-**Managed mode / Custom mode**:
+**Managed mode / Custom mode** _(legacy; remove with ticket 61)_:
 The 2 choices of foundation model (the large AI model) inside the agentic retrieval path. **Managed** uses the planning model that AWS selects. **Custom** uses our own model, and AWS bills it per token. This is a choice about price and runtime inside one retrieval option. It is not the whole architecture decision.
 _Avoid_: architecture winner, BYO model
-
-**Smart Parsing**:
-The older Bedrock Managed Knowledge Base name for managed multimodal parsing (reading images and other content that is not text). The system does not do multimodal parsing. We deleted attachment capture and Bedrock Data Automation extraction (D-71). Ingestion indexes page text and Markdown text only.
 
 **Evidence**:
 The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
@@ -59,10 +48,10 @@ _Avoid_: context, chunks, results, sources
 What answer generation hands to the Answer policy. It holds 3 things: the generated text, its Evidence, and the retrieval trace. The retrieval trace lists each retrieved source's key, its score (where the engine returns one), and whether the answer cited it. The system can refuse an empty text.
 _Avoid_: candidate answer, raw answer
 
-**Sufficiency**:
+**Sufficiency** _(legacy; remove with ticket 61)_:
 The judgement of the agentic loop that the Evidence is enough to answer. The managed loop makes this judgement, not our code.
 
-**TraceEvent**:
+**TraceEvent** _(legacy; remove with ticket 61)_:
 A record of one step that the agentic loop emits (planning, retrieval, expansion or status). We use these records to find faults.
 
 ### Query routing
@@ -151,12 +140,8 @@ _Avoid_: limited pilot, evaluated release, completed rollout
 One unit of the daily query budget of the whole organisation. A new, guarded attempt to produce an answer uses 1 unit. A retry that makes a new attempt uses another unit, even if the previous attempt delivered no answer.
 _Avoid_: quota, per-team reserve, credit
 
-**Measured comparison** _(historical - superseded by ADR-0017, 2026-07-16)_:
-The side-by-side test of the Managed Knowledge Base baseline against the S3 Vectors challenger. Both used the same corpus, metadata, answer policy, questions and scoring. The `CUSTOM` model mode can be 1 data point in that comparison. It is not the main architecture split. **ADR-0017 replaced this measured gate with a choice by the owner. S3 Vectors is the target. A _cutover spot check_ of about 30 questions (see below) validates it. A measured bake-off of accuracy and cost does not.**
-_Avoid_: presenting it as the live architecture decision - the decision is made (ADR-0017)
-
-**Cutover spot check** _(ADR-0017)_:
-A side-by-side pass of about 30 questions through both `/query` endpoints (the old Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint switches to S3 Vectors. The old `RagStack` was already deleted on 2026-11-18 (D-109). This check, and not a measured bake-off, decides the cutover.
+**Cutover spot check** _(historical - no longer possible after D-109)_:
+Not runnable: the legacy stack is deleted (D-109). Kept for history (ADR-0017). It was a side-by-side pass of about 30 questions through both `/query` endpoints (the old Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint would have switched to S3 Vectors.
 _Avoid_: measured comparison, bake-off
 
 **Smoke Test**:

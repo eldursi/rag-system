@@ -1,7 +1,7 @@
 # 61 — Remove the managed-KB engine switch and its adapter after the cutover
 
 Status: ready-for-human
-Blocked by: 25
+Blocked by: none
 Plan row: ticket 25 follow-up (2026-11-18)
 Spec: ../spec.md (Module shape, Shared env contract)
 
@@ -21,3 +21,4 @@ rule 5 and 2 fitness tests, so it needs an owner decision and a decision-log ent
 
 ## Comments
 - 2026-11-18: `@aws-sdk/client-bedrock-agent` removal is a dependency change; the owner must agree.
+- 2026-11-18 (consistency lint row 1.21): `Blocked by: 25` changed to `Blocked by: none`. Ticket 25 is done (D-109). Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

@@ -1,5 +1,7 @@
 # Production deployment configuration
 
+> **Start page for the company account: [`DEPLOYER.md`](../DEPLOYER.md).** This page is the reference for the production configuration contract in `production.json`. The deploy steps are in `DEPLOYER.md`.
+
 `production.json` is the checked-in, non-secret deployment contract for the two target stacks:
 `RagIngestionStack` then `RagRetrievalStack`. It deliberately contains non-routable placeholders
 until the dedicated destination account and approved text sources exist. It is valid as a schema
@@ -24,8 +26,8 @@ API is protected. 2 values are allowed (ADR-0020, D-95):
   host (the plugin README at `frontend/packages/backstage-plugin-rag/README.md` has the 2 steps).
   The value never goes in this directory.
 
-Any other value fails validation and synth with the list of allowed modes. The target account's own
-pattern (for example IAM or a private API) may still need a third mode (ticket 52).
+Any other value fails validation and synth with the list of allowed modes. This repository has no third
+mode. If the target account uses another pattern (for example IAM or a private API), adding one needs a new ticket and ADR.
 
 Cost controls take 4 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
 stack defaults:

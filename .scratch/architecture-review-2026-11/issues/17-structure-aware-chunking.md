@@ -1,7 +1,7 @@
 # 17 — Structure-aware chunking with an isolated A/B
 
 Status: ready-for-agent
-Blocked by: 27, 12, 13, 51
+Blocked by: 13
 Plan row: R21
 Spec: ../spec.md
 
@@ -15,7 +15,7 @@ The GitLab adapter can emit one object per heading section (~300–600 tokens; c
 - [ ] The new index's mode (`ENHANCED`) is recorded from `s3vectors:GetIndex`.
 - [ ] A/B on the golden set recorded.
 - [ ] A test asserts no baseline data source's inclusion prefixes cover `gitlab-sections/`.
-- [ ] Green checkpoint: `pnpm run check` (`npm run check` until ticket 00c is done), both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
+- [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
 Ingestion (`run_sync` with fakes) + infrastructure + quality.
@@ -24,3 +24,4 @@ Ingestion (`run_sync` with fakes) + infrastructure + quality.
 One-way door for the new index settings; watch the 1 KB / 35-key metadata cap. AWS does not recommend hierarchical chunking on S3 Vectors; no chunking with pre-split files is the documented alternative (https://docs.aws.amazon.com/bedrock/latest/userguide/kb-chunking.html).
 
 ## Comments
+- 2026-11-18 (consistency lint row 1.14): `Blocked by: 27, 12, 13, 51` changed to `Blocked by: 13`. Tickets 27, 12 and 51 are done. Live: 13. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).
