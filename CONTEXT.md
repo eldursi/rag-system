@@ -1,89 +1,89 @@
 # RAG System
 
-Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence), built on an Amazon Bedrock Knowledge Base on S3 Vectors. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](docs/04_domain_model.md).
+This system answers employees' questions from internal documents in GitLab and Confluence. It finds the relevant passages first, and then it writes an answer from them. This method is called retrieval-augmented generation (RAG). The system is internal, it serves the whole organisation, and it aims for high accuracy. It is built on an Amazon Bedrock Knowledge Base that stores its data in S3 Vectors. This page is the glossary of the project: it fixes the meaning of each term. It records no decisions. Decisions live in [`docs/adr/`](docs/adr/). The domain model, with owners and invariants, lives in [`docs/04_domain_model.md`](docs/04_domain_model.md).
 
 ## Language
 
 ### Architecture model
 
 **Legacy stack**:
-The single `RagStack` in `infra/app.ts`, on the Bedrock Managed Knowledge Base path. Ticket 25 deletes it. Do not build new work on it.
+The single `RagStack` in `infra/app.ts`. It uses the Bedrock Managed Knowledge Base path. Ticket 25 deletes it. Do not build new work on it. (A stack is one group of AWS resources that is deployed together.)
 _Avoid_: current deployed proof, final architecture
 
 **Target stacks**:
-`RagIngestionStack` and `RagRetrievalStack`: the two-stack split (ADR-0016) on the S3 Vectors Knowledge Base (ADR-0017). New work goes here.
+`RagIngestionStack` and `RagRetrievalStack`. They split the system into 2 stacks (ADR-0016) and use the S3 Vectors Knowledge Base (ADR-0017). New work goes here.
 _Avoid_: proposed target, challenger
 
 **Historic / superseded**:
-Older pre-gate plans, earlier architecture drafts, and stale implementation notes kept for context only. They are not build instructions unless reconciled with the current docs, active ADRs and `AGENTS.md` (which `CLAUDE.md` imports).
+Older plans from before the launch gate, earlier drafts of the architecture, and out-of-date implementation notes. We keep them only for context. Do not use them as build instructions, unless someone has checked them against the current docs, the active ADRs (architecture decision records) and `AGENTS.md` (which `CLAUDE.md` imports).
 _Avoid_: current plan, implementation source of truth
 
 **Four planes**:
-The main architecture model: source sync, document processing and indexing, retrieval strategy, and serving/interaction.
+The main architecture model. It has 4 parts: source sync, document processing and indexing, retrieval strategy, and serving and interaction.
 _Avoid_: layers, arms, lanes
 
 **S3 evidence spine**:
-The replayable S3 record of raw source files, normalized evidence, metadata sidecars, and sync states.
+The S3 record of raw source files, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. A sidecar is a small JSON file stored next to each document that holds its metadata.
 _Avoid_: bucket dump, vector store
 
 **Source sync plane**:
-The part that gets approved content from GitLab and custom Confluence-to-S3 exports. There is no Jira source (D-47).
+The part that fetches approved content from GitLab and from our own Confluence-to-S3 exports. There is no Jira source (D-47).
 _Avoid_: ingestion plane when talking only about source fetch
 
 ### Retrieval core
 
 **Knowledge Base**:
-The Bedrock-managed retrieval core that owns parsing, chunking and embedding; on S3 Vectors it has no hybrid search or reranker (ADR-0017, D-52). We treat it as one managed unit behind a port.
+The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors it has no hybrid search (which mixes keyword search and meaning search) and no reranker (which re-sorts the results) (ADR-0017, D-52). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
-Multi-hop retrieval that decomposes a query into sub-queries, retrieves, judges sufficiency, and iterates up to a bound. The `AgenticRetrieveStream` path, used by the legacy Managed KB engine only; the S3 Vectors engine makes a single `RetrieveAndGenerate` pass.
+Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the legacy Managed Knowledge Base engine uses it. The S3 Vectors engine makes a single `RetrieveAndGenerate` pass.
 _Avoid_: multi-hop search, agent loop
 
 **Simple Retrieval**:
-A single-pass retrieve, no decomposition. The `Retrieve` path. No route selects it since D-68; every question takes the one answer lane.
+One retrieval pass, with no splitting into sub-queries. This is the `Retrieve` path. No route has selected it since D-68. Every question takes the one answer lane.
 _Avoid_: vanilla RAG, basic search
 
 **Managed mode / Custom mode**:
-The two foundation-model choices inside the agentic retrieval path. **Managed** uses AWS's selected planning model; **Custom** uses our own model and is billed per token. This is a pricing/runtime choice inside a retrieval candidate, not the whole architecture decision.
+The 2 choices of foundation model (the large AI model) inside the agentic retrieval path. **Managed** uses the planning model that AWS selects. **Custom** uses our own model, and AWS bills it per token. This is a choice about price and runtime inside one retrieval option. It is not the whole architecture decision.
 _Avoid_: architecture winner, BYO model
 
 **Smart Parsing**:
-Older Bedrock Managed Knowledge Base wording for managed multimodal parsing. The system does not do multimodal parsing: attachment capture and Bedrock Data Automation extraction were deleted (D-71). Ingestion indexes page and Markdown text only.
+The older Bedrock Managed Knowledge Base name for managed multimodal parsing (reading images and other content that is not text). The system does not do multimodal parsing. We deleted attachment capture and Bedrock Data Automation extraction (D-71). Ingestion indexes page text and Markdown text only.
 
 **Evidence**:
-The retrieved passages that back an answer, with the Citations that point into them. Evidence carries no generated text (D-68).
+The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
 _Avoid_: context, chunks, results, sources
 
 **Draft**:
-What answer generation hands the Answer policy: the generated text, its Evidence and the retrieval trace (each retrieved source's key, its score where the engine returns one, and whether the answer cited it). An empty text is refusal-eligible.
+What answer generation hands to the Answer policy. It holds 3 things: the generated text, its Evidence, and the retrieval trace. The retrieval trace lists each retrieved source's key, its score (where the engine returns one), and whether the answer cited it. The system can refuse an empty text.
 _Avoid_: candidate answer, raw answer
 
 **Sufficiency**:
-The agentic loop's judgement that the Evidence is enough to answer. Owned by the managed loop, not us.
+The judgement of the agentic loop that the Evidence is enough to answer. The managed loop makes this judgement, not our code.
 
 **TraceEvent**:
-A per-step record emitted by the agentic loop (planning, retrieval, expansion, status) used for diagnosis.
+A record of one step that the agentic loop emits (planning, retrieval, expansion or status). We use these records to find faults.
 
 ### Query routing
 
 **Query**:
-A colleague's raw request: question text plus optional filters. MVP has no per-user identity (ADR-0009/0019 accepted risk).
+A colleague's raw request. It holds the question text and optional filters. The MVP (minimum viable product, the first version) has no identity per user. The owner accepted this risk (ADR-0009/0019).
 
 **QueryClassification**:
-The decision of which Tier a Query takes, plus any extracted Identifiers.
+The decision about which Tier a Query takes, plus any Identifiers that the system extracted.
 _Avoid_: routing decision, intent
 
 **Tier**:
-A retrieval path a Query is routed to. Every Query takes the one Agentic (answer) lane (D-53); the `Tier` union still names Simple, Exact and Live, but nothing reaches them.
+A retrieval path that the system sends a Query to. Every Query takes the one Agentic (answer) lane (D-53). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
 _Avoid_: lane, route, mode
 
 **Exact Match**:
-A deterministic Identifier-to-document hit from the exact index. It never answers a Query: an Exact Match the answer does not cite is returned as a `related` link (D-53).
+A hit that links an Identifier directly to a document, found in the exact index. The same Identifier always gives the same hit. An Exact Match never answers a Query. If the answer does not cite an Exact Match, the system returns it as a `related` link (D-53).
 _Avoid_: keyword hit, lookup result
 
 **Identifier**:
-An exact string that names a thing: a Jira-style key, error code, feature-flag name, route, or service/repo name. The classifier matches loosely, so a false match costs one lookup that misses.
+An exact string that names a thing. Examples are a Jira-style key, an error code, a feature-flag name, a route, and a service or repo name. The classifier matches loosely, so a false match costs one lookup that finds nothing.
 
 ### Answering
 
@@ -91,82 +91,82 @@ An exact string that names a thing: a Jira-style key, error code, feature-flag n
 A generated response grounded in Evidence.
 
 **Citation**:
-A thin INTERNAL pointer from a span to the Evidence passage that supports it (an index into the returned passages). Resolved into a **ResponseCitation** before leaving the system.
+A small INTERNAL pointer from a span of the answer to the Evidence passage that supports it. It is an index into the returned passages. The system turns it into a **ResponseCitation** before the answer leaves the system.
 _Avoid_: reference, source link, footnote
 
 **ResponseCitation**:
-The caller-facing citation: the resolved supporting passage (snippet + title/URL). What the API returns, so C1 ("every citation references a real passage") is verifiable at the boundary.
+The citation that the caller sees. It holds the supporting passage (a snippet, a title and a URL). This is what the API returns. So the caller can verify C1 ("every citation references a real passage") at the boundary of the system.
 
 **Grounding**:
-The check that an Answer is supported by its Evidence; an Answer either passes or is refused (block-only).
+The check that Evidence supports an Answer. An Answer either passes or is refused. The check only blocks; it never changes the Answer.
 _Avoid_: hallucination check, fact-check
 
 **Refusal**:
-An honest "I couldn't find a grounded answer in the docs" returned when Evidence is insufficient - preferred over a confident guess.
+An honest reply of the form "I couldn't find a grounded answer in the docs". The system returns it when the Evidence is not enough. We prefer it to a confident guess.
 _Avoid_: fallback, error, no-answer
 
 **Surface**:
-A frontend that draws the answer view-model from `rag-chat-core` (D-60): the Backstage plugin or the standalone page. A Surface only draws; it decides no wording.
+A frontend that shows the answer. It builds the screen from the answer view-model (the data shaped for display) in `rag-chat-core` (D-60). The Backstage plugin and the standalone page are Surfaces. A Surface only draws. It decides no wording.
 _Avoid_: leg
 
 ### Ingestion & freshness
 
 **Spine**:
-Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, and sync states. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
+The short form of **S3 evidence spine**. It is the S3 store of GitLab content, custom Confluence-to-S3 exports, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. We may test the native connector for text-heavy Confluence as a shortcut, but only as a proof. It is not the default target path, because its documented connector path depends on OpenSearch Serverless.
 _Avoid_: data lake, raw store
 
 **Tombstone**:
-A marker for a removed or changed document so it is excluded from the index and never cited.
+A marker for a removed or changed document. It keeps the document out of the index, so the system never cites it.
 _Avoid_: soft delete, deletion flag
 
 **Incremental Sync**:
-A sync that reprocesses only genuinely changed, new, or deleted documents - never re-embedding unchanged ones.
+A sync that reprocesses only the documents that really changed, are new or were deleted. It never embeds an unchanged document again.
 
 **Sync State**:
-The ingestion's record of what each source looked like at its last sync: per GitLab project the default branch and HEAD SHA, per Confluence page its version, space, parent and title, plus per document its change token, content fingerprints and indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]); the fingerprints keep unchanged documents from being rewritten, and stored documents the source no longer lists are Tombstoned. Kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
+The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
 _Avoid_: manifest (the pre-D-77 per-file hash comparison), index, catalogue, database
 
 **Source Eligibility**:
-The rule that a source may be indexed only if its owner approves it for org-wide employee retrieval. Restricted sources are made employee-readable upstream or excluded.
+The rule that the system may index a source only if its owner approves it for retrieval by all employees. A restricted source is either made readable by employees at its origin, or it is left out.
 
 **Source Watermark**:
-The record that one source's snapshot was captured and fully indexed: written only when the ingestion job that this run started reached a terminal success with no document failures AND that run achieved Export Completeness. Answering reads it before every lane, and every answer and Refusal reports the oldest one as `index.updatedAt`. An unknown, unreadable or old watermark never pauses answering: the response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a source could not update some content ([[D-75]]). Only the operator pause stops answering. It is evidence of verified capture, not a timestamp of the last attempt.
+The record that the system captured one source's snapshot and indexed it fully. The system writes it only when 2 things are true. First, the ingestion job that this run started ended in a final success with no document failures. Second, the run achieved Export Completeness. Answering reads the watermark before every lane. Every answer and every Refusal reports the oldest watermark as `index.updatedAt`. A watermark that is unknown, unreadable or old never pauses answering. Instead, the response says `stale` when the watermark is missing or older than `indexWarnAfterHours` (default 48). It says `partial` when a source could not update some content ([[D-75]]). Only the operator pause stops answering. The watermark is evidence of a verified capture. It is not the time of the last attempt.
 _Avoid_: last sync time, last run timestamp
 
 **Export Completeness**:
-Whether a run actually read every document its source listing proved exists. A file that was listed but could not be fetched is preserved rather than Tombstoned, and makes the run incomplete. An incomplete run may index what it did read, but must not advance the Source Watermark - otherwise retained old content would keep looking freshly verified ([[D-27]]).
+Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified ([[D-27]]).
 _Avoid_: partial sync, successful export
 
 **Source Lease**:
-Exclusive ownership of one source for the duration of a sync, taken by the exporter before its first write and held through indexing. A run that cannot take the lease exports nothing. Ownership expiry is safe by construction: the lease outlives the exporter's own runtime, so a lapsed lease means the writer is gone, not merely slow ([[D-28]]).
+Exclusive ownership of one source for the length of a sync. The exporter (the code that copies documents from the source into S3) takes the lease before its first write and holds it through indexing. A run that cannot take the lease exports nothing. Expiry of the lease is safe by design. The lease lasts longer than the exporter's own runtime. So a lapsed lease means that the writer is gone, not only slow ([[D-28]]).
 _Avoid_: lock, mutex, single-flight
 
 ### Cost & evaluation
 
 **Experimental trial**:
-Optional employee use of this RAG service to gather operational and answer-quality evidence before it is endorsed for general use. The trial is open to all employees; access does not imply that calibrated evaluation has passed.
+Optional use of this RAG service by employees. It gathers evidence about operation and answer quality before we endorse the service for general use. The trial is open to all employees. Access does not mean that a calibrated evaluation has passed.
 _Avoid_: limited pilot, evaluated release, completed rollout
 
 **Reservation**:
-A single unit of the org-wide daily query budget consumed by a fresh guarded answer-producing attempt. A retry that performs a new attempt consumes another unit even if the previous attempt delivered no answer.
+One unit of the daily query budget of the whole organisation. A new, guarded attempt to produce an answer uses 1 unit. A retry that makes a new attempt uses another unit, even if the previous attempt delivered no answer.
 _Avoid_: quota, per-team reserve, credit
 
 **Measured comparison** _(historical - superseded by ADR-0017, 2026-07-16)_:
-The side-by-side test between the Managed Knowledge Base baseline and the S3 Vectors challenger using the same corpus, metadata, answer policy, questions, and scoring. `CUSTOM` model mode can be a data point inside that comparison; it is not the primary architecture split. **ADR-0017 replaced this measured gate with an owner choice: S3 Vectors is the target, validated by a ~30-question _cutover spot check_ (see below), not a measured accuracy/cost bake-off.**
+The side-by-side test of the Managed Knowledge Base baseline against the S3 Vectors challenger. Both used the same corpus, metadata, answer policy, questions and scoring. The `CUSTOM` model mode can be 1 data point in that comparison. It is not the main architecture split. **ADR-0017 replaced this measured gate with a choice by the owner. S3 Vectors is the target. A _cutover spot check_ of about 30 questions (see below) validates it. A measured bake-off of accuracy and cost does not.**
 _Avoid_: presenting it as the live architecture decision - the decision is made (ADR-0017)
 
 **Cutover spot check** _(ADR-0017)_:
-The ~30-question side-by-side pass of both `/query` endpoints (legacy Managed KB vs the S3 Vectors engine) on identical frozen corpus; the owner judges answers, citations, and refusals and gives a written go/no-go. On go, the client endpoint flips to S3 Vectors and the legacy `RagStack` is deleted after a soak. This - not a measured bake-off - is what decides cutover.
+A side-by-side pass of about 30 questions through both `/query` endpoints (the legacy Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint switches to S3 Vectors. After a soak period (a time of running in parallel), the team deletes the legacy `RagStack`. This check, and not a measured bake-off, decides the cutover.
 _Avoid_: measured comparison, bake-off
 
 **Smoke Test**:
-The cheap, manual accuracy-and-cost check with real questions. It is useful early evidence, but it does not replace the cutover spot check (ADR-0017) or the formal Eval Harness.
+The cheap, manual check of accuracy and cost with real questions. It is useful early evidence. But it does not replace the cutover spot check (ADR-0017) or the formal Eval Harness.
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:
-The deferred, formal accuracy system: a curated golden set, judge-based scoring, per-category bars, and a CI regression gate.
+The formal system that measures accuracy. We have postponed it. It has 4 parts: a curated golden set (questions with known good answers), scoring by a judge, a minimum score for each category, and a CI regression gate (an automatic check that fails when quality drops).
 _Avoid_: eval (bare), test suite
 
 **Launch Gate**:
-The accuracy bar that must be green before launch.
+The accuracy bar that must pass before launch.
 _Avoid_: go-live check, acceptance

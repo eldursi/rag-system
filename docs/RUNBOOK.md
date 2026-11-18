@@ -1,28 +1,36 @@
 # Operations Runbook - RAG System (S3 Vectors engine)
 
-How to operate the deployed system: deploy, verify, respond to incidents, and tear down. Written
-for a dev deployment in eu-west-1 (account ids and URLs are not recorded; read them from your own stack outputs). Companion to `DEPLOY.md`
-(first-time setup) and `docs/archive/STEP0_CONSOLE_GATE.md` (2026-07 live evidence). Commands assume:
+This page explains how to run the deployed system. It covers deploying, checking, handling
+incidents and tearing down. It is written for a development deployment in the AWS Region
+eu-west-1 (Ireland). The page does not record account ids or URLs, so read them from the outputs of
+your own stacks. A stack is one group of AWS resources that CloudFormation deploys together. Use this
+page with `DEPLOY.md` (first-time setup) and `docs/archive/STEP0_CONSOLE_GATE.md` (live evidence
+from 2026-07). The commands assume this setup:
 
 ```bash
 export AWS_PROFILE=<your rag-system profile>   # may share its account with project-agent (D-21) - deploy ONLY Rag* stacks
 export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 ```
 
-> **Account-sharing rule (D-21):** rag-system and project-agent are independent projects in ONE AWS
-> account. Only ever deploy/destroy the **`Rag*`** stacks (`RagStack`, `RagIngestionStack`,
-> `RagRetrievalStack`). Never touch `IngestionStack`/`AgentStack`/`AuthStack`/`WebStack`/`DocsStack`.
+> **Account-sharing rule (D-21):** rag-system and project-agent are 2 separate projects that share
+> ONE AWS account. Deploy or destroy only the **`Rag*`** stacks (`RagStack`, `RagIngestionStack`,
+> `RagRetrievalStack`). Never touch `IngestionStack`, `AgentStack`, `AuthStack`, `WebStack` or `DocsStack`.
 
 ## What's deployed
+This table lists the stacks and what each one owns. The ids change when a stack is recreated, so read them live.
+
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
 | `RagRetrievalStack` | `/query` REST API (public), cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 | `RagStack` (legacy) | the old Managed-KB engine, kept until cutover; synthesizes only with `--context legacyStack=true` (D-105) | - |
 
-Read live IDs: `aws bedrock-agent list-knowledge-bases` · `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
+To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
+KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
 
 ## Deploy a change
+Run the commands below in order. The first one must pass before you deploy.
+
 ```bash
 pnpm run check                       # tsc + eslint + tests + synth - must be green
 pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN>
@@ -40,33 +48,46 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run smoke
 ```
-- `modelArn` is a **context param re-supplied every deploy** (not persisted in code).
-  **Omitting it still deploys cleanly — you find out from users.** Without `modelArn` the query Lambda fails fast at cold start with
-  `missing required env var: MODEL_ARN`, so **every `/query` 502s**. Neither shows up in
-  `cdk diff` or the deploy output; the smoke test on the line below is what catches both, which is
-  why it is part of the deploy block and not an optional extra.
-- The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5 (Active); Sonnet 4.5 is Legacy and refused (D-45, D-52). To use another model: enable it in Bedrock →
-  Model access (eu-west-1), then redeploy `RagRetrievalStack` with that model's `eu.` profile ARN.
+- `modelArn` is a context parameter. You must supply it again on every deploy, because the code does not store it.
+  **If you leave it out, the deploy still succeeds, and you find out from your users.** Without
+  `modelArn`, the query Lambda (the function that answers `/query` requests) fails at startup with
+  `missing required env var: MODEL_ARN`. Then **every `/query` request returns HTTP 502**. Neither
+  problem shows in `cdk diff` or in the deploy output. The smoke test (the short end-to-end check
+  on the last line of the block above) catches both. This is why it is part of the deploy block and
+  not an optional extra.
+- The model that writes the answers is a setting (`modelArn`, D-45). The development default is
+  Claude Haiku 4.5, which is Active. Sonnet 4.5 is Legacy, and Bedrock refuses it (D-45, D-52).
+  To use another model, first enable it in Bedrock under Model access (eu-west-1). Then redeploy
+  `RagRetrievalStack` with the `eu.` profile ARN of that model. An ARN is the full AWS name of a resource.
 
 ## Verify (smoke test)
-`RAG_BASE_URL=".../prod/" pnpm run smoke`. Asserts UI 200, grounded
-cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
+A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
+It checks 4 things: the web page returns HTTP 200, a grounded answer has citations, an unanswerable
+question gets an honest refusal, and a request without an idempotency key is rejected. (An
+idempotency key is a unique value that lets the system spot a repeated request.) The command exits with a non-zero code when a check fails.
 
-A Bruno collection for manual calls to `/query`, `/feedback` and the dev console is in `bruno/rag-system/` (see `bruno/README.md`).
+A Bruno collection holds ready-made manual calls to `/query`, `/feedback` and the development console. Find it in `bruno/rag-system/` (see `bruno/README.md`).
 
-**CI verification jobs (`stage: validate` in `.gitlab-ci.yml`):** `backend`, `ingestion`, `eval-harness`,
-`eval-gate`, `documentation`, `frontend`, `backstage-plugin`. Each one can be run by hand with the command in its job.
+**CI verification jobs (`stage: validate` in `.gitlab-ci.yml`).** CI means continuous integration:
+the automatic checks that GitLab runs on every change. The jobs are `backend`, `ingestion`, `eval-harness`,
+`eval-gate`, `documentation`, `frontend` and `backstage-plugin`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
-**The gate itself was fault-injected on 2026-09-27**, before any deploy existed to test it against -
-because a verification tool nobody has seen fail is not known to work. Pointed at a local server
-returning a fixed status: `403` -> exit 1, *"the API refused the request (access denied) - check what sits in front of it - not a
-deploy failure"*; `502` -> exit 1, *"a backend failure - check the query Lambda logs and the
-traceId"*; no `RAG_BASE_URL` -> exit 2 with the variable named. So the two faults this page promises
-it catches, it does catch, and it tells them apart. Repeat it the same way if `smoke.mjs` changes.
+**On 2026-09-27 we tested the smoke test itself by making it fail on purpose.** No deploy existed
+yet, so we pointed it at a local server that returns a fixed status. A check that nobody has seen
+fail is not known to work. These are the results:
+
+- Status `403` gave exit code 1 and the message *"the API refused the request (access denied) - check what sits in front of it - not a
+  deploy failure"*.
+- Status `502` gave exit code 1 and the message *"a backend failure - check the query Lambda logs and the
+  traceId"*.
+- A missing `RAG_BASE_URL` gave exit code 2, and the message named the variable.
+
+So the smoke test catches the 2 faults that this page promises, and it tells them apart. Repeat the test the same way if `smoke.mjs` changes.
 
 ## Emergency stop - kill-switch (blocks ALL agentic `/query` spend)
-The cost guard condition-checks a DynamoDB item `pk=killswitch, engaged=true` on every agentic call.
+The cost guard is the code that limits spending. On every agentic call (a question that uses the
+multi-step retrieval path), it checks a DynamoDB item with `pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
 ```bash
 COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
@@ -80,20 +101,27 @@ aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitc
 aws dynamodb get-item --table-name "$COST_TABLE" \
   --key '{"pk":{"S":"killswitch"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
-While engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28). The monthly
-budget (ACTUAL 100 % of `monthlyBudgetUsd`, default 50 USD) auto-engages it via the circuit-breaker
-Lambda; the daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only
-alert OpsAlerts ([D-84](decision-log.md#d-84)). A manual reset is required to resume.
+While the switch is engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28).
+Two budgets watch the spending:
 
-> **It does not stop ingestion, and ingestion is the expensive half.** The breaker is checked by the
-> cost guard on each agentic call, so it gates answering only. The sync workflow keeps running on its
-> schedule and keeps paying for embeddings and ingestion jobs. The urgent-withdrawal pause below does
-> not stop it either — that blocks every *answer* lane; the word "pause" appears nowhere in the sync
-> construct. So in a runaway-cost incident, engaging the kill switch alone leaves the larger spend
-> running until the next scheduled sync finishes.
+- The monthly budget (ACTUAL 100 % of `monthlyBudgetUsd`, default 50 USD) engages the switch by
+  itself. It does this through the circuit-breaker Lambda.
+- The daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only send an
+  alert to OpsAlerts, the shared notification topic for operators ([D-84](decision-log.md#d-84)).
+
+You must reset the switch by hand to resume.
+
+> **The kill switch does not stop ingestion, and ingestion is the more expensive half.** The cost
+> guard checks the switch on each agentic call, so the switch stops answering only. The sync
+> workflow keeps running on its schedule. It keeps paying for embeddings and ingestion jobs. (An
+> embedding is a list of numbers that stands for the meaning of a text. An ingestion job reads the
+> documents into the Knowledge Base.) The urgent-withdrawal pause below does not stop the sync
+> either. That pause blocks every answer path, and the word "pause" appears nowhere in the sync
+> code. So in a runaway-cost incident, the kill switch alone leaves the larger spend running until
+> the next scheduled sync finishes.
 >
-> There is no single ingestion stop. Disable the two schedule rules, and stop an execution already in
-> flight:
+> There is no single switch that stops ingestion. Do 2 things: disable the 2 schedule rules, and
+> stop any run that is already in progress.
 >
 > ```bash
 > # The sync fires twice daily (03:00 and 15:00 UTC), so BOTH rules must be disabled.
@@ -109,62 +137,81 @@ alert OpsAlerts ([D-84](decision-log.md#d-84)). A manual reset is required to re
 > aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 > ```
 >
-> Stopping a run mid-flight leaves its source lease behind until the lease expires, and advances no
-> watermark — so the index turns stale after 48 hours and every answer carries `index.stale: true`
-> (D-75). Answering keeps working. **Re-enable the rules soon**, or you serve an ageing index to every user
-> and trade a cost incident for a freshness one. Re-enable with `aws events enable-rule --name "<rule-name>"`.
+> Stopping a run part-way has 2 effects. Its source lease stays in place until the lease expires.
+> (A lease is the exclusive claim that one sync holds on one source.) The run also advances no
+> watermark. (A watermark records when a source was last captured and fully indexed.) So the index
+> turns stale after 48 hours, and every answer carries `index.stale: true` (D-75). Answering keeps
+> working. **Re-enable the rules soon.** If you do not, every user gets an ageing index, and you
+> trade a cost incident for a freshness incident. To re-enable a rule, run
+> `aws events enable-rule --name "<rule-name>"`.
 
-> **Engage it by hand rather than waiting for the automatic path.** The command above always works —
-> it is a conditional write this stack owns. The Budgets auto-engage does not, until the `project`
-> cost-allocation tag has been **activated** in Billing: the budget filters on
-> `user:project$rag-system`, and before activation that filter matches **no spend**, so the alarm
-> never fires and the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
-> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 48 h (D-84), and it cannot be done
-> before the first deploy — the tag key only appears once a tagged resource exists. Operational
-> readiness step 3 below is what proves the automatic path is live; **until that drill has passed,
-> treat the automatic breaker as absent and stop spend with the command above.**
+> **Engage the switch by hand. Do not wait for the automatic path.** The command above always works,
+> because it writes to a table that this stack owns. The automatic path does not work at first.
+> The budget filters on the tag `user:project$rag-system`. Until someone **activates** the `project`
+> cost-allocation tag in Billing, that filter matches **no spend**. Then the alarm never fires, and
+> the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
+> `DEPLOY.md` prereq 3). Activation is not retroactive and takes up to 48 hours (D-84). You cannot
+> activate the tag before the first deploy, because the tag key appears only after a tagged
+> resource exists. Step 3 of the operational-readiness drill below proves that the automatic path is
+> live. **Until that drill has passed, assume the automatic breaker does not exist, and stop
+> spending with the command above.**
 
 ## Urgent withdrawal pause (blocks every answer)
 
-This is separate from the cost kill-switch. It blocks every answer while an urgent removal is pending.
-Only this operator pause blocks answering. A missing, partial or old watermark does not block: the
-answer carries `index: { updatedAt, stale, partial }` and the UI warns (D-75).
+This pause is separate from the cost kill switch. It blocks every answer while an urgent removal is
+pending. Only this operator pause blocks answering. A missing, partial or old watermark does not
+block answering. Instead, the answer carries `index: { updatedAt, stale, partial }`, and the user
+interface warns the reader (D-75).
 
-**"Verified" has a precise meaning (D-27):** a branch records a source watermark only when the
-ingestion job it started reached `COMPLETE` with zero document failures **and** the exporter
-reported a complete export. A run that could not read a listed file indexes what it could read,
-alerts, and leaves the watermark alone - so after `indexWarnAfterHours` (default 48) the index
-reports `stale: true`. A project or space that cannot be **listed** at all (404, 403, a revoked
-token for 1 project) is different: it goes stale and keeps every document, the run completes, and
-the watermark advances with `partial: true` ([D-74](decision-log.md#d-74)). Its old text keeps
-answering with `stale: false`; only `index.partial` and `StaleProjects-<source>` show it. It does not retract delivered answers or promise cancellation of
-an already-running request. The command is an operator action, not an HTTP endpoint.
+**"Verified" has a precise meaning (D-27).** A branch records a source watermark only when 2 things
+are true:
+
+- The ingestion job that the branch started reached `COMPLETE` with zero document failures.
+- The exporter reported a complete export. (The exporter is the code that copies documents from the
+  source into S3.)
+
+Two cases do not meet this rule:
+
+- A run could not read a file that the source listed. The run indexes what it could read, sends an
+  alert and leaves the watermark alone. After `indexWarnAfterHours` (default 48), the index reports
+  `stale: true`.
+- A project or space cannot be **listed** at all (for example 404, 403, or a revoked token for 1
+  project). The project or space goes stale and keeps every document. The run completes, and the
+  watermark advances with `partial: true` ([D-74](decision-log.md#d-74)). Its old text keeps
+  answering with `stale: false`. Only `index.partial` and `StaleProjects-<source>` show the problem.
+
+The pause does not retract answers that were already delivered. It does not promise to cancel a
+request that is already running. The pause is an operator action, not an HTTP endpoint.
 
 ### Withdrawn content ([D-101](decision-log.md#d-101))
 
 What the sync removes by itself, and what needs this procedure:
 
-- **Deleted at the source** (a GitLab file deleted or renamed, a Confluence page gone from every
-  configured space): the next sync Tombstones it, even when that run is otherwise incomplete.
+- **Deleted at the source** (a GitLab file deleted or renamed, or a Confluence page gone from every
+  configured space): the next sync Tombstones it, even when that run is otherwise incomplete. To
+  Tombstone a document is to mark it as removed, so the system never cites it.
 - **Marked deprecated** (front matter `deprecated: true`, or the Confluence `deprecated` label,
-  even when only the label changed): the next sync rewrites the sidecar and retrieval drops it.
-- **A newer version is quarantined** (over 1 MB, not UTF-8, sidecar over the cap): the old object
-  stays, but its sidecar turns `deprecated: true` and its exact rows are deleted, so it is not cited.
+  even when only the label changed): the next sync rewrites the sidecar, and retrieval drops the
+  document. A sidecar is a small JSON file stored next to each document that holds its metadata.
+- **A newer version is quarantined** (the new version is over 1 MB, is not UTF-8 text, or has a
+  sidecar over the size cap): the old object stays. Its sidecar turns `deprecated: true`, and its
+  rows in the exact index are deleted, so the system does not cite it.
 - **A project or space that cannot be listed** keeps its text (D-74). Use the steps below.
 
 Urgent withdrawal of a project, space or file:
 
-1. Set the pause (the command below).
-2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and deploy, or,
-   for 1 file, delete it at the source. When it cannot wait, also delete its objects under the
-   corpus bucket prefix (`gitlab/<project>/` or `confluence/<space>/`, each `.md` and its
-   `.metadata.json`). Alarm to check: `StaleProjects-<source>`.
-3. Run a sync. Confirm the exporter Tombstoned the keys **and** that the KB ingestion job of that
-   run ended `COMPLETE`. A deleted S3 object keeps its vectors until a job succeeds. A job that
-   ends `FAILED` or `STOPPED` goes to `NotifyFailure`; the next scheduled run (03:00 or 15:00 UTC) starts a new job even
-   with no source change (D-77), and that job removes the vectors. A Tombstoned key is never
-   written again.
-4. Clear the pause (the `resume` command below), with the 3 checks recorded.
+1. Set the pause with the command below.
+2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and deploy. For
+   1 file, delete the file at the source instead. If the removal cannot wait, also delete its
+   objects under the corpus bucket prefix (`gitlab/<project>/` or `confluence/<space>/`, each `.md`
+   and its `.metadata.json`). The alarm to check is `StaleProjects-<source>`.
+3. Run a sync. Check 2 things. First, the exporter must have Tombstoned the keys. Second, the
+   Knowledge Base ingestion job of that run must have ended `COMPLETE`. A deleted S3 object keeps
+   its vectors (the stored lists of numbers that the search uses) until an ingestion job succeeds.
+   A job that ends `FAILED` or `STOPPED` goes to `NotifyFailure`. The next scheduled run (at 03:00
+   or 15:00 UTC) starts a new job even when the source has not changed (D-77). That job removes the
+   vectors. The system never writes a Tombstoned key again.
+4. Clear the pause with the `resume` command below, after you record the 3 checks.
 
 ```bash
 FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
@@ -180,8 +227,9 @@ pnpm run freshness:control resume --table "$FRESHNESS_TABLE" --operator Hiba \
   --verification-reference "<incident/evidence reference>"
 ```
 
-**Read the latch directly** (works from any machine, and is the check to run after
-any table replacement - see Rollback). Empty output means NOT paused:
+**Read the latch directly.** A latch is a saved on/off flag that stays set until someone clears it.
+This check works from any machine. Run it after any table replacement (see Rollback). Empty output
+means the system is NOT paused:
 
 ```bash
 # Derived here too: this is its own entry point - you may arrive from Rollback after a table
@@ -196,40 +244,45 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
   --key '{"pk":{"S":"pause"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
 
-**Confirm it took effect.** While paused, `/query` returns **HTTP 503 `freshness/paused`** on every
-request (an ageing watermark gives no error: it answers with `index.stale: true`, D-75). Deliberately not the cap's 429: a browser client renders 503 as "Answering is paused" and
-429 as "Daily limit reached", so an operator checking for the wrong code mid-incident would
-conclude a working control had failed.
+**Confirm that the pause took effect.** While the pause is set, `/query` returns **HTTP 503
+`freshness/paused`** on every request. (An ageing watermark gives no error. The system still
+answers, with `index.stale: true`, D-75.) The pause deliberately does not use the 429 code of the
+daily cap. A browser shows 503 as "Answering is paused" and 429 as "Daily limit reached". If you
+checked for the wrong code during an incident, you would wrongly decide that a working control had
+failed.
 
-> **A second withdrawal does NOT inherit the first one's verification ([D-42](decision-log.md#d-42)).**
-> `pause` clears `resumedAt`, `resumedBy`, `resumeVerification`, `s3Verified`, `exactVerified` and
-> `semanticVerified` from the item. Re-check S3, the exact index and semantic retrieval, and supply
-> a fresh `--verification-reference`, every time. Before this, an item could read "engaged" and
-> "already verified as removed" at once — the exact inverse of what it means, on the one record
-> whose job is to say whether the content is gone.
+> **A second withdrawal does NOT inherit the verification of the first one ([D-42](decision-log.md#d-42)).**
+> The `pause` command clears `resumedAt`, `resumedBy`, `resumeVerification`, `s3Verified`,
+> `exactVerified` and `semanticVerified` from the item. Every time, re-check S3, the exact index and
+> semantic retrieval, and supply a fresh `--verification-reference`. Before this fix, one item could
+> say "paused" and "already verified as removed" at the same time. That is the opposite of what a
+> withdrawal record must show, because its job is to say whether the content is gone.
 
 ### Withdrawn content that a sync does not remove (ticket 54)
 
-A normal sync Tombstones a deleted document. 4 paths keep withdrawn text in the index while
-answers look normal. Ticket 54 records the policy for each; until it closes, use this procedure:
+A normal sync Tombstones a deleted document. But 4 cases keep withdrawn text in the index while
+answers look normal. Ticket 54 records the policy for each case. Until that ticket closes, use the
+procedure below. The 4 cases are:
 
-- A project or space that is now private, archived or unreadable to the token goes stale and keeps
-  its documents (D-74). `StaleProjectAlarm` (`StaleProjects-<source>`) names it.
-- A quarantined edit (not UTF-8, over 1 MB, or a sidecar over the metadata cap) keeps the old
-  version indexed (D-61). `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
-- A Confluence page that only gets the `deprecated` label keeps its version, so the sync does not
-  fetch it again (D-77). Also edit the page, so its version changes.
-- A Tombstone deletes the S3 object, but the vectors stay until a KB ingestion job ends `COMPLETE`.
+- A project or space becomes private, archived or unreadable to the token. It goes stale and keeps
+  its documents (D-74). The alarm `StaleProjectAlarm` (`StaleProjects-<source>`) names it.
+- An edit is quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata size cap). The old
+  version stays indexed (D-61). The alarm `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
+- A Confluence page gets only the `deprecated` label. Its version does not change, so the sync does
+  not fetch it again (D-77). Also edit the page, so that its version changes.
+- A Tombstone deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends
+  `COMPLETE`.
 
 Procedure for 1 project, space or file:
 
 1. Set the pause (command above).
-2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and redeploy:
-   dev with `./scripts/deploy-dev.sh --deploy --context gitlabProjects=<remaining list>`, production
-   through `deployment/production.json` and the reviewed GitLab CI path. For 1 file, skip this step.
-3. Delete the objects under the corpus bucket. GitLab keys are `gitlab/<group>/<project>/<path>`;
-   Confluence keys are `confluence/<SPACE>/...`. Each body has a `<key>.metadata.json` sidecar;
-   delete both.
+2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and redeploy.
+   In development, use `./scripts/deploy-dev.sh --deploy --context gitlabProjects=<remaining list>`.
+   In production, use `deployment/production.json` and the reviewed GitLab CI path. For 1 file,
+   skip this step.
+3. Delete the objects under the corpus bucket. GitLab keys look like `gitlab/<group>/<project>/<path>`.
+   Confluence keys look like `confluence/<SPACE>/...`. Each document body has a `<key>.metadata.json`
+   sidecar. Delete both.
 
    ```bash
    CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
@@ -238,34 +291,40 @@ Procedure for 1 project, space or file:
    aws s3 rm "s3://$CORPUS_BUCKET/gitlab/<group>/<project>/" --recursive
    ```
 
-4. Run the sync workflow ("Re-ingest / refresh the corpus" below). Confirm that the KB ingestion
-   job ended `COMPLETE`, not `FAILED` or `STOPPED`. A gone S3 object alone does not prove the
-   vectors are gone.
-5. Check S3, an identifier query (exact index) and a question about the withdrawn text (semantic
-   retrieval). Then `resume` with the 3 verified flags and a verification reference.
+4. Run the sync workflow (see "Re-ingest / refresh the corpus" below). Confirm that the Knowledge
+   Base ingestion job ended `COMPLETE`, not `FAILED` or `STOPPED`. A missing S3 object alone does
+   not prove that the vectors are gone.
+5. Check 3 things: S3, an identifier query (this tests the exact index), and a question about the
+   withdrawn text (this tests semantic retrieval, the search by meaning). Then run `resume` with
+   the 3 verified flags and a verification reference.
 
-The current implementation is locally tested but has not been exercised in the destination
-account. Keep the pause latched until the P6a live drills prove the source-specific removal.
+We have tested the current code only on a development machine. We have not run it in the
+destination account. Keep the pause set until the P6a live drills prove the removal for each source.
 
 ## Cost cap
-Org-wide daily **agentic** query-count cap (default 10 per UTC day, `dailyCap` context; ADR-0005/0007).
-It is a hard shared ceiling, not a fair-use throttle: one caller can consume it. Raise it only after
-reviewing measured token cost and fairness. Exact-match requests do not consume it. Over-cap → HTTP 429
-`cost/over-cap`. Counter item `pk=count#<YYYY-MM-DD>` in the cost table; it self-resets daily by date key.
-`CapReachedAlarm` fires on the first over-cap request (below).
+The system limits the number of **agentic** queries for the whole organisation each day. The default
+is 10 per UTC day (Coordinated Universal Time). You set it with the `dailyCap` context (ADR-0005/0007).
+This is a hard ceiling that all users share. It is not a fair-use limit per person, so one caller can
+use all of it. Raise it only after you review the measured cost in tokens and the fairness.
+Exact-match requests (answers found by looking up an identifier) do not count against it. A request
+over the cap gets HTTP 429 `cost/over-cap`. The counter is the item `pk=count#<YYYY-MM-DD>` in the
+cost table. It resets itself each day, because the date is part of the key. The alarm
+`CapReachedAlarm` fires on the first request over the cap (see below).
 
 ## API protection secret (`secret-header` mode only)
-With `--context apiProtection=secret-header` (ADR-0020, D-95) the query Lambda accepts only requests
-whose `x-rag-proxy-secret` header equals the `ProxySecret` secret in `RagRetrievalStack`. Others get
-403 `request/forbidden`. `scripts/smoke.mjs`, the live evaluation, the opt-in scheduled evaluation
-and the query console send no header, so they get 403 in this mode.
+You can protect the API with the setting `--context apiProtection=secret-header` (ADR-0020, D-95).
+In this mode, the query Lambda accepts only requests whose `x-rag-proxy-secret` header equals the
+`ProxySecret` secret in `RagRetrievalStack`. All other requests get 403 `request/forbidden`.
+`scripts/smoke.mjs`, the live evaluation, the opt-in scheduled evaluation and the query console send
+no header, so they get 403 in this mode.
 
-**Rotation.** Each Lambda execution environment reads the secret once, at cold start, and keeps
-that value until it is recycled. So after `put-secret-value`, warm Lambdas still accept only the
-old value, and new ones accept only the new value. Expect 403s until every warm environment has
-recycled and Backstage holds the new value. AWS states no maximum life for a warm environment
-[VERIFY]. Set the new `rag.proxySecret` in Backstage and restart its backend right after the
-`put-secret-value`. Plan a rotation as a short outage of the chat.
+**Rotation.** Each Lambda execution environment reads the secret once, when it starts cold, and
+keeps that value until the environment is recycled. After `put-secret-value`, the warm environments
+(the ones that are already running) still accept only the old value. New environments accept only
+the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
+new value. (Backstage is the developer portal that shows the chat.) AWS states no maximum life for a
+warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.proxySecret` in
+Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
 ```bash
 SECRET_ARN=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
@@ -274,11 +333,15 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 ```
 
 ## Alarms & audit
-- Ops alarms (API 5xx, Lambda errors/throttles/p95, DLQ-visible, sync ExecutionsFailed) → the shared
-  **`OpsAlerts`** SNS topic (`RagIngestionStack`). Production configuration requires
-  `opsAlertEmail`; AWS still requires the recipient to confirm the SNS email subscription.
-  `./scripts/deploy-dev.sh --preflight` WARNs while that subscription is `PendingConfirmation` (D-94).
-- Alarms that fire on the first event (Sum ≥ 1), with their first action:
+- Operations alarms go to the shared **`OpsAlerts`** SNS topic (in `RagIngestionStack`). SNS is the
+  AWS Simple Notification Service, which sends the alert emails. The alarms cover these events: API
+  5xx errors (server-side failures), Lambda errors and throttles, Lambda p95 latency (the time that
+  95 % of requests stay under), messages visible in a dead-letter queue (a queue that holds messages
+  that could not be processed), and failed sync executions (`ExecutionsFailed`). Production
+  configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
+  subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
+  `PendingConfirmation` (D-94).
+- These alarms fire on the first event (Sum ≥ 1). The table gives the first action for each:
 
   | Alarm | Meaning | First action |
   |---|---|---|
@@ -288,32 +351,38 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `BudgetStopAlarm` (`BudgetStops-<source>`) | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
   | `StaleProjectAlarm` (`StaleProjects-<source>`) | A project or space could not be listed; it keeps its documents (D-74). | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
   | `QuarantineAlarm` (`QuarantinedDocuments-<source>`) | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap); its old version stays indexed (D-61). | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
-- **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. It is not a fault.** It is the
-  one alarm whose subject IS silence, so it sets `treatMissingData: BREACHING`: before the first
-  successful sync there is no watermark to see, and it goes to ALARM after ~18h
-  (`FRESHNESS_ALARM_WINDOW_HOURS` - derived from the schedule gap + run timeout + margin, D-40, not
-  a written-down number). That is deliberate: answers start carrying `index.stale: true` at 48h
-  (`indexWarnAfterHours`, [D-75](decision-log.md#d-75)), so ~18h leaves roughly 30h of lead time. It clears itself on the first completed sync, and since
-  `opsAlarm` wires `addOkAction` too, the recovery mail arrives in the same channel. Investigating it
-  before any sync has completed is investigating the alarm working correctly.
-- Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**,
-  retained **30 days** (`RetentionDays.ONE_MONTH`). Correlate a user report by `traceId`.
+- **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.** This
+  alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
+  sync, there is no watermark to see. The alarm goes to ALARM after about 18 hours
+  (`FRESHNESS_ALARM_WINDOW_HOURS`). The code derives this value from the gap between scheduled runs,
+  the run timeout and a margin (D-40). It is not a number written down by hand. The delay is
+  deliberate. Answers start carrying `index.stale: true` at 48 hours (`indexWarnAfterHours`,
+  [D-75](decision-log.md#d-75)). So an alarm at about 18 hours gives roughly 30 hours of warning.
+  The alarm clears itself on the first completed sync. The `opsAlarm` helper also sets an OK action,
+  so the recovery email arrives in the same channel. If you investigate this alarm before any sync
+  has completed, you investigate an alarm that works correctly.
+- The system writes an audit record for every `/query` request, including requests rejected at the
+  edge. The records go to the CloudWatch log group **`/rag/audit-retrieval`** and stay there for
+  **30 days** (`RetentionDays.ONE_MONTH`). To link a user report to its record, search by `traceId`.
 
-  **The two paths differ on audit failure, and it matters when a record is missing.** An *answered*
-  request fails **closed**: if the audit write fails, `handler.ts` returns the audit error instead of
-  the answer, so a delivered answer always has a record (ADR-0019). An *edge-rejected* request —
-  disallowed origin, wrong content-type, malformed body — is **best-effort**: the serving module's
-  `AUDIT_FAILURE_POLICY` swallows an audit failure deliberately, so that a flood of malformed requests cannot amplify an
-  audit-backend problem into a 500 outage. So **absence of a record for a rejected request does not
-  prove the request never arrived.** Absence of a record for an answer would be a real defect.
+  **The 2 kinds of request behave differently when the audit write fails. This matters when a record
+  is missing.** An *answered* request fails **closed**: if the audit write fails, `handler.ts`
+  returns the audit error instead of the answer. So every delivered answer has a record (ADR-0019).
+  A request *rejected at the edge* is **best-effort**. Examples are a disallowed origin, a wrong
+  content type and a malformed body. The `AUDIT_FAILURE_POLICY` of the serving module ignores an
+  audit failure on purpose. This stops a flood of malformed requests from turning an audit-store
+  problem into a 500 outage. So **a missing record for a rejected request does not prove that the
+  request never arrived.** A missing record for an answer would be a real defect.
 
-  Note also that a request refused by API Gateway itself (throttling, a future protection layer)
-  runs no Lambda, so it produces no audit record at all — look in API Gateway execution logs, not here.
+  Note also that API Gateway can refuse a request itself (for example by throttling, or through a
+  future protection layer). Then no Lambda runs, so the system writes no audit record at all. Look
+  in the API Gateway execution logs, not here.
 
-  **Diagnosing a 👎 report.** The record carries `sourceIp`, `queryText`, `tier`, `outcome`,
-  `status`, `traceId`, `errorDetail` (the AWS message or
-  pause reason the response deliberately withholds), and — for an answer — `citedUris` and
-  `contextUsagePercent`. Those last two are what let you tell the two failure modes apart:
+  **Diagnosing a 👎 report.** A 👎 report is negative feedback from a user. The audit record carries
+  `sourceIp`, `queryText`, `tier`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
+  holds the AWS message or the pause reason, which the response deliberately withholds.) For an
+  answer, the record also carries `citedUris` and `contextUsagePercent`. These last 2 fields let you
+  tell the 2 failure modes apart:
 
   | what you see | what it means |
   |---|---|
@@ -322,45 +391,49 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `contextUsagePercent` very low | the answer leant on a fraction of what was retrieved — often a breadth or ranking problem |
   | `citedUris` empty on an answer | it answered without citing anything; check `AnswerPolicy` and the refusal path |
 
-  Snippets are deliberately **not** recorded — the URI identifies the document, and copying
-  document text into a second store would give it a second retention policy.
+  The record deliberately does **not** hold text snippets. The URI identifies the document. Copying
+  document text into a second store would give that text a second retention policy.
 
 ## P6b operational-readiness drill (destination account only)
 
-The code establishes the controls below, but **this runbook is not evidence that they have been
-performed**. Before pilot traffic, Hiba records the date, actor, command output and any failed
-step for each item; no response-time or out-of-hours commitment is implied.
+The code sets up the controls below. But **this runbook is not evidence that anyone has tested
+them**. Before pilot traffic, Hiba records the date, the person who acted, the command output and
+any failed step for each item. This does not promise any response time or out-of-hours cover.
 
-1. Replace `opsAlertEmail` in `deployment/production.json`, use the reviewed GitLab deployment
-   path, then confirm the SNS subscription is no longer `PendingConfirmation`. Trigger and receive
-   one harmless test alarm through the configured channel.
-2. Verify every target CloudWatch audit/operational log group has `RetentionInDays=30`, and
-   `FeedbackTable` has TTL enabled on `ttl`. DynamoDB TTL deletion is asynchronous; verify a
-   short-lived test record becomes eligible, rather than claiming exact deletion at 30 days.
-3. Confirm the `user:project$rag-system` filter appears on both deployed budgets (monthly and daily)
-   and use Billing/Cost Explorer evidence to show target-account spend is attributed to that tag.
-4. With the query pause latched, run the documented recovery exercise against a disposable,
-   source-owner-approved canary: preserve the manifest/evidence snapshot, test restore/re-index,
-   then verify S3, exact index and semantic retrieval before explicit resume. `RETAIN` is not a
-   backup or a restore procedure.
-5. Exercise the budget breaker and freshness pause separately. Record their linearization limits:
-   neither cancels work already admitted or retracts an answer that was delivered; the query
-   breaker does not stop ingestion.
+1. Replace `opsAlertEmail` in `deployment/production.json` and deploy through the reviewed GitLab
+   path. Then confirm that the SNS subscription is no longer `PendingConfirmation`. Trigger one
+   harmless test alarm, and check that it arrives through the configured channel.
+2. Check that every target CloudWatch audit and operations log group has `RetentionInDays=30`.
+   Check that `FeedbackTable` has TTL (time to live: automatic expiry of old items) enabled on the
+   `ttl` attribute. DynamoDB deletes expired items later, not at an exact time. So check that a
+   short-lived test record becomes eligible for deletion. Do not claim that deletion happens at
+   exactly 30 days.
+3. Confirm that the `user:project$rag-system` filter appears on both deployed budgets (monthly and
+   daily). Use Billing or Cost Explorer evidence to show that the spend of the target account is
+   attributed to that tag.
+4. Set the query pause. Then run the documented recovery exercise on a disposable test source that
+   its owner has approved (a canary). First, save a snapshot of the manifest and evidence. Then test
+   the restore and the re-index. Then verify S3, the exact index and semantic retrieval before you
+   resume. `RETAIN` is not a backup or a restore procedure.
+5. Test the budget breaker and the freshness pause separately. Record what each one cannot do.
+   Neither cancels work that the system has already accepted. Neither retracts an answer that was
+   already delivered. The query breaker does not stop ingestion.
 
-Keep pilot traffic paused if any drill cannot be evidenced. The production config deliberately
-rejects the checked-in `replace-me@example.invalid` recipient before review or deploy.
+Keep pilot traffic paused if you cannot show evidence for any drill. The production configuration
+deliberately rejects the checked-in recipient `replace-me@example.invalid` before review or deploy.
 
 ## Concurrent-sync safety - read before any manual ingestion
 
-Each source is leased for the duration of a sync (`lock#<source>` on the freshness/control table,
-D-28). The exporter takes the lease before its first write and keeps it until the workflow calls the
-exporter again with `commit` or `release` (D-70), so a manual run that overlaps a scheduled sync **exports nothing for that source**, publishes
-a `RAG ingestion skipped (<source>) - source already owned by a running sync` alert, and moves on.
-That is the intended outcome, not a failure to retry around.
+Each source is leased for the whole sync. (The lease is the item `lock#<source>` on the freshness and
+control table, D-28.) The exporter takes the lease before its first write. It keeps the lease until
+the workflow calls the exporter again with `commit` or `release` (D-70). So if a manual run overlaps
+a scheduled sync, the manual run **exports nothing for that source**. It publishes the alert
+`RAG ingestion skipped (<source>) - source already owned by a running sync` and moves on. This is the
+intended result. It is not a failure that you should retry.
 
-Before starting anything by hand, check whether the workflow is already running. **It fires twice a
-day — 03:00 and 15:00 UTC — and may run for up to four hours**, so there are two windows to avoid,
-not one (`SYNC_SCHEDULE_HOURS_UTC`):
+Before you start anything by hand, check whether the workflow is already running. **It starts twice
+a day, at 03:00 and 15:00 UTC, and can run for up to 4 hours.** So there are 2 windows to avoid, not
+1 (`SYNC_SCHEDULE_HOURS_UTC`). Run this command to check:
 
 ```bash
 SM=$(aws stepfunctions list-state-machines \
@@ -368,16 +441,17 @@ SM=$(aws stepfunctions list-state-machines \
 aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
 ```
 
-If an execution is running, wait for it. Invoking an export Lambda **directly** (console test, DLQ
-redrive) also takes the lease, but releases it when it finishes, so it will not strand the source.
-If a crashed run has left a lease behind, it expires on its own after the workflow timeout; inspect
-it rather than deleting it blindly. **The item does not disappear at expiry** — expiry is a
-condition-expression comparison (`attribute_not_exists(pk) OR leaseExpiresAt <= :now`), not a
-DynamoDB TTL, so a stale lock still shows an `owner` and an `acquiredAt` and looks live. **Compare
-`leaseExpiresAt` to now:** a timestamp in the past means the next run will simply take it and no
-action is needed; only a future timestamp means the source is genuinely held. That is also why the
-lease is safe rather than lucky — it is set to outlive the exporter's own timeout, so an expired
-owner cannot still be writing when ownership transfers (`ingestion/common/lease.py`).
+If an execution is running, wait for it to finish. You can also start an export Lambda **directly**
+(a test in the console, or a redrive from the dead-letter queue). That also takes the lease, but it
+releases the lease when it finishes, so it does not leave the source stuck. A crashed run can leave
+a lease behind. The lease expires on its own after the workflow timeout. Inspect it, and do not
+delete it blindly. **The item does not disappear when the lease expires.** Expiry is a comparison in
+a condition expression (`attribute_not_exists(pk) OR leaseExpiresAt <= :now`). It is not a DynamoDB
+TTL. So an expired lock still shows an `owner` and an `acquiredAt`, and it looks live. **Compare
+`leaseExpiresAt` to the current time.** A timestamp in the past means that the next run takes the
+lease, and you need to do nothing. Only a timestamp in the future means that the source is really
+held. The lease is safe by design, not by luck. It is set to outlive the exporter's own timeout. So
+an expired owner cannot still be writing when the ownership moves (`ingestion/common/lease.py`).
 
 ```bash
 # Derived here too: this section is an entry point in its own right ("read before any manual
@@ -392,15 +466,15 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
   --key '{"pk":{"S":"lock#gitlab"}}' --consistent-read
 ```
 
-Note the two commands below do **different** things, and the difference caused a real overlap
-hazard: `start-ingestion-job` re-indexes what is **already in S3** and never runs the exporters, so
-it neither refreshes source content nor takes a lease. Running the state machine is what actually
-re-exports.
+The next 2 commands do **different** things, and the difference once caused a real risk of overlap.
+`start-ingestion-job` re-indexes what is **already in S3**. It never runs the exporters, so it does
+not refresh source content and does not take a lease. Running the state machine (the sync workflow)
+is what actually exports again.
 
 ## Re-ingest / refresh the corpus
 
-To re-export **and** re-index (the normal "refresh from source" action), start the sync workflow so
-it takes the source leases and records watermarks properly:
+To export again **and** re-index, start the sync workflow. This is the normal "refresh from source"
+action. The workflow takes the source leases and records the watermarks correctly:
 
 ```bash
 # Derived here too - this is the normal "refresh from source" action and a section an operator jumps
@@ -412,8 +486,8 @@ SM="${SM:-$(aws stepfunctions list-state-machines \
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
-To re-index existing S3 content only (for example after regenerating sidecars), start the ingestion
-job directly. This does **not** advance a source watermark:
+To re-index the existing S3 content only (for example after you regenerate sidecars), start the
+ingestion job directly. This does **not** advance a source watermark:
 
 ```bash
 KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
@@ -421,38 +495,44 @@ KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
 aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $DS
 # poll: aws bedrock-agent get-ingestion-job --knowledge-base-id $KB --data-source-id $DS --ingestion-job-id <id> --query 'ingestionJob.statistics'
 ```
-- The dev seed's metadata sidecars are generated by `node scripts/gen-seed-sidecars.mjs` (run before
-  deploy if you change `sample-corpus/`). `numberOfMetadataDocumentsScanned` should equal the doc count;
-  `0` means sidecars are missing → freshness/citations degrade.
-  **After regenerating, run the ingestion suite — `pnpm run check` will not catch a drifted sidecar.**
-  That generator is a *second* implementation of a shape `ingestion/gitlab_export/content.py::build_sidecar`
-  also owns, and the two have drifted before: when [D-44](decision-log.md#d-44) dropped `repo` and
-  `path` from the Python builder, regenerating here silently reproduced the **old** shape.
-  `ingestion/tests/test_sidecar_size_budget.py` now compares them — but it is a Python test, and
-  `pnpm run check` runs no Python, so only `cd ingestion && python3 -m unittest discover -s tests -t .`
-  (or CI's `ingestion` job) will tell you.
+- The command `node scripts/gen-seed-sidecars.mjs` generates the metadata sidecars of the development
+  seed corpus. Run it before you deploy if you change `sample-corpus/`. In the job statistics,
+  `numberOfMetadataDocumentsScanned` should equal the number of documents. A value of `0` means that
+  the sidecars are missing, and then freshness and citations get worse.
+  **After you regenerate sidecars, run the ingestion tests. `pnpm run check` does not catch a
+  drifted sidecar.** That generator is a *second* copy of a format that
+  `ingestion/gitlab_export/content.py::build_sidecar` also defines. The 2 copies have drifted apart
+  before. When [D-44](decision-log.md#d-44) dropped `repo` and `path` from the Python builder,
+  regenerating here silently produced the **old** format. `ingestion/tests/test_sidecar_size_budget.py`
+  now compares them. But it is a Python test, and `pnpm run check` runs no Python. Only
+  `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`) will tell you.
 
 ## Rollback
-- **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit (fast, ~30s - it's
-  Lambda + API config). Or flip `RETRIEVAL_BACKEND`/`modelArn` context back.
-- **Cutover rollback (future):** the client endpoint switch is one-step reversible (ADR-0017), but
-  the switch is **not in this repo**. It is `rag.apiBaseUrl` in the Backstage host's
-  `app-config.yaml`, read by the backend plugin `@internal/plugin-rag-backend` (D-90). Set it to
-  the legacy `RagStack` stage or the `RagRetrievalStack` one: that is the flip, and setting it back
-  is the rollback. Restart the Backstage backend afterwards. Install and config:
+- **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit. This is fast
+  (about 30 seconds), because the stack holds only Lambda and API settings. Or set the
+  `RETRIEVAL_BACKEND` or `modelArn` context back to its old value.
+- **Cutover rollback (future):** a cutover moves users from the old endpoint to the new one. You can
+  reverse the switch in one step (ADR-0017). But the switch is **not in this repo**. It is the
+  setting `rag.apiBaseUrl` in the `app-config.yaml` file of the Backstage host. The backend plugin
+  `@internal/plugin-rag-backend` reads it (D-90). Set it to the stage of the legacy `RagStack` or to
+  the stage of `RagRetrievalStack`. That is the switch. To roll back, set it to the old value. Then
+  restart the Backstage backend. For install and configuration steps, see
   `frontend/packages/backstage-plugin-rag/README.md`.
-- **Before concluding a flip did nothing, check `rag.transport`.** With `rag.transport: proxy` the
-  widget uses the Backstage proxy fallback, so the flip point is `proxy.endpoints` -> `/rag` ->
-  `target` instead. Flip whichever one is in force, not both blindly.
-- **Corpus / ingestion state:** there is no one-step rollback for evidence. S3 objects, the exact
-  index and the manifest are reconciled forward by the next sync, so recovery is "fix the source,
-  then re-run the sync workflow", not "redeploy the previous revision". If corpus integrity is in
-  doubt, engage the urgent-withdrawal pause first (it blocks every answer, above), then
-  investigate - answering stays closed until you explicitly resume. `RETAIN` on a table is not a
-  backup; demonstrate the snapshot/rebuild procedure you actually intend to rely on.
-- **What each table's recovery actually is** (the answer to the line above, traced to the code, so
-  nobody has to guess mid-incident). None of the four carries point-in-time recovery, and for three
-  of them that is correct rather than an omission:
+- **Before you conclude that the switch did nothing, check `rag.transport`.** With
+  `rag.transport: proxy`, the widget uses the Backstage proxy fallback. Then the switch is
+  `proxy.endpoints` -> `/rag` -> `target` instead. Change the one that is in force. Do not change
+  both without checking.
+- **Corpus and ingestion state:** there is no one-step rollback for the evidence. The next sync
+  brings the S3 objects, the exact index and the manifest forward to the correct state. So recovery
+  means "fix the source, then run the sync workflow again". It does not mean "redeploy the previous
+  revision". If you doubt the integrity of the corpus, set the urgent-withdrawal pause first (it
+  blocks every answer, see above). Then investigate. Answering stays closed until you resume it on
+  purpose. `RETAIN` on a table is not a backup. Test the snapshot and rebuild procedure that you
+  really plan to rely on.
+- **How to recover each table.** This answers the previous point. We traced it to the code, so
+  nobody has to guess during an incident. None of the 4 tables has point-in-time recovery (a
+  feature that restores a table to an earlier moment). For 3 of them, this is correct and not an
+  omission:
 
   | Table | If you lost it |
   | --- | --- |
@@ -461,72 +541,93 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | Raw verdicts carry a 30-day TTL by design (D-26 retains feedback one month), and `RETAIN` keeps them across a stack replacement. Nothing older than 30 days exists to restore. |
 
-- **WARNING - replacing a table silently DISENGAGES the latched control it holds.** Both safety
-  latches are a single row, and both read "absent" as "not engaged":
+- **WARNING - replacing a table silently DISENGAGES the latched control that it holds.** Each of the
+  2 safety latches is a single row. Both treat a missing row as "not engaged":
 
   | Latch | Row | Absent means |
   | --- | --- | --- |
   | Urgent withdrawal pause | `FreshnessTable`, `pk='pause'` | answering allowed |
   | Cost kill switch | `CostTable`, `pk='killswitch'` | agentic spend allowed |
 
-  That default is correct (a fresh deploy has never written either row, and both fail CLOSED on a
-  malformed one), which is exactly why absence after a REBUILD is dangerous: nothing errors. The
-  likely trigger is a `cdk diff` showing a **replacement**, not a manual delete - `RETAIN` keeps the
-  old table and hands you a fresh empty one. Re-syncing `FreshnessTable` is the sharpest case, since
-  the workflow writes only watermarks. **Before any deploy that replaces either table, check whether
-  its latch is engaged and re-engage it afterwards, confirming it reads back.**
+  This default is correct. A fresh deploy has never written either row, and both latches fail
+  CLOSED (they block) on a malformed row. But this is why a missing row after a REBUILD is
+  dangerous: nothing reports an error. The likely cause is a `cdk diff` that shows a
+  **replacement**, not a manual delete. `RETAIN` keeps the old table and gives you a new empty one.
+  `FreshnessTable` is the worst case, because a new sync writes only watermarks and does not restore
+  the pause. **Before any deploy that replaces either table, check whether its latch is engaged.
+  After the deploy, engage it again and confirm that it reads back.**
 
 ## Known operational caveats (live-found)
-- **An oversized sidecar is quarantined before it reaches Bedrock.** The Bedrock-KB cap is
-  **1 KB of custom metadata / 35 keys per vector** ([D-25](decision-log.md#d-25) as amended), and
-  one sidecar over it fails the whole ingestion job. The engine's `check_sidecar_cap` therefore
-  quarantines a document whose sidecar is over 921 bytes or 30 keys, with reason `sidecar-over-cap`,
-  before any write ([D-61](decision-log.md#d-61) amendment). The document is not indexed (an older
-  version stays), answers carry `index.partial: true`, and `QuarantineAlarm` fires. The cause is
-  usually a long **URL or title**. **Fix it upstream:** shorten the title or path, or drop that
-  document from the approved scope. Measured headroom is pinned in
+- **A sidecar that is too large is quarantined before it reaches Bedrock.** The limit of a Bedrock
+  Knowledge Base is **1 KB of custom metadata and 35 keys per vector**
+  ([D-25](decision-log.md#d-25) as amended). One sidecar over the limit fails the whole ingestion
+  job. So the function `check_sidecar_cap` in the engine quarantines a document before any write
+  when its sidecar is over 921 bytes or 30 keys. It gives the reason `sidecar-over-cap`
+  ([D-61](decision-log.md#d-61) amendment). The system does not index the document, but an older
+  version stays. Answers carry `index.partial: true`, and the alarm `QuarantineAlarm` fires. The
+  cause is usually a long **URL or title**. **Fix it at the source.** Shorten the title or path, or
+  remove that document from the approved scope. The measured margin is recorded and tested in
   `ingestion/tests/test_sidecar_size_budget.py`.
-- **Create-once KB/index params need destroy+recreate** (D-22): changing the S3 Vectors index's
-  non-filterable keys (or anything forcing KB replacement) fails with `409 AlreadyExists` on the fixed
-  KB name. Procedure: delete the index (`aws s3vectors delete-index --vector-bucket-name <B>
-  --index-name <I>` - not `delete-vectors`, which needs an explicit `--keys` list), then
-  `cdk destroy RagIngestionStack` and deploy fresh. Safe in dev.
-- **In production that procedure does not work as written, and the reason is the protections working
+- **Some settings of the Knowledge Base and the index can be set only once. To change them, you must
+  destroy and recreate** (D-22). Suppose you change the non-filterable keys of the S3 Vectors index
+  (or anything else that forces the Knowledge Base to be replaced). The deploy then fails with
+  `409 AlreadyExists` on the fixed Knowledge Base name. The procedure is: delete the index with
+  `aws s3vectors delete-index --vector-bucket-name <B> --index-name <I>`. Do not use `delete-vectors`,
+  because it needs an explicit `--keys` list. Then run `cdk destroy RagIngestionStack` and deploy
+  fresh. This is safe in development.
+- **In production, that procedure does not work as written. The reason is that the protections work
   correctly.** `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
-  **refused outright** until protection is disabled. Every stateful resource also carries
-  `RemovalPolicy.RETAIN`, so a destroy — or a replacement — **orphans** them rather than deleting
-  them, including the knowledge base, the one resource with a **fixed name** (`rag-s3v-kb`). A
-  retained KB under that fixed name is precisely what `409 AlreadyExists` collides with, so "deploy
-  fresh" hits the same error the procedure exists to escape. The corpus bucket, vector bucket and
-  index use CloudFormation-generated names and do not collide.
-  **Production sequence:** pause answering (urgent withdrawal, above) → disable termination
-  protection on the stack → delete the vector index as above → `cdk destroy` → **manually delete the
-  orphaned knowledge base** (`aws bedrock-agent delete-knowledge-base --knowledge-base-id <id>`),
-  plus any other retained resource whose name the fresh deploy needs → deploy → run one full sync →
-  verify before resume. Retained data is kept *on purpose*; deleting it is a deliberate act needing
-  its own evidence, not a step to rush. This is a maintenance window **and** a manual cleanup.
-- **A custom generation prompt template breaks citations** (D-23): leave `GENERATION_PROMPT_TEMPLATE`
-  unset/`off`. A custom template makes RetrieveAndGenerate drop `retrievedReferences` → every answer refuses.
-- **Upgrading an existing deployment migrates exact-index rows on the next sync** (D-29). The reader
-  refuses rows without `exactEvidenceVersion: 1`, and nothing used to rewrite the legacy title-only
-  ones: identifier writes are diffed against the manifest, so a document nobody edited kept its old
-  row, and `start-ingestion-job` never touches DynamoDB. The manifest version is the signal - state
-  at version 2 makes the next sync rewrite every eligible identifier once (bodies stay SHA-gated, so
-  nothing is re-embedded) and persist the sync state at the current version (GitLab: 4, D-77).
-  **Procedure for an upgrade:** deploy, run one full sync (see "Re-ingest / refresh the corpus" -
-  the *workflow*, not `start-ingestion-job`), **check that run reported a complete export** (no
-  `RAG ingestion export incomplete` alert), then confirm an identifier query returns an Exact Match
-  rather than a backend error before opening access. If the run was incomplete the migration is
-  deliberately left unfinished and the manifest stays at the old version - fix the unreadable
-  source file and re-run; do not open access on a partially migrated index. Documents the run could not fetch keep
-  their legacy rows and migrate on the first run that reads them. A genuinely empty destination
-  account has no manifest and needs none of this.
+  **refused** until you disable the protection. Every stateful resource also has
+  `RemovalPolicy.RETAIN`. So a destroy, or a replacement, **orphans** these resources instead of
+  deleting them. (An orphaned resource stays in AWS but no longer belongs to a stack.) This includes
+  the Knowledge Base, which is the one resource with a **fixed name** (`rag-s3v-kb`). A retained
+  Knowledge Base with that fixed name is exactly what causes `409 AlreadyExists`. So "deploy fresh"
+  hits the same error that the procedure tries to avoid. The corpus bucket, the vector bucket and
+  the index use names that CloudFormation generates, so they do not collide.
+  **Production sequence:**
+
+    1. Pause answering (urgent withdrawal, above).
+    2. Disable termination protection on the stack.
+    3. Delete the vector index as above.
+    4. Run `cdk destroy`.
+    5. **Delete the orphaned Knowledge Base by hand** with
+       `aws bedrock-agent delete-knowledge-base --knowledge-base-id <id>`. Also delete any other
+       retained resource whose name the fresh deploy needs.
+    6. Deploy.
+    7. Run one full sync.
+    8. Verify, then resume.
+
+  The system keeps retained data *on purpose*. Deleting it is a deliberate act that needs its own
+  evidence, so do not rush it. This procedure is a maintenance window **and** a manual cleanup.
+- **A custom generation prompt template breaks citations** (D-23). Leave `GENERATION_PROMPT_TEMPLATE`
+  unset or set to `off`. A custom template makes the `RetrieveAndGenerate` call drop
+  `retrievedReferences`, so every answer is refused.
+- **An upgrade of an existing deployment migrates the exact-index rows on the next sync** (D-29). The
+  reader refuses rows that lack `exactEvidenceVersion: 1`. In the past, nothing rewrote the old rows
+  that held only a title. The sync compares identifier writes with the manifest (the saved record of
+  what each source looked like at the last sync). So a document that nobody edited kept its old row.
+  And `start-ingestion-job` never touches DynamoDB. The manifest version is the signal. When the
+  saved state is at version 2, the next sync rewrites every eligible identifier once. Document
+  bodies stay gated by their SHA hash, so nothing is embedded again. The sync then saves the sync
+  state at the current version (GitLab: 4, D-77).
+  **Procedure for an upgrade:**
+
+    1. Deploy.
+    2. Run one full sync. Use the *workflow*, not `start-ingestion-job` (see "Re-ingest / refresh the corpus").
+    3. Check that the run reported a complete export. There must be no `RAG ingestion export incomplete` alert.
+    4. Confirm that an identifier query returns an Exact Match and not a backend error. Do this before you open access.
+
+  If the run was incomplete, the migration is deliberately left unfinished, and the manifest stays at
+  the old version. Fix the unreadable source file and run the sync again. Do not open access on a
+  partly migrated index. Documents that the run could not fetch keep their old rows. They migrate on
+  the first run that reads them. A destination account that is truly empty has no manifest and needs
+  none of this.
 
 ## Teardown (dev)
-A vector bucket only deletes when it is **empty**, and after any ingestion it is not — so a plain
-`cdk destroy` stops at `DELETE_FAILED` on `RagIngestionStack`. Delete the index first; that is what
-empties the bucket. (`delete-vectors` is the wrong tool here: it requires `--keys` and has no
-delete-all form, so using it to empty an index means enumerating every vector.)
+AWS deletes a vector bucket only when the bucket is **empty**. After any ingestion, the bucket is not
+empty. So a plain `cdk destroy` stops with `DELETE_FAILED` on `RagIngestionStack`. Delete the index
+first, because this empties the bucket. (`delete-vectors` is the wrong tool here. It requires
+`--keys` and has no delete-all option. To use it, you would have to list every vector.)
 
 ```bash
 # 1. find the vector bucket and the index inside it
@@ -539,6 +640,6 @@ aws s3vectors delete-index --vector-bucket-name <BUCKET_NAME> --index-name <INDE
 # 3. now the stacks can go. RetrievalStack first: it depends on IngestionStack.
 pnpm exec cdk destroy RagRetrievalStack RagIngestionStack
 ```
-The corpus S3 bucket auto-empties (dev `autoDeleteObjects`); prod uses `RETAIN`. Never `destroy` the
-non-`Rag*` stacks. If a stack still sticks, its CloudFormation **Events** tab names the one resource
-that blocked it.
+The corpus S3 bucket empties itself in development (`autoDeleteObjects`). Production uses `RETAIN`.
+Never destroy a stack whose name does not start with `Rag`. If a stack still gets stuck, open its
+CloudFormation **Events** tab. That tab names the one resource that blocked the stack.

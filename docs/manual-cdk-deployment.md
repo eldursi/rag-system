@@ -1,17 +1,17 @@
 # Human-operated AWS CDK deployment: the production path and the launch gate
 
-**This page covers production and the decision to launch.** It is deliberately prescriptive: an AWS
-account is easy to create resources in and hard to clean up afterwards.
+**This page covers the production deployment and the decision to launch.** It is strict on purpose.
+In an AWS account, it is easy to create resources and hard to clean them up afterwards.
 
-For the procedure itself — account preparation and a development deployment, one command at a time —
-use [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-`docs/deploy-to-a-new-aws-account.md`). It used to be written out here as well; one procedure in two
-places is how the two copies drift apart, so this page now defers to it and keeps what is only here:
-the production procedure, the proof required before trial traffic, the principal-engineer review and
-the stop conditions.
+For account preparation and a development deployment, one command at a time, use
+[deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
+`docs/deploy-to-a-new-aws-account.md`). We used to write that procedure out here as well. But when 1
+procedure lives in 2 places, the 2 copies drift apart. So this page now points to that guide. This
+page keeps only what is not in the guide: the production procedure, the proof that you need before
+trial traffic, the principal-engineer review and the stop conditions.
 
-[DEPLOY.md](DEPLOY.md) is the command-and-flag reference; `deployment/README.md` is the checked-in
-production configuration contract.
+[DEPLOY.md](DEPLOY.md) lists the commands and flags. `deployment/README.md` is the checked-in
+contract for the production configuration.
 
 ## Choose the correct path first
 
@@ -21,14 +21,16 @@ production configuration contract.
 | Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `pnpm run deploy:production` from a laptop. |
 | Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Deploy a legacy `RagStack` into a fresh account merely to retire it. |
 
-The repository now rejects `--context env=prod` outside GitLab CI at the CDK entry point. This is
-intentional. Production needs the reviewed configuration hash, account assertion, target-stack
-allowlist, protected environment, and manual approval recorded by the GitLab pipeline. You do
-**not** need an agent to use it: you submit/review the change and click the protected manual job.
+The repository now rejects `--context env=prod` outside GitLab CI. The check sits at the entry point
+of CDK (the AWS Cloud Development Kit, which describes the infrastructure as code). This is
+intentional. Production needs 5 things, and the GitLab pipeline records them: the reviewed hash of
+the configuration (a short fingerprint of the file), the check of the account, the list of allowed
+target stacks, a protected environment and a manual approval. You do **not** need an AI agent to
+use the pipeline. You submit or review the change, and then you click the protected manual job.
 
 ## What CDK creates, and what it cannot create
 
-The production target is exactly these two stacks:
+The production target is exactly these 2 stacks. A stack is one group of AWS resources that CloudFormation deploys together.
 
 ```text
 RagIngestionStack  -> corpus S3, text exporters, exact index, S3 Vectors KB,
@@ -37,32 +39,34 @@ RagRetrievalStack  -> /query and /feedback API, cost guard, audit, freshness/
                       withdrawal pause, AnswerPolicy, query console
 ```
 
-`RagRetrievalStack` depends on `RagIngestionStack`; CDK orders them when both are named.
-Confluence attachments are not exported (D-71).
+`RagRetrievalStack` depends on `RagIngestionStack`. CDK puts them in the right order when you name
+both. The system does not export Confluence attachments (D-71).
 
-CDK cannot create or safely infer these facts. Obtain and record them before deployment:
+CDK cannot create these facts, and it cannot safely guess them. Get them and write them down before
+you deploy:
 
-- destination AWS account ID and a human/CI identity that can deploy in `eu-west-1`;
-- model access and the real `eu.` Bedrock inference-profile ARN;
-- employee-readable, source-owner-approved GitLab projects and Confluence spaces;
-- real GitLab/Confluence credentials, stored only in the created Secrets Manager secrets;
-- the exact browser origin;
+- the destination AWS account ID, and a person or CI identity that can deploy in `eu-west-1`;
+- access to the model, and the real `eu.` Bedrock inference-profile ARN (the full AWS name of the
+  model profile);
+- the GitLab projects and Confluence spaces that all employees can read and that their owners approved;
+- real GitLab and Confluence credentials, stored only in the Secrets Manager secrets that the deploy creates;
+- the exact browser origin (the web address that the chat page loads from);
 - a real operations email address that Hiba monitors;
-- activation of the `project` AWS cost-allocation tag after the first tagged resources exist.
+- the activation of the `project` AWS cost-allocation tag, after the first tagged resources exist.
 
 Never put credentials, tokens, or passwords in `deployment/production.json`, CDK context, shell
 history, Git, or a CI artifact.
 
 ## Account preparation and a development deployment
 
-Both were written out here and again, step by step, in
+We once wrote both procedures out here, and again step by step in
 [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-`docs/deploy-to-a-new-aws-account.md`). Two copies of one procedure is one copy too many, and the
-step-by-step version is the one that states what a good result looks like after each command and
-what to do when it fails. **Follow it, then come back here** for the production path and the
+`docs/deploy-to-a-new-aws-account.md`). Two copies of 1 procedure are 1 copy too many. The
+step-by-step guide also says what a good result looks like after each command, and what to do when a
+command fails. **Follow that guide first. Then come back here** for the production path and the
 launch gate below.
 
-The short form, for orientation only:
+Here is the short form. Use it only to get your bearings:
 
 ```bash
 export AWS_PROFILE=<your-sso-profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
@@ -73,23 +77,26 @@ pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ./scripts/deploy-dev.sh              # diff only; --deploy to apply
 ```
 
-`./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` on
-**every** deploy and both defaults are self-breaking. It reads the model ARN live from Bedrock and
-detects your public IP, so neither is typed.
+The script `./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` on
+**every** deploy, and both defaults break the deploy. The script reads the model ARN live from
+Bedrock and detects your public IP, so you type neither.
 
-**A development deployment does not produce a `/query` that answers.** With no source configured
-the query Lambda refuses to start; with one configured the seeded corpus switches off and nothing is indexed, so every question is refused
-(`index.stale: true`, D-75). That is the fail-closed design, not a misconfiguration,
-and there is no flag combination around it - see the guide above and the open item in the decision log (D-72).
+**A development deployment does not give you a `/query` that answers.** There are 2 cases. If you
+configure no source, the query Lambda (the function that answers the requests) refuses to start. If
+you configure a source, the seeded corpus switches off and nothing is indexed, so every question is
+refused (`index.stale: true`, D-75). This is the fail-closed design: the system refuses when it is
+unsure. It is not a mistake in your setup, and no combination of flags avoids it. See the guide
+above and the open item in the decision log (D-72).
 
 ## Human-approved production deployment
 
-Production is run by GitLab CI, not by an AI agent and not by a laptop. The human procedure is:
+GitLab CI runs production. An AI agent does not run it, and a laptop does not run it. The human
+procedure has 6 steps:
 
-1. In a reviewed commit, replace all non-secret placeholders in
-   `deployment/production.json`: account ID, model profile ARN, approved GitLab/Confluence scope,
-   Backstage origin, base URLs, daily cap, and operations email.
-2. Check the file locally; neither command performs an AWS action:
+1. In a reviewed commit, replace all non-secret placeholders in `deployment/production.json`. The
+   placeholders are the account ID, the model profile ARN, the approved GitLab and Confluence scope,
+   the Backstage origin, the base URLs, the daily cap and the operations email.
+2. Check the file on your own machine. Neither command performs an AWS action:
 
    ```bash
    # shape only - schema, key set, ARN formats. Exits 0 on the checked-in template.
@@ -98,52 +105,59 @@ Production is run by GitLab CI, not by an AI agent and not by a laptop. The huma
    pnpm run deploy:review --config deployment/production.json
    ```
 
-   Run both. `validate` passing does **not** mean the config is deployable: it is structural, and
-   it stays green while every destination fact is still `replace-me`. `review` is the one that
-   tells you what is missing, and it is what CI runs before the protected deploy job.
+   Run both. A pass from `validate` does **not** mean that the configuration is ready to deploy. It
+   checks only the structure, so it stays green while every destination fact is still `replace-me`.
+   The `review` command tells you what is missing. CI runs `review` before the protected deploy job.
 
-3. Configure the real GitLab project/runner, protected branch, protected `production`
-   environment, short-lived AWS identity, and protected `DEPLOYMENT_ENABLED=true` variable. The
-   checked-in GitLab URL is intentionally a nonroutable placeholder and must be replaced in the
-   actual project configuration.
-4. Push the reviewed commit. Let the `deployment:review` job assert STS identity and produce the
-   CDK diff artifact. Review that exact artifact.
-5. Manually approve `deployment:production`. It consumes only the review artifact for the same Git
-   revision, configuration hash, account, and target stack pair.
-6. Populate the created source secrets, run one controlled text-only sync, and retain the outputs,
-   trace IDs, alert confirmation, and test results as P6/P7 evidence.
+3. Set up 5 things in the real GitLab project: the runner (the machine that runs the jobs), a
+   protected branch, a protected `production` environment, a short-lived AWS identity, and the
+   protected variable `DEPLOYMENT_ENABLED=true`. The checked-in GitLab URL is a placeholder that
+   does not route anywhere. This is intentional. Replace it in the real project configuration.
+4. Push the reviewed commit. Let the `deployment:review` job check the AWS identity with STS (the
+   AWS Security Token Service) and produce the CDK diff artifact (the list of changes that CDK would
+   make). Review that exact artifact.
+5. Approve `deployment:production` by hand. It uses only the review artifact for the same Git
+   revision, configuration hash, account and pair of target stacks.
+6. Fill the source secrets that the deploy created. Run one controlled sync that handles text only.
+   Keep the outputs, the trace IDs, the alert confirmation and the test results as P6/P7 evidence.
 
-If any fact changes after reviewing the diff, make a new commit and start again. Do not edit a
-running stack in the console to avoid the review gate.
+If any fact changes after you review the diff, make a new commit and start again. Do not edit a
+running stack in the console to skip the review gate.
 
 ## Required post-deployment proof
 
-The CloudFormation success state is not a release decision. Before trial traffic, prove:
+A successful CloudFormation deploy is not a decision to release. Before trial traffic, prove each of
+these points:
 
-- an untrusted browser origin produces no query work or feedback write;
-- a logged-out Backstage session is denied and an authenticated session reaches the proxy;
-- Backstage reaches the API; direct access is also possible, because the API is public (ADR-0019);
-- a grounded answer has usable citations, an unsupported question refuses honestly, and feedback
-  records successfully;
-- a stale/missing source watermark and an urgent withdrawal pause block both Exact Match and
-  generated answers; verified removal plus explicit resume restores availability;
-- source sync handles a partial failure/overlap safely; alert delivery, audit/log retention,
-  feedback expiry, cost tag attribution, and a manual restore/re-index drill are evidenced.
+- A browser origin that is not trusted causes no query work and no feedback write.
+- A Backstage session that is logged out is denied. A logged-in session reaches the proxy.
+- Backstage reaches the API. Direct access is also possible, because the API is public (ADR-0019).
+- A grounded answer has usable citations. A question that the documents cannot support gets an
+  honest refusal. Feedback is recorded.
+- A stale or missing source watermark and an urgent withdrawal pause block both Exact Match (an
+  answer found by looking up an identifier) and generated answers. Verified removal plus an
+  explicit resume restores availability.
+- A source sync handles a partial failure or an overlap safely. You also have evidence for these
+  points: alert delivery, audit and log retention, feedback expiry, cost tag attribution, and a
+  manual restore and re-index drill.
 
-Use `frontend/packages/backstage-plugin-rag/README.md` for the Backstage host route, sidebar,
-proxy, and authentication configuration.
+For the Backstage host route, the sidebar, the proxy and the authentication settings, use
+`frontend/packages/backstage-plugin-rag/README.md`.
 
 ## Principal-engineer review
 
 ### What is strong
 
-- The ingestion/retrieval stack split is a good operational seam: one stack owns corpus and source
-  completion evidence; the other owns user-serving control, cost, audit, and answer policy.
-- Production configuration is versioned, non-secret, account-bound, and limited to the two target
-  stacks. The review artifact pins revision and configuration bytes.
-- The service fails closed for unknown/stale source state and urgent withdrawal, rather than
-  returning a plausible but unsafe answer.
-- Ingestion is text-only; there is no attachment or BDA code to turn on (D-71).
+- The split into an ingestion stack and a retrieval stack is a good dividing line for operations. One
+  stack owns the corpus and the evidence that sources are complete. The other owns what users see:
+  control, cost, audit and the answer policy.
+- The production configuration is versioned, holds no secrets, is tied to one account, and covers
+  only the 2 target stacks. The review artifact fixes the revision and the exact bytes of the
+  configuration.
+- The service fails closed when the source state is unknown or stale, and during an urgent
+  withdrawal. It does not return an answer that looks right but is unsafe.
+- Ingestion handles text only. There is no attachment code and no BDA (Bedrock Data Automation) code
+  that anyone could turn on (D-71).
 
 ### Risks to manage deliberately
 
@@ -159,10 +173,11 @@ proxy, and authentication configuration.
 
 ## Stop conditions and rollback
 
-Stop and investigate rather than pressing through if the account/region, stack list, model ARN,
-origin, source scope, or diff differs from the reviewed values. Use the query kill switch or
-the latched withdrawal pause to contain answering; pause ingestion when corpus integrity is in
-doubt. Roll back the compatible configuration/endpoint before considering destructive actions.
+Stop and investigate. Do not press on if any of these differ from the reviewed values: the account
+and Region, the list of stacks, the model ARN, the origin, the source scope or the diff. To contain
+answering, use the query kill switch or the withdrawal pause. Pause ingestion when you doubt the
+integrity of the corpus. Before you consider any destructive action, roll back to the compatible
+configuration or endpoint.
 
-Do not destroy production resources to "start over". `RETAIN` is not a backup, and a re-index or
-manual restore must be tested before relying on it.
+Do not destroy production resources to "start over". `RETAIN` is not a backup. Test a re-index or a
+manual restore before you rely on it.
