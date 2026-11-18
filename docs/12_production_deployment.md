@@ -92,7 +92,7 @@ GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagInge
 # Read it silently into a umask-077 file: a token passed as an argument lands in shell
 # history and shows in `ps`. See docs/17_secrets_and_tokens.md.
 umask 077
-read -rs -p 'GitLab token (read_repository, input hidden): ' TOKEN && echo
+read -rs -p 'GitLab token (read_api, input hidden): ' TOKEN && echo
 printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
 aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
 rm -P gl.json

@@ -1,7 +1,7 @@
 // compose tests: the production wiring must fail fast on missing config and otherwise build the
 // app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
 import { describe, it, expect } from 'vitest';
-import { createFakeRouter, createProductionApp } from './compose.js';
+import { answerabilityModelArn, createFakeRouter, createProductionApp } from './compose.js';
 
 const FULL_ENV = {
   KNOWLEDGE_BASE_ID: 'kb-1',
@@ -101,5 +101,23 @@ describe('the generation-prompt guard is wired, not merely exported', () => {
     for (const value of ['off', 'use $search_results$ to answer']) {
       expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
     }
+  });
+});
+
+// The answerability judge is a yes/no call, so it can run on a cheaper model than generation.
+describe('answerability judge model selection', () => {
+  const MODEL = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.gen';
+  const JUDGE = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.judge';
+
+  it('uses ANSWERABILITY_MODEL_ARN when set', () => {
+    expect(answerabilityModelArn({ MODEL_ARN: MODEL, ANSWERABILITY_MODEL_ARN: JUDGE } as NodeJS.ProcessEnv)).toBe(JUDGE);
+  });
+
+  it('falls back to MODEL_ARN when unset', () => {
+    expect(answerabilityModelArn({ MODEL_ARN: MODEL } as NodeJS.ProcessEnv)).toBe(MODEL);
+  });
+
+  it('fails fast when neither is set', () => {
+    expect(() => answerabilityModelArn({} as NodeJS.ProcessEnv)).toThrow(/MODEL_ARN/);
   });
 });

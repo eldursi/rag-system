@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parseCidrs, parseOrigins } from './config.js';
+import { assertEuModelArn, parseCidrs, parseOrigins } from './config.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -14,6 +14,8 @@ export interface DeploymentConfig {
   readonly targetStacks: readonly ['RagIngestionStack', 'RagRetrievalStack'];
   readonly context: {
     readonly modelArn: string;
+    // Optional cheaper model for the yes/no answerability judge; unset = reuse modelArn.
+    readonly answerabilityModelArn?: string;
     readonly dailyCap: number;
     readonly allowedCidrs: readonly string[];
     readonly allowedOrigins: readonly string[];
@@ -58,8 +60,8 @@ function unitInterval(value: unknown, name: string): number {
   return value;
 }
 
-function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], name: string): void {
-  const unknown = Object.keys(value).filter((key) => !keys.includes(key));
+function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], name: string, optional: readonly string[] = []): void {
+  const unknown = Object.keys(value).filter((key) => !keys.includes(key) && !optional.includes(key));
   const missing = keys.filter((key) => !(key in value));
   if (unknown.length || missing.length) {
     throw new Error(`${name} keys must be exactly ${keys.join(', ')} (missing: ${missing.join(', ') || 'none'}; unknown: ${unknown.join(', ') || 'none'})`);
@@ -107,7 +109,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
-  ], 'context');
+  ], 'context', ['answerabilityModelArn']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedCidrs = strings(context.allowedCidrs, 'context.allowedCidrs');
   parseCidrs(allowedCidrs, []);
@@ -118,6 +120,15 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const modelArn = string(context.modelArn, 'context.modelArn');
   if (!/^arn:aws:bedrock:eu-west-1:\d{12}:inference-profile\/.+/.test(modelArn)) {
     throw new Error('context.modelArn must be an eu-west-1 Bedrock inference-profile ARN');
+  }
+  assertEuModelArn(modelArn, 'context.modelArn');
+  let answerabilityModelArn: string | undefined;
+  if (context.answerabilityModelArn !== undefined) {
+    answerabilityModelArn = string(context.answerabilityModelArn, 'context.answerabilityModelArn');
+    if (!/^arn:aws:bedrock:eu-west-1:\d{12}:inference-profile\/.+/.test(answerabilityModelArn)) {
+      throw new Error('context.answerabilityModelArn must be an eu-west-1 Bedrock inference-profile ARN');
+    }
+    assertEuModelArn(answerabilityModelArn, 'context.answerabilityModelArn');
   }
   const gitlabBaseUrl = string(context.gitlabBaseUrl, 'context.gitlabBaseUrl');
   const confluenceBaseUrl = string(context.confluenceBaseUrl, 'context.confluenceBaseUrl');
@@ -141,7 +152,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     region: 'eu-west-1',
     targetStacks: [...PRODUCTION_STACKS],
     context: {
-      modelArn, dailyCap, allowedCidrs, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
+      modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedCidrs, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
       confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
       opsAlertEmail,
@@ -201,6 +212,7 @@ export function contextArguments(config: DeploymentConfig): string[] {
   return [
     '--context', 'env=prod',
     '--context', `modelArn=${c.modelArn}`,
+    ...(c.answerabilityModelArn ? ['--context', `answerabilityModelArn=${c.answerabilityModelArn}`] : []),
     '--context', `dailyCap=${c.dailyCap}`,
     '--context', `allowedCidrs=${c.allowedCidrs.join(',')}`,
     '--context', `allowedOrigins=${c.allowedOrigins.join(',')}`,

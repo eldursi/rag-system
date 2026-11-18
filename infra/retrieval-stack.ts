@@ -10,7 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval } from './config.js';
+import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -31,6 +31,8 @@ export interface RetrievalStackProps extends StackProps {
   // cold start ("missing required env var: MODEL_ARN") - provide the PROVEN ARN before invoking
   // (working agreement: never invent a model ID).
   readonly modelArn?: string;
+  // Optional cheaper model for the answerability judge (context `answerabilityModelArn`); unset = modelArn.
+  readonly answerabilityModelArn?: string;
 }
 
 export class RetrievalStack extends Stack {
@@ -44,6 +46,10 @@ export class RetrievalStack extends Stack {
     const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const allowedOrigins = parseOrigins(props.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
+    const answerabilityModelArn =
+      props.answerabilityModelArn ?? (this.node.tryGetContext('answerabilityModelArn') as string | undefined);
+    if (modelArn) assertEuModelArn(modelArn, 'modelArn');
+    if (answerabilityModelArn) assertEuModelArn(answerabilityModelArn, 'answerabilityModelArn');
     // s3-vectors runtime toggles from CDK context (Codex Low - first-class IaC escape hatches):
     //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
     const numberOfResults = parseOptionalPositiveInteger(
@@ -90,6 +96,7 @@ export class RetrievalStack extends Stack {
       backend: 's3-vectors',
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn,
+      answerabilityModelArn,
       costTable,
       feedbackTable,
       exactTable: props.exactTable,

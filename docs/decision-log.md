@@ -43,6 +43,17 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-45"></a>
+### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
+Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`
+cross-region inference profiles, which keep prompts inside the EU geography. Any other
+geography-prefixed profile (`global.`, `us.`, `apac.` …) is refused at synth and in the reviewed
+production config (`assertEuModelArn`, `infra/config.ts`). The generation model stays `modelArn`;
+a new optional `answerabilityModelArn` (env `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN`) lets the
+yes/no judge run on a cheaper model. `scripts/deploy-dev.sh` takes `MODEL_PROFILE_ID` instead of a
+hard-coded Sonnet 4.5 lookup. The embedding model stays fixed on purpose: changing it replaces the
+index and the KB ([D-22](#d-22)). This tightens ADR-0017 risk 5 to an enforced rule.
+
 <a id="d-44"></a>
 ### D-44 🟢 `repo` and `path` leave the sidecar — 252 bytes that were already inside `url` *(2026-09-24)*
 A Bedrock KB **on** S3 Vectors caps custom metadata at **1 KB / 35 keys per vector**

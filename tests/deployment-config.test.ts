@@ -70,6 +70,33 @@ describe('production deployment configuration', () => {
     });
   });
 
+  // Models are configuration, but the data-residency rule is not: prompts carry retrieved document
+  // text, so a model reached through a non-EU or global inference profile would move that text out
+  // of the EU. `eu.` profiles keep it inside the EU geography.
+  describe('model ARNs are configurable but must keep data in the EU', () => {
+    it('rejects a global or US inference profile for generation', () => {
+      for (const id of ['global.anthropic.claude-x', 'us.anthropic.claude-x']) {
+        const modelArn = `arn:aws:bedrock:eu-west-1:123456789012:inference-profile/${id}`;
+        expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, modelArn } })).toThrow(/EU/);
+      }
+    });
+
+    it('accepts an optional answerability model and passes it to CDK', () => {
+      const answerabilityModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.judge';
+      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, answerabilityModelArn } });
+      expect(contextArguments(config)).toContain(`answerabilityModelArn=${answerabilityModelArn}`);
+    });
+
+    it('omits the answerability model when unset, so the judge reuses the generation model', () => {
+      expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('answerabilityModelArn');
+    });
+
+    it('applies the same EU rule to the answerability model', () => {
+      const answerabilityModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/global.anthropic.judge';
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, answerabilityModelArn } })).toThrow(/EU/);
+    });
+  });
+
   it('rejects an accidental legacy or optional stack before AWS identity is consulted', () => {
     expect(() => parseDeploymentConfig({ ...valid, targetStacks: ['RagStack', 'RagRetrievalStack'] })).toThrow('targetStacks must be exactly');
   });

@@ -173,7 +173,7 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
   --context gitlabProjects=group/repo-a,group/repo-b \
   --context confluenceSpaces=ENG,OPS
 
-# 2) put the real read_repository PAT into the GitLab secret (find its ARN in the console or list-secrets)
+# 2) put the real read_api token into the GitLab secret (find its ARN in the console or list-secrets)
 # Read it silently into a umask-077 file: a token passed as an argument lands in shell
 # history and shows in `ps`. See docs/17_secrets_and_tokens.md.
 umask 077

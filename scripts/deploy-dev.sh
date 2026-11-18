@@ -15,6 +15,8 @@
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
 # Override auto-detection with env vars if you need to:
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup
+#   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the current generation model)
+#   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
 #   ALLOWED_CIDRS=<c1,c2>   use a fixed CIDR list instead of the detected /32 (e.g. an office range)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
 set -euo pipefail
@@ -32,15 +34,17 @@ if ! aws sts get-caller-identity --region "$REGION" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN). Prefer the
-#    eu. Sonnet 4.5 profile (current generation model); override with MODEL_ARN to pin a different one.
+# 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN). Looks up
+#    MODEL_PROFILE_ID (default: the eu. Sonnet 4.5 profile, the current generation model); set
+#    MODEL_ARN to skip the lookup. The stack refuses non-EU (global./us./...) profiles.
+MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}"
 if [[ -z "${MODEL_ARN:-}" ]]; then
   MODEL_ARN="$(aws bedrock list-inference-profiles --region "$REGION" \
-    --query "inferenceProfileSummaries[?inferenceProfileId=='eu.anthropic.claude-sonnet-4-5-20250929-v1:0'].inferenceProfileArn | [0]" \
+    --query "inferenceProfileSummaries[?inferenceProfileId=='$MODEL_PROFILE_ID'].inferenceProfileArn | [0]" \
     --output text 2>/dev/null || true)"
 fi
 if [[ -z "$MODEL_ARN" || "$MODEL_ARN" == "None" ]]; then
-  echo "ERROR: could not read the eu. Sonnet 4.5 inference-profile ARN from Bedrock in $REGION." >&2
+  echo "ERROR: could not read the $MODEL_PROFILE_ID inference-profile ARN from Bedrock in $REGION." >&2
   echo "       Enable Bedrock model access, or pass MODEL_ARN=<arn> explicitly." >&2
   exit 1
 fi
@@ -63,6 +67,10 @@ echo "Stacks:       $STACKS"
 echo
 
 CTX=(--context env=dev --context "modelArn=$MODEL_ARN" --context "allowedCidrs=$ALLOWED_CIDRS")
+if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then
+  echo "Judge model:  $ANSWERABILITY_MODEL_ARN"
+  CTX+=(--context "answerabilityModelArn=$ANSWERABILITY_MODEL_ARN")
+fi
 
 MODE="diff"
 EXTRA=()

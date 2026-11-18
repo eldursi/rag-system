@@ -65,6 +65,14 @@ export interface ProductionApp {
   readonly feedback: FeedbackPort; // the /feedback endpoint's store (eval-harvesting, ADR-0002)
 }
 
+// The answerability judge is a narrow yes/no call, so it may run on a cheaper model than
+// generation. ANSWERABILITY_MODEL_ARN overrides; otherwise the judge reuses MODEL_ARN.
+export function answerabilityModelArn(env: NodeJS.ProcessEnv): string {
+  const arn = env.ANSWERABILITY_MODEL_ARN || env.MODEL_ARN;
+  if (!arn) throw new Error('missing required env var: MODEL_ARN');
+  return arn;
+}
+
 // Reads config from the environment so the same image runs per-env via CDK-injected variables.
 export function createProductionApp(env: NodeJS.ProcessEnv = process.env): ProductionApp {
   const required = (name: string): string => {
@@ -182,7 +190,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       // deterministic refusal - the fix for the measured non-deterministic-refusal gap that a top-1
       // score gate can't catch (docs/14 R1). Fails open, so a judge outage never refuses good answers.
       backend === 's3-vectors' && env.ANSWERABILITY_CHECK !== 'off'
-        ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: required('MODEL_ARN') })
+        ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: answerabilityModelArn(env) })
         : undefined,
     ),
     liveData: buildLiveData(env),

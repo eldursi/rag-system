@@ -47,6 +47,16 @@ export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion
 // text extraction) and ingestion-state/ (manifests) deliberately stay OUTSIDE this list.
 export const INDEXED_PREFIXES = ['gitlab/', 'confluence/'] as const;
 
+// Data residency for model calls: prompts carry retrieved document text. A geography-prefixed
+// inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
+// Un-prefixed ids (in-region profiles, foundation models) are left to the region checks.
+export function assertEuModelArn(arn: string, name: string): void {
+  const profile = /:inference-profile\/([a-z-]+)\.[a-z0-9-]+\.[^/]+$/.exec(arn); // <geo>.<provider>.<model>
+  if (profile && profile[1] !== 'eu') {
+    throw new Error(`${name} must stay in the EU: use an eu. inference profile, not ${profile[1]}. (got ${arn})`);
+  }
+}
+
 export function parseOptionalUnitInterval(value: unknown): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());

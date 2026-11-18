@@ -54,7 +54,7 @@ printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
 aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
 rm -P gl.json
 ```
-Scope: **`read_repository`** only. Rotating the token = another `put-secret-value` (no redeploy).
+Scope: **`read_api`** only (`read_repository` cannot call `/projects` or `/repository/tree`). Rotating the token = another `put-secret-value` (no redeploy).
 
 ### GitLab webhook (push-triggered sync) - setup guide
 **Current behaviour:** ingestion runs on the **twice-daily schedule** - a code push is picked up at the
@@ -142,7 +142,7 @@ three env vars are set** on the query Lambda (`compose.ts`): `JIRA_BASE_URL`, `J
 ## Quick reference
 | Source | Turn on with | Secret | Cadence |
 |---|---|---|---|
-| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_repository`) | 03:00 + 15:00 UTC (webhook = documented next step) |
+| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (webhook = documented next step) |
 | Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
 | Confluence images | `bdaProfileArn` | (uses Confluence secret) | 04:00 UTC (per-exporter schedule) |
 | Jira live | `JIRA_*` env on the query Lambda | Jira API token | live per query |

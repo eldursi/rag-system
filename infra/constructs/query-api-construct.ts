@@ -37,6 +37,8 @@ export interface QueryApiConstructProps {
   // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
   // instead of failing at Bedrock with a fabricated ARN.
   readonly modelArn?: string;
+  // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
+  readonly answerabilityModelArn?: string;
   readonly costTable: ITable;
   // The target stack receives evidence-owned source watermarks here. Legacy use may reuse its
   // cost table for the urgent-pause item until it is retired, but never supplies source watermarks.
@@ -182,6 +184,7 @@ export class QueryApiConstruct extends Construct {
         ...(backend === 's3-vectors'
           ? {
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
+              ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
               ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
               ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
@@ -262,6 +265,7 @@ export class QueryApiConstruct extends Construct {
             guardrail.attrGuardrailArn,
             `arn:aws:bedrock:*::foundation-model/*`,
             ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
+            ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
           ],
         }),
       );

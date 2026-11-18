@@ -63,7 +63,7 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 The CDK creates these **empty**; populate them **after** deploy. **Never echo a token to a terminal.**
 | Secret (logical id) | JSON shape | Token source | Scope |
 |---|---|---|---|
-| **`GitlabToken`** | `{"token":"glpat-xxxx"}` | GitLab → Settings → Access Tokens (a **service account's**) | **`read_repository`** only |
+| **`GitlabToken`** | `{"token":"glpat-xxxx"}` | GitLab → Settings → Access Tokens (a group or project access token for a bot user, role Reporter) | **`read_api`** only. `read_repository` is not enough: GitLab scopes it to "Git-over-HTTP or the repository files API", and the exporter also calls `/projects/:id` and `/repository/tree` ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/), checked 2026-11-18). |
 | **`ConfluenceToken`** | `{"email":"svc@you.co","token":"xxxx"}` | `id.atlassian.com/manage-profile/security/api-tokens` (service account) | read the approved spaces |
 
 > ⚠️ **Do not pass the token as a command-line argument.** `--secret-string '{"token":"glpat-..."}'`
