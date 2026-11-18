@@ -2,85 +2,79 @@
 
 - **Status:** accepted (owner decision, 2026-11-18)
 - **Supersedes:** [ADR-0009](0009-no-sso-ip-allowlist-for-query.md) (no SSO; IP allowlist for
-  `/query`). The audit requirement of ADR-0009 is replaced by the policy per request kind below.
-- **Decision log:** D-48; audit policy per request kind amended by D-69 (2026-11-18).
+  `/query`). The policy per kind of request below replaces the audit requirement of ADR-0009.
+- **Decision log:** D-48. D-69 (2026-11-18) amended the audit policy for each kind of request.
 
 ## Decision
 
-Delete the IP allowlist. The API Gateway REST API has no resource policy, the `allowedCidrs`
-configuration key no longer exists, and `scripts/deploy-dev.sh` no longer detects the caller's IP.
-The API stays public and unauthenticated. The owner chose this on 2026-11-18.
+We delete the IP allowlist. The API Gateway REST API has no resource policy. The `allowedCidrs`
+configuration key no longer exists. `scripts/deploy-dev.sh` no longer detects the IP address of the caller.
+The API stays public, and it needs no authentication. The owner chose this on 2026-11-18.
 
-Backstage is the intended route to the API. It is **not an enforced boundary**: nothing in the
+Backstage is the intended route to the API. It is **not an enforced boundary**. Nothing in the
 system checks that a request came through Backstage.
 
-What stays: Lambda reserved concurrency, stage throttling, the daily query-count cap and the AWS
-Budgets circuit breaker (ADR-0007, ADR-0018). These bound cost and abuse.
+These controls stay: the reserved concurrency of the Lambda, the throttling of the stage, the daily cap on the number of queries and the AWS
+Budgets circuit breaker (ADR-0007, ADR-0018). They limit cost and abuse.
 
 ## Accepted risk: confidentiality, not only cost
 
-A public, unauthenticated API is a **confidentiality risk**. Anyone who finds the URL can:
+A public API with no authentication is a **risk to confidentiality**. Anyone who finds the URL can do these things:
 
-- ask questions and read answers and Citations from the whole approved corpus (GitLab and Confluence
-  text, and Jira when it is enabled). The corpus is employee-readable (ADR-0010), but the caller
-  does not need to be an employee;
-- post feedback to `POST /feedback`.
+- Ask questions, and read the answers and the Citations (the source passages that an answer points to) from the whole approved corpus. That is the text of GitLab and Confluence, and Jira when it is enabled. Employees can read the corpus (ADR-0010). But the caller
+  does not need to be an employee.
+- Post feedback to `POST /feedback`.
 
-The cost controls above limit how much anyone can ask per day. They do not limit what any one
-question can reveal. The API URL is not a secret: it appears in the Backstage configuration, in
-browser network traffic and in logs. The exposure is not reversible for content a caller has
+The cost controls above limit how much anyone can ask in one day. They do not limit what one
+question can reveal. The API URL is not a secret. It appears in the Backstage configuration, in
+the network traffic of the browser and in logs. We cannot undo the exposure of content that a caller has
 already copied.
 
-The owner has accepted this risk for now. A security reviewer must read this ADR as "the corpus is
-effectively public to anyone who learns the URL".
+The owner has accepted this risk for now. A security reviewer must read this ADR as "anyone who learns the URL can read the corpus. In effect, the corpus is public."
 
 ## Audit policy
 
-The audit requirement of ADR-0009 ("every request is logged") is replaced by this policy per
-request kind:
+This policy for each kind of request replaces the audit requirement of ADR-0009 ("every request is logged"):
 
 - **Answered requests fail closed.** The system writes the audit record before it returns an
   answer. If the audit write fails, the caller gets an error and no answer. No audit means no answer.
-  This covers every request that reaches the Query pipeline, including one that ends in a typed
-  error (cost cap, freshness pause, timeout): it returns the audit error instead (D-69).
-- **Rejected requests are logged best effort.** A request that the edge rejects (for example a
-  malformed body) gets an audit record with outcome `rejected`. If that write fails, the system
-  still returns the original rejection (a 400 stays a 400). No data was accessed, so a missing
-  record is acceptable.
+  This covers every request that reaches the Query pipeline. That includes a request that ends in a typed
+  error (cost cap, freshness pause, timeout). Such a request returns the audit error instead (D-69).
+- **Rejected requests are logged on a best-effort basis.** The edge may reject a request, for example because the body is malformed. That request gets an audit record with the outcome `rejected`. If that write fails, the system
+  still returns the original rejection (a 400 stays a 400). The request accessed no data, so we accept a missing
+  record.
 
-One function builds both kinds of record, and the policy is stated once in code
-(`AUDIT_FAILURE_POLICY`, `src/modules/serving/handler.ts`). Both kinds of record carry the source IP, the timestamp and the outcome. Without an allowlist the
-source IP is the only caller attribute, and it is coarse.
+One function builds both kinds of record. The code states the policy once (`AUDIT_FAILURE_POLICY`, `src/modules/serving/handler.ts`). Both kinds of record carry the source IP, the timestamp and the outcome. Without an allowlist, the
+source IP is the only attribute of the caller, and it is coarse.
 
 ## Options considered and rejected for now
 
 Both options are cheap enough to add later. The owner chose to keep the API public (2026-11-18).
 
-- **Shared secret header.** The Backstage proxy adds a secret header and the API checks it. This is
-  the cheapest available control. It is a shared secret, not user authentication: it keeps out
-  callers who only know the URL. It adds a secret to store and rotate, and a check in the Lambda or
-  an authorizer. Authentication of users stays out of scope.
-- **Private API Gateway endpoint.** Make the API a private REST API and reach it through an
+- **A header with a shared secret.** The Backstage proxy adds a secret header, and the API checks it. This is
+  the cheapest control that we have. It is a shared secret. It does not authenticate users. It keeps out
+  callers who know only the URL. It adds a secret that we must store and rotate. It also adds a check in the Lambda or
+  in an authorizer. Authentication of users stays out of scope.
+- **A private API Gateway endpoint.** We make the API a private REST API. We reach it through an
   `execute-api` VPC endpoint
   ([AWS documentation](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html)).
-  This removes the public path. It needs a VPC and a route from Backstage into that VPC, and the
-  console served at `GET /` is no longer reachable from outside it.
+  (A VPC is a private network in AWS.) This removes the public path. It needs a VPC and a route from Backstage into that VPC. The
+  console that we serve at `GET /` is then no longer reachable from outside the VPC.
 
-Not considered: per-user authentication (SSO). It remains out of scope (owner decision 2026-11-18).
+We did not consider authentication for each user (SSO). It remains out of scope (owner decision 2026-11-18).
 
 ## Consequences
 
-- No source-network configuration is needed to deploy, smoke test or run the live eval.
-  A `403` from the API now means something in front of it refuses the request.
-- Ticket 52 added the `apiProtection` switch (D-63) with the single mode `none`, which is this ADR's
-  behaviour. A second mode is a follow-up ticket. The switch can enable one of
-  the rejected options above. It needs its own ADR and changes the fitness test
-  `tests/fitness/query-api.fitness.test.ts`, which pins "no resource policy" today.
+- We need no configuration of the source network to deploy, to run a smoke test or to run the live eval.
+  A `403` from the API now means that something in front of the API refuses the request.
+- Ticket 52 added the `apiProtection` switch (D-63) with one mode, `none`. This mode is the behaviour of this ADR. A second mode is a follow-up ticket. The switch can enable one of
+  the options above that we rejected. That needs its own ADR. It also changes the fitness test
+  `tests/fitness/query-api.fitness.test.ts`, which today pins "no resource policy".
 - **Amended by [ADR-0020](0020-api-protection-modes-none-and-secret-header.md) (D-95,
-  2026-11-18):** the shared secret header above is now the `apiProtection` mode `secret-header`.
-  The default stays `none`, which is this ADR's behaviour. In `secret-header` mode a `403
-  request/forbidden` comes from the Lambda itself, and the query-api fitness test pins both modes.
-  The resource-policy pin is unchanged: the check lives in the Lambda, not in a policy.
-- **Reversal:** adding either control later does not change the application code path for answers.
-- The `query-api` fitness test now asserts that the REST API has no resource policy and that no
+  2026-11-18):** the header with a shared secret above is now the `apiProtection` mode `secret-header`.
+  The default stays `none`, which is the behaviour of this ADR. In `secret-header` mode, a `403
+  request/forbidden` comes from the Lambda itself. The query-api fitness test pins both modes.
+  The pin on the resource policy does not change: the check lives in the Lambda, not in a policy.
+- **Reversal:** if we add either control later, the code path for answers does not change.
+- The `query-api` fitness test now asserts that the REST API has no resource policy. It also asserts that no
   `allowedCidrs` or `aws:SourceIp` text remains in `infra/`, `src/`, `scripts/` or `deployment/`.

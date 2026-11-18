@@ -1,54 +1,36 @@
 # Index only employee-readable corpus; no document-level ACL in MVP
 
-The system is org-wide and the MVP deliberately has no per-user authentication on `/query` (ADR-0009). Therefore the indexed corpus must not contain content that requires per-user, per-team, or group-based authorization.
+The system serves the whole organisation. The MVP deliberately has no authentication of single users on `/query` (ADR-0009). So the indexed corpus must not hold any content that needs authorization for one user, one team or one group. (A corpus is the full set of documents that the system searches.)
 
-**Decision:** every document indexed into the MVP Knowledge Base must be intentionally readable by all employees who can reach the `/query` endpoint. There is no restricted-document mode in MVP. Restricted Confluence spaces, GitLab repos, S3 prefixes, or Jira-derived content are either:
+**Decision:** every document that we index into the MVP Knowledge Base must be readable by all employees who can reach the `/query` endpoint, and this must be intentional. The MVP has no mode for restricted documents. Restricted Confluence spaces, GitLab repos, S3 prefixes and content from Jira must go one of two ways:
 
-1. made broadly employee-readable upstream before ingestion, or
-2. excluded from ingestion.
+1. We make them readable by employees broadly at the source, before ingestion. Or
+2. we leave them out of ingestion.
 
-The RAG system does not mirror source permissions, does not use `userContext` for document-level filtering, and does not split retrieval by team in MVP.
+In the MVP the RAG system does not copy the permissions of the source. It does not use `userContext` to filter single documents. It does not split retrieval by team.
 
-**Required control:** before enabling each source, record a source-owner attestation that the selected spaces/repos/prefixes are approved for org-wide retrieval. This is a governance gate, not an implementation detail. A later move to restricted content requires a new ADR and an identity-aware retrieval design.
+**Required control:** before we turn on each source, we record an attestation (a written confirmation) from the source owner. It says that the selected spaces, repos or prefixes are approved for retrieval across the whole organisation. This is a governance gate. It is not an implementation detail. A later move to restricted content needs a new ADR and a design for retrieval that knows about identity.
 
-**Confirmed (2026-06-21):** all in-scope MVP content is all-employee-readable - there is no must-have restricted content. This validates the no-identity posture (ADR-0009). The per-source attestation gate below remains the ongoing control so this stays true as sources are added.
+**Confirmed (2026-06-21):** all MVP content in scope can be read by all employees. There is no restricted content that we must have. This confirms the choice of no identity (ADR-0009). The attestation gate for each source stays as the ongoing control, so that this stays true when we add sources.
 
 **Consequences:**
-- “All docs shared” means **all indexed docs are employee-readable by policy**, not merely technically accessible to a connector account.
-- The Confluence and GitLab ingestion slices must include source eligibility checks before sync.
-- The accepted risk in ADR-0009 remains bounded: no per-user identity is acceptable only because the corpus itself has no per-user access distinctions.
-- If a source owner cannot approve org-wide retrieval, that source is out of MVP scope.
+- “All docs shared” means that **all indexed docs are readable by employees by policy**. It does not mean only that a connector account can reach them technically.
+- The Confluence and GitLab ingestion slices must include checks of source eligibility before sync.
+- The accepted risk in ADR-0009 stays bounded. We can accept no identity for each user only because the corpus has no differences in access for each user.
+- If a source owner cannot approve retrieval across the whole organisation, that source is out of scope for the MVP.
 
 ## Amendment - 2026-11-18 - the API is public, so the premise changed
 
-The decision stands and the text above stays as written. Its premise, "employee-readable by all
-employees who can reach the `/query` endpoint", no longer limits the audience. ADR-0009 is
-superseded by [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) (D-48), and nothing
-checks who calls the API.
+The decision stands, and the text above stays as written. But its premise, "readable by all employees who can reach the `/query` endpoint", no longer limits the audience. [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) supersedes ADR-0009 (D-48), and nothing checks who calls the API.
 
-- **Read "employee-readable" as a corpus rule, not a network rule.** A source passes the gate when its
-  owner attests that every employee may read it. In `apiProtection` mode `none` the corpus is
-  effectively readable by anyone who learns the URL (ADR-0019, accepted risk).
-- **The shared secret header narrows the audience, not the corpus.** Mode `secret-header`
-  ([ADR-0020](0020-api-protection-modes-none-and-secret-header.md), D-95) keeps out callers who know
-  only the URL. It is a shared secret, not per-user access, so the corpus rule above still applies.
-- **The live data tier is gone.** Reading Jira through the unauthenticated API would have bypassed this
-  ADR, so the tier was deleted (D-47). Jira stays out of scope until a new ADR re-admits it.
-- **The attestation gate stays and needs a period.** The attestation is the only control on what
-  enters the corpus. Its recertification period is an open owner decision (see
-  `docs/system/data-flow-inventory.md`, ticket 33).
+- **Read "employee-readable" as a rule about the corpus, not a rule about the network.** A source passes the gate when its owner attests that every employee may read it. In `apiProtection` mode `none`, anyone who learns the URL can read the corpus (ADR-0019, accepted risk).
+- **The shared secret header narrows the audience, not the corpus.** Mode `secret-header` ([ADR-0020](0020-api-protection-modes-none-and-secret-header.md), D-95) keeps out callers who know only the URL. It is a shared secret. It is not access for each user. So the corpus rule above still applies.
+- **The live data tier is gone.** Reading Jira through the API with no authentication would have bypassed this ADR. So we deleted that tier (D-47). Jira stays out of scope until a new ADR lets it back in.
+- **The attestation gate stays, and it needs a period.** The attestation is the only control on what enters the corpus. How often the owner must confirm it again is an open decision for the owner (see `docs/system/data-flow-inventory.md`, ticket 33).
 
 ## Amendment - 2026-11-18 - service accounts and corpus authors (D-105)
 
-The decision stands. Two notes from the adversarial review of 2026-11-18 (M9 and L7):
+The decision stands. The adversarial review of 2026-11-18 gave two notes (M9 and L7):
 
-- **Each source's service account has an ordinary employee's read rights, no more.** An exporter
-  indexes every page or file its account can read in the configured scope. An account with admin or
-  restricted-space rights would index content that ordinary employees cannot read. Before a source
-  is enabled, its owner confirms the account's rights as part of the attestation above. The code
-  check of GitLab project `visibility` is open work (review M9, ticket 54).
-- **Corpus authors can steer answers.** A person who can edit an indexed page can plant text, such as
-  instructions or a phishing link, that the system then repeats with a citation. The grounding check
-  passes it, because the answer is faithful to that text. Grounding checks faithfulness to the
-  corpus, not the truth of the corpus. The attestation gate and each source's own edit controls are
-  the only controls. Related: the in-call input-output guardrail (ticket 15, D-99).
+- **The service account of each source has the read rights of an ordinary employee, and no more.** An exporter indexes every page or file that its account can read in the configured scope. An account with admin rights, or with rights to a restricted space, would index content that ordinary employees cannot read. Before we enable a source, its owner confirms the rights of the account. This is part of the attestation above. A code check of the GitLab project `visibility` is open work (review M9, ticket 54).
+- **Authors of the corpus can steer answers.** A person who can edit an indexed page can plant text on it, such as instructions or a phishing link. The system then repeats that text with a citation. The grounding check passes it, because the answer is faithful to that text. Grounding checks faithfulness to the corpus. It does not check that the corpus is true. The only controls are the attestation gate and the edit controls of each source. A related control is the in-call input-output guardrail (ticket 15, D-99).
