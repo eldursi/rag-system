@@ -15,13 +15,25 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
-<a id="d-63"></a>
-### D-63 🟡 API protection is a configuration switch with one mode, `none` *(2026-11-18, review ticket 52)*
-`apiProtection` is CDK context and an optional `context` key in the deployment config (default `none`). An unknown value fails synth, and config validation, with the allowed list. The modes live in one registry, `infra/api-protection.ts`; `QueryApiConstruct` spreads the chosen mode's `RestApi` props at the comment ticket 11 left above `new RestApi`, so adding a mode touches that one file. Only `none` exists: it keeps the API public as in [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md). Owner decision: the target account's pattern is unknown until the deployer-side answers arrive, so the second mode (and its own ADR and fitness-test change, as ADR-0019 requires) is a follow-up ticket. Conditional on that answer.
-
 <a id="d-67"></a>
 ### D-67 🟢 `deploy-dev.sh --preflight` checks the account read-only; `--deploy` runs it first *(2026-11-18, ticket 00d)*
 `./scripts/deploy-dev.sh --preflight` prints one PASS, FAIL or WARN line per check, a `fix:` line under each FAIL, and exits 1 on any FAIL. Checks: caller account equals `expectedAccountId` (`--context expectedAccountId=` or `EXPECTED_ACCOUNT_ID`, same meaning as the production-config key); region is eu-west-1; the `CDKToolkit` stack exists; each configured model (`MODEL_ARN` or `MODEL_PROFILE_ID`, plus `ANSWERABILITY_MODEL_ARN`) resolves through `get-inference-profile`, then each base model passes `get-foundation-model-availability` with `authorizationStatus` AUTHORIZED, `entitlementAvailability` AVAILABLE and `agreementAvailability.status` AVAILABLE; Anthropic base models need `get-use-case-for-model-access` to succeed (fix: `put-use-case-for-model-access` or the console); `check_model_residency` ([D-56](#d-56)) runs once on the resolved ARNs; `opsAlertEmail` is set. `regionAvailability` is reported but never fails the check, because profile-only models can report it as not available while the `eu.` profile works. The `project` cost-allocation tag is a WARN only: AWS lists a tag only after tagged resources exist, and in an Organization only the management account can activate it. Only read calls run; `tests/deploy-preflight-cli.test.ts` uses a fake `aws`. `--deploy` stops before any CDK command when preflight fails. Consequence: `--deploy` now also needs `expectedAccountId` and `opsAlertEmail`.
+
+<a id="d-66"></a>
+### D-66 🟡 Root tooling on current majors, except TypeScript 6 not 7 *(2026-11-18, ticket 29)*
+Root workspace only, no code or config change; `frontend/` is left to a follow-up. Before to after: `@types/node` 22.20.0 to 24.19.2 (`^24`, pinned to the Node 24 Lambda and CI runtime, not the latest 26), `eslint` 9.39.4 to 10.15.0, `vitest` 2.1.9 to 5.1.1, `typescript` 5.9.3 to 6.0.3, `typescript-eslint` 8.61.1 to 8.73.0, `esbuild` 0.28.1 to 0.28.2, `tsx` 4.22.4 to 4.23.15. No `allowBuilds` change. **TypeScript 7 is blocked:** `tsc` 7.0.2 typechecks the repo clean, but `typescript-eslint` 8.73.0 declares `typescript >=4.8.4 <6.1.0` and `eslint .` fails with `Error: typescript-eslint does not support TS 7.0.`. **Reverses if:** a `typescript-eslint` release supports TypeScript 7; then move to 7.
+
+<a id="d-65"></a>
+### D-65 🟡 Shared agent settings deny every deploy entry point except `scripts/deploy-dev.sh` *(2026-11-18, ticket 00b)*
+`.claude/settings.json` is committed: allow list for the green checkpoint, `scripts/doctor.sh`, read-only
+git and `./scripts/deploy-dev.sh`; ask for `./scripts/deploy-dev.sh *--deploy*`; deny `cdk deploy`,
+`run deploy`, `deploy:production`, `deploy-production.ts deploy` and the secret files (`.env*`, `gl.json`,
+`cf.json`). A PreToolUse Bash hook, `scripts/block-non-dev-deploy.sh` (tested in
+`tests/block-non-dev-deploy-hook.test.ts`), blocks the same commands plus `GITLAB_CI=` and `env=prod`.
+`.claude/settings.local.json` is machine-local and ignored. The hook and deny rules see only the typed
+command, not what a package script expands to, so they are a convenience; production protection stays in CI
+and IAM. No Codex project config is added (Codex reads `AGENTS.md`; no repo-level rule format was
+adopted). **Pending:** the owner's approval of the rule set (status stays 🟡 until recorded here).
 
 <a id="d-64"></a>
 ### D-64 🟢 `CLAUDE.md` imports `AGENTS.md`; the `docs/05` mirror is deleted *(2026-11-18, ticket 00a)*
@@ -32,11 +44,217 @@ Where the old facts went:
 - Obsolete, dropped: the "Status" banner, "Resolved live (2026-06-23)", "Still open" and "The hinge" blocks (status; the board and `docs/STEP0_CONSOLE_GATE.md` hold it), IP allowlist text (ADR-0019), "Haiku is intended", `RETRIEVE_BACKEND` and cutover narrative (ADR-0017), the invariant-enforcer audit (the fitness tests are the record), the "no tests" incident story (one line kept), the four review habits (worked examples stay in `docs/review-log.md`).
 Known gap: `docs/system/architecture.md` and two source comments cite `CLAUDE.md` for facts it no longer holds; they point at ADRs in spirit and are left for a docs pass.
 
+<a id="d-63"></a>
+### D-63 🟡 API protection is a configuration switch with one mode, `none` *(2026-11-18, review ticket 52)*
+`apiProtection` is CDK context and an optional `context` key in the deployment config (default `none`). An unknown value fails synth, and config validation, with the allowed list. The modes live in one registry, `infra/api-protection.ts`; `QueryApiConstruct` spreads the chosen mode's `RestApi` props at the comment ticket 11 left above `new RestApi`, so adding a mode touches that one file. Only `none` exists: it keeps the API public as in [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md). Owner decision: the target account's pattern is unknown until the deployer-side answers arrive, so the second mode (and its own ADR and fitness-test change, as ADR-0019 requires) is a follow-up ticket. Conditional on that answer.
+
+<a id="d-62"></a>
+### D-62 🟢 Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
+The Confluence exporter used to flatten storage format to plain text. Table cells ran together
+(`payments-api` + `8443` became `payments-api8443`), code-macro bodies (CDATA) were dropped and
+link URLs were lost. `ingestion/confluence_export/storage_markdown.py` now converts storage
+format to Markdown with the standard library only: `#` heading levels, Markdown tables, fenced
+code with its language, `[text](url)` links and lists. Macro policy: code and noformat become
+fenced blocks; expand, info, note, warning, tip and panel become `Label: title` plus the body;
+include, excerpt-include, Jira, status, attachment macros and user mentions become a placeholder
+such as `[jira: PAY-123]`; any other macro becomes `[macro: name]` plus its body, so no macro body
+is dropped silently. An internal page link becomes
+`[title](<wiki>/display/<SPACE>/<Title+With+Plus>)`, or `viewpage.action?pageId=` when the link
+carries a page id. `[VERIFY]` that the display URL resolves on the target Confluence Cloud site.
+The conversion is deterministic, so an unchanged page keeps identical bytes. **Expected one-time
+re-index:** the first sync after this change rewrites and re-embeds every Confluence page once,
+because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
+Tests: `ingestion/tests/test_confluence_markdown.py`.
+
+<a id="d-61"></a>
+### D-61 🟢 Ingestion error policy: retries, then unread; permanent failures are quarantined *(ticket 06, 2026-11-18)*
+Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried for every source request
+by `ingestion/common/retry.py`: at most 4 attempts, full-jitter backoff from 1 s capped at 20 s
+per wait, `Retry-After` honoured up to 60 s, and at most 180 s of waiting per run. A document that
+still fails is unread: its object stays and the run is incomplete, so the watermark is withheld
+and the next run tries again (engine: D-50). A document that is not UTF-8 or is over 1 MiB is
+quarantined by the engine: the sync state records its path, GitLab blob id or Confluence page
+version, and reason, and the document is not fetched again until that token changes, also when
+the whole tree is walked. A quarantine does not make the run incomplete. Each quarantine writes one
+`RAG_INGEST_QUARANTINE` log line; a metric filter per text exporter alarms through OpsAlerts. To
+skip a quarantined file without downloading it, the GitLab client now lists the tree with blob ids
+and reads each file in `fetch`. Nothing is ever Tombstoned because it could not be read.
+Choices: `Retry-After` above 60 s is waited as 60 s, and only its seconds form is read.
+
+<a id="d-60"></a>
+### D-60 🟢 `rag-chat-core` owns one answer view-model; each surface only renders it *(2026-11-18, ticket 50)*
+The standalone chat UI and the Backstage plugin each decided for themselves what a Refusal says,
+which badges show, how a citation reads and how a cap, pause or blocked network is worded.
+`packages/rag-chat-core/src/answer-view.ts` now holds those decisions: `toAnswerView(answer)`
+returns a refusal view or an answer view (body, numbered `CitationView` list, `BadgeView` list),
+and `toErrorView(error)` returns tone, title and message. Both surfaces draw the result; they keep
+only their own styling (CSS classes, Material UI components, the severity colour for a tone).
+A new display field (index age, `related` links) is added in `toAnswerView` once. The module is in
+the base `@rag/chat-core` entry point, so the plugin's vendoring is unchanged. This ticket adds no
+field to the response contract, so the stale-index, partial-index and related-links states are
+not modelled yet; tickets 10 and 43 add them.
+
+<a id="d-59"></a>
+### D-59 🟢 AWS dependencies moved to current minors; majors left to ticket 29 *(2026-11-18, ticket 28)*
+Minor and patch upgrades only, one pnpm install, no code change. Before to after: `aws-cdk-lib` 2.260.0 to 2.277.0, `aws-cdk` 2.1128.0 to 2.1148.1, `constructs` 10.6.0 to 10.8.1, all six `@aws-sdk/*` clients 3.1073.0 to 3.1170.0, and the local-only `ingestion/requirements.txt` boto3 pin 1.43.34 to 1.44.5 (the Lambda uses its runtime's boto3; the pin is for local parity). No `allowBuilds` change. Left behind: `@types/node` 22 to 26, `eslint` 9 to 10, `typescript` 5 to 7 and `vitest` 2 to 5 are majors (ticket 29); `esbuild` 0.28.1, `tsx` and `typescript-eslint` are not AWS packages and stay out of scope. `cdk synth` diff (before vs after) is asset hashes only, plus 3 real changes: the CDK `BucketDeployment` Lambda gains `Architectures: arm64` and `MemorySize: 1024` (new library defaults; replaces that function on deploy), and the daily `AWS::Budgets::Budget` gains `ResourceTags: project=rag-system` (CDK now tags the budget itself; the `user:project$rag-system` cost filter is unchanged). No `cdk.json` flag was needed. A new warning lists 84 unset feature flags (was 80).
+
+<a id="d-58"></a>
+### D-58 🟢 Custom generation prompts need both `$search_results$` and `$output_format_instructions$`; stay `off` *(2026-11-18, ticket 05)*
+AWS requires `$output_format_instructions$` in a custom `promptTemplate` for Citations to work. D-23 named only
+`$search_results$`, so a template with that alone passed validation and could still lose citations. Both
+`resolveGenerationPromptTemplate` (cold start) and `parseDeploymentConfig` now refuse a custom template
+missing either placeholder. The default stays `off` (Bedrock's own prompt). **Reverses if:** a live Citation proof
+shows a template with both placeholders returns populated `retrievedReferences`; only then may one be switched on.
+
+<a id="d-57"></a>
+### D-57 🟢 Generation temperature and max output tokens are CDK context *(2026-11-18, ticket 03)*
+`S3VectorsRetrieval` sends `generationConfiguration.inferenceConfig.textInferenceConfig` on
+`RetrieveAndGenerate`: `temperature` from context `generationTemperature` (0 to 1 inclusive,
+default 0.2) and `maxTokens` from `generationMaxTokens` (integer 64 to 4096, default 800).
+`topP` is never sent. Own parsers in `infra/config.ts` (the unit-interval parser rejects 0 on
+purpose). The stack always writes `GENERATION_TEMPERATURE` and `GENERATION_MAX_TOKENS` to the query
+Lambda. In `deployment/*.json` the keys are optional: `generationTemperature` and
+`generationMaxOutput` (renamed because the secret-key scan rejects any key containing "token").
+Unverified: whether `RetrieveAndGenerate` applies its own default when the config is absent.
+
+<a id="d-56"></a>
+### D-56 🟢 Model spend is tagged; every model destination is checked at deploy *(2026-11-18, ticket 01)*
+`modelArn` and `answerabilityModelArn` now accept an `application-inference-profile` ARN. The owner
+creates one profile per model with the tag `project=rag-system`, so model spend falls under the
+budget's `user:project$rag-system` filter ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
+An application profile has a random id, so the `eu.` prefix rule of [D-45](#d-45) cannot see where
+it routes. The deploy tooling now resolves every model ARN with `GetInferenceProfile` and refuses
+any destination region outside `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). The default set
+is the 8 European regions `eu.` profiles may route to; London and Zurich are outside the EU, and
+the owner can remove them. A foundation-model ARN must be in eu-west-1; a reranker ARN can be in
+any allowed region, because the EU has Rerank only in eu-central-1. The `eu.guardrail.v1:0`
+profile is checked against its documented destinations, because `GetInferenceProfile` cannot
+resolve it. `pnpm run deploy:review` and `scripts/deploy-dev.sh` run the check and print each
+model's destination regions. CDK synth stays AWS-free. Steps: `docs/17_secrets_and_tokens.md` §2.
+
 <a id="d-54"></a>
 ### D-54 🟢 The query construct has no fail-open defaults *(2026-11-18, review ticket 24)*
 `QueryApiConstruct` requires an explicit `backend` (`managed-kb` or `s3-vectors`) and an explicit `freshnessTable`. The old defaults (`managed-kb`, and the cost table as freshness table) are removed, and omitting either value throws at synth. The legacy `RagStack` now passes `backend: 'managed-kb'` and `freshnessTable: costTable` itself, so the legacy choice is visible at the call site. `freshnessSources` stays optional (empty means no source watermarks are required).
 
 ---
+
+<a id="d-53"></a>
+### D-53 🟢 Every question is generated, grounded and capped; exact hits become `related` links *(2026-11-18, ticket 43)*
+The exact lane is removed. It answered any question that matched a loose identifier pattern with
+the top exact chunk and no model call. Ordinary questions matched: "read/write" and "ci/cd" as
+repos, "UTF-8" and "EU-WEST-1" as Jira keys. The grounding check compared that chunk with itself,
+and the lane skipped the daily cap. Now the Router runs one lane for every question: freshness gate,
+cost guard, exact lookup (only on detected identifiers), generate, Answer policy. Each answered
+question consumes one unit of the cap. An exact hit that the answer does not cite is returned in
+`related` as `{ title, url }`, never as a citation. RetrieveAndGenerate generates only from
+Knowledge Base retrieval and cannot take caller-supplied passages; supplying exact documents as
+Evidence is decided on the Converse path (ticket 16). An exact-lookup backend failure still stops
+the request with `lookup/backend-unavailable`. The exact fail-soft path is gone, so the response
+field `degraded` is always `false`.
+Changed pinned tests: `classifier-ambiguity.test.ts` (an error code is now a jira-key in the answer
+lane, not the exact lane), `classifier.test.ts`, `router.test.ts` (exact-lane and fail-soft cases
+replaced) and `tests/lane-reachability.test.ts` (`reachableLanes` is now `agentic` only).
+`contracts/query-response.contract.json` pins `relatedLinkFields`, checked by
+`tests/fitness/query-response-contract.fitness.test.ts` and the `rag-chat-core` contract test.
+
+Tests changed with this entry also include `src/adapters/bedrock/retrieval-error-map.test.ts`: the degrade/surface block read the Router's transient set, which no longer exists; it now pins that no degrade path returns, and the 3 transient SDK names map to `retrieval/backend-unavailable`.
+
+<a id="d-52"></a>
+### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
+AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
+[ADR-0011](adr/0011-aws-claims-require-implementation-verification.md) (CloudFormation now has
+Knowledge Base type `MANAGED`), [ADR-0015](adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)
+(KB hybrid works on RDS, OpenSearch Serverless and MongoDB, not S3 Vectors; 12 Managed KB connectors)
+and [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) (Sonnet 4.5 is Legacy; the
+Managed KB now has native CloudFormation, hybrid search and a reranker).
+The owner reconfirmed S3 Vectors for cost. This is a recorded trade-off, not a new engine decision.
+
+<a id="d-51"></a>
+### D-51 🟢 Static stacks are opt-in by context flag, not by a build folder *(2026-11-18, ticket 20)*
+`buildApp()` used to add `RagDocsStack` / `RagWebStack` when `site/` or
+`frontend/apps/standalone/dist` existed, so the same commit synthesized 3 or 5 stacks depending on
+local files (see the observation under D-21 below). Now `--context docsStack=true` and
+`--context webStack=true` are the only switch; a build folder alone changes nothing. A flag with no
+built assets fails at synth with the path and the build command. `buildApp(context?)` takes the
+same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
+chat stack and the dev-only `GET /` console route (other tickets).
+
+<a id="d-50"></a>
+### D-50 🟢 One shared ingestion engine; each source is an adapter *(ticket 27, 2026-11-18)*
+GitLab and Confluence now run on one engine, `ingestion/common/engine.py`. It owns SHA-gated
+writes of bodies and sidecars, exact-index rows supplied by the adapter, Tombstones, fail-closed
+listing, completeness, saving the sync state, the unconditional ingestion trigger, the one
+`SyncResult` and the one run summary. An adapter has two operations: `list_changes(state)` and
+`fetch(ref)`. It also encodes its own persisted state, so the existing manifests stay readable
+until ticket 18 replaces them. `common/handler.py` (`run_export`) is the one handler body. It
+takes the source lease ([D-28](#d-28)) before the first write. There is one S3 store
+(`common/aws_adapters.py`), and no source package imports another; a test enforces this.
+Deployment is unchanged: the two Lambda handler strings, logical IDs, roles, grants, lease keys
+and alarms stay per source, pinned by `tests/ingestion-engine-synth.test.ts`. The handler strings
+stay because the fitness tests pin them. Rejected: a CDK loop over a single construct. It would
+churn the legacy stack and ticket 38's attachment grants, and gain nothing.
+
+<a id="d-49"></a>
+### D-49 🟢 One grounding check per answer, in the Answer policy *(2026-11-18, ticket 45)*
+Each answer was checked for contextual grounding twice: once by the guardrail attached in-call to
+`RetrieveAndGenerate` (and to `AgenticRetrieveStream` on `CUSTOM`), and again by `AnswerPolicy`
+through `ApplyGuardrail`. That guardrail holds only the grounding policy, so the in-call copy added
+a second guardrail charge and one more evaluation hop per answer, and decided nothing the Answer
+policy does not decide again. Both retrieval adapters now send no guardrail configuration
+(`S3VectorsRetrieval`, `BedrockRetrieval`; `src/compose.ts` no longer passes one). Contextual
+grounding runs once per answer, in `AnswerPolicy.finalise`, the single answer gate (AGENTS.md
+rule 5). Result: one guardrail charge and one fewer hop per answer. The guardrail resource, its
+version and the `bedrock:ApplyGuardrail` grant stay, because the Answer policy uses them.
+Ticket 15 later attaches a separate, non-grounding guardrail in-call (prompt attack and content
+filters on the question, PII masking on the answer); it must not hold a grounding policy. This
+amends [D-08](#d-08) and closes the `[VERIFY]` in [D-32](#d-32) about the in-call grounding source.
+
+<a id="d-48"></a>
+### D-48 🟢 The query API is public and unauthenticated; the IP allowlist is removed *(owner, 2026-11-18)*
+The owner chose to keep the API public. The resource policy, the `allowedCidrs` key and IP detection
+in `scripts/deploy-dev.sh` are deleted. This is a **confidentiality** risk as well as a cost risk:
+anyone who finds the URL can read the approved corpus through answers and Citations, and post
+feedback. Cost controls (reserved concurrency, throttling, daily cap) stay. Backstage is the intended
+route, not an enforced boundary. Audit policy: answered requests fail closed, rejected requests are
+logged best effort. Rejected for now: a secret header added by the Backstage proxy, and a private API
+Gateway endpoint through an `execute-api` VPC endpoint. Supersedes [D-15](#d-15) and ADR-0009; see
+[ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md).
+
+<a id="d-47"></a>
+### D-47 🟢 The Jira live tier is deleted *(owner, 2026-11-18)*
+Removed: the Jira adapters and client (`src/adapters/jira/`), `LiveDataPort` and `FakeLiveData`, the
+Router's live overlay, the `liveDegraded` audit field, the `live/timeout` and `live/unavailable`
+error kinds (errors, handler, frontend type, response contract) and the `JIRA_*` environment
+variables. Reasons: the owner deferred it, no deploy setting ever enabled it, and reading Jira
+through an unauthenticated API would bypass the employee-readable rule of
+[ADR-0010](adr/0010-index-only-employee-readable-corpus.md). Exact identifiers declared in GitLab
+front matter still resolve through the exact index; the `jira-key` identifier kind stays. The
+declared `live` lane stays in the `Tier` union and the contract (unreachable, as before). Re-adding
+a live tier starts from a new ticket. A test (`tests/no-live-tier.test.ts`) keeps the identifiers out.
+
+<a id="d-46"></a>
+### D-46 🟢 pnpm replaces npm; the toolchain is pinned and checked by `scripts/doctor.sh` *(owner, 2026-11-18, ticket 00c)*
+Owner rule: use pnpm 12 everywhere. `packageManager` in both `package.json` files pins the exact version
+(pnpm switches itself to it; no Corepack; install once with the standalone installer). Lock files are
+`pnpm-lock.yaml` (root, `frontend/`, and the Backstage plugin). `frontend/` is its own pnpm workspace; the
+plugin stays outside it, as its own pnpm root with its own `pnpm-workspace.yaml` and lock file. Each
+`pnpm-workspace.yaml` carries `allowBuilds`, a decision for every dependency build script (`esbuild` runs,
+`fsevents` does not), because the default `strictDepBuilds` fails the install otherwise. Docs and scripts call
+`pnpm run <name>`, since built-ins such as `pnpm deploy` win over same-named scripts. `tests/doc-unsafe-commands.test.ts`
+and `tests/deploy-script-cli.test.ts` pin the pnpm spelling. `.python-version` (3.14, the CI image),
+exact pins in `requirements-docs.txt` and `scripts/doctor.sh` close the rest of the toolchain gap. Node on a
+laptop may be newer than `.nvmrc`; the doctor reports it, and CI and the Lambdas stay on 24.
+
+<a id="d-45"></a>
+### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
+Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`
+cross-region inference profiles, which keep prompts inside the EU geography. Any other
+geography-prefixed profile (`global.`, `us.`, `apac.` …) is refused at synth and in the reviewed
+production config (`assertEuModelArn`, `infra/config.ts`). The generation model stays `modelArn`;
+a new optional `answerabilityModelArn` (env `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN`) lets the
+yes/no judge run on a cheaper model. `scripts/deploy-dev.sh` takes `MODEL_PROFILE_ID` instead of a
+hard-coded Sonnet 4.5 lookup. The embedding model stays fixed on purpose: changing it replaces the
+index and the KB ([D-22](#d-22)). This tightens ADR-0017 risk 5 to an enforced rule.
 
 ## Pilot decisions (2026-09-22)
 
@@ -65,224 +283,6 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > operational coupling (lease duration is derived from the workflow timeout) that is easy to break
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
-
-<a id="d-66"></a>
-### D-66 🟡 Root tooling on current majors, except TypeScript 6 not 7 *(2026-11-18, ticket 29)*
-Root workspace only, no code or config change; `frontend/` is left to a follow-up. Before to after: `@types/node` 22.20.0 to 24.19.2 (`^24`, pinned to the Node 24 Lambda and CI runtime, not the latest 26), `eslint` 9.39.4 to 10.15.0, `vitest` 2.1.9 to 5.1.1, `typescript` 5.9.3 to 6.0.3, `typescript-eslint` 8.61.1 to 8.73.0, `esbuild` 0.28.1 to 0.28.2, `tsx` 4.22.4 to 4.23.15. No `allowBuilds` change. **TypeScript 7 is blocked:** `tsc` 7.0.2 typechecks the repo clean, but `typescript-eslint` 8.73.0 declares `typescript >=4.8.4 <6.1.0` and `eslint .` fails with `Error: typescript-eslint does not support TS 7.0.`. **Reverses if:** a `typescript-eslint` release supports TypeScript 7; then move to 7.
-
-<a id="d-65"></a>
-### D-65 🟡 Shared agent settings deny every deploy entry point except `scripts/deploy-dev.sh` *(2026-11-18, ticket 00b)*
-`.claude/settings.json` is committed: allow list for the green checkpoint, `scripts/doctor.sh`, read-only
-git and `./scripts/deploy-dev.sh`; ask for `./scripts/deploy-dev.sh *--deploy*`; deny `cdk deploy`,
-`run deploy`, `deploy:production`, `deploy-production.ts deploy` and the secret files (`.env*`, `gl.json`,
-`cf.json`). A PreToolUse Bash hook, `scripts/block-non-dev-deploy.sh` (tested in
-`tests/block-non-dev-deploy-hook.test.ts`), blocks the same commands plus `GITLAB_CI=` and `env=prod`.
-`.claude/settings.local.json` is machine-local and ignored. The hook and deny rules see only the typed
-command, not what a package script expands to, so they are a convenience; production protection stays in CI
-and IAM. No Codex project config is added (Codex reads `AGENTS.md`; no repo-level rule format was
-adopted). **Pending:** the owner's approval of the rule set (status stays 🟡 until recorded here).
-
-<a id="d-59"></a>
-### D-59 🟢 AWS dependencies moved to current minors; majors left to ticket 29 *(2026-11-18, ticket 28)*
-Minor and patch upgrades only, one pnpm install, no code change. Before to after: `aws-cdk-lib` 2.260.0 to 2.277.0, `aws-cdk` 2.1128.0 to 2.1148.1, `constructs` 10.6.0 to 10.8.1, all six `@aws-sdk/*` clients 3.1073.0 to 3.1170.0, and the local-only `ingestion/requirements.txt` boto3 pin 1.43.34 to 1.44.5 (the Lambda uses its runtime's boto3; the pin is for local parity). No `allowBuilds` change. Left behind: `@types/node` 22 to 26, `eslint` 9 to 10, `typescript` 5 to 7 and `vitest` 2 to 5 are majors (ticket 29); `esbuild` 0.28.1, `tsx` and `typescript-eslint` are not AWS packages and stay out of scope. `cdk synth` diff (before vs after) is asset hashes only, plus 3 real changes: the CDK `BucketDeployment` Lambda gains `Architectures: arm64` and `MemorySize: 1024` (new library defaults; replaces that function on deploy), and the daily `AWS::Budgets::Budget` gains `ResourceTags: project=rag-system` (CDK now tags the budget itself; the `user:project$rag-system` cost filter is unchanged). No `cdk.json` flag was needed. A new warning lists 84 unset feature flags (was 80).
-
-<a id="d-58"></a>
-### D-58 🟢 Custom generation prompts need both `$search_results$` and `$output_format_instructions$`; stay `off` *(2026-11-18, ticket 05)*
-AWS requires `$output_format_instructions$` in a custom `promptTemplate` for Citations to work. D-23 named only
-`$search_results$`, so a template with that alone passed validation and could still lose citations. Both
-`resolveGenerationPromptTemplate` (cold start) and `parseDeploymentConfig` now refuse a custom template
-missing either placeholder. The default stays `off` (Bedrock's own prompt). **Reverses if:** a live Citation proof
-shows a template with both placeholders returns populated `retrievedReferences`; only then may one be switched on.
-
-<a id="d-57"></a>
-### D-57 🟢 Generation temperature and max output tokens are CDK context *(2026-11-18, ticket 03)*
-`S3VectorsRetrieval` sends `generationConfiguration.inferenceConfig.textInferenceConfig` on
-`RetrieveAndGenerate`: `temperature` from context `generationTemperature` (0 to 1 inclusive,
-default 0.2) and `maxTokens` from `generationMaxTokens` (integer 64 to 4096, default 800).
-`topP` is never sent. Own parsers in `infra/config.ts` (the unit-interval parser rejects 0 on
-purpose). The stack always writes `GENERATION_TEMPERATURE` and `GENERATION_MAX_TOKENS` to the query
-Lambda. In `deployment/*.json` the keys are optional: `generationTemperature` and
-`generationMaxOutput` (renamed because the secret-key scan rejects any key containing "token").
-Unverified: whether `RetrieveAndGenerate` applies its own default when the config is absent.
-
-<a id="d-60"></a>
-### D-60 🟢 `rag-chat-core` owns one answer view-model; each surface only renders it *(2026-11-18, ticket 50)*
-The standalone chat UI and the Backstage plugin each decided for themselves what a Refusal says,
-which badges show, how a citation reads and how a cap, pause or blocked network is worded.
-`packages/rag-chat-core/src/answer-view.ts` now holds those decisions: `toAnswerView(answer)`
-returns a refusal view or an answer view (body, numbered `CitationView` list, `BadgeView` list),
-and `toErrorView(error)` returns tone, title and message. Both surfaces draw the result; they keep
-only their own styling (CSS classes, Material UI components, the severity colour for a tone).
-A new display field (index age, `related` links) is added in `toAnswerView` once. The module is in
-the base `@rag/chat-core` entry point, so the plugin's vendoring is unchanged. This ticket adds no
-field to the response contract, so the stale-index, partial-index and related-links states are
-not modelled yet; tickets 10 and 43 add them.
-
-<a id="d-62"></a>
-### D-62 🟢 Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
-The Confluence exporter used to flatten storage format to plain text. Table cells ran together
-(`payments-api` + `8443` became `payments-api8443`), code-macro bodies (CDATA) were dropped and
-link URLs were lost. `ingestion/confluence_export/storage_markdown.py` now converts storage
-format to Markdown with the standard library only: `#` heading levels, Markdown tables, fenced
-code with its language, `[text](url)` links and lists. Macro policy: code and noformat become
-fenced blocks; expand, info, note, warning, tip and panel become `Label: title` plus the body;
-include, excerpt-include, Jira, status, attachment macros and user mentions become a placeholder
-such as `[jira: PAY-123]`; any other macro becomes `[macro: name]` plus its body, so no macro body
-is dropped silently. An internal page link becomes
-`[title](<wiki>/display/<SPACE>/<Title+With+Plus>)`, or `viewpage.action?pageId=` when the link
-carries a page id. `[VERIFY]` that the display URL resolves on the target Confluence Cloud site.
-The conversion is deterministic, so an unchanged page keeps identical bytes. **Expected one-time
-re-index:** the first sync after this change rewrites and re-embeds every Confluence page once,
-because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
-Tests: `ingestion/tests/test_confluence_markdown.py`.
-
-<a id="d-56"></a>
-### D-56 🟢 Model spend is tagged; every model destination is checked at deploy *(2026-11-18, ticket 01)*
-`modelArn` and `answerabilityModelArn` now accept an `application-inference-profile` ARN. The owner
-creates one profile per model with the tag `project=rag-system`, so model spend falls under the
-budget's `user:project$rag-system` filter ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
-An application profile has a random id, so the `eu.` prefix rule of [D-45](#d-45) cannot see where
-it routes. The deploy tooling now resolves every model ARN with `GetInferenceProfile` and refuses
-any destination region outside `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). The default set
-is the 8 European regions `eu.` profiles may route to; London and Zurich are outside the EU, and
-the owner can remove them. A foundation-model ARN must be in eu-west-1; a reranker ARN can be in
-any allowed region, because the EU has Rerank only in eu-central-1. The `eu.guardrail.v1:0`
-profile is checked against its documented destinations, because `GetInferenceProfile` cannot
-resolve it. `pnpm run deploy:review` and `scripts/deploy-dev.sh` run the check and print each
-model's destination regions. CDK synth stays AWS-free. Steps: `docs/17_secrets_and_tokens.md` §2.
-
-<a id="d-53"></a>
-### D-53 🟢 Every question is generated, grounded and capped; exact hits become `related` links *(2026-11-18, ticket 43)*
-The exact lane is removed. It answered any question that matched a loose identifier pattern with
-the top exact chunk and no model call. Ordinary questions matched: "read/write" and "ci/cd" as
-repos, "UTF-8" and "EU-WEST-1" as Jira keys. The grounding check compared that chunk with itself,
-and the lane skipped the daily cap. Now the Router runs one lane for every question: freshness gate,
-cost guard, exact lookup (only on detected identifiers), generate, Answer policy. Each answered
-question consumes one unit of the cap. An exact hit that the answer does not cite is returned in
-`related` as `{ title, url }`, never as a citation. RetrieveAndGenerate generates only from
-Knowledge Base retrieval and cannot take caller-supplied passages; supplying exact documents as
-Evidence is decided on the Converse path (ticket 16). An exact-lookup backend failure still stops
-the request with `lookup/backend-unavailable`. The exact fail-soft path is gone, so the response
-field `degraded` is always `false`.
-Changed pinned tests: `classifier-ambiguity.test.ts` (an error code is now a jira-key in the answer
-lane, not the exact lane), `classifier.test.ts`, `router.test.ts` (exact-lane and fail-soft cases
-replaced) and `tests/lane-reachability.test.ts` (`reachableLanes` is now `agentic` only).
-`contracts/query-response.contract.json` pins `relatedLinkFields`, checked by
-`tests/fitness/query-response-contract.fitness.test.ts` and the `rag-chat-core` contract test.
-
-Tests changed with this entry also include `src/adapters/bedrock/retrieval-error-map.test.ts`: the degrade/surface block read the Router's transient set, which no longer exists; it now pins that no degrade path returns, and the 3 transient SDK names map to `retrieval/backend-unavailable`.
-
-<a id="d-61"></a>
-### D-61 🟢 Ingestion error policy: retries, then unread; permanent failures are quarantined *(ticket 06, 2026-11-18)*
-Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried for every source request
-by `ingestion/common/retry.py`: at most 4 attempts, full-jitter backoff from 1 s capped at 20 s
-per wait, `Retry-After` honoured up to 60 s, and at most 180 s of waiting per run. A document that
-still fails is unread: its object stays and the run is incomplete, so the watermark is withheld
-and the next run tries again (engine: D-50). A document that is not UTF-8 or is over 1 MiB is
-quarantined by the engine: the sync state records its path, GitLab blob id or Confluence page
-version, and reason, and the document is not fetched again until that token changes, also when
-the whole tree is walked. A quarantine does not make the run incomplete. Each quarantine writes one
-`RAG_INGEST_QUARANTINE` log line; a metric filter per text exporter alarms through OpsAlerts. To
-skip a quarantined file without downloading it, the GitLab client now lists the tree with blob ids
-and reads each file in `fetch`. Nothing is ever Tombstoned because it could not be read.
-Choices: `Retry-After` above 60 s is waited as 60 s, and only its seconds form is read.
-
-<a id="d-52"></a>
-### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
-AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
-[ADR-0011](adr/0011-aws-claims-require-implementation-verification.md) (CloudFormation now has
-Knowledge Base type `MANAGED`), [ADR-0015](adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)
-(KB hybrid works on RDS, OpenSearch Serverless and MongoDB, not S3 Vectors; 12 Managed KB connectors)
-and [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) (Sonnet 4.5 is Legacy; the
-Managed KB now has native CloudFormation, hybrid search and a reranker).
-The owner reconfirmed S3 Vectors for cost. This is a recorded trade-off, not a new engine decision.
-
-<a id="d-51"></a>
-### D-51 🟢 Static stacks are opt-in by context flag, not by a build folder *(2026-11-18, ticket 20)*
-`buildApp()` used to add `RagDocsStack` / `RagWebStack` when `site/` or
-`frontend/apps/standalone/dist` existed, so the same commit synthesized 3 or 5 stacks depending on
-local files (see the observation under D-21 below). Now `--context docsStack=true` and
-`--context webStack=true` are the only switch; a build folder alone changes nothing. A flag with no
-built assets fails at synth with the path and the build command. `buildApp(context?)` takes the
-same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
-chat stack and the dev-only `GET /` console route (other tickets).
-
-<a id="d-47"></a>
-### D-47 🟢 The Jira live tier is deleted *(owner, 2026-11-18)*
-Removed: the Jira adapters and client (`src/adapters/jira/`), `LiveDataPort` and `FakeLiveData`, the
-Router's live overlay, the `liveDegraded` audit field, the `live/timeout` and `live/unavailable`
-error kinds (errors, handler, frontend type, response contract) and the `JIRA_*` environment
-variables. Reasons: the owner deferred it, no deploy setting ever enabled it, and reading Jira
-through an unauthenticated API would bypass the employee-readable rule of
-[ADR-0010](adr/0010-index-only-employee-readable-corpus.md). Exact identifiers declared in GitLab
-front matter still resolve through the exact index; the `jira-key` identifier kind stays. The
-declared `live` lane stays in the `Tier` union and the contract (unreachable, as before). Re-adding
-a live tier starts from a new ticket. A test (`tests/no-live-tier.test.ts`) keeps the identifiers out.
-
-<a id="d-49"></a>
-### D-49 🟢 One grounding check per answer, in the Answer policy *(2026-11-18, ticket 45)*
-Each answer was checked for contextual grounding twice: once by the guardrail attached in-call to
-`RetrieveAndGenerate` (and to `AgenticRetrieveStream` on `CUSTOM`), and again by `AnswerPolicy`
-through `ApplyGuardrail`. That guardrail holds only the grounding policy, so the in-call copy added
-a second guardrail charge and one more evaluation hop per answer, and decided nothing the Answer
-policy does not decide again. Both retrieval adapters now send no guardrail configuration
-(`S3VectorsRetrieval`, `BedrockRetrieval`; `src/compose.ts` no longer passes one). Contextual
-grounding runs once per answer, in `AnswerPolicy.finalise`, the single answer gate (AGENTS.md
-rule 5). Result: one guardrail charge and one fewer hop per answer. The guardrail resource, its
-version and the `bedrock:ApplyGuardrail` grant stay, because the Answer policy uses them.
-Ticket 15 later attaches a separate, non-grounding guardrail in-call (prompt attack and content
-filters on the question, PII masking on the answer); it must not hold a grounding policy. This
-amends [D-08](#d-08) and closes the `[VERIFY]` in [D-32](#d-32) about the in-call grounding source.
-
-<a id="d-46"></a>
-### D-46 🟢 pnpm replaces npm; the toolchain is pinned and checked by `scripts/doctor.sh` *(owner, 2026-11-18, ticket 00c)*
-Owner rule: use pnpm 12 everywhere. `packageManager` in both `package.json` files pins the exact version
-(pnpm switches itself to it; no Corepack; install once with the standalone installer). Lock files are
-`pnpm-lock.yaml` (root, `frontend/`, and the Backstage plugin). `frontend/` is its own pnpm workspace; the
-plugin stays outside it, as its own pnpm root with its own `pnpm-workspace.yaml` and lock file. Each
-`pnpm-workspace.yaml` carries `allowBuilds`, a decision for every dependency build script (`esbuild` runs,
-`fsevents` does not), because the default `strictDepBuilds` fails the install otherwise. Docs and scripts call
-`pnpm run <name>`, since built-ins such as `pnpm deploy` win over same-named scripts. `tests/doc-unsafe-commands.test.ts`
-and `tests/deploy-script-cli.test.ts` pin the pnpm spelling. `.python-version` (3.14, the CI image),
-exact pins in `requirements-docs.txt` and `scripts/doctor.sh` close the rest of the toolchain gap. Node on a
-laptop may be newer than `.nvmrc`; the doctor reports it, and CI and the Lambdas stay on 24.
-
-<a id="d-48"></a>
-### D-48 🟢 The query API is public and unauthenticated; the IP allowlist is removed *(owner, 2026-11-18)*
-The owner chose to keep the API public. The resource policy, the `allowedCidrs` key and IP detection
-in `scripts/deploy-dev.sh` are deleted. This is a **confidentiality** risk as well as a cost risk:
-anyone who finds the URL can read the approved corpus through answers and Citations, and post
-feedback. Cost controls (reserved concurrency, throttling, daily cap) stay. Backstage is the intended
-route, not an enforced boundary. Audit policy: answered requests fail closed, rejected requests are
-logged best effort. Rejected for now: a secret header added by the Backstage proxy, and a private API
-Gateway endpoint through an `execute-api` VPC endpoint. Supersedes [D-15](#d-15) and ADR-0009; see
-[ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md).
-
-<a id="d-50"></a>
-### D-50 🟢 One shared ingestion engine; each source is an adapter *(ticket 27, 2026-11-18)*
-GitLab and Confluence now run on one engine, `ingestion/common/engine.py`. It owns SHA-gated
-writes of bodies and sidecars, exact-index rows supplied by the adapter, Tombstones, fail-closed
-listing, completeness, saving the sync state, the unconditional ingestion trigger, the one
-`SyncResult` and the one run summary. An adapter has two operations: `list_changes(state)` and
-`fetch(ref)`. It also encodes its own persisted state, so the existing manifests stay readable
-until ticket 18 replaces them. `common/handler.py` (`run_export`) is the one handler body. It
-takes the source lease ([D-28](#d-28)) before the first write. There is one S3 store
-(`common/aws_adapters.py`), and no source package imports another; a test enforces this.
-Deployment is unchanged: the two Lambda handler strings, logical IDs, roles, grants, lease keys
-and alarms stay per source, pinned by `tests/ingestion-engine-synth.test.ts`. The handler strings
-stay because the fitness tests pin them. Rejected: a CDK loop over a single construct. It would
-churn the legacy stack and ticket 38's attachment grants, and gain nothing.
-
-<a id="d-45"></a>
-### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
-Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`
-cross-region inference profiles, which keep prompts inside the EU geography. Any other
-geography-prefixed profile (`global.`, `us.`, `apac.` …) is refused at synth and in the reviewed
-production config (`assertEuModelArn`, `infra/config.ts`). The generation model stays `modelArn`;
-a new optional `answerabilityModelArn` (env `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN`) lets the
-yes/no judge run on a cheaper model. `scripts/deploy-dev.sh` takes `MODEL_PROFILE_ID` instead of a
-hard-coded Sonnet 4.5 lookup. The embedding model stays fixed on purpose: changing it replaces the
-index and the KB ([D-22](#d-22)). This tightens ADR-0017 risk 5 to an enforced rule.
 
 <a id="d-44"></a>
 ### D-44 🟢 `repo` and `path` leave the sidecar — 252 bytes that were already inside `url` *(2026-09-24)*
