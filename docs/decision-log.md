@@ -15,6 +15,10 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-63"></a>
+### D-63 🟡 API protection is a configuration switch with one mode, `none` *(2026-11-18, review ticket 52)*
+`apiProtection` is CDK context and an optional `context` key in the deployment config (default `none`). An unknown value fails synth, and config validation, with the allowed list. The modes live in one registry, `infra/api-protection.ts`; `QueryApiConstruct` spreads the chosen mode's `RestApi` props at the comment ticket 11 left above `new RestApi`, so adding a mode touches that one file. Only `none` exists: it keeps the API public as in [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md). Owner decision: the target account's pattern is unknown until the deployer-side answers arrive, so the second mode (and its own ADR and fitness-test change, as ADR-0019 requires) is a follow-up ticket. Conditional on that answer.
+
 <a id="d-54"></a>
 ### D-54 🟢 The query construct has no fail-open defaults *(2026-11-18, review ticket 24)*
 `QueryApiConstruct` requires an explicit `backend` (`managed-kb` or `s3-vectors`) and an explicit `freshnessTable`. The old defaults (`managed-kb`, and the cost table as freshness table) are removed, and omitting either value throws at synth. The legacy `RagStack` now passes `backend: 'managed-kb'` and `freshnessTable: costTable` itself, so the legacy choice is visible at the call site. `freshnessSources` stays optional (empty means no source watermarks are required).

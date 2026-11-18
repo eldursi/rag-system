@@ -107,6 +107,7 @@ export class RetrievalStack extends Stack {
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
       opsTopic: props.opsTopic,
+      apiProtection: this.node.tryGetContext('apiProtection'),
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,

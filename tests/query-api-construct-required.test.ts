@@ -32,3 +32,14 @@ describe('QueryApiConstruct required props (ticket 24)', () => {
     expect(() => build({ freshnessTable: undefined })).toThrow(/freshnessTable/);
   });
 });
+
+// Ticket 52 (D-63): API protection is a switch with one mode today, `none`.
+describe('QueryApiConstruct apiProtection (ticket 52)', () => {
+  it('defaults to none and accepts none explicitly', () => {
+    expect(() => build({})).not.toThrow();
+    expect(() => build({ apiProtection: 'none' })).not.toThrow();
+  });
+  it('fails synth on an unknown mode and lists the allowed modes', () => {
+    expect(() => build({ apiProtection: 'iam' })).toThrow(/apiProtection.*"iam".*allowed: none/);
+  });
+});
