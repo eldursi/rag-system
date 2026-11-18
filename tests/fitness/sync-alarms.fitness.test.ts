@@ -202,4 +202,27 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
     expect(dlqAlarm, 'sync target DLQ must be alarmed').toBeDefined();
     expect(dlqAlarm?.AlarmActions && dlqAlarm.AlarmActions.length > 0).toBe(true);
   });
+
+  // 5. A quarantined document (not UTF-8, over 1 MB) succeeds the run, so no failure metric moves.
+  // The engine writes one `RAG_INGEST_QUARANTINE` log line per quarantine (D-61); a metric filter
+  // on each text exporter's log group turns it into a metric, and an alarm pages OpsAlerts.
+  it('alarms every quarantined document through a metric filter on each exporter log group', () => {
+    const t = syncedTemplate();
+    const filters = Object.values(t.findResources('AWS::Logs::MetricFilter'))
+      .map((r) => r.Properties as {
+        FilterPattern: string;
+        MetricTransformations: { MetricNamespace: string; MetricName: string; MetricValue: string }[];
+      })
+      .filter((f) => f.FilterPattern.includes('RAG_INGEST_QUARANTINE'));
+    expect(filters.length, 'gitlab + confluence exporters each need a quarantine filter').toBe(2);
+    for (const f of filters) {
+      const [m] = f.MetricTransformations;
+      expect(m.MetricValue).toBe('1');
+      const alarm = alarms(t).find((a) => a.Namespace === m.MetricNamespace && a.MetricName === m.MetricName);
+      expect(alarm, `no alarm on ${m.MetricName}`).toBeDefined();
+      expect(alarm?.Statistic).toBe('Sum');
+      expect(alarm?.Threshold).toBe(1);
+      expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
+    }
+  });
 });

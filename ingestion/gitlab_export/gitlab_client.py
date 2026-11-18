@@ -9,8 +9,10 @@ Scope discipline (ADR-0010, invariant #13): only the explicitly-allowlisted proj
 and only their Markdown files (optionally under allowed path prefixes). No "discover all projects".
 
 Failure stance (Codex H1): if a project's tree cannot be enumerated we RAISE - a partial listing
-would make the orchestrator tombstone real docs. A single file whose content fetch fails is
-omitted from ``docs`` but kept in ``seen_keys`` so it is preserved, not tombstoned.
+would make the orchestrator tombstone real docs. A single file whose content fetch fails reads
+as ``None`` and stays in ``seen_keys`` so it is preserved, not tombstoned. Every request goes
+through ``common.retry`` first (D-61); a file that is not UTF-8 or over 1 MB raises
+``PermanentDocumentError`` so the engine quarantines it.
 """
 from __future__ import annotations
 
@@ -21,9 +23,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from common.engine import readable_text
+from common.retry import RetryPolicy
+
 from . import content
 from .content import parse_front_matter, parse_identifiers
-from .models import SourceDoc, SourceListing
+from .models import FileListing, GitLabFile, SourceDoc
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +72,7 @@ class GitLabHttpSource:
         token: str,
         allowed_projects: tuple[str, ...],
         allowed_path_prefixes: tuple[str, ...],
+        retry: RetryPolicy | None = None,  # one policy per run: it holds the run's retry budget
     ) -> None:
         # Validate the base URL (Codex Low/SSRF): require a plain https URL with a host and no
         # embedded credentials/query/fragment - we only ever hit `<base>/api/v4/...`.
@@ -77,6 +83,7 @@ class GitLabHttpSource:
         self._token = token
         self._allowed_projects = allowed_projects
         self._allowed_path_prefixes = allowed_path_prefixes
+        self._retry = retry or RetryPolicy()
 
     # --- HTTP helpers -------------------------------------------------------
     def _request(self, path: str, params: dict[str, str] | None = None):
@@ -87,6 +94,9 @@ class GitLabHttpSource:
         return urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS)  # noqa: S310 - validated https base (see __init__)
 
     def _get_json(self, path: str, params: dict[str, str] | None = None):
+        return self._retry.call(lambda: self._get_json_once(path, params))
+
+    def _get_json_once(self, path: str, params: dict[str, str] | None = None):
         # Return the raw header object (http.client.HTTPMessage) - its `.get()` is CASE-INSENSITIVE,
         # so pagination works even if a proxy lower-cases `X-Next-Page` (Codex High). A plain dict
         # would be case-sensitive and silently stop after page 1, tombstoning page>1 docs.
@@ -100,10 +110,8 @@ class GitLabHttpSource:
         return urllib.parse.quote(project_path, safe="")  # GitLab accepts URL-encoded path as :id
 
     # --- GitLabSource -------------------------------------------------------
-    def list_documents(self) -> SourceListing:
-        docs: list[SourceDoc] = []
-        seen_keys: set[str] = set()
-        incomplete_keys: set[str] = set()
+    def list_files(self) -> FileListing:
+        files: list[GitLabFile] = []
         for project_path in self._allowed_projects:
             pid = self._project_id(project_path)
             try:
@@ -115,24 +123,15 @@ class GitLabHttpSource:
                 # Fail closed: do NOT continue with a partial corpus (would tombstone real docs).
                 raise GitLabEnumerationError(f"cannot enumerate {project_path}: {exc}") from exc
 
-            for item_path in tree:
-                s3_key = content.s3_key_for(project_path, item_path)
-                seen_keys.add(s3_key)
-                doc = self._fetch_doc(pid, project_path, ref, web_url, item_path)
-                if doc is None:
-                    # Preserved, not tombstoned (H1) - but the export is now INCOMPLETE (F3), and
-                    # must not be allowed to refresh this file's freshness watermark.
-                    incomplete_keys.add(s3_key)
-                else:
-                    docs.append(doc)
-        return SourceListing(
-            docs=tuple(docs),
-            seen_keys=frozenset(seen_keys),
-            incomplete_keys=frozenset(incomplete_keys),
+            files.extend(GitLabFile(project_path, path, blob_id, ref, web_url) for path, blob_id in tree)
+        return FileListing(
+            files=tuple(files),
+            seen_keys=frozenset(content.s3_key_for(f.repo, f.path) for f in files),
         )
 
-    def _list_markdown_tree(self, pid: str, ref: str) -> list[str]:
-        paths: list[str] = []
+    def _list_markdown_tree(self, pid: str, ref: str) -> list[tuple[str, str]]:
+        """(path, blob id) of every allowlisted ``.md`` blob."""
+        paths: list[tuple[str, str]] = []
         page = "1"
         while page:
             batch, headers = self._get_json(
@@ -142,24 +141,28 @@ class GitLabHttpSource:
             for item in batch:
                 p = item.get("path", "")
                 if item.get("type") == "blob" and _is_markdown(p) and _allowed_path(p, self._allowed_path_prefixes):
-                    paths.append(p)
+                    paths.append((p, str(item.get("id", ""))))
             page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
         return paths
 
-    def _fetch_doc(self, pid: str, project_path: str, ref: str, web_url: str, path: str) -> SourceDoc | None:
+    def read_file(self, file: GitLabFile) -> SourceDoc | None:
+        project_path, ref, web_url, path = file.repo, file.ref, file.web_url, file.path
         try:
             file_id = urllib.parse.quote(path, safe="")
-            payload, _ = self._get_json(f"/projects/{pid}/repository/files/{file_id}", {"ref": ref})
+            payload, _ = self._get_json(
+                f"/projects/{self._project_id(project_path)}/repository/files/{file_id}", {"ref": ref}
+            )
             # Require real base64 string content (Codex Medium): a missing/malformed `content` must
             # PRESERVE the prior doc (fall to the except → None), not overwrite it with empty text.
             encoded = payload.get("content")
             if not isinstance(encoded, str):
                 raise ValueError(f"file {path} response has no string content")
-            raw = base64.b64decode(encoded, validate=True).decode("utf-8")  # binascii.Error ⊂ ValueError
+            data = base64.b64decode(encoded, validate=True)  # binascii.Error ⊂ ValueError
         except (urllib.error.URLError, OSError, ValueError, KeyError):
             # A single unreadable/malformed file is preserved (stays in seen_keys), not tombstoned.
             log.exception("failed to read %s:%s; preserving prior state", project_path, path)
             return None
+        raw = readable_text(data, project_path, path)  # not UTF-8 or over 1 MB: quarantined
         meta, body = parse_front_matter(raw)
         identifiers = parse_identifiers(meta["identifiers"]) if "identifiers" in meta else ()
         # Percent-encode ref/path so citation URLs survive spaces, '#', '?' in branch/file names.

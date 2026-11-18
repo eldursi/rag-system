@@ -17,7 +17,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Duration } from 'aws-cdk-lib';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
-import { addPythonExportLambda, grantSourceLease } from './python-export-lambda.js';
+import { addPythonExportLambda, addQuarantineAlarm, grantSourceLease } from './python-export-lambda.js';
 
 export interface IngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -121,6 +121,9 @@ export class IngestionConstruct extends Construct {
     // The source-ownership lease (F4) - one shared definition, see grantSourceLease.
     if (props.controlTable) {
       grantSourceLease(this.fn, props.controlTable, 'gitlab');
+    }
+    if (props.opsTopic) {
+      addQuarantineAlarm(this, this.fn, props.opsTopic, 'gitlab');
     }
 
   }

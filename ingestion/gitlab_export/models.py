@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from common.engine import Identifier  # the engine owns exact-index identifiers (ticket 27)
+from common.engine import Identifier, Quarantine  # the engine owns both (tickets 27, 06)
 
 # Exact-lookup identifier kinds - MUST stay in sync with IdentifierKind in
 # src/core/entities/entities.ts ('jira-key' | 'feature-flag' | 'route' | 'service-repo').
@@ -29,6 +29,26 @@ class SourceDoc:
     url: str  # canonical GitLab blob URL - becomes the citation sourceUri
     title: str
     identifiers: tuple[Identifier, ...] = ()
+
+
+@dataclass(frozen=True)
+class GitLabFile:
+    """One allowlisted ``.md`` file the tree listing found, before its content is read. The blob
+    id comes with the tree entry, so a quarantined file is skipped without a download (D-61)."""
+
+    repo: str
+    path: str
+    blob_id: str
+    ref: str = ""  # the branch the tree was listed at
+    web_url: str = ""  # the project's web URL
+
+
+@dataclass(frozen=True)
+class FileListing:
+    """``files`` to read, plus ``seen_keys``: the s3_keys of every file proven to exist."""
+
+    files: tuple[GitLabFile, ...]
+    seen_keys: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -129,6 +149,7 @@ class Manifest:
 
     entries: dict[str, ManifestEntry] = field(default_factory=dict)
     version: int = 3
+    quarantined: dict[str, Quarantine] = field(default_factory=dict)  # s3_key -> failed blob (D-61)
 
     def get(self, s3_key: str) -> ManifestEntry | None:
         return self.entries.get(s3_key)

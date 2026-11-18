@@ -24,7 +24,7 @@ from gitlab_export.gitlab_client import GitLabHttpSource
 from gitlab_export.handler import export_summary
 from gitlab_export.models import SourceDoc
 from gitlab_export.sync import run_sync
-from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, read_listing
 
 
 def _resp(body, headers=None):
@@ -83,7 +83,7 @@ class TestSourceReportsIncompleteness(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", _router(routes)):
-            listing = self._source().list_documents()
+            listing = read_listing(self._source())
 
         bad_key = content.s3_key_for("team/repo", "bad.md")
         self.assertIn(bad_key, listing.seen_keys)  # preserved: never tombstoned (H1)
@@ -99,7 +99,7 @@ class TestSourceReportsIncompleteness(unittest.TestCase):
             return _resp({"default_branch": "main", "web_url": "https://gitlab.example.com/team/repo"})
 
         with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", _router(routes)):
-            listing = self._source().list_documents()
+            listing = read_listing(self._source())
 
         self.assertEqual(listing.incomplete_keys, frozenset())
         self.assertTrue(listing.complete)

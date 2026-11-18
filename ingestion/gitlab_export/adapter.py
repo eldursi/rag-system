@@ -1,16 +1,16 @@
 """GitLab as an engine adapter (ticket 27): list changes since the stored state, fetch one doc.
 
-Today ``list_changes`` reads the whole allowlisted corpus through ``GitLabSource.list_documents``
-(the HTTP client fetches file contents while it walks the tree), so ``fetch`` only renders a doc
-that is already in memory. Ticket 18 moves the content fetch into ``fetch`` and lists only the
-paths a compare reports as changed; the engine needs no change for that.
+Today ``list_changes`` walks the whole allowlisted tree (``GitLabSource.list_files``) and reports
+each file's blob id; ``fetch`` reads one file. The blob id lets the engine skip a quarantined file
+whose blob has not changed, even when a force-push changed every commit (D-61). Ticket 18 lists
+only the paths a compare reports as changed; the engine needs no change for that.
 """
 from __future__ import annotations
 
 from common.engine import Changes, Document, SyncState
 
 from . import content, manifest
-from .models import SourceDoc
+from .models import GitLabFile
 from .ports import GitLabSource
 
 
@@ -36,14 +36,15 @@ class GitLabAdapter:
         return manifest.serialize_manifest(manifest.from_state(state)).encode("utf-8")
 
     def list_changes(self, state: SyncState) -> Changes:
-        # list_documents() MUST raise if it cannot enumerate an allowlisted repo (Codex H1). It
-        # may omit a file it could not fetch, keeping its key in seen_keys and incomplete_keys (F3).
-        listing = self._source.list_documents()
+        # list_files() MUST raise if it cannot enumerate an allowlisted repo (Codex H1).
+        listing = self._source.list_files()
+        refs = {content.s3_key_for(f.repo, f.path): f for f in listing.files}
         return Changes(
-            refs={content.s3_key_for(d.repo, d.path): d for d in listing.docs},
+            refs=refs,
             seen_keys=listing.seen_keys,
-            unread_keys=listing.incomplete_keys,
+            versions={key: f.blob_id for key, f in refs.items()},  # the quarantine token (D-61)
         )
 
-    def fetch(self, ref: SourceDoc) -> Document:
-        return manifest.document_for(ref)
+    def fetch(self, ref: GitLabFile) -> Document | None:
+        doc = self._source.read_file(ref)
+        return None if doc is None else manifest.document_for(doc)

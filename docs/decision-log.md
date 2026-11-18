@@ -43,6 +43,21 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-61"></a>
+### D-61 🟢 Ingestion error policy: retries, then unread; permanent failures are quarantined *(ticket 06, 2026-11-18)*
+Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried for every source request
+by `ingestion/common/retry.py`: at most 4 attempts, full-jitter backoff from 1 s capped at 20 s
+per wait, `Retry-After` honoured up to 60 s, and at most 180 s of waiting per run. A document that
+still fails is unread: its object stays and the run is incomplete, so the watermark is withheld
+and the next run tries again (engine: D-50). A document that is not UTF-8 or is over 1 MiB is
+quarantined by the engine: the sync state records its path, GitLab blob id or Confluence page
+version, and reason, and the document is not fetched again until that token changes, also when
+the whole tree is walked. A quarantine does not make the run incomplete. Each quarantine writes one
+`RAG_INGEST_QUARANTINE` log line; a metric filter per text exporter alarms through OpsAlerts. To
+skip a quarantined file without downloading it, the GitLab client now lists the tree with blob ids
+and reads each file in `fetch`. Nothing is ever Tombstoned because it could not be read.
+Choices: `Retry-After` above 60 s is waited as 60 s, and only its seconds form is read.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):

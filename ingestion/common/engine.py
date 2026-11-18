@@ -16,9 +16,16 @@ current document claims it), Tombstones, completeness, saving the sync state, th
 StartIngestionJob trigger (a failed job self-heals next run) and the run summary returned to
 Step Functions. The source lease lives in ``common.lease`` and is taken by ``common.handler``.
 
+Error policy (ticket 06, D-61): transient HTTP errors are retried inside the source clients by
+``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
+failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``: the engine
+quarantines the document (``SyncState.quarantined``, keyed by the change token the listing reported
+in ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and
+skips ``fetch`` while that token is unchanged. A quarantined document does not make the run
+incomplete. Nothing is ever Tombstoned because it could not be read.
+
 Extension points for later tickets: an adapter may list only what changed (ticket 18) because a
-seen-but-unlisted key keeps its stored state; per-document failures (ticket 06) map to
-``fetch`` returning ``None``; ``StateEntry.version`` holds the source's change token (commit SHA,
+seen-but-unlisted key keeps its stored state; ``StateEntry.version`` holds the source's change token (commit SHA,
 page or attachment version). Each adapter still encodes its own persisted state format
 (``decode_state`` / ``encode_state``) so existing manifests stay readable until ticket 18
 replaces them with the sync state.
@@ -26,6 +33,7 @@ replaces them with the sync state.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import mimetypes
 from dataclasses import dataclass, field
@@ -35,6 +43,27 @@ from typing import Mapping, Protocol
 log = logging.getLogger(__name__)
 
 SIDECAR_SUFFIX = ".metadata.json"
+MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
+QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
+
+
+class PermanentDocumentError(Exception):
+    """A document that fails the same way until it changes. ``fetch`` raises it; the engine
+    quarantines the document instead of retrying it every run."""
+
+    def __init__(self, reason: str, scope: str, path: str) -> None:
+        super().__init__(f"{scope}/{path}: {reason}")
+        self.reason, self.scope, self.path = reason, scope, path
+
+
+def readable_text(raw: bytes, scope: str, path: str) -> str:
+    """Decode one document, or raise ``PermanentDocumentError`` (over 1 MB, or not UTF-8)."""
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        raise PermanentDocumentError("over 1 MB", scope, path)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise PermanentDocumentError("not UTF-8", scope, path) from None
 
 
 @dataclass(frozen=True)
@@ -74,6 +103,9 @@ class Changes:
     seen_keys: frozenset[str]
     unread_keys: frozenset[str] = frozenset()  # listed but not readable: kept, run incomplete
     skipped: tuple[str, ...] = ()  # listed but deliberately not captured (reported only)
+    # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
+    # version). A quarantined document whose token is unchanged is not fetched again.
+    versions: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -86,9 +118,32 @@ class StateEntry:
     label: str = ""
 
 
+@dataclass(frozen=True)
+class Quarantine:
+    """A document that failed permanently at ``version`` (blob id or page version)."""
+
+    key: str
+    version: str
+    reason: str
+    scope: str  # GitLab project or Confluence space
+    path: str  # GitLab file path or Confluence page id
+
+    def to_json(self) -> dict:
+        return {"version": self.version, "reason": self.reason, "scope": self.scope, "path": self.path}
+
+    @classmethod
+    def from_json(cls, key: str, raw: object) -> "Quarantine":
+        """Raises ValueError on a malformed record, so state decoding fails closed."""
+        fields = ("version", "reason", "scope", "path")
+        if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in fields):
+            raise ValueError(f"invalid quarantine record for {key}")
+        return cls(key, *(raw[f] for f in fields))
+
+
 @dataclass
 class SyncState:
     entries: dict[str, StateEntry] = field(default_factory=dict)
+    quarantined: dict[str, Quarantine] = field(default_factory=dict)
     # True while the stored exact rows predate the current row contract: every eligible
     # identifier is rewritten until one complete run closes the window (F5).
     rewrite_exact_rows: bool = False
@@ -290,6 +345,7 @@ class SyncResult:
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
     attachments_written: int = 0
     skipped_attachments: list[str] = field(default_factory=list)
+    quarantined: int = 0  # documents in quarantine after this run
 
 
 def run_sync(
@@ -305,14 +361,25 @@ def run_sync(
 
     documents: list[Document] = []
     unread = set(changes.unread_keys)
+    quarantined = dict(prior.quarantined)
     for key, ref in changes.refs.items():
-        doc = adapter.fetch(ref)
+        version = changes.versions.get(key)
+        held = quarantined.get(key)
+        if held is not None and held.version == version:
+            continue  # failed permanently at this version: not fetched again
+        try:
+            doc = adapter.fetch(ref)
+        except PermanentDocumentError as exc:
+            quarantined[key] = _quarantine(adapter.name, key, version or "", exc)
+            continue
         if doc is None:
             unread.add(key)
         else:
             documents.append(doc)
-    # An unread document is never Tombstoned, whatever the adapter listed.
-    seen = changes.seen_keys | unread
+            quarantined.pop(key, None)
+    # An unread or quarantined document is never Tombstoned, whatever the adapter listed.
+    seen = changes.seen_keys | unread | (set(quarantined) & set(changes.refs))
+    quarantined = {k: q for k, q in quarantined.items() if k in seen}
     plan = plan_sync(documents, prior, seen)
 
     written = sidecars = unchanged = attachments = 0
@@ -342,8 +409,10 @@ def run_sync(
         store.delete(sidecar_key(entry.key))
 
     complete = not unread
-    if plan.changed:
-        store.put(adapter.state_key, adapter.encode_state(next_state(plan, prior, seen, complete)))
+    if plan.changed or quarantined != prior.quarantined:
+        state = next_state(plan, prior, seen, complete)
+        state.quarantined = quarantined
+        store.put(adapter.state_key, adapter.encode_state(state))
 
     kb.start_ingest()
 
@@ -360,7 +429,16 @@ def run_sync(
         incomplete=len(unread),
         attachments_written=attachments,
         skipped_attachments=list(changes.skipped),
+        quarantined=len(quarantined),
     )
+
+
+def _quarantine(source: str, key: str, version: str, exc: PermanentDocumentError) -> Quarantine:
+    """Record one quarantine and write its one structured log line (alarmed through OpsAlerts)."""
+    log.error("%s %s", QUARANTINE_LOG_EVENT, json.dumps(
+        {"source": source, "scope": exc.scope, "path": exc.path, "reason": exc.reason}
+    ))
+    return Quarantine(key, version, exc.reason, exc.scope, exc.path)
 
 
 def snapshot_captured_at(now: datetime | None = None) -> str:
@@ -387,5 +465,6 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
         "sourceLocked": False,
         "exportComplete": result.export_complete,
         "incomplete": result.incomplete,
+        "quarantined": result.quarantined,
         "snapshotCapturedAt": captured_at,
     }

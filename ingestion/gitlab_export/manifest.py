@@ -55,6 +55,7 @@ def to_state(manifest: Manifest) -> engine.SyncState:
             for key, e in manifest.entries.items()
         },
         rewrite_exact_rows=manifest.version < MANIFEST_VERSION,
+        quarantined=dict(manifest.quarantined),
     )
 
 
@@ -70,6 +71,7 @@ def from_state(state: engine.SyncState) -> Manifest:
             for key, e in state.entries.items()
         },
         version=LEGACY_EXACT_MANIFEST_VERSION if state.rewrite_exact_rows else MANIFEST_VERSION,
+        quarantined=dict(state.quarantined),
     )
 
 
@@ -136,6 +138,8 @@ def serialize_manifest(manifest: Manifest) -> str:
             for e in sorted(manifest.entries.values(), key=lambda x: x.s3_key)
         ],
     }
+    if manifest.quarantined:  # absent when empty, so a manifest without quarantines is unchanged
+        payload["quarantined"] = {key: q.to_json() for key, q in manifest.quarantined.items()}
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -204,6 +208,17 @@ def deserialize_manifest(text: str | None) -> Manifest:
             raise ManifestCorruptError(
                 f"gitlab manifest at {MANIFEST_KEY} contains an invalid entry; refusing to sync"
             ) from exc
+    raw_quarantined = payload.get("quarantined", {})
+    try:
+        if not isinstance(raw_quarantined, dict):
+            raise ValueError("quarantined is not an object")
+        if any(not key.startswith(f"{content.S3_PREFIX}/") for key in raw_quarantined):
+            raise ValueError("quarantined key is outside the GitLab S3 prefix")
+        quarantined = {key: engine.Quarantine.from_json(key, raw) for key, raw in raw_quarantined.items()}
+    except ValueError as exc:
+        raise ManifestCorruptError(
+            f"gitlab manifest at {MANIFEST_KEY} has an invalid quarantine record; refusing to sync"
+        ) from exc
     # Report the version this state was LOADED at - that is the migration signal. Reporting the
     # current version here would silently skip the one run that rewrites legacy exact rows (F5).
-    return Manifest(entries=entries, version=version)
+    return Manifest(entries=entries, version=version, quarantined=quarantined)

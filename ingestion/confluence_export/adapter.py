@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from common.engine import Changes, Document, StateEntry, SyncState
+from common.engine import Changes, Document, Quarantine, StateEntry, SyncState, readable_text
 from common.hashing import content_sha
 
 from . import content
@@ -61,9 +61,12 @@ class ConfluenceAdapter:
                     key=e["key"], body_sha=e.get("sha", ""), sidecar_sha=e.get("sidecar_sha", ""),
                     version=str(e.get("version", "")), label=ref,
                 )
-        except (KeyError, TypeError, AttributeError) as exc:
+            quarantined = {
+                key: Quarantine.from_json(key, raw) for key, raw in parsed.get("quarantined", {}).items()
+            }
+        except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise _corrupt("has an invalid entry") from exc
-        return SyncState(entries=entries)
+        return SyncState(entries=entries, quarantined=quarantined)
 
     def encode_state(self, state: SyncState) -> bytes:
         manifest: dict = {"pages": {}, "attachments": {}}
@@ -75,6 +78,8 @@ class ConfluenceAdapter:
                 }
             else:
                 manifest["pages"][e.label] = {"sha": e.body_sha, "sidecar_sha": e.sidecar_sha, "key": e.key}
+        if state.quarantined:  # absent when empty, so a manifest without quarantines is unchanged
+            manifest["quarantined"] = {key: q.to_json() for key, q in state.quarantined.items()}
         return json.dumps(manifest, sort_keys=True).encode("utf-8")
 
     # -- the two adapter operations -------------------------------------------------------------
@@ -82,6 +87,7 @@ class ConfluenceAdapter:
         # Fail closed: list_pages raises on any listing error, before anything is Tombstoned.
         pages = self._source.list_pages()
         refs: dict[str, object] = {content.page_key(p): p for p in pages}
+        versions = {key: str(p.version) for key, p in refs.items()}  # the quarantine token (D-61)
         seen = set(refs)
         skipped: list[str] = []
         if not self._capture:
@@ -100,10 +106,12 @@ class ConfluenceAdapter:
                     if prior and prior.version == str(att.version) and prior.sidecar_sha == content_sha(sidecar):
                         continue  # unchanged binary: not downloaded, stored state kept
                     refs[key] = (att, sidecar)
-        return Changes(refs=refs, seen_keys=frozenset(seen), skipped=tuple(skipped))
+        return Changes(refs=refs, seen_keys=frozenset(seen), skipped=tuple(skipped), versions=versions)
 
     def fetch(self, ref) -> Document:
         if isinstance(ref, ConfluencePage):
+            # A page over 1 MB is quarantined (D-61); the listing body is already decoded text.
+            readable_text(ref.body_html.encode("utf-8"), ref.space, ref.page_id)
             return Document(
                 key=content.page_key(ref),
                 body=content.page_text(ref),

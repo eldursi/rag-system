@@ -14,7 +14,7 @@ import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { addPythonExportLambda, grantSourceLease } from './python-export-lambda.js';
+import { addPythonExportLambda, addQuarantineAlarm, grantSourceLease } from './python-export-lambda.js';
 
 export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -104,6 +104,9 @@ export class ConfluenceIngestionConstruct extends Construct {
     // The source-ownership lease (F4) - one shared definition, see grantSourceLease.
     if (props.controlTable) {
       grantSourceLease(this.fn, props.controlTable, 'confluence');
+    }
+    if (props.opsTopic) {
+      addQuarantineAlarm(this, this.fn, props.opsTopic, 'confluence');
     }
 
   }
