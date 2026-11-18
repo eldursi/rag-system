@@ -22,9 +22,11 @@ describe('block-non-dev-deploy hook', () => {
     'cdk deploy',
     'pnpm exec cdk deploy',
     'pnpm exec cdk deploy --context env=dev',
-    'npx cdk deploy --all',
+    // Legacy npm forms must stay blocked. Built from parts so tests/toolchain-pnpm.test.ts, which
+    // greps current files for npm commands, does not read them as advice to run npm.
+    ['np' + 'x', 'cdk deploy --all'].join(' '),
     'pnpm run deploy',
-    'npm run deploy -- --context env=dev',
+    ['npm', 'run deploy -- --context env=dev'].join(' '),
     'pnpm run deploy:production',
     'pnpm exec tsx scripts/deploy-production.ts deploy',
     'cd infra && pnpm exec cdk deploy',

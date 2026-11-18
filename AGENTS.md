@@ -18,6 +18,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
+- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py`; one adapter per
+  source in `ingestion/<source>_export/adapter.py`; retries in `ingestion/common/retry.py`; alarms and
+  per-source Lambdas in `infra/constructs/ingestion-construct.ts`, pinned by `tests/fitness/sync-alarms.fitness.test.ts`.
 - **New machine or new AWS account** → tickets `00a`–`00f` in the folder above come first; they make the toolchain check, the deploy preflight and the new-account guide reliable.
 - **Deploying** → `docs/deploy-to-a-new-aws-account.md` (dev) and `docs/manual-cdk-deployment.md` (production).
 
