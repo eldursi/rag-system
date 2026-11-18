@@ -1,28 +1,38 @@
 """The GitLab source port - the seam that keeps the adapter testable without network calls.
 
-The real implementation is ``gitlab_client.GitLabHttpSource``; tests pass ``tests/fakes.FakeGitLab``.
-The store, exact-index and KB ports are the engine's (``common.engine``).
+The real implementation is ``gitlab_client.GitLabHttpSource``; tests pass fakes
+(``tests/fakes.FakeGitLab``, ``tests/test_change_only_sync.FakeGitLab``). The store, exact-index and
+KB ports are the engine's (``common.engine``).
 """
 from __future__ import annotations
 
 from typing import Protocol
 
-from .models import FileListing, GitLabFile, SourceDoc
+from .models import Diff, GitLabFile, ProjectHead, SourceDoc
 
 __all__ = ["GitLabSource"]
 
 
 class GitLabSource(Protocol):
-    def list_files(self) -> FileListing:
-        """Enumerate every employee-readable, org-wide-approved Markdown file (ADR-0010) with its
-        blob id, without reading content, plus ``seen_keys`` (s3_keys of all files proven to
-        exist). The adapter owns allowlist scoping - restricted repos/paths must never reach the
-        engine.
+    projects: tuple[str, ...]  # the allowlisted projects (ADR-0010)
 
-        MUST NOT return a partial listing of a repo - otherwise the missing docs would be
-        tombstoned as deletions (Codex H1). A repo that cannot be enumerated after retries is
-        named in ``FileListing.stale`` with no files (ticket 07); when no repo can be enumerated,
-        it MUST raise."""
+    def in_scope(self, path: str) -> bool:
+        """True for a ``.md`` file under an allowed path prefix. Restricted paths must never reach
+        the engine."""
+        ...
+
+    def head(self, project: str) -> ProjectHead:
+        """The default branch and its HEAD SHA. Raises ``ProjectUnreadable`` after retries."""
+        ...
+
+    def compare(self, project: str, from_sha: str, to_sha: str) -> tuple[Diff, ...] | None:
+        """Every path changed between the commits (``straight=true``), or ``None`` when the diff
+        could not be had complete (compare failed or ``compare_timeout``): walk the tree."""
+        ...
+
+    def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
+        """Every in-scope ``.md`` file at ``head`` with its blob id. MUST NOT return a partial
+        tree - missing files would be Tombstoned (Codex H1); raises ``ProjectUnreadable``."""
         ...
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:

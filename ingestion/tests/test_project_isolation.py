@@ -57,7 +57,8 @@ def _resp(body, headers=None):
 
 class FakeGitLabApi:
     """``projects`` maps project -> {path: raw bytes}. A project in ``failing`` answers every
-    request with that HTTP status (404 = renamed or access revoked; 503 = API error)."""
+    request with that HTTP status (404 = renamed or access revoked; 503 = API error). The HEAD SHA
+    follows the files; compare answers 404, so a moved HEAD walks the tree (D-77)."""
 
     def __init__(self, projects, failing=None):
         self.projects = projects
@@ -72,6 +73,10 @@ class FakeGitLabApi:
         if project in self.failing:
             raise urllib.error.HTTPError(url, self.failing[project], "error", email.message.Message(), io.BytesIO(b""))
         files = self.projects[project]
+        if "/repository/branches/" in url:
+            return _resp({"name": "main", "commit": {"id": f"sha-{sorted(files.items())!r}"}})
+        if "/repository/compare" in url:
+            raise urllib.error.HTTPError(url, 404, "not found", email.message.Message(), io.BytesIO(b""))
         if "/repository/tree" in url:
             tree = [{"type": "blob", "path": p, "id": f"blob-{raw.hex()}"} for p, raw in files.items()]
             return _resp(tree, {"x-next-page": ""})
@@ -170,13 +175,22 @@ class TestOneFailingSpace(unittest.TestCase):
 
     @staticmethod
     def _api(failing=()):
+        """REST v2: the space id lookup, the space's page listing and one page read."""
         def urlopen(req, timeout=None):  # noqa: ARG001
-            space = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)["spaceKey"][0]
+            url = urllib.parse.urlparse(req.full_url)
+            if url.path.endswith("/api/v2/spaces"):
+                space = urllib.parse.parse_qs(url.query)["keys"][0]
+            elif "/api/v2/spaces/" in url.path:
+                space = url.path.split("/spaces/id-", 1)[1].split("/", 1)[0]
+            else:
+                page_id = url.path.rsplit("/", 1)[1]
+                return _resp({"id": page_id, "title": "T", "version": {"number": 1},
+                              "body": {"storage": {"value": "<p>hi</p>"}}, "_links": {"webui": "/x"}})
             if space in failing:
                 raise urllib.error.HTTPError(req.full_url, 403, "forbidden", email.message.Message(), io.BytesIO(b""))
-            page = {"id": f"{space}1", "title": "T", "version": {"number": 1},
-                    "body": {"storage": {"value": "<p>hi</p>"}}, "_links": {"webui": "/x"}}
-            return _resp({"results": [page]})
+            if url.path.endswith("/api/v2/spaces"):
+                return _resp({"results": [{"id": f"id-{space}", "key": space}]})
+            return _resp({"results": [{"id": f"{space}1", "title": "T", "version": {"number": 1}, "parentId": None}]})
         return urlopen
 
     def _run(self, store, failing=()):

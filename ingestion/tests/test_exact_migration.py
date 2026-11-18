@@ -49,7 +49,7 @@ def prior_manifest_for(docs, version):
             s3_key=s3_key,
             body_sha=content.content_sha(body),
             sidecar_sha=content.content_sha(sidecar),
-            commit_sha=d.commit_sha,
+            blob_id="",
             identifiers=d.identifiers,
         )
     return Manifest(entries=entries, version=version)

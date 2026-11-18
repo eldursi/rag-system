@@ -7,14 +7,24 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .models import PageListing
+from .models import ConfluencePage, PageSummary
 
 __all__ = ["ConfluenceSource"]
 
 
 class ConfluenceSource(Protocol):
-    def list_pages(self) -> PageListing:
-        """All pages in the allowlisted spaces. A space that cannot be listed after retries is
-        named in ``PageListing.stale`` with no pages, never a partial set (ticket 07); when no
-        space can be listed, MUST raise (fail closed)."""
+    spaces: tuple[str, ...]  # the allowlisted space keys (ADR-0010)
+
+    def space_id(self, space: str) -> str:
+        """The id of the space with this key. Raises ``SpaceUnreadable`` after retries."""
+        ...
+
+    def list_space(self, space: str, space_id: str) -> list[PageSummary]:
+        """Every current page of the space, without bodies. Never a partial set: raises
+        ``SpaceUnreadable`` when any listing page fails after retries (ticket 07)."""
+        ...
+
+    def read_page(self, page: PageSummary) -> ConfluencePage | None:
+        """One page with its storage body. ``None`` when it could not be read after retries
+        (unread: its old object is kept and the export is incomplete)."""
         ...

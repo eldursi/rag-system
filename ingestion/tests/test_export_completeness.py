@@ -49,7 +49,10 @@ def _resp(body, headers=None):
 
 def _router(routes):
     def _urlopen(req, *a, **k):
-        return routes(req.full_url if hasattr(req, "full_url") else str(req))
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        if "/repository/branches/" in url:  # the default branch's HEAD (D-77)
+            return _resp({"name": "main", "commit": {"id": "c1"}})
+        return routes(url)
 
     return _urlopen
 

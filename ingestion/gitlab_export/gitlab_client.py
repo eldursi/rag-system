@@ -8,13 +8,17 @@ is stdlib. (That is why we hand-roll the few REST calls instead of using python-
 Scope discipline (ADR-0010, invariant #13): only the explicitly-allowlisted projects are read,
 and only their Markdown files (optionally under allowed path prefixes). No "discover all projects".
 
-Failure stance (Codex H1, ticket 07): a project whose tree cannot be enumerated after retries is
-reported in ``FileListing.stale`` and contributes no files, so the adapter keeps its stored
-documents (never a partial tree, which would tombstone real docs). When EVERY allowlisted project
-fails (a revoked token, GitLab down) we RAISE, so the run fails closed. A single file whose content fetch fails reads
-as ``None`` and stays in ``seen_keys`` so it is preserved, not tombstoned. Every request goes
-through ``common.retry`` first (D-61); a file that is not UTF-8 or over 1 MB raises
-``PermanentDocumentError`` so the engine quarantines it.
+Requests (ticket 18, D-77; gitlab.com REST v4, ``read_api``): ``head`` reads the project (its
+``default_branch``) and that branch (its HEAD commit) - 2 calls, all an unchanged project costs.
+``compare`` asks ``repository/compare?from&to&straight=true`` for the changed paths. ``list_tree``
+walks the whole tree with blob ids (the fallback). ``read_file`` reads one file at the HEAD SHA.
+
+Failure stance (Codex H1, ticket 07): ``head`` or ``list_tree`` failing after retries raises
+``ProjectUnreadable``, never a partial tree, so the adapter keeps the project's documents. A failed
+or truncated compare returns ``None`` and the adapter walks the tree instead. A single file whose
+content fetch fails reads as ``None`` (unread, preserved). Every request goes through
+``common.retry`` first (D-61); a file that is not UTF-8 or over 1 MB raises
+``PermanentDocumentError`` with its blob id so the engine quarantines it.
 """
 from __future__ import annotations
 
@@ -28,21 +32,19 @@ import urllib.request
 from common.engine import readable_text
 from common.retry import RetryPolicy
 
-from . import content
 from .content import parse_front_matter, parse_identifiers
-from .models import FileListing, GitLabFile, SourceDoc
+from .models import Diff, GitLabEnumerationError, GitLabFile, ProjectHead, ProjectUnreadable, SourceDoc
 
 log = logging.getLogger(__name__)
+
+__all__ = ["GitLabEnumerationError", "GitLabHttpSource", "in_scope"]
 
 # Owner constraint (2026-07-16): consume ONLY `.md` file changes from GitLab. `.markdown` and every
 # other extension are deliberately excluded - do not broaden this without an explicit owner decision.
 MARKDOWN_EXTENSIONS = (".md",)
 _PER_PAGE = 100
 _TIMEOUT_SECONDS = 30
-
-
-class GitLabEnumerationError(RuntimeError):
-    """Raised when an allowlisted repo cannot be listed - fail the whole sync (no tombstoning)."""
+_READ_ERRORS = (urllib.error.URLError, OSError, ValueError, KeyError, TypeError)
 
 
 def _is_markdown(path: str) -> bool:
@@ -54,6 +56,11 @@ def _allowed_path(path: str, prefixes: tuple[str, ...]) -> bool:
     if not prefixes:
         return True
     return any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
+def in_scope(path: str, prefixes: tuple[str, ...]) -> bool:
+    """A ``.md`` file under an allowed path prefix (no prefixes = the whole repo)."""
+    return _is_markdown(path) and _allowed_path(path, prefixes)
 
 
 def _title_for(meta: dict[str, str], body: str, path: str) -> str:
@@ -83,8 +90,8 @@ class GitLabHttpSource:
             raise ValueError(f"GITLAB_BASE_URL must be a plain https URL, got {base_url!r}")
         self._api = f"{base_url.rstrip('/')}/api/v4"
         self._token = token
-        self._allowed_projects = allowed_projects
-        self._allowed_path_prefixes = allowed_path_prefixes
+        self.projects = tuple(allowed_projects)
+        self._allowed_path_prefixes = tuple(allowed_path_prefixes)
         self._retry = retry or RetryPolicy()
 
     # --- HTTP helpers -------------------------------------------------------
@@ -112,54 +119,81 @@ class GitLabHttpSource:
         return urllib.parse.quote(project_path, safe="")  # GitLab accepts URL-encoded path as :id
 
     # --- GitLabSource -------------------------------------------------------
-    def list_files(self) -> FileListing:
-        files: list[GitLabFile] = []
-        stale: dict[str, str] = {}
-        for project_path in self._allowed_projects:
-            pid = self._project_id(project_path)
-            try:
-                project, _ = self._get_json(f"/projects/{pid}")
-                ref = project.get("default_branch") or "main"
-                web_url = project.get("web_url", "")
-                tree = self._list_markdown_tree(pid, ref)
-            except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
-                # This project only: none of its files are listed, so none are tombstoned (ticket 07).
-                log.error("cannot enumerate %s after retries: %s", project_path, exc)
-                stale[project_path] = str(exc)
-                continue
+    def in_scope(self, path: str) -> bool:
+        return in_scope(path, self._allowed_path_prefixes)
 
-            files.extend(GitLabFile(project_path, path, blob_id, ref, web_url) for path, blob_id in tree)
-        if stale and len(stale) == len(self._allowed_projects):
-            # Fail closed: nothing could be listed, so this is an outage, not one broken project.
-            raise GitLabEnumerationError(f"cannot enumerate any allowlisted project: {stale}")
-        return FileListing(
-            files=tuple(files),
-            seen_keys=frozenset(content.s3_key_for(f.repo, f.path) for f in files),
-            stale=stale,
-        )
+    def head(self, project: str) -> ProjectHead:
+        pid = self._project_id(project)
+        try:
+            info, _ = self._get_json(f"/projects/{pid}")
+            branch = info.get("default_branch") or "main"
+            ref, _ = self._get_json(f"/projects/{pid}/repository/branches/{urllib.parse.quote(branch, safe='')}")
+            sha = ref["commit"]["id"]
+            if not isinstance(sha, str) or not sha:
+                raise ValueError(f"branch {branch} has no commit id")
+        except _READ_ERRORS as exc:
+            log.error("cannot read the head of %s after retries: %s", project, exc)
+            raise ProjectUnreadable(str(exc)) from exc
+        return ProjectHead(branch, sha, str(info.get("web_url", "")))
 
-    def _list_markdown_tree(self, pid: str, ref: str) -> list[tuple[str, str]]:
-        """(path, blob id) of every allowlisted ``.md`` blob."""
-        paths: list[tuple[str, str]] = []
-        page = "1"
-        while page:
-            batch, headers = self._get_json(
-                f"/projects/{pid}/repository/tree",
-                {"recursive": "true", "ref": ref, "per_page": str(_PER_PAGE), "page": page},
+    def compare(self, project: str, from_sha: str, to_sha: str) -> tuple[Diff, ...] | None:
+        """The paths changed between the two commits, or ``None`` when the tree must be walked:
+        compare failed (a 404 when ``from`` is gone, any other error after retries) or reported
+        ``compare_timeout`` (its size or time limit was hit, so the diffs may be incomplete)."""
+        try:
+            body, _ = self._get_json(
+                f"/projects/{self._project_id(project)}/repository/compare",
+                {"from": from_sha, "to": to_sha, "straight": "true"},
             )
-            for item in batch:
-                p = item.get("path", "")
-                if item.get("type") == "blob" and _is_markdown(p) and _allowed_path(p, self._allowed_path_prefixes):
-                    paths.append((p, str(item.get("id", ""))))
-            page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
-        return paths
+            if body.get("compare_timeout"):
+                log.warning("compare %s %s..%s timed out; walking the tree", project, from_sha, to_sha)
+                return None
+            raw = body["diffs"]
+            if not isinstance(raw, list):
+                raise ValueError("compare response has no diffs list")
+            return tuple(
+                Diff(
+                    old_path=str(d["old_path"]),
+                    new_path=str(d["new_path"]),
+                    new_file=d.get("new_file") is True,
+                    renamed_file=d.get("renamed_file") is True,
+                    deleted_file=d.get("deleted_file") is True,
+                )
+                for d in raw
+            )
+        except _READ_ERRORS as exc:
+            log.warning("compare %s %s..%s failed (%s); walking the tree", project, from_sha, to_sha, exc)
+            return None
+
+    def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
+        """Every allowlisted ``.md`` blob at HEAD with its blob id - never a partial tree."""
+        pid = self._project_id(project)
+        files: list[GitLabFile] = []
+        page = "1"
+        try:
+            while page:
+                batch, headers = self._get_json(
+                    f"/projects/{pid}/repository/tree",
+                    {"recursive": "true", "ref": head.sha, "per_page": str(_PER_PAGE), "page": page},
+                )
+                for item in batch:
+                    p = item.get("path", "")
+                    if item.get("type") == "blob" and self.in_scope(p):
+                        files.append(GitLabFile(project, p, str(item.get("id", "")), head.branch, head.web_url, head.sha))
+                page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
+        except _READ_ERRORS as exc:
+            # This project only: none of its files are listed, so none are tombstoned (ticket 07).
+            log.error("cannot enumerate %s after retries: %s", project, exc)
+            raise ProjectUnreadable(str(exc)) from exc
+        return tuple(files)
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:
         project_path, ref, web_url, path = file.repo, file.ref, file.web_url, file.path
         try:
             file_id = urllib.parse.quote(path, safe="")
             payload, _ = self._get_json(
-                f"/projects/{self._project_id(project_path)}/repository/files/{file_id}", {"ref": ref}
+                f"/projects/{self._project_id(project_path)}/repository/files/{file_id}",
+                {"ref": file.commit or ref},
             )
             # Require real base64 string content (Codex Medium): a missing/malformed `content` must
             # PRESERVE the prior doc (fall to the except → None), not overwrite it with empty text.
@@ -171,7 +205,8 @@ class GitLabHttpSource:
             # A single unreadable/malformed file is preserved (stays in seen_keys), not tombstoned.
             log.exception("failed to read %s:%s; preserving prior state", project_path, path)
             return None
-        raw = readable_text(data, project_path, path)  # not UTF-8 or over 1 MB: quarantined
+        blob_id = str(payload.get("blob_id") or file.blob_id)
+        raw = readable_text(data, project_path, path, blob_id)  # not UTF-8 or over 1 MB: quarantined
         meta, body = parse_front_matter(raw)
         identifiers = parse_identifiers(meta["identifiers"]) if "identifiers" in meta else ()
         # Percent-encode ref/path so citation URLs survive spaces, '#', '?' in branch/file names.
@@ -184,4 +219,5 @@ class GitLabHttpSource:
             url=f"{web_url}/-/blob/{blob}" if web_url else blob,
             title=_title_for(meta, body, path),
             identifiers=identifiers,
+            blob_id=blob_id,
         )

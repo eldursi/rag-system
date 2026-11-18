@@ -36,8 +36,10 @@ def _b64(text):
 
 
 def make_router(routes):
-    """routes: function(url) -> FakeResp."""
+    """routes: function(url) -> FakeResp. The default branch's HEAD is answered here (D-77)."""
     def fake_urlopen(req, timeout=None):  # noqa: ARG001
+        if "/repository/branches/" in req.full_url:
+            return _resp({"name": "main", "commit": {"id": "c1"}})
         return routes(req.full_url)
     return fake_urlopen
 

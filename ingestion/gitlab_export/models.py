@@ -29,29 +29,53 @@ class SourceDoc:
     url: str  # canonical GitLab blob URL - becomes the citation sourceUri
     title: str
     identifiers: tuple[Identifier, ...] = ()
+    blob_id: str = ""  # the file's blob id as read: the change token kept in the sync state (D-77)
 
 
 @dataclass(frozen=True)
 class GitLabFile:
-    """One allowlisted ``.md`` file the tree listing found, before its content is read. The blob
-    id comes with the tree entry, so a quarantined file is skipped without a download (D-61)."""
+    """One allowlisted ``.md`` file to read. A tree entry carries its blob id, so a quarantined or
+    unchanged file is skipped without a download (D-61, D-77); a compare reports paths only, so a
+    file it lists has no blob id until it is read."""
 
     repo: str
     path: str
     blob_id: str
-    ref: str = ""  # the branch the tree was listed at
+    ref: str = ""  # the default branch: the citation URL points at it
     web_url: str = ""  # the project's web URL
+    commit: str = ""  # the HEAD SHA the file is read at
 
 
 @dataclass(frozen=True)
-class FileListing:
-    """``files`` to read, plus ``seen_keys``: the s3_keys of every file proven to exist.
-    ``stale`` names the projects that could not be listed after retries, with the reason
-    (ticket 07); none of their files are in ``files`` or ``seen_keys``."""
+class ProjectHead:
+    """A project's default branch and the SHA of its HEAD commit (2 API calls)."""
 
-    files: tuple[GitLabFile, ...]
-    seen_keys: frozenset[str]
-    stale: dict[str, str] = field(default_factory=dict)
+    branch: str
+    sha: str
+    web_url: str = ""
+
+
+@dataclass(frozen=True)
+class Diff:
+    """One entry of ``repository/compare``: paths and flags only; the diff text is not needed."""
+
+    old_path: str
+    new_path: str
+    new_file: bool = False
+    renamed_file: bool = False
+    deleted_file: bool = False
+
+
+class ProjectUnreadable(Exception):
+    """A project that could not be read after retries; the adapter marks it stale (ticket 07)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class GitLabEnumerationError(RuntimeError):
+    """Raised when no allowlisted project can be read - fail the whole sync (no tombstoning)."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +113,7 @@ class ManifestEntry:
     s3_key: str  # the .md object key (sidecar is s3_key + '.metadata.json') AND the manifest key
     body_sha: str  # sha256 of the cleaned Markdown body actually written/embedded
     sidecar_sha: str  # sha256 of the .metadata.json bytes
-    commit_sha: str
+    blob_id: str  # the file's blob id when it was last written; "" in a state written before D-77
     identifiers: tuple[Identifier, ...] = ()
 
 
@@ -151,9 +175,11 @@ class Manifest:
     """
 
     entries: dict[str, ManifestEntry] = field(default_factory=dict)
-    version: int = 3
+    version: int = 4
     quarantined: dict[str, Quarantine] = field(default_factory=dict)  # s3_key -> failed blob (D-61)
     stale: dict[str, StaleScope] = field(default_factory=dict)  # project -> stale record (D-74)
+    # project -> {"defaultBranch", "sha"}: what the last good sync of that project read (D-77)
+    projects: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def get(self, s3_key: str) -> ManifestEntry | None:
         return self.entries.get(s3_key)

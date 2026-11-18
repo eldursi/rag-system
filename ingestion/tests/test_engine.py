@@ -169,10 +169,13 @@ class TestOneEngine(unittest.TestCase):
         gitlab = gitlab_run(FakeGitLab([]), FakeStore(), FakeExactIndex(), FakeKbSync())
 
         class NoPages:
-            def list_pages(self):
-                from confluence_export.models import PageListing
+            spaces = ("ENG",)
 
-                return PageListing([])
+            def space_id(self, space):
+                return "1"
+
+            def list_space(self, space, space_id):
+                return []
 
         confluence = confluence_run(source=NoPages(), store=Store(), kb=Kb())
         self.assertIsInstance(gitlab, engine.SyncResult)

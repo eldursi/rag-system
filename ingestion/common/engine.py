@@ -34,11 +34,16 @@ Watermark's ``snapshotCapturedAt``; kept from the first failed run while the sco
 logs one ``RAG_INGEST_PROJECT_STALE`` line per stale scope per run, and still reports the run
 complete. ``export_summary`` reports ``stale``, so the commit records ``partial = true``.
 
-Extension points for later tickets: an adapter may list only what changed (ticket 18) because a
-seen-but-unlisted key keeps its stored state; ``StateEntry.version`` holds the source's change token (commit SHA,
-page version). Each adapter still encodes its own persisted state format
-(``decode_state`` / ``encode_state``) so existing manifests stay readable until ticket 18
-replaces them with the sync state.
+Change-only sync (ticket 18, D-77): an adapter lists only what changed since the stored sync
+state. A key in ``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so
+nothing is fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id,
+Confluence page version) and ``StateEntry.parent`` the Confluence parent page. Per scope (a key
+prefix ending in "/": one GitLab project or Confluence space) the adapter reports a cursor in
+``Changes.cursors`` (GitLab: default branch and HEAD SHA; Confluence: space id). The engine stores
+a scope's new cursor only when no document under that prefix was left unread; otherwise it keeps
+the prior one, so the next run asks the source again. The state is written only when its encoded
+bytes change (I1). Each adapter encodes its own persisted format (``decode_state`` /
+``encode_state``) and still reads the format it wrote before ticket 18.
 """
 from __future__ import annotations
 
@@ -62,19 +67,21 @@ class PermanentDocumentError(Exception):
     """A document that fails the same way until it changes. ``fetch`` raises it; the engine
     quarantines the document instead of retrying it every run."""
 
-    def __init__(self, reason: str, scope: str, path: str) -> None:
+    def __init__(self, reason: str, scope: str, path: str, version: str = "") -> None:
         super().__init__(f"{scope}/{path}: {reason}")
-        self.reason, self.scope, self.path = reason, scope, path
+        # ``version`` is the change token read with the document (a GitLab blob id), used when the
+        # listing did not report one (a compare lists paths only).
+        self.reason, self.scope, self.path, self.version = reason, scope, path, version
 
 
-def readable_text(raw: bytes, scope: str, path: str) -> str:
+def readable_text(raw: bytes, scope: str, path: str, version: str = "") -> str:
     """Decode one document, or raise ``PermanentDocumentError`` (over 1 MB, or not UTF-8)."""
     if len(raw) > MAX_DOCUMENT_BYTES:
-        raise PermanentDocumentError("over 1 MB", scope, path)
+        raise PermanentDocumentError("over 1 MB", scope, path, version)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        raise PermanentDocumentError("not UTF-8", scope, path) from None
+        raise PermanentDocumentError("not UTF-8", scope, path, version) from None
 
 
 @dataclass(frozen=True)
@@ -103,6 +110,7 @@ class Document:
     origin: object = None  # the adapter's own record, handed to the exact index to build a row
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state
+    parent: str = ""  # the source's parent of the document (Confluence parent page id), kept in the sync state
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,9 @@ class Changes:
     # Projects or spaces that could not be listed after retries: scope -> reason (ticket 07). The
     # adapter MUST also put each one's stored keys in ``seen_keys``, so nothing in it is Tombstoned.
     stale_scopes: Mapping[str, str] = field(default_factory=dict)
+    # The source's new cursor per scope key prefix (ticket 18). Kept at its prior value while a
+    # document under that prefix is unread. A scope absent here loses its stored cursor.
+    cursors: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -128,6 +139,7 @@ class StateEntry:
     version: str = ""
     identifiers: tuple[Identifier, ...] = ()  # only the identifiers actually indexed
     label: str = ""
+    parent: str = ""
 
 
 @dataclass(frozen=True)
@@ -172,10 +184,10 @@ class StaleScope:
 
 
 def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
-    """The stored document keys under any of ``prefixes``: what an adapter keeps for its stale
-    projects or spaces (ticket 07). Each prefix ends with "/", so ``team/a/`` never matches
-    ``team/ab/``."""
-    return frozenset(k for k in state.entries if any(k.startswith(p) for p in prefixes))
+    """The stored document and quarantine keys under any of ``prefixes``: what an adapter keeps for
+    a stale or unchanged project or space (tickets 07, 18). Each prefix ends with "/", so
+    ``team/a/`` never matches ``team/ab/``."""
+    return frozenset(k for k in (*state.entries, *state.quarantined) if any(k.startswith(p) for p in prefixes))
 
 
 @dataclass
@@ -183,6 +195,7 @@ class SyncState:
     entries: dict[str, StateEntry] = field(default_factory=dict)
     quarantined: dict[str, Quarantine] = field(default_factory=dict)
     stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record (ticket 07)
+    cursors: dict[str, dict[str, str]] = field(default_factory=dict)  # scope key prefix -> cursor (ticket 18)
     # True while the stored exact rows predate the current row contract: every eligible
     # identifier is rewritten until one complete run closes the window (F5).
     rewrite_exact_rows: bool = False
@@ -357,7 +370,7 @@ def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str], comp
     for d in plan.docs:
         doc = d.document
         entries[doc.key] = StateEntry(
-            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label
+            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent
         )
     for key in seen_keys:
         if key not in entries and key in prior.entries:
@@ -392,7 +405,8 @@ def run_sync(
     ``last_sync`` is the last committed snapshot time, recorded for a scope that goes stale."""
     # Validate stored state before asking the source anything: corrupt state must leave every
     # external system alone, because it decides Tombstones and exact-row ownership.
-    prior = adapter.decode_state(store.get(adapter.state_key))
+    raw_state = store.get(adapter.state_key)
+    prior = adapter.decode_state(raw_state)
     changes = adapter.list_changes(prior)
 
     documents: list[Document] = []
@@ -406,7 +420,7 @@ def run_sync(
         try:
             doc = adapter.fetch(ref)
         except PermanentDocumentError as exc:
-            quarantined[key] = _quarantine(adapter.name, key, version or "", exc)
+            quarantined[key] = _quarantine(adapter.name, key, version or exc.version, exc)
             continue
         if doc is None:
             unread.add(key)
@@ -414,9 +428,9 @@ def run_sync(
             documents.append(doc)
             quarantined.pop(key, None)
     # An unread or quarantined document is never Tombstoned, whatever the adapter listed. A
-    # quarantine in a stale scope is kept too, because that scope was not listed.
+    # quarantine the adapter saw unchanged, or in a stale scope, is kept too.
     in_stale_scope = {k for k, q in quarantined.items() if q.scope in changes.stale_scopes}
-    seen = changes.seen_keys | unread | (set(quarantined) & (set(changes.refs) | in_stale_scope))
+    seen = changes.seen_keys | unread | (set(quarantined) & (set(changes.refs) | changes.seen_keys | in_stale_scope))
     quarantined = {k: q for k, q in quarantined.items() if k in seen}
     plan = plan_sync(documents, prior, seen)
 
@@ -449,12 +463,14 @@ def run_sync(
     }
 
     complete = not unread
-    if plan.changed or quarantined != prior.quarantined or stale != prior.stale:
-        # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
-        state = next_state(plan, prior, seen, complete and not stale)
-        state.quarantined = quarantined
-        state.stale = stale
-        store.put(adapter.state_key, adapter.encode_state(state))
+    # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
+    state = next_state(plan, prior, seen, complete and not stale)
+    state.quarantined = quarantined
+    state.stale = stale
+    state.cursors = _cursors(changes.cursors, prior.cursors, unread)
+    encoded = adapter.encode_state(state)
+    if encoded != raw_state:  # I1: an unchanged run rewrites nothing, not even the state
+        store.put(adapter.state_key, encoded)
 
     kb.start_ingest()
 
@@ -472,6 +488,17 @@ def run_sync(
         quarantined=len(quarantined),
         stale=len(stale),
     )
+
+
+def _cursors(new: Mapping[str, Mapping[str, str]], prior: Mapping[str, dict[str, str]], unread) -> dict[str, dict[str, str]]:
+    """A scope's new cursor, unless a document under it is unread: then its prior cursor, if any."""
+    out: dict[str, dict[str, str]] = {}
+    for prefix, cursor in new.items():
+        if not any(k.startswith(prefix) for k in unread):
+            out[prefix] = dict(cursor)
+        elif prefix in prior:
+            out[prefix] = prior[prefix]
+    return out
 
 
 def _stale(source: str, scope: str, reason: str, last_good_sync: str) -> StaleScope:

@@ -20,7 +20,7 @@ from unittest import mock
 from common import engine
 from common.retry import RetryPolicy
 from confluence_export.adapter import ConfluenceAdapter
-from confluence_export.models import ConfluencePage, PageListing
+from confluence_export.models import ConfluencePage, PageSummary
 from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource
@@ -34,7 +34,8 @@ GOOD_KEY, BAD_KEY = content.s3_key_for(PROJECT, GOOD), content.s3_key_for(PROJEC
 # --- A fake GitLab REST API behind urlopen --------------------------------------------------------
 class FakeGitLabApi:
     """``files`` maps path -> (blob_id, raw bytes). ``failures`` maps path -> a list of HTTP
-    statuses (with optional Retry-After) answered before the real content; ``None`` = always 503."""
+    statuses (with optional Retry-After) answered before the real content; ``None`` = always 503.
+    ``commit`` is the branch HEAD; compare answers 404, so a moved HEAD walks the tree (D-77)."""
 
     def __init__(self, files, commit="c1"):
         self.files = dict(files)
@@ -44,6 +45,10 @@ class FakeGitLabApi:
 
     def urlopen(self, req, timeout=None):  # noqa: ARG002
         url = req.full_url
+        if "/repository/branches/" in url:
+            return _resp({"name": "main", "commit": {"id": self.commit}})
+        if "/repository/compare" in url:
+            raise _http_error(url, 404)
         if "/repository/tree" in url:
             tree = [{"type": "blob", "path": p, "id": blob} for p, (blob, _raw) in self.files.items()]
             return _resp(tree, {"x-next-page": ""})
@@ -138,9 +143,10 @@ class TestQuarantine(unittest.TestCase):
         store = Store()
         gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}), store)
         # Force-push: a new commit for every file, the full tree walked again, the bad blob unchanged.
+        # Since D-77 the walk also skips the good file: its blob id is unchanged.
         api = FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}, commit="c9")
         result = gitlab_run(api, store)
-        self.assertEqual(api.file_reads, [GOOD])
+        self.assertEqual(api.file_reads, [])
         self.assertEqual(result.quarantined, 1)
         self.assertIn(BAD_KEY, stored_manifest(store).quarantined)
 
@@ -157,7 +163,7 @@ class TestQuarantine(unittest.TestCase):
     def test_a_quarantined_file_deleted_at_the_source_leaves_the_state(self):
         store = Store()
         gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}), store)
-        gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good")}), store)
+        gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good")}, commit="c2"), store)  # the deleting commit
         self.assertEqual(stored_manifest(store).quarantined, {})
 
     def test_the_sync_state_round_trips_without_quarantines_byte_for_byte(self):
@@ -188,7 +194,8 @@ class TestTransientRetries(unittest.TestCase):
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # old object stays
         self.assertFalse(result.export_complete)  # watermark withheld: the next run retries
         self.assertEqual((result.incomplete, result.tombstoned, result.quarantined), (1, 0, 0))
-        self.assertEqual(stored_manifest(store).entries[BAD_KEY].commit_sha, "c1")  # not advanced
+        self.assertEqual(stored_manifest(store).entries[BAD_KEY].blob_id, "b1")  # not advanced
+        self.assertEqual(stored_manifest(store).projects[PROJECT]["sha"], "c1")  # nor is the project SHA
 
     def test_the_run_budget_stops_retrying_further_documents(self):
         api = FakeGitLabApi({"a.md": ("a", b"# a"), "b.md": ("b", b"# b"), "c.md": ("c", b"# c")})
@@ -248,11 +255,19 @@ class TestRetryPolicy(unittest.TestCase):
 
 # --- Confluence: the same engine policy keyed on the page version ----------------------------------
 class Pages:
+    spaces = ("ENG",)
+
     def __init__(self, pages):
         self.pages = pages
 
-    def list_pages(self):
-        return PageListing(self.pages)
+    def space_id(self, space):
+        return "1"
+
+    def list_space(self, space, space_id):
+        return [PageSummary(p.space, p.page_id, p.version, p.parent_id, p.title) for p in self.pages]
+
+    def read_page(self, summary):
+        return next(p for p in self.pages if p.page_id == summary.page_id)
 
 
 def page(version, body):

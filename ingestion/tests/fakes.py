@@ -2,8 +2,13 @@
 Let the I1 / tombstone logic be exercised with zero AWS (ADR-0013)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
+from common.engine import SyncState
 from gitlab_export import content
-from gitlab_export.models import FileListing, GitLabFile, Identifier, SourceDoc, SourceListing
+from gitlab_export.adapter import GitLabAdapter
+from gitlab_export.gitlab_client import in_scope
+from gitlab_export.models import GitLabFile, Identifier, ProjectHead, SourceDoc, SourceListing
 
 
 class FakeStore:
@@ -48,11 +53,11 @@ class FakeKbSync:
 
 
 class FakeGitLab:
-    """Fake GitLabSource. By default ``seen_keys`` is derived from the fetched docs (every doc
-    listed was fetched). Pass ``extra_seen`` to simulate a file that exists but failed to fetch
-    (in seen_keys, absent from docs) - exercises the H1 preservation path. Pass ``incomplete``
-    with those same keys to also exercise the F3 watermark gate: a real adapter reports every
-    preserved-but-unread key, so a fetch failure is visible instead of silently successful."""
+    """Fake GitLabSource with one project per repo of ``docs``. The HEAD SHA is derived from the
+    project's files and compare always fails, so a moved HEAD walks the tree and fetches only the
+    files whose blob id changed (D-77). A key in ``incomplete`` (or ``extra_seen``) is listed in the
+    tree but reads as None: an unread file, which exercises the H1 preservation path and the F3
+    watermark gate."""
 
     def __init__(
         self,
@@ -61,30 +66,49 @@ class FakeGitLab:
         incomplete: tuple[str, ...] = (),
     ) -> None:
         self._docs = docs
-        self._extra_seen = extra_seen
-        self._incomplete = incomplete
+        # Split back into repo and path - any split recomposes to the same key.
+        self._unread = {tuple(key.split("/", 2)[1:]) for key in (*extra_seen, *incomplete)}
+        self.projects = tuple(sorted({d.repo for d in docs} | {repo for repo, _ in self._unread}))
 
-    def list_files(self) -> FileListing:
-        # Every doc is listed with a content-derived blob id; an ``incomplete`` key is listed too
-        # (split back into repo and path - any split recomposes to the same key) but reads as None.
-        files = [GitLabFile(d.repo, d.path, content.content_sha(d.content)) for d in self._docs]
-        files += [GitLabFile(*key.split("/", 2)[1:], "unread") for key in self._incomplete]
-        seen = {content.s3_key_for(f.repo, f.path) for f in files} | set(self._extra_seen)
-        return FileListing(files=tuple(files), seen_keys=frozenset(seen))
+    def _blobs(self, project: str) -> dict[str, str]:
+        blobs = {d.path: _blob(d) for d in self._docs if d.repo == project}
+        blobs.update({path: "unread" for repo, path in self._unread if repo == project})
+        return blobs
+
+    def in_scope(self, path: str) -> bool:
+        return in_scope(path, ())
+
+    def head(self, project: str) -> ProjectHead:
+        return ProjectHead("main", content.content_sha(repr(sorted(self._blobs(project).items()))))
+
+    def compare(self, project: str, from_sha: str, to_sha: str) -> None:
+        return None
+
+    def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
+        return tuple(GitLabFile(project, path, blob, head.branch, "", head.sha)
+                     for path, blob in self._blobs(project).items() if self.in_scope(path))
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:
-        return next((d for d in self._docs if (d.repo, d.path) == (file.repo, file.path)), None)
+        doc = next((d for d in self._docs if (d.repo, d.path) == (file.repo, file.path)), None)
+        return None if doc is None else replace(doc, blob_id=_blob(doc))
+
+
+def _blob(doc: SourceDoc) -> str:
+    """The fake blob id covers everything a real file holds (title and identifiers come from its
+    front matter), so any change to the doc is a new blob."""
+    return content.content_sha(repr((doc.content, doc.title, doc.identifiers)))
 
 
 def read_listing(source) -> SourceListing:
-    """List then read every file, as the GitLab client did in one call before D-61: the shape the
-    client tests assert on (read docs, seen keys, and the unread files as incomplete keys)."""
-    listing = source.list_files()
+    """List a source from an empty sync state (a full tree walk) through the GitLab adapter, then
+    read every listed file: the shape the client tests assert on (read docs, seen keys, and the
+    unread files as incomplete keys)."""
+    changes = GitLabAdapter(source).list_changes(SyncState())
     docs, incomplete = [], set()
-    for f in listing.files:
+    for key, f in changes.refs.items():
         doc = source.read_file(f)
         if doc is None:
-            incomplete.add(content.s3_key_for(f.repo, f.path))
+            incomplete.add(key)
         else:
             docs.append(doc)
-    return SourceListing(tuple(docs), listing.seen_keys, frozenset(incomplete))
+    return SourceListing(tuple(docs), changes.seen_keys, frozenset(incomplete))

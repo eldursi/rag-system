@@ -23,7 +23,7 @@ The main architecture model: source sync, document processing and indexing, retr
 _Avoid_: layers, arms, lanes
 
 **S3 evidence spine**:
-The replayable S3 record of raw source files, normalized evidence, metadata sidecars, and manifests.
+The replayable S3 record of raw source files, normalized evidence, metadata sidecars, and sync states.
 _Avoid_: bucket dump, vector store
 
 **Source sync plane**:
@@ -108,7 +108,7 @@ _Avoid_: fallback, error, no-answer
 ### Ingestion & freshness
 
 **Spine**:
-Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, and manifests. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
+Short form of **S3 evidence spine**: the replayable S3 store of GitLab content, custom Confluence-to-S3 exports, normalized evidence, metadata sidecars, and sync states. Native text-heavy Confluence may be tested as a proof-only shortcut, but it is not the default target path while its documented connector path depends on OpenSearch Serverless.
 _Avoid_: data lake, raw store
 
 **Tombstone**:
@@ -118,9 +118,9 @@ _Avoid_: soft delete, deletion flag
 **Incremental Sync**:
 A sync that reprocesses only genuinely changed, new, or deleted documents - never re-embedding unchanged ones.
 
-**Manifest**:
-The ingestion's record of prior per-document state (a content fingerprint per source document) used to decide what actually changed since the last run, so unchanged documents are not rewritten and removed ones are Tombstoned. Kept apart from the indexed corpus.
-_Avoid_: index, catalogue, database
+**Sync State**:
+The ingestion's record of what each source looked like at its last sync: per GitLab project the default branch and HEAD SHA, per Confluence page its version, space, parent and title, plus per document its change token, content fingerprints and indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]); the fingerprints keep unchanged documents from being rewritten, and stored documents the source no longer lists are Tombstoned. Kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
+_Avoid_: manifest (the pre-D-77 per-file hash comparison), index, catalogue, database
 
 **Source Eligibility**:
 The rule that a source may be indexed only if its owner approves it for org-wide employee retrieval. Restricted sources are made employee-readable upstream or excluded.
