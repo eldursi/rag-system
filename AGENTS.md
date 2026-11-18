@@ -4,6 +4,11 @@ Internal question-answering over approved GitLab Markdown and Confluence pages, 
 (Knowledge Base on S3 Vectors) in eu-west-1. Claude Code reads this file through `CLAUDE.md`. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
 Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
+## Two roles
+- The **builder** implements tickets on this repo, tests them, and commits.
+- The **deployer** only configures and deploys. Start at `docs/deploy-to-a-new-aws-account.md`, change
+  only the settings that guide lists, and stop and report when code would need to change.
+
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
   numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
