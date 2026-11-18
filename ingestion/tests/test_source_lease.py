@@ -50,6 +50,9 @@ class FakeTable:
         self.deletes: list[dict] = []
         self.conditions: list[str] = []
 
+    def get_item(self, Key, ConsistentRead=False):  # noqa: N803 - the one item, or none (ticket 07 reads the watermark)
+        return {"Item": dict(self.item)} if self.item and self.item.get("pk") == Key["pk"] else {}
+
     def _evaluate(self, expression: str, values: dict) -> bool:
         if expression is None:
             return True

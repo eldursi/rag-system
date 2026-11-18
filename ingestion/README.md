@@ -12,8 +12,11 @@ KB's S3 connector index it. **No chunking/embedding/vector store here - that is 
 
 ## What it does (ticket #11 / slice 3)
 - Lists **only allowlisted, employee-readable, org-wide-approved** repos/paths (ADR-0010,
-  invariant #13) - no "discover all projects" path. **Fails closed:** if an allowlisted repo can't
-  be enumerated, the whole sync aborts rather than mistaking the missing docs for deletions.
+  invariant #13) - no "discover all projects" path. **Per-project isolation (D-74):** a repo that
+  can't be enumerated after retries keeps all its docs (no Tombstones), is recorded `stale` with its
+  last good sync, and logs `RAG_INGEST_PROJECT_STALE` (alarmed); the other repos sync and the
+  watermark advances with `partial = true`. If **no** allowlisted repo can be enumerated, the whole
+  sync aborts rather than mistaking the missing docs for deletions.
 - **SHA-gated idempotent writes (invariant I1):** writes a `.md` / `.metadata.json` object **only
   when its bytes actually changed** (content SHA of the cleaned body, recorded in an S3 manifest
   keyed by `repo+path`), so the connector never re-embeds an unchanged doc. Cosmetic edits (CRLF,

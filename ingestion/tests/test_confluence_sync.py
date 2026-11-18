@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 
 from confluence_export import content
-from confluence_export.models import ConfluencePage
+from confluence_export.models import ConfluencePage, PageListing
 from confluence_export.sync import run_sync
 
 
@@ -29,7 +29,7 @@ class FakeSource:
     def list_pages(self):
         if self.fail_listing:
             raise RuntimeError("Confluence API 500")
-        return self.pages
+        return PageListing(self.pages)
 
 class FakeStore:
     def __init__(self):

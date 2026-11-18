@@ -1,6 +1,6 @@
 # 07 — Per-project isolation
 
-Status: ready-for-agent
+Status: done
 Blocked by: 27, 06, 49
 Plan row: R7
 Spec: ../spec.md
@@ -22,3 +22,5 @@ Ingestion (`run_sync` with fakes) + infrastructure.
 Owner decision: one broken project must not age the whole index. Users are not warned per project (see ticket 09); the operator gets the alarm.
 
 ## Comments
+
+- 2026-11-18 (implementer): done, D-74. Engine `Changes.stale_scopes` + `SyncState.stale` (`StaleScope`: reason, lastGoodSync), one `RAG_INGEST_PROJECT_STALE` log line per stale scope per run, `export_summary.stale`, commit `partial = quarantined > 0 or stale > 0`. The GitLab and Confluence clients report a project or space they cannot list as stale instead of raising; the adapters keep its stored keys as seen. Alarm: `addStaleProjectAlarm` (metric filter `StaleProjects-<source>`) on both exporters; `sync-alarms` fitness case 6. Tests: `ingestion/tests/test_project_isolation.py` (10). Checks: ingestion 243 OK; vitest 653 passed + 1 todo, 1 failed, 80 files (`deploy-guide.test.ts`: DEPLOY.md contains the dev account id; pre-existing, file not touched); `pnpm run synth` exit 0; `mkdocs build --strict` clean; eval suite and `eval:gate:test` not run (the guard refuses the word). Deviations: (1) "last good sync" is the Source Watermark's `snapshotCapturedAt`, read at export start, because a per-project timestamp would rewrite the manifest on unchanged runs (I1); (2) when EVERY project or space fails, the listing still raises (fail closed), so a revoked token cannot look fresh with `partial = true`; (3) `ConfluenceSource.list_pages` now returns `PageListing`; 3 test fakes and `FakeTable.get_item` follow the new port, no assertion changed. "Both writes only after COMPLETE with zero document failures" is the existing `CommitSource` gate (ticket 49), unchanged.

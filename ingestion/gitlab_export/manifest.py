@@ -56,6 +56,7 @@ def to_state(manifest: Manifest) -> engine.SyncState:
         },
         rewrite_exact_rows=manifest.version < MANIFEST_VERSION,
         quarantined=dict(manifest.quarantined),
+        stale=dict(manifest.stale),
     )
 
 
@@ -72,6 +73,7 @@ def from_state(state: engine.SyncState) -> Manifest:
         },
         version=LEGACY_EXACT_MANIFEST_VERSION if state.rewrite_exact_rows else MANIFEST_VERSION,
         quarantined=dict(state.quarantined),
+        stale=dict(state.stale),
     )
 
 
@@ -140,6 +142,8 @@ def serialize_manifest(manifest: Manifest) -> str:
     }
     if manifest.quarantined:  # absent when empty, so a manifest without quarantines is unchanged
         payload["quarantined"] = {key: q.to_json() for key, q in manifest.quarantined.items()}
+    if manifest.stale:  # absent when empty, like the quarantine (ticket 07)
+        payload["stale"] = {scope: s.to_json() for scope, s in manifest.stale.items()}
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -219,6 +223,15 @@ def deserialize_manifest(text: str | None) -> Manifest:
         raise ManifestCorruptError(
             f"gitlab manifest at {MANIFEST_KEY} has an invalid quarantine record; refusing to sync"
         ) from exc
+    raw_stale = payload.get("stale", {})
+    try:
+        if not isinstance(raw_stale, dict):
+            raise ValueError("stale is not an object")
+        stale = {scope: engine.StaleScope.from_json(scope, raw) for scope, raw in raw_stale.items()}
+    except ValueError as exc:
+        raise ManifestCorruptError(
+            f"gitlab manifest at {MANIFEST_KEY} has an invalid stale record; refusing to sync"
+        ) from exc
     # Report the version this state was LOADED at - that is the migration signal. Reporting the
     # current version here would silently skip the one run that rewrites legacy exact rows (F5).
-    return Manifest(entries=entries, version=version, quarantined=quarantined)
+    return Manifest(entries=entries, version=version, quarantined=quarantined, stale=stale)

@@ -227,4 +227,28 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
     }
   });
+
+  // 6. A project or space that cannot be listed is kept and marked stale, and the run still
+  // completes (D-74, ticket 07), so no failure metric moves. The engine writes one
+  // `RAG_INGEST_PROJECT_STALE` line per stale project per run, naming it; a metric filter on each
+  // text exporter's log group turns it into a metric, and an alarm pages OpsAlerts.
+  it('alarms every stale project or space through a metric filter on each exporter log group', () => {
+    const t = syncedTemplate();
+    const filters = Object.values(t.findResources('AWS::Logs::MetricFilter'))
+      .map((r) => r.Properties as {
+        FilterPattern: string;
+        MetricTransformations: { MetricNamespace: string; MetricName: string; MetricValue: string }[];
+      })
+      .filter((f) => f.FilterPattern.includes('RAG_INGEST_PROJECT_STALE'));
+    expect(filters.length, 'gitlab + confluence exporters each need a stale-project filter').toBe(2);
+    for (const f of filters) {
+      const [m] = f.MetricTransformations;
+      expect(m.MetricValue).toBe('1');
+      const alarm = alarms(t).find((a) => a.Namespace === m.MetricNamespace && a.MetricName === m.MetricName);
+      expect(alarm, `no alarm on ${m.MetricName}`).toBeDefined();
+      expect(alarm?.Statistic).toBe('Sum');
+      expect(alarm?.Threshold).toBe(1);
+      expect(alarm?.AlarmActions && alarm.AlarmActions.length > 0, `${m.MetricName} alarm has no SNS action`).toBe(true);
+    }
+  });
 });

@@ -12,7 +12,12 @@ import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { addPythonExportLambda, addQuarantineAlarm, grantSourceLease } from './python-export-lambda.js';
+import {
+  addPythonExportLambda,
+  addQuarantineAlarm,
+  addStaleProjectAlarm,
+  grantSourceLease,
+} from './python-export-lambda.js';
 
 export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -99,6 +104,7 @@ export class ConfluenceIngestionConstruct extends Construct {
     }
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'confluence');
+      addStaleProjectAlarm(this, this.fn, props.opsTopic, 'confluence');
     }
 
   }

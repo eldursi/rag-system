@@ -170,7 +170,9 @@ class TestOneEngine(unittest.TestCase):
 
         class NoPages:
             def list_pages(self):
-                return []
+                from confluence_export.models import PageListing
+
+                return PageListing([])
 
         confluence = confluence_run(source=NoPages(), store=Store(), kb=Kb())
         self.assertIsInstance(gitlab, engine.SyncResult)

@@ -101,7 +101,8 @@ def watermark_item(source: str, export: dict, job_id: str, indexed_at: str) -> d
 
     ``export`` is the summary the export returned (``engine.export_summary``). Only a complete
     export may be recorded (F3). ``partial`` is true while documents could not be updated
-    (quarantined); the next commit with none clears it, because the Put replaces the item."""
+    (quarantined, or in a stale project or space - ticket 07); the next commit with neither
+    clears it, because the Put replaces the item."""
     if export.get("exportComplete") is not True:
         raise ValueError(f"refusing to record a watermark for {source}: the export was not complete")
     if not job_id:
@@ -111,7 +112,7 @@ def watermark_item(source: str, export: dict, job_id: str, indexed_at: str) -> d
         "snapshotCapturedAt": export["snapshotCapturedAt"],
         "indexedAt": indexed_at,
         "jobId": job_id,
-        "partial": export["quarantined"] > 0,
+        "partial": export["quarantined"] > 0 or export["stale"] > 0,
     }
 
 
@@ -183,6 +184,12 @@ class DynamoSourceLease:
             raise LeaseLost(f"{owner} no longer owns the {source} lease; watermark not recorded") from exc
         log.info("committed %s watermark for job %s (partial=%s)", source, job_id, item["partial"])
         return item
+
+    def last_snapshot(self, source: str) -> str:
+        """The Source Watermark's ``snapshotCapturedAt``, or "" before the first commit. The
+        engine records it as the last good sync of a project that goes stale (ticket 07)."""
+        item = self._table.get_item(Key={"pk": f"{WATERMARK_PK_PREFIX}{source}"}, ConsistentRead=True).get("Item")
+        return (item or {}).get("snapshotCapturedAt", "")
 
     def release(self, source: str, owner: str) -> None:
         """Give up ownership. Losing the lease to a new owner is not an error - it means this

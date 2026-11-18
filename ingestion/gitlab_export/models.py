@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from common.engine import Identifier, Quarantine  # the engine owns both (tickets 27, 06)
+from common.engine import Identifier, Quarantine, StaleScope  # the engine owns these (tickets 27, 06, 07)
 
 # Exact-lookup identifier kinds - MUST stay in sync with IdentifierKind in
 # src/core/entities/entities.ts ('jira-key' | 'feature-flag' | 'route' | 'service-repo').
@@ -45,10 +45,13 @@ class GitLabFile:
 
 @dataclass(frozen=True)
 class FileListing:
-    """``files`` to read, plus ``seen_keys``: the s3_keys of every file proven to exist."""
+    """``files`` to read, plus ``seen_keys``: the s3_keys of every file proven to exist.
+    ``stale`` names the projects that could not be listed after retries, with the reason
+    (ticket 07); none of their files are in ``files`` or ``seen_keys``."""
 
     files: tuple[GitLabFile, ...]
     seen_keys: frozenset[str]
+    stale: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,7 @@ class Manifest:
     entries: dict[str, ManifestEntry] = field(default_factory=dict)
     version: int = 3
     quarantined: dict[str, Quarantine] = field(default_factory=dict)  # s3_key -> failed blob (D-61)
+    stale: dict[str, StaleScope] = field(default_factory=dict)  # project -> stale record (D-74)
 
     def get(self, s3_key: str) -> ManifestEntry | None:
         return self.entries.get(s3_key)

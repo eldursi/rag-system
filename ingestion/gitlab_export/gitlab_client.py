@@ -8,8 +8,10 @@ is stdlib. (That is why we hand-roll the few REST calls instead of using python-
 Scope discipline (ADR-0010, invariant #13): only the explicitly-allowlisted projects are read,
 and only their Markdown files (optionally under allowed path prefixes). No "discover all projects".
 
-Failure stance (Codex H1): if a project's tree cannot be enumerated we RAISE - a partial listing
-would make the orchestrator tombstone real docs. A single file whose content fetch fails reads
+Failure stance (Codex H1, ticket 07): a project whose tree cannot be enumerated after retries is
+reported in ``FileListing.stale`` and contributes no files, so the adapter keeps its stored
+documents (never a partial tree, which would tombstone real docs). When EVERY allowlisted project
+fails (a revoked token, GitLab down) we RAISE, so the run fails closed. A single file whose content fetch fails reads
 as ``None`` and stays in ``seen_keys`` so it is preserved, not tombstoned. Every request goes
 through ``common.retry`` first (D-61); a file that is not UTF-8 or over 1 MB raises
 ``PermanentDocumentError`` so the engine quarantines it.
@@ -112,6 +114,7 @@ class GitLabHttpSource:
     # --- GitLabSource -------------------------------------------------------
     def list_files(self) -> FileListing:
         files: list[GitLabFile] = []
+        stale: dict[str, str] = {}
         for project_path in self._allowed_projects:
             pid = self._project_id(project_path)
             try:
@@ -120,13 +123,19 @@ class GitLabHttpSource:
                 web_url = project.get("web_url", "")
                 tree = self._list_markdown_tree(pid, ref)
             except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
-                # Fail closed: do NOT continue with a partial corpus (would tombstone real docs).
-                raise GitLabEnumerationError(f"cannot enumerate {project_path}: {exc}") from exc
+                # This project only: none of its files are listed, so none are tombstoned (ticket 07).
+                log.error("cannot enumerate %s after retries: %s", project_path, exc)
+                stale[project_path] = str(exc)
+                continue
 
             files.extend(GitLabFile(project_path, path, blob_id, ref, web_url) for path, blob_id in tree)
+        if stale and len(stale) == len(self._allowed_projects):
+            # Fail closed: nothing could be listed, so this is an outage, not one broken project.
+            raise GitLabEnumerationError(f"cannot enumerate any allowlisted project: {stale}")
         return FileListing(
             files=tuple(files),
             seen_keys=frozenset(content.s3_key_for(f.repo, f.path) for f in files),
+            stale=stale,
         )
 
     def _list_markdown_tree(self, pid: str, ref: str) -> list[tuple[str, str]]:
