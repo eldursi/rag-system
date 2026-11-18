@@ -10,8 +10,8 @@ Document status:
 
 - Version: `v3.4`.
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
-- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). Deploy status today: the decision log. The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
-- The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it. It synthesizes only with `--context legacyStack=true` (D-105).
+- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` first deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). They were last redeployed to dev on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
+- The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it. It synthesizes only with `--context legacyStack=true` (D-105), and it is not deployed in the dev account ([managed-services review](research/managed-services-review-2026-11-18.md)).
 
 !!! warning "This page predates the destination-account trial workstream"
     The cutover spot check is the remaining gate for the **legacy-to-S3-Vectors architecture
@@ -23,7 +23,7 @@ Document status:
 
 - Target design (now deployed in dev): four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Claude).
 
-The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven; the legacy Bedrock Managed-KB proof runs alongside until the ~30-question cutover spot check passes, then is deleted. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](decision-log.md) and [final improvements plan](archive/plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
+The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven. The legacy Bedrock Managed-KB code is not deployed; it stays in the repository until the cutover decision, then ticket 25 deletes it. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](decision-log.md) and [final improvements plan](archive/plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
 
 ## Live endpoints (dev)
 
@@ -40,7 +40,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 | Status | Meaning |
 |---|---|
-| **Current deployed proof** | Exists today as one deployed `RagStack`. It proves the Bedrock path works, but it is not the recommended final architecture. |
+| **Current deployed proof** | What runs in the dev account today: `RagIngestionStack` and `RagRetrievalStack`, last redeployed on 2026-11-18. The legacy `RagStack` is not deployed. |
 | **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `docs/archive/STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** is the ~30-question cutover spot check, then deleting the legacy `RagStack`. That is not the whole remaining work - see the trial slices on the [project board](archive/PROJECT-PLAN.md). |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
@@ -48,16 +48,16 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 ## Live Today vs Target Architecture
 
-*"Live today" = the legacy `RagStack` still serves production. "Target" = the chosen architecture (ADR-0017), **built in code and deployed to DEV (2026-07-28, live-verified)**; the cutover to replace the legacy path is the remaining gate.*
+*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. No production account is deployed. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target stacks; a real source sync, the golden set (ticket 13) and the cutover decision (ticket 25) remain.*
 
 
 | Area | Current deployed proof | Target architecture |
 |---|---|---|
-| CDK boundary | One deployed `RagStack`. | Two stacks: `IngestionStack` and `RetrievalStack`. |
-| Source sync | GitLab export to S3 is proven. | GitLab plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. There is no Jira tier (D-47). |
-| Document processing | S3 data source ingestion proves the path for the seed corpus. | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Attachment capture and Bedrock Data Automation were deleted (D-71); ingestion is text only. |
-| Retrieval | Managed Bedrock Knowledge Base, exact lookup, and agentic retrieval are the live baseline. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `AnswerGenerationPort` (D-68).** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted - no measured bake-off. |
-| Serving | API Gateway REST, Query Lambda, DynamoDB cost guard, CloudWatch audit. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
+| CDK boundary | `RagIngestionStack` and `RagRetrievalStack` in dev. The legacy `RagStack` is not deployed. | Two stacks: `IngestionStack` and `RetrievalStack`. |
+| Source sync | Only the seed sample corpus is indexed. The sync workflow runs; with no token the GitLab export fails with HTTP 401 and the workflow cleans up. A real GitLab or Confluence sync is not proven. | GitLab plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. There is no Jira tier (D-47). |
+| Document processing | The seed corpus is indexed in the S3 Vectors KB (11/11 documents). | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Attachment capture and Bedrock Data Automation were deleted (D-71); ingestion is text only. |
+| Retrieval | The S3 Vectors engine: `RetrieveAndGenerate` with Haiku 4.5 through a tagged application inference profile, the input-output guardrail, and exact lookup for `related` links. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `AnswerGenerationPort` (D-68).** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted - no measured bake-off. |
+| Serving | API Gateway REST in mode `none`, Query Lambda, DynamoDB cost guard, CloudWatch audit, feedback. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
 
 ## 30-Second Summary
 
@@ -66,18 +66,18 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, sync state, tombstones, and exact-index records.
-- Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (2026-07-28, live-verified); cutover to prod is the remaining gate.
-- Legacy retrieval: Managed Knowledge Base - still live, deleted once the cutover spot check passes.
+- Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (first 2026-07-28, last 2026-11-18); a production deploy is still open.
+- Legacy retrieval: Managed Knowledge Base - in code only, not deployed; ticket 25 deletes it after the cutover decision.
 - Access model: `/query` is an API Gateway REST API. Mode `none` (default) is public (ADR-0019; the IP allowlist was removed); mode `secret-header` accepts only the shared secret that the Backstage backend plugin sends (ADR-0020). No per-user SSO.
 - Backstage: a chat widget and page (`@internal/plugin-rag`) plus a backend plugin (`@internal/plugin-rag-backend`) that checks sign-in and forwards to the API (D-90 to D-93).
 - Corpus rule: index only content approved for org-wide employee retrieval.
 - Main risk: accuracy, freshness, citations, and cost must be measured on real questions before launch.
-- Cost note: `MANAGED` agentic retrieval is expected to be flat API pricing. `CUSTOM` model planning is token-metered and likely too expensive for the current budget.
+- Cost note: the S3 Vectors engine pays per model token for each `RetrieveAndGenerate` answer, which is why every question counts against the daily cap. Flat `MANAGED` agentic pricing applies only to the legacy path.
 - Historic note: older pre-gate plans and earlier architecture drafts are retained for evidence, not as build instructions.
 
 ## The document set
 1. **`00_README.md`** - this index.
-2. **`01_architecture.md`** - the architecture: four planes, verified facts, CDK/IaC reality, kept/replaced/new, ports + terminology, tiered router, VERIFY caveats, references.
+2. **`01_architecture.md`** - the architecture: four planes, verified facts, CDK/IaC reality, kept/replaced/new, ports + terminology, the query router (one lane since D-53), VERIFY caveats, references.
 3. **`02_architecture_diagrams.md`** - updated Mermaid diagrams: four-plane architecture, source sync, document processing, retrieval strategy, serving, context, current proof, target split, and data flows.
 4. **`docs/archive/03_build_plan.md`** - production cut: launch bar, three tracks, **execution order**, per-slice definition-of-done, slices 0–11, cost model, adversarial review, ratify list.
 5. **`04_domain_model.md`** - ubiquitous language + invariants (sufficiency/merge now managed; routing/exact-lookup/cost stay ours).
@@ -195,8 +195,10 @@ The real next steps (see `docs/archive/10_next_phase_vertical_slices.md`):
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
    Confluence spaces with source-owner sign-off.
 3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen
-   corpus; owner go/no-go; on go, flip the endpoint and delete the legacy `RagStack`.
-4. **After cutover:** first-bill reconciliation; the eval harness (ADR-0002) before org-wide rollout.
+   corpus; owner go/no-go; on go, flip the endpoint and delete the legacy `RagStack`. The legacy
+   stack is not deployed today, so this check first needs `--context legacyStack=true` (D-105).
+4. **After cutover:** first-bill reconciliation; the owner-reviewed golden set and bars for the
+   evaluation through `/query` (ticket 13, D-83) before org-wide rollout.
 
 ## Conventions
 - eu-west-1 only; OpenSearch not used; CDK TypeScript; ingestion Python.

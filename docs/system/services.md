@@ -85,8 +85,8 @@ has no tier setting for the contextual-grounding filter, so grounding stays Clas
 Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
-- `Retrieve`, `RetrieveAndGenerate` — `src/adapters/bedrock/s3-vectors-retrieval.ts`
-  (includes `orchestrationConfiguration.queryTransformationConfiguration.type = 'QUERY_DECOMPOSITION'`
+- `RetrieveAndGenerate` — `src/adapters/bedrock/s3-vectors-retrieval.ts`; the search settings it
+  shares with the Converse path are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (includes `orchestrationConfiguration.queryTransformationConfiguration.type = 'QUERY_DECOMPOSITION'`
   when enabled, and a `notEquals` metadata filter on `deprecated` for freshness).
 - `AgenticRetrieveStream` (legacy engine) — `src/adapters/bedrock/bedrock-retrieval.ts`.
   IAM note recorded live: `bedrock:AgenticRetrieveStream` does not support resource-level
@@ -179,7 +179,7 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
 - `BreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
   delivery it cannot read as a Budgets message (`RAG_BREAKER_UNRECOGNISED`, D-97).
 - Per exporter (`infra/constructs/python-export-lambda.ts`): quarantine (`RAG_INGEST_QUARANTINE`), stale
-  project or space (`RAG_INGEST_PROJECT_STALE`) and `BudgetStops-<source>` (`RAG_INGEST_BUDGET_STOP`:
+  project or space (`RAG_INGEST_PROJECT_STALE`) and `BudgetStopAlarm`, metric `BudgetStops-<source>` (`RAG_INGEST_BUDGET_STOP`:
   a run stopped before the timeout and left scopes for the next run, D-96).
 
 ### 12. Amazon SNS
@@ -192,6 +192,8 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
 Dead-letter queues, 14-day retention, one per Python exporter, wired both as the Lambda DLQ and as the
 EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`.
 The workflow invokes the exporters synchronously, so nothing writes to them on the target path (D-87).
+The sync workflow's schedule rules have their own target DLQ, `SyncTargetDlq`, with
+`SyncTargetDlqAlarm` (`infra/constructs/sync-workflow-construct.ts`).
 
 ### 14. Amazon EventBridge (Scheduler rules)
 The target workflow uses `SyncWorkflow/SyncSchedule03` and `SyncWorkflow/SyncSchedule15` — **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) — when at least one GitLab project
@@ -235,8 +237,8 @@ circuit-breaker Lambda → kill-switch item in DynamoDB. ACTUAL above 50 % and 8
 `Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE)` in `buildApp()` (`infra/app.ts`). The construct
 takes an optional `costTagFilter` prop for a future tag scheme; passing `undefined` is deliberately
 *not* supported, because an unfiltered budget silently re-couples this kill-switch to every other
-project in the account. `tests/fitness/wiring.fitness.test.ts` asserts the filter is still there
-("scopes the daily budget to this project, so a co-tenant project cannot trip our kill-switch").
+project in the account. `tests/fitness/cost-controls.fitness.test.ts` asserts the filter on both
+target budgets; `tests/fitness/wiring.fitness.test.ts` asserts it on the legacy `RagStack`.
 
 > **The filter depends on a manual Billing-console step, and it fails *silently*.** `project` must be
 > **activated as a cost-allocation tag** (**Billing → Cost allocation tags → User-defined**). Until it
@@ -277,8 +279,8 @@ on unresolvable credentials. Not a runtime dependency.
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`. Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
-| *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 5, `docs/17_secrets_and_tokens.md` §2 |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`; `MODEL_ARN` overrides it. Since 2026-11-18 the dev account passes a tagged application inference profile copied from this profile, so model spend carries `project=rag-system` (D-56). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 4, `docs/17_secrets_and_tokens.md` §2 |
 | *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation. AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
 
 **No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states S3 Vectors
@@ -306,13 +308,16 @@ filter and `numberOfResults`. A reranker runs only in the Converse experiment, w
 
 ## CI/CD and docs hosting
 
-- **CI: GitLab CI** (`.gitlab-ci.yml`) — image `node:24`, single `validate` stage, job `check`:
-  `pnpm install --frozen-lockfile` then `pnpm run check` (`tsc --noEmit` → `eslint .` → `lint:mermaid` → `vitest run` →
-  `cdk synth`). Node modules cached on the lockfile hash; `cdk.out/` uploaded as a 1-day artifact on
-  failure. The pipeline is **AWS-credential-free** by design. Deploy stages exist only as a commented
-  sketch (laptop → dev; prod → GitLab CI behind manual approval). No GitHub Actions workflows exist.
-- **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, auto-detects the
-  caller CIDR, diffs by default, deploys with `--deploy`).
+- **CI: GitLab CI** (`.gitlab-ci.yml`) — 3 stages: `validate`, `review`, `deploy`. The `validate`
+  jobs need no AWS credentials: `backend` (`pnpm install --frozen-lockfile` then `pnpm run check`:
+  `tsc --noEmit` → `eslint .` → `lint:mermaid` → `vitest run` → the gate test → `cdk synth`; `cdk.out/`
+  kept 1 day on failure), the ingestion and harness Python tests, the offline score gate,
+  `documentation` (`mkdocs build --strict`), `frontend` and `backstage-plugin`. `deployment:review` and
+  `deployment:production` run only when `DEPLOYMENT_ENABLED` is set and never on a merge request
+  (D-103). Each job is described in [`ci-pipeline.md`](../ci-pipeline.md). The pipeline has not run in
+  GitLab yet. No GitHub Actions workflows exist.
+- **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, diffs by default,
+  checks the account read-only with `--preflight`, deploys with `--deploy`; D-67).
 - **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
@@ -341,7 +346,8 @@ version parameter, which is infrastructure, not app config.
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
 `generationPromptTemplate`, `generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
-`monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
+`answerabilityCheck`, `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`legacyStack`, `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `docsStack`. The list is `grep tryGetContext infra`.
 
 **Query Lambda environment**: the full list, with defaults, readers and context keys, is
@@ -367,7 +373,8 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 `http://localhost:3000` if unset — see the warning in `DEPLOY.md`).
 
 **Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
-`MODEL_ARN`, `API_BASE`, `RAG_BASE_URL`.
+`MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),
+`RAG_BASE_URL`, `RAG_SMOKE_GROUNDED_Q`, `RAG_SMOKE_OUT_OF_CORPUS_Q` (`scripts/smoke.mjs`).
 
 **Account-level toggles that no IaC can create** (`DEPLOY.md` §"Prerequisites"): Bedrock **model
 access** in eu-west-1 for the embedding model (Titan Text Embeddings V2 unless `embeddingModelArn`
@@ -414,7 +421,7 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 
 Recorded so nobody adds them by assumption: **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
 Pinecone/Neptune/RDS vector store**, **no reranking model on the default path** (the Converse
-experiment can call Bedrock Rerank, D-100), **no Cognito or SSO on `/query`** (IP
-none, ADR-0019), **no WAF**, **no KMS CMK**
+experiment can call Bedrock Rerank, D-100), **no Cognito or SSO on `/query`** and no IP
+allowlist (ADR-0019), **no WAF**, **no KMS CMK**
 (S3-managed encryption today; a CMK is an SRA follow-up in `docs/archive/16_aws_architecture_review.md`), **no
 VPC/PrivateLink**.

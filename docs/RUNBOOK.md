@@ -23,7 +23,7 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
 | `RagRetrievalStack` | `/query` REST API (public), cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
-| `RagStack` (legacy) | the old Managed-KB engine, kept until cutover; synthesizes only with `--context legacyStack=true` (D-105) | - |
+| `RagStack` (legacy) | the old Managed-KB engine, kept in code until cutover; synthesizes only with `--context legacyStack=true` (D-105); not deployed in the dev account | - |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
@@ -62,8 +62,10 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 
 ## Verify (smoke test)
 A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
-It checks 4 things: the web page returns HTTP 200, a grounded answer has citations, an unanswerable
-question gets an honest refusal, and a request without an idempotency key is rejected. (An
+It runs 7 checks: a grounded question returns HTTP 200, is not refused and has at least 1 citation;
+the response carries `lane`, `latencyMs` and `traceId`; an unanswerable question gets an honest
+refusal; a request without an idempotency key gets 400; and `POST /feedback` accepts a verdict
+(`scripts/smoke.mjs`). (An
 idempotency key is a unique value that lets the system spot a repeated request.) The command exits with a non-zero code when a check fails.
 
 A Bruno collection holds ready-made manual calls to `/query`, `/feedback` and the development console. Find it in `bruno/rag-system/` (see `bruno/README.md`).
@@ -86,12 +88,13 @@ fail is not known to work. These are the results:
 So the smoke test catches the 2 faults that this page promises, and it tells them apart. Repeat the test the same way if `smoke.mjs` changes.
 
 ## Emergency stop - kill-switch (blocks ALL agentic `/query` spend)
-The cost guard is the code that limits spending. On every agentic call (a question that uses the
-multi-step retrieval path), it checks a DynamoDB item with `pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
+The cost guard is the code that limits spending. On every question (since D-53 every question takes
+the one answer lane, still named `agentic` in the code), it checks a DynamoDB item with
+`pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
 ```bash
 COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
-# ENGAGE (stops agentic /query spend - NOT ingestion, see below):
+# ENGAGE (stops /query spend - NOT ingestion, see below):
 aws dynamodb put-item --table-name "$COST_TABLE" \
   --item '{"pk":{"S":"killswitch"},"engaged":{"BOOL":true},"engagedBy":{"S":"<you> - <reason>"}}'
 # RESET (resume):
@@ -112,7 +115,7 @@ Two budgets watch the spending:
 You must reset the switch by hand to resume.
 
 > **The kill switch does not stop ingestion, and ingestion is the more expensive half.** The cost
-> guard checks the switch on each agentic call, so the switch stops answering only. The sync
+> guard checks the switch on each question, so the switch stops answering only. The sync
 > workflow keeps running on its schedule. It keeps paying for embeddings and ingestion jobs. (An
 > embedding is a list of numbers that stands for the meaning of a text. An ingestion job reads the
 > documents into the Knowledge Base.) The urgent-withdrawal pause below does not stop the sync
@@ -204,7 +207,7 @@ Urgent withdrawal of a project, space or file:
 2. Remove the project from `gitlabProjects` (or the space from `confluenceSpaces`) and deploy. For
    1 file, delete the file at the source instead. If the removal cannot wait, also delete its
    objects under the corpus bucket prefix (`gitlab/<project>/` or `confluence/<space>/`, each `.md`
-   and its `.metadata.json`). The alarm to check is `StaleProjects-<source>`.
+   and its `.metadata.json`). The alarm to check is `StaleProjectAlarm` (metric `StaleProjects-<source>`).
 3. Run a sync. Check 2 things. First, the exporter must have Tombstoned the keys. Second, the
    Knowledge Base ingestion job of that run must have ended `COMPLETE`. A deleted S3 object keeps
    its vectors (the stored lists of numbers that the search uses) until an ingestion job succeeds.
@@ -260,16 +263,20 @@ failed.
 
 ### Withdrawn content that a sync does not remove (ticket 54)
 
-A normal sync Tombstones a deleted document. But 4 cases keep withdrawn text in the index while
-answers look normal. Ticket 54 records the policy for each case. Until that ticket closes, use the
-procedure below. The 4 cases are:
+A normal sync Tombstones a deleted document. Ticket 54 closed on 2026-11-18 (D-101), and 2 of
+the 4 cases it studied are now handled by the sync itself:
+
+- An edit is quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata size cap). The old
+  object stays, but its sidecar turns `deprecated: true` and its exact rows are deleted, so it is
+  not cited (D-101). The alarm `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
+- A Confluence page gets only the `deprecated` label. The space listing now reads the labelled
+  pages, so the next sync fetches the page and retrieval drops it (D-101).
+
+2 cases still keep withdrawn text in the index while answers look normal. Use the procedure below
+for them:
 
 - A project or space becomes private, archived or unreadable to the token. It goes stale and keeps
   its documents (D-74). The alarm `StaleProjectAlarm` (`StaleProjects-<source>`) names it.
-- An edit is quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata size cap). The old
-  version stays indexed (D-61). The alarm `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
-- A Confluence page gets only the `deprecated` label. Its version does not change, so the sync does
-  not fetch it again (D-77). Also edit the page, so that its version changes.
 - A Tombstone deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends
   `COMPLETE`.
 
@@ -303,11 +310,12 @@ destination account. Keep the pause set until the P6a live drills (phase "sync c
 project plan, `docs/archive/PROJECT-PLAN.md`) prove the removal for each source.
 
 ## Cost cap
-The system limits the number of **agentic** queries for the whole organisation each day. The default
+The system limits the number of questions for the whole organisation each day. The default
 is 10 per UTC day (Coordinated Universal Time). You set it with the `dailyCap` context (ADR-0005/0007).
 This is a hard ceiling that all users share. It is not a fair-use limit per person, so one caller can
 use all of it. Raise it only after you review the measured cost in tokens and the fairness.
-Exact-match requests (answers found by looking up an identifier) do not count against it. A request
+Every question counts against it, including questions that name an identifier: since D-53 an
+identifier match only adds `related` links to a generated answer. A request
 over the cap gets HTTP 429 `cost/over-cap`. The counter is the item `pk=count#<YYYY-MM-DD>` in the
 cost table. It resets itself each day, because the date is part of the key. The alarm
 `CapReachedAlarm` fires on the first request over the cap (see below).
@@ -351,7 +359,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `BreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
   | `BudgetStopAlarm` (`BudgetStops-<source>`) | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
   | `StaleProjectAlarm` (`StaleProjects-<source>`) | A project or space could not be listed; it keeps its documents (D-74). | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
-  | `QuarantineAlarm` (`QuarantinedDocuments-<source>`) | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap); its old version stays indexed (D-61). | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
+  | `QuarantineAlarm` (`QuarantinedDocuments-<source>`) | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.** This
   alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
   sync, there is no watermark to see. The alarm goes to ALARM after about 18 hours
@@ -513,7 +521,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 ## Rollback
 - **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit. This is fast
   (about 30 seconds), because the stack holds only Lambda and API settings. Or set the
-  `RETRIEVAL_BACKEND` or `modelArn` context back to its old value.
+  `modelArn` context (or another context value) back to its old value. `RETRIEVAL_BACKEND` is
+  fixed by the stack, not a context value (`infra/constructs/query-api-construct.ts`).
 - **Cutover rollback (future):** a cutover moves users from the old endpoint to the new one. You can
   reverse the switch in one step (ADR-0017). But the switch is **not in this repo**. It is the
   setting `rag.apiBaseUrl` in the `app-config.yaml` file of the Backstage host. The backend plugin
@@ -550,7 +559,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | Latch | Row | Absent means |
   | --- | --- | --- |
   | Urgent withdrawal pause | `FreshnessTable`, `pk='pause'` | answering allowed |
-  | Cost kill switch | `CostTable`, `pk='killswitch'` | agentic spend allowed |
+  | Cost kill switch | `CostTable`, `pk='killswitch'` | `/query` spend allowed |
 
   This default is correct. A fresh deploy has never written either row, and both latches fail
   CLOSED (they block) on a malformed row. But this is why a missing row after a REBUILD is
@@ -566,8 +575,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   ([D-25](decision-log.md#d-25) as amended). One sidecar over the limit fails the whole ingestion
   job. So the function `check_sidecar_cap` in the engine quarantines a document before any write
   when its sidecar is over 921 bytes or 30 keys. It gives the reason `sidecar-over-cap`
-  ([D-61](decision-log.md#d-61) amendment). The system does not index the document, but an older
-  version stays. Answers carry `index.partial: true`, and the alarm `QuarantineAlarm` fires. The
+  ([D-61](decision-log.md#d-61) amendment). The system does not index the document. An older
+  version stays in S3, but its sidecar turns `deprecated: true`, so it is not cited (D-101). Answers carry `index.partial: true`, and the alarm `QuarantineAlarm` fires. The
   cause is usually a long **URL or title**. **Fix it at the source.** Shorten the title or path, or
   remove that document from the approved scope. The measured margin is recorded and tested in
   `ingestion/tests/test_sidecar_size_budget.py`.
@@ -618,7 +627,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
     1. Deploy.
     2. Run one full sync. Use the *workflow*, not `start-ingestion-job` (see "Re-ingest / refresh the corpus").
     3. Check that the run reported a complete export. There must be no `RAG ingestion export incomplete` alert.
-    4. Confirm that an identifier query returns an Exact Match and not a backend error. Do this before you open access.
+    4. Confirm that an identifier query returns an answer (with a `related` link when the answer does not cite that document), and that its audit record has no `lookupFault` (D-53, D-98). Do this before you open access.
 
   If the run was incomplete, the migration is deliberately left unfinished, and the manifest stays at
   the old version. Fix the unreadable source file and run the sync again. Do not open access on a

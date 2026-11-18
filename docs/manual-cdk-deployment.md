@@ -78,8 +78,9 @@ pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ```
 
 The script `./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` on
-**every** deploy, and both defaults break the deploy. The script reads the model ARN live from
-Bedrock and detects your public IP, so you type neither.
+**every** deploy, and without it the query Lambda fails at cold start. The script reads the model
+ARN live from Bedrock (or takes `MODEL_ARN`), so you do not type it. There is no IP allowlist, so
+it does not read your IP address (D-48).
 
 **A development deployment does not give you a `/query` that answers.** There are 2 cases. If you
 configure no source, the query Lambda (the function that answers the requests) refuses to start. If
@@ -169,7 +170,7 @@ For the Backstage host route, the sidebar, the proxy and the authentication sett
 | High | A successful CDK deployment proves infrastructure creation, not source correctness, proxy authentication, freshness, or answer quality. | Treat the post-deployment proof above as a launch gate; do not label a green stack as production-ready. |
 | High | The public API (no IP allowlist) plus the Backstage proxy is not document-level authorization. | Index only employee-readable, source-owner-approved content; do not claim SSO/ACL enforcement that is not implemented. |
 | High | The cost-allocation tag/budget is delayed and can initially be inert. | Activate and verify the tag in Cost Explorer; retain the query-count cap and kill switch as independent controls. |
-| Medium | `RagStack` is legacy and still synthesized alongside target stacks. | Name only `RagIngestionStack` and `RagRetrievalStack`; never use `--all` in a fresh or production account. |
+| Medium | `RagStack` is legacy. Since D-105 it is synthesized only with `--context legacyStack=true`, so a plain synth has the 2 target stacks only. | Name only `RagIngestionStack` and `RagRetrievalStack`; never set `legacyStack=true` or use `--all` in a fresh or production account. |
 | Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
 | Medium | The Backstage plugin is package-tested but not yet proven in the destination host. | Install the exact tarball, test logged-out denial and authenticated proxy behavior, and record the actual egress before trial access. |
 | Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Attachments were deleted (D-71); retain experimental labeling, and do not promote to general use until P8b evidence exists. |

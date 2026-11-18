@@ -36,7 +36,7 @@ Console → **Bedrock → Model catalog**, region **eu-west-1**. Request access,
 |---|---|---|
 | **Titan Text Embeddings V2** | The S3 Vectors KB embeds every chunk with it. **KB creation fails without it.** | **Yes** |
 | **Claude Haiku 4.5** (via its `eu.` inference profile) | `RetrieveAndGenerate` generation (cheapest). | Yes (or Sonnet) |
-| **Claude Sonnet 4.5** (via its `eu.` inference profile) | Alternative/stronger generation; also the answerability judge. Legacy since 2026-10-08 (D-52) and refused by Bedrock; use an Active model. | One Claude model required |
+| **Claude Sonnet 4.5** (via its `eu.` inference profile) | Do not use. Legacy since 2026-10-08 (D-52) and refused by Bedrock. For a stronger model, enable another Active Claude model. The answerability judge uses `answerabilityModelArn`, or `modelArn` when unset. | No |
 
 Then read the exact inference-profile ARN **live** (never type it):
 ```bash
@@ -79,9 +79,9 @@ Do these steps once per model (generation, and the answerability judge if it dif
 `scripts/deploy-dev.sh` and `pnpm run deploy:review` resolve every model ARN before CDK runs. They
 print each model's destination regions and refuse any region outside `ALLOWED_MODEL_REGIONS`
 (`infra/model-residency.ts`). The deploying principal needs `bedrock:GetInferenceProfile`.
-[VERIFY] the query role grants `InvokeModel` on the profile ARN and on `foundation-model/*` in all
-regions; confirm with one live `/query` after the switch that this is sufficient for an
-application profile.
+The query role grants `InvokeModel` on the profile ARN and on `foundation-model/*` in all regions.
+This was proved live on 2026-11-18: the dev query Lambda ran on an application inference profile
+copied from the `eu.` Haiku 4.5 profile, and a grounded question returned 200 with a citation.
 
 ## 3. Deploy-time CDK context (non-secret config)
 Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - context isn't persisted):
@@ -89,11 +89,11 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 |---|---|---|---|
 | `modelArn` | the `eu.` inference-profile ARN from §2, or the tagged application inference profile from §2a | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
 | `env` | `prod` for production | prod only | Turns on RETAIN + termination protection. |
-| `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. |
-| `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. Setting this turns the sample-corpus seed OFF. |
+| `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. Setting this turns the sample-corpus seed OFF. |
+| `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). |
 | `confluenceBaseUrl` | `https://<you>.atlassian.net` | with `confluenceSpaces` | |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
-| `dailyCap` | org-wide agentic query cap (default 10 per UTC day) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
+| `dailyCap` | org-wide question cap (default 10 per UTC day; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens
 The CDK creates these **empty**; populate them **after** deploy. **Never echo a token to a terminal.**
@@ -137,12 +137,12 @@ Rotating a token = another `put-secret-value` (no redeploy).
 | Where | Value |
 |---|---|
 | Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The API is public (ADR-0019), so the browser needs no IP setup. |
-| Backstage plugin | `app-config.yaml`: a `proxy` endpoint to the RAG API (set `proxy.reviveConsumedRequestBodies: true` - both plugin requests are POSTs with JSON bodies). `rag.apiBaseUrl` is OPTIONAL: the plugin asks Backstage's `discoveryApi` where the proxy is, which stays correct when app and backend are served from different origins (D-30). Backstage SSO gates users of the plugin, but the API itself does not enforce that route (ADR-0019). See `docs/archive/plans/frontend-chat-architecture-plan.md`. |
+| Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output; the backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback` there (D-90, D-91). `rag.proxySecret` (optional, a Backstage secret) is sent as `x-rag-proxy-secret` in API mode `secret-header` (D-95). The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce the Backstage route in mode `none` (ADR-0019). Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
 
 ## 6. What is NOT needed (avoid over-provisioning)
 - **No customer Bedrock model access for the legacy `RagStack`** (MANAGED KB) - but you don't deploy `RagStack` to a fresh prod account anyway (only `RagIngestionStack` + `RagRetrievalStack`).
 - **No SSO/Cognito** for the MVP `/query` (public API, no IP allowlist - ADR-0019). Backstage brings its own SSO if you use that leg.
-- **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017).
+- **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017). The optional Rerank step of the Converse experiment (D-100) is a Bedrock call under the query role's IAM grant, not a credential.
 
 ## Security posture recap
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.
