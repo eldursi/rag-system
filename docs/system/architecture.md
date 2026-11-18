@@ -227,25 +227,26 @@ application-owned throughout. This repository owns everything on either side of 
 
 ### Stage 1 — Ingestion (ours, Python)
 
-Each exporter runs the same orchestrator shape (`ingestion/gitlab_export/sync.py`
-`run_sync(gitlab, store, exact, kb)`): **enumerate → plan → execute → persist manifest → trigger
-sync**. Four invariants are encoded in it:
+Every source runs on one shared engine (`ingestion/common/engine.py` `run_sync(adapter, store,
+exact, kb)`, [D-50](../decision-log.md#d-50)): **list changes → fetch → plan → execute → save sync
+state → trigger sync**. Each source is an adapter with two operations, `list_changes(state)` and
+`fetch(ref)` (`ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py`).
+Four invariants are encoded in the engine:
 
 - **I1, SHA-gated writes.** Text is normalized first (CRLF/trailing-whitespace canonicalization,
   `ingestion/gitlab_export/content.py`), then hashed with `common/hashing.py` `content_sha`.
   Unchanged bytes are never rewritten, so the KB never re-embeds them
-  (`ingestion/gitlab_export/sync.py`).
+  (`ingestion/common/engine.py`).
 - **Tombstones.** Documents that fall out of the source listing have their object *and* sidecar
-  deleted (`ingestion/gitlab_export/sync.py`), and the data source is configured
+  deleted (`ingestion/common/engine.py`), and the data source is configured
   `dataDeletionPolicy: 'DELETE'` so the vectors follow
   (`infra/constructs/s3-vectors-kb-construct.ts`).
 - **Fail closed.** A listing error aborts before any tombstoning, so an API hiccup can never
-  mass-delete the corpus (`ingestion/gitlab_export/sync.py`,
-  `ingestion/confluence_export/sync.py`). A corrupt manifest also aborts
-  (`ingestion/confluence_export/sync.py`).
+  mass-delete the corpus (`ingestion/common/engine.py`). A corrupt manifest also aborts
+  (each adapter's `decode_state`).
 - **Unconditional sync trigger.** `kb.start_ingest()` runs every time, so an asynchronously failed
   ingestion job self-heals on the next run rather than leaving the index permanently stale
-  (`ingestion/gitlab_export/sync.py`).
+  (`ingestion/common/engine.py`).
 
 Alongside the document body, each exporter writes a **metadata sidecar** at
 `<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
@@ -256,7 +257,8 @@ fixed separators so identical metadata always produces identical bytes and never
 I1 hash (`ingestion/common/metadata.py`).
 
 GitLab ingestion additionally writes **exact-lookup rows** to DynamoDB, keyed `kind#value`, from
-front-matter `identifiers:` declarations (`ingestion/gitlab_export/sync.py`,
+front-matter `identifiers:` declarations (the GitLab adapter supplies them, the engine plans the rows:
+`ingestion/common/engine.py`,
 `infra/ingestion-stack.ts`).
 
 **Key layout of the S3 evidence spine** (`infra/config.ts` and the exporters' `content.py`):
@@ -494,8 +496,9 @@ the exporter's first write and held through indexing ([D-28](../decision-log.md#
 exporter is configured, the workflow owns
 `StartIngestionJob`: the exporters' own schedules are disabled and their in-Lambda trigger is turned
 off via `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
-(`infra/ingestion-stack.ts`, `ingestion/gitlab_export/handler.py`,
-`ingestion/common/ports.py`).
+(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`,
+`ingestion/common/ports.py`). The lease is taken by the one shared handler body,
+`ingestion/common/handler.py` `run_export`.
 
 ## 6. Key architectural decisions and rationale
 
@@ -595,10 +598,10 @@ Python package plus one array entry (`infra/ingestion-stack.ts`). `INDEXED_PREFI
 (`infra/config.ts`) drives data-source creation, KB role grants and the seed path together.
 `StaticSiteConstruct` is reused verbatim for both the docs site and the chat SPA.
 
-**Python seams.** Each exporter's `sync.py` is a pure orchestrator over `Protocol`s, so it runs
-unchanged against fakes or boto3 (`ingestion/gitlab_export/sync.py`). `ingestion/common/`
-holds everything genuinely shared — a new exporter reuses `content_sha`, `serialize_sidecar` and
-`KbSync` rather than re-deriving them.
+**Python seams.** The engine (`ingestion/common/engine.py`) depends only on `Protocol`s, so it
+runs unchanged against fakes or boto3. A new source is one adapter (`SourceAdapter`: list changes,
+fetch one document, encode its state) plus a composition root that calls
+`common.handler.run_export`; no source package imports another (`ingestion/tests/test_engine.py`).
 
 **Router seams.** `IDENTIFIER_PATTERNS` (`src/modules/router/classifier.ts`) is the
 extension point for new deterministic identifier kinds. Adding a routing tier means adding a

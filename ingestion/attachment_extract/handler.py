@@ -9,8 +9,7 @@ from __future__ import annotations
 import json
 import logging
 
-from confluence_export.aws_adapters import ConfluenceS3Store
-from gitlab_export.aws_adapters import BedrockKbSync
+from common.aws_adapters import BedrockKbSync, S3ObjectStore
 
 from .aws_adapters import BdaTextExtractor, S3AttachmentCatalog
 from .config import Config
@@ -43,7 +42,7 @@ def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
             profile_arn=cfg.bda_profile_arn,
             project_arn=cfg.bda_project_arn,
         ),
-        store=ConfluenceS3Store(s3, cfg.s3_bucket),
+        store=S3ObjectStore(s3, cfg.s3_bucket),
         kb=BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id),
         max_per_run=cfg.max_attachments_per_run,
         time_remaining=time_remaining,

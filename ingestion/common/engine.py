@@ -1,0 +1,391 @@
+"""The shared ingestion engine (ticket 27, D-50): one sync loop for every source.
+
+A source is an adapter (``SourceAdapter`` below) with two operations:
+
+1. ``list_changes(state)`` - given the stored sync state, report which documents to fetch
+   (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
+   It MUST raise rather than return a partial listing (fail closed): a key missing from
+   ``seen_keys`` is Tombstoned.
+2. ``fetch(ref)`` - read one document and return it rendered (body, sidecar, exact-index
+   identifiers), or ``None`` when it could not be read. An unread document keeps its stored
+   object and makes the run incomplete, so the workflow withholds the Source Watermark (F3).
+
+Everything else is the engine's: SHA-gated writes of bodies and sidecars (unchanged bytes are
+never rewritten - invariant I1), exact-index rows (an identifier is indexed only when exactly one
+current document claims it), Tombstones, completeness, saving the sync state, the unconditional
+StartIngestionJob trigger (a failed job self-heals next run) and the run summary returned to
+Step Functions. The source lease lives in ``common.lease`` and is taken by ``common.handler``.
+
+Extension points for later tickets: an adapter may list only what changed (ticket 18) because a
+seen-but-unlisted key keeps its stored state; per-document failures (ticket 06) map to
+``fetch`` returning ``None``; ``StateEntry.version`` holds the source's change token (commit SHA,
+page or attachment version). Each adapter still encodes its own persisted state format
+(``decode_state`` / ``encode_state``) so existing manifests stay readable until ticket 18
+replaces them with the sync state.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import mimetypes
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Mapping, Protocol
+
+log = logging.getLogger(__name__)
+
+SIDECAR_SUFFIX = ".metadata.json"
+
+
+@dataclass(frozen=True)
+class Identifier:
+    """A deterministic exact-lookup key, written to the DynamoDB exact index."""
+
+    kind: str
+    value: str
+
+    @property
+    def key(self) -> str:
+        # Composite key - MUST match DynamoExactLookup.identifierKey in
+        # src/adapters/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`).
+        return f"{self.kind}#{self.value}"
+
+
+@dataclass(frozen=True)
+class Document:
+    """One fetched document, rendered and ready to write."""
+
+    key: str  # object key of the body; also the document's key in the sync state
+    body: str | bytes
+    sidecar: str  # serialized ``<key>.metadata.json``
+    identifiers: tuple[Identifier, ...] = ()  # exact-index rows this document claims
+    exact_eligible: bool = True  # False drops its identifiers (deprecated or empty evidence)
+    origin: object = None  # the adapter's own record, handed to the exact index to build a row
+    version: str = ""  # the source's change token, kept in the sync state
+    label: str = ""  # the source's own name for the document, kept in the sync state
+    attachment: bool = False  # Confluence binary capture; counted apart (deleted with ticket 38)
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What ``list_changes`` found. ``refs`` maps an object key to what ``fetch`` needs."""
+
+    refs: Mapping[str, object]
+    seen_keys: frozenset[str]
+    unread_keys: frozenset[str] = frozenset()  # listed but not readable: kept, run incomplete
+    skipped: tuple[str, ...] = ()  # listed but deliberately not captured (reported only)
+
+
+@dataclass(frozen=True)
+class StateEntry:
+    key: str
+    body_sha: str
+    sidecar_sha: str
+    version: str = ""
+    identifiers: tuple[Identifier, ...] = ()  # only the identifiers actually indexed
+    label: str = ""
+
+
+@dataclass
+class SyncState:
+    entries: dict[str, StateEntry] = field(default_factory=dict)
+    # True while the stored exact rows predate the current row contract: every eligible
+    # identifier is rewritten until one complete run closes the window (F5).
+    rewrite_exact_rows: bool = False
+
+
+class SourceAdapter(Protocol):
+    name: str  # equals SOURCE_NAME and the lease key suffix
+    state_key: str  # where the adapter's sync state object lives
+
+    def decode_state(self, raw: bytes | None) -> SyncState:
+        """Parse stored state; None is a first run. MUST raise on corrupt state (fail closed)."""
+        ...
+
+    def encode_state(self, state: SyncState) -> bytes: ...
+
+    def list_changes(self, state: SyncState) -> Changes: ...
+
+    def fetch(self, ref: object) -> Document | None: ...
+
+
+class ObjectStore(Protocol):
+    def get(self, key: str) -> bytes | None: ...
+
+    def put(self, key: str, body: bytes) -> None: ...
+
+    def delete(self, key: str) -> None:
+        """Idempotent: deleting a missing key is not an error (Tombstone re-runs)."""
+        ...
+
+
+class ExactIndex(Protocol):
+    def put_identifier(self, identifier: Identifier, origin: object) -> None: ...
+
+    def delete_identifier(self, identifier: Identifier) -> None: ...
+
+
+class KbSync(Protocol):
+    def start_ingest(self) -> None: ...
+
+
+def sidecar_key(key: str) -> str:
+    # Bedrock S3 connector convention: metadata sidecar is "<object-key>.metadata.json".
+    return key + SIDECAR_SUFFIX
+
+
+def content_type_for(key: str) -> str:
+    if key.endswith(".md"):
+        return "text/markdown; charset=utf-8"
+    if key.endswith(".json"):
+        return "application/json"
+    return mimetypes.guess_type(key)[0] or "application/octet-stream"
+
+
+def _bytes(body: str | bytes) -> bytes:
+    return body.encode("utf-8") if isinstance(body, str) else body
+
+
+def _sha(body: str | bytes) -> str:
+    return hashlib.sha256(_bytes(body)).hexdigest()
+
+
+@dataclass(frozen=True)
+class DocPlan:
+    document: Document
+    body_sha: str
+    sidecar_sha: str
+    write_body: bool
+    write_sidecar: bool
+    indexed_identifiers: tuple[Identifier, ...] = ()
+
+    @property
+    def unchanged(self) -> bool:
+        return not (self.write_body or self.write_sidecar)
+
+
+@dataclass(frozen=True)
+class SyncPlan:
+    docs: tuple[DocPlan, ...]
+    tombstones: tuple[StateEntry, ...]
+    identifier_puts: tuple[tuple[Identifier, Document], ...]
+    identifier_deletes: tuple[Identifier, ...]
+    conflicts: int  # identifiers dropped because more than one owner claimed them
+
+    @property
+    def changed(self) -> bool:
+        return (
+            any(not d.unchanged for d in self.docs)
+            or bool(self.tombstones)
+            or bool(self.identifier_puts)
+            or bool(self.identifier_deletes)
+        )
+
+
+def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[str]) -> SyncPlan:
+    """Pure: decide what to write, which exact rows to put or delete, and what to Tombstone."""
+    by_key: dict[str, DocPlan] = {}
+    for doc in documents:
+        body_sha, sidecar_sha = _sha(doc.body), _sha(doc.sidecar)
+        entry = prior.entries.get(doc.key)
+        by_key[doc.key] = DocPlan(
+            document=doc,
+            body_sha=body_sha,
+            sidecar_sha=sidecar_sha,
+            # A captured attachment is also rewritten on a version change, as before ticket 27.
+            write_body=entry is None
+            or entry.body_sha != body_sha
+            or (doc.attachment and entry.version != doc.version),
+            write_sidecar=entry is None or entry.sidecar_sha != sidecar_sha,
+        )
+    puts, deletes, conflicts = _plan_identifiers(documents, by_key, prior, seen_keys)
+    tombstones = tuple(e for k, e in prior.entries.items() if k not in seen_keys)
+    return SyncPlan(tuple(by_key.values()), tombstones, puts, deletes, conflicts)
+
+
+def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
+    """Global exact-index plan. An identifier is indexed iff exactly ONE current owner claims it.
+
+    Owners are fetched documents PLUS documents that still exist but were not fetched this run;
+    their stored identifiers are untouchable (``preserved``). A claim on a preserved identifier,
+    or a claim by more than one fetched document, is a conflict: not indexed, existing row left.
+    Puts are diffed (new identifier or changed owner) except while ``rewrite_exact_rows`` is set.
+    Deletes remove stored identifiers nobody claims any more, never a preserved one."""
+    prior_keys: set[str] = set()
+    preserved: set[str] = set()
+    for key, entry in prior.entries.items():
+        for ident in entry.identifiers:
+            prior_keys.add(ident.key)
+            if key in seen_keys and key not in by_key:
+                preserved.add(ident.key)
+
+    claimants: dict[str, list[tuple[Identifier, Document]]] = {}
+    for doc in documents:
+        if not doc.exact_eligible:
+            continue
+        for ident in doc.identifiers:
+            claimants.setdefault(ident.key, []).append((ident, doc))
+
+    desired: dict[str, tuple[Identifier, Document]] = {}
+    conflicts = 0
+    for ident_key, owners in claimants.items():
+        if ident_key in preserved or len(owners) > 1:
+            conflicts += 1
+            continue
+        desired[ident_key] = owners[0]
+
+    indexed: dict[str, list[Identifier]] = {}
+    for ident, doc in desired.values():
+        indexed.setdefault(doc.key, []).append(ident)
+    for key, plan in by_key.items():
+        by_key[key] = DocPlan(
+            plan.document, plan.body_sha, plan.sidecar_sha, plan.write_body, plan.write_sidecar,
+            tuple(indexed.get(key, ())),
+        )
+
+    puts = tuple(
+        (ident, doc)
+        for ident_key, (ident, doc) in desired.items()
+        if prior.rewrite_exact_rows or ident_key not in prior_keys or not by_key[doc.key].unchanged
+    )
+    delete_keys = (prior_keys - set(desired)) - preserved
+    deletes: list[Identifier] = []
+    for entry in prior.entries.values():
+        for ident in entry.identifiers:
+            if ident.key in delete_keys and ident not in deletes:
+                deletes.append(ident)
+    return puts, tuple(deletes), conflicts
+
+
+def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str], complete: bool) -> SyncState:
+    """New state for every fetched document; seen-but-unfetched documents keep their stored
+    state (so they are not Tombstoned next run); Tombstoned ones are dropped. The exact-row
+    rewrite window closes only after a complete run, because an unread document's identifiers
+    were not rewritten."""
+    entries: dict[str, StateEntry] = {}
+    for d in plan.docs:
+        doc = d.document
+        entries[doc.key] = StateEntry(
+            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label
+        )
+    for key in seen_keys:
+        if key not in entries and key in prior.entries:
+            entries[key] = prior.entries[key]
+    return SyncState(entries=entries, rewrite_exact_rows=prior.rewrite_exact_rows and not complete)
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    """The one result type for every source."""
+
+    written: int = 0  # document bodies (re)written
+    sidecars_written: int = 0
+    tombstoned: int = 0
+    unchanged: int = 0  # I1: documents skipped because both body and sidecar were identical
+    identifiers_written: int = 0
+    identifiers_removed: int = 0
+    conflicts: int = 0
+    ingest_triggered: bool = False
+    export_complete: bool = True
+    incomplete: int = 0  # listed documents left unread (kept at their stored state)
+    attachments_written: int = 0
+    skipped_attachments: list[str] = field(default_factory=list)
+
+
+def run_sync(
+    adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex | None, kb: KbSync
+) -> SyncResult:
+    """List, fetch, plan, write, save state, trigger ingestion. Mutations happen before the state
+    is saved, so a mid-run failure leaves state behind reality and the next run re-applies the
+    same idempotent puts and deletes. ``exact`` may be None for a source with no identifiers."""
+    # Validate stored state before asking the source anything: corrupt state must leave every
+    # external system alone, because it decides Tombstones and exact-row ownership.
+    prior = adapter.decode_state(store.get(adapter.state_key))
+    changes = adapter.list_changes(prior)
+
+    documents: list[Document] = []
+    unread = set(changes.unread_keys)
+    for key, ref in changes.refs.items():
+        doc = adapter.fetch(ref)
+        if doc is None:
+            unread.add(key)
+        else:
+            documents.append(doc)
+    # An unread document is never Tombstoned, whatever the adapter listed.
+    seen = changes.seen_keys | unread
+    plan = plan_sync(documents, prior, seen)
+
+    written = sidecars = unchanged = attachments = 0
+    for d in plan.docs:
+        doc = d.document
+        if d.write_body:
+            store.put(doc.key, _bytes(doc.body))
+            if doc.attachment:
+                attachments += 1
+            else:
+                written += 1
+        if d.write_sidecar:
+            store.put(sidecar_key(doc.key), _bytes(doc.sidecar))
+            sidecars += 0 if doc.attachment else 1
+        if d.unchanged and not doc.attachment:
+            unchanged += 1
+
+    # Deletes never touch a key another document still owns.
+    for ident in plan.identifier_deletes:
+        exact.delete_identifier(ident)
+    for ident, doc in plan.identifier_puts:
+        exact.put_identifier(ident, doc.origin)
+
+    # Tombstones delete the objects only; their identifiers are already in identifier_deletes.
+    for entry in plan.tombstones:
+        store.delete(entry.key)
+        store.delete(sidecar_key(entry.key))
+
+    complete = not unread
+    if plan.changed:
+        store.put(adapter.state_key, adapter.encode_state(next_state(plan, prior, seen, complete)))
+
+    kb.start_ingest()
+
+    return SyncResult(
+        written=written,
+        sidecars_written=sidecars,
+        tombstoned=len(plan.tombstones),
+        unchanged=unchanged,
+        identifiers_written=len(plan.identifier_puts),
+        identifiers_removed=len(plan.identifier_deletes),
+        conflicts=plan.conflicts,
+        ingest_triggered=True,
+        export_complete=complete,
+        incomplete=len(unread),
+        attachments_written=attachments,
+        skipped_attachments=list(changes.skipped),
+    )
+
+
+def snapshot_captured_at(now: datetime | None = None) -> str:
+    """UTC source-listing start marker retained until the matching KB job verifies it."""
+    captured = now or datetime.now(timezone.utc)
+    return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def export_summary(result: SyncResult, captured_at: str) -> dict:
+    """The run summary returned to Step Functions. ``exportComplete`` gates MarkFresh (F3) and
+    ``sourceLocked`` the conflict branch; the snapshot marker is reported even when incomplete,
+    because the gate, not a missing field, withholds the watermark."""
+    return {
+        "written": result.written,
+        "sidecars_written": result.sidecars_written,
+        "attachments_written": result.attachments_written,
+        "tombstoned": result.tombstoned,
+        "unchanged": result.unchanged,
+        "identifiers_written": result.identifiers_written,
+        "identifiers_removed": result.identifiers_removed,
+        "conflicts": result.conflicts,
+        "skipped_attachments": len(result.skipped_attachments),
+        "ingest_triggered": result.ingest_triggered,
+        "sourceLocked": False,
+        "exportComplete": result.export_complete,
+        "incomplete": result.incomplete,
+        "snapshotCapturedAt": captured_at,
+    }

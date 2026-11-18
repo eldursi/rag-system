@@ -2,7 +2,7 @@
 dataclasses, no boto3/urllib here."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 # Attachment media types we capture (multimodal evidence for the BDA slice). Anything else -
@@ -41,14 +41,3 @@ class ConfluenceAttachment:
     media_type: str
     version: int
     download_path: str  # relative download path from the Confluence API
-
-
-@dataclass
-class SyncResult:
-    written: int = 0
-    sidecars_written: int = 0
-    attachments_written: int = 0
-    tombstoned: int = 0
-    unchanged: int = 0
-    ingest_triggered: bool = False
-    skipped_attachments: list[str] = field(default_factory=list)

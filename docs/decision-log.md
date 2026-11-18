@@ -43,6 +43,21 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-50"></a>
+### D-50 🟢 One shared ingestion engine; each source is an adapter *(ticket 27, 2026-11-18)*
+GitLab and Confluence now run on one engine, `ingestion/common/engine.py`. It owns SHA-gated
+writes of bodies and sidecars, exact-index rows supplied by the adapter, Tombstones, fail-closed
+listing, completeness, saving the sync state, the unconditional ingestion trigger, the one
+`SyncResult` and the one run summary. An adapter has two operations: `list_changes(state)` and
+`fetch(ref)`. It also encodes its own persisted state, so the existing manifests stay readable
+until ticket 18 replaces them. `common/handler.py` (`run_export`) is the one handler body. It
+takes the source lease ([D-28](#d-28)) before the first write. There is one S3 store
+(`common/aws_adapters.py`), and no source package imports another; a test enforces this.
+Deployment is unchanged: the two Lambda handler strings, logical IDs, roles, grants, lease keys
+and alarms stay per source, pinned by `tests/ingestion-engine-synth.test.ts`. The handler strings
+stay because the fitness tests pin them. Rejected: a CDK loop over a single construct. It would
+churn the legacy stack and ticket 38's attachment grants, and gain nothing.
+
 <a id="d-45"></a>
 ### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
 Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`

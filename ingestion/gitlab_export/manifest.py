@@ -1,12 +1,15 @@
-"""Pure sync planning + manifest (de)serialization - the I1 / freshness decision core.
+"""The GitLab sync state (the manifest) and its mapping onto the shared engine's state.
 
-``plan_sync`` is a pure function: (SourceListing, prior Manifest) -> SyncPlan. No AWS, no clock,
-no randomness - so it is exhaustively unit-testable (tests/test_manifest.py) and the orchestrator
-(sync.py) just executes the plan.
+The planning itself - SHA gates, Tombstones, exact-index ownership - lives in ``common.engine``
+(ticket 27). This module keeps the GitLab manifest format readable and writable (versions 2 and
+3), renders a GitLab doc as an engine ``Document``, and offers ``plan_sync`` / ``build_next`` as
+GitLab-shaped views of the engine plan for the planning tests.
 """
 from __future__ import annotations
 
 import json
+
+from common import engine
 
 from . import content
 from .models import (
@@ -28,7 +31,7 @@ MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
 # Version 3 marks state whose exact-index rows carry the `exactEvidenceVersion: 1` contract.
 # Version 2 is the same entry shape written BEFORE that contract existed, so its rows are the
 # legacy title-only ones the reader now refuses. Loading a v2 manifest therefore means "migrate
-# the projection once" rather than "fail closed" - see _plan_identifiers (F5).
+# the projection once" rather than "fail closed" - see to_state and common.engine (F5).
 MANIFEST_VERSION = 3
 LEGACY_EXACT_MANIFEST_VERSION = 2
 # Anything outside this set is still unreadable state and must NOT drive a destructive
@@ -40,168 +43,79 @@ class ManifestCorruptError(RuntimeError):
     """Raised when persisted sync state cannot safely drive a destructive reconciliation."""
 
 
-def _plan_identifiers(
-    docs: list[SourceDoc],
-    by_key: dict[str, DocPlan],
-    previous: Manifest,
-    seen_keys: frozenset[str],
-):
-    """Global exact-index plan. An identifier is indexed iff exactly ONE current owner claims it.
-
-    Owners are fetched docs PLUS docs that still exist but we couldn't fetch this run
-    (seen-but-unfetched), whose prior identifiers are ``preserved_owners``. An identifier is a
-    conflict (dropped, never overwritten) if (a) >1 fetched doc claims it, or (b) a preserved
-    owner still holds it while a fetched doc also claims it (Codex re-review High) - we must not
-    overwrite a live row pointing at a still-existing doc we merely failed to fetch.
-
-    Puts are DIFFED (Codex re-review Medium): an identifier is re-written only when it is newly
-    indexed or its owning doc changed - so an all-unchanged run emits no identifier writes.
-
-    The one exception is a MIGRATION run (F5): when the prior state predates the exact-evidence
-    contract, every eligible identifier is rewritten once, because its stored row is a legacy
-    title-only one the reader refuses and no ordinary diff would ever touch it. Bodies stay
-    SHA-gated, so migrating the projection never re-embeds the corpus."""
-    prior_keys: set[str] = set()
-    preserved_owners: set[str] = set()  # identifiers owned by seen-but-unfetched docs → untouchable
-    for s3_key, entry in previous.entries.items():
-        fetched = s3_key in by_key
-        still_seen = s3_key in seen_keys
-        for ident in entry.identifiers:
-            prior_keys.add(ident.key)
-            if still_seen and not fetched:
-                preserved_owners.add(ident.key)
-
-    # Count claimants per identifier across FETCHED docs.
-    claimants: dict[str, list[tuple[Identifier, SourceDoc]]] = {}
-    for doc in docs:
-        # Exact rows are a second evidence projection, not an escape hatch around the semantic
-        # deprecation predicate. Empty documents likewise have no answerable exact evidence.
-        if not content.is_exact_eligible(doc):
-            continue
-        for ident in doc.identifiers:
-            claimants.setdefault(ident.key, []).append((ident, doc))
-
-    desired: dict[str, tuple[Identifier, SourceDoc]] = {}
-    conflicts = 0
-    for key, owners in claimants.items():
-        if key in preserved_owners or len(owners) > 1:
-            conflicts += 1  # ambiguous → not indexed; existing row left as-is (see deletes below)
-            continue
-        desired[key] = owners[0]
-
-    # Record, per fetched doc, which of its identifiers are indexed (desired) - for the manifest.
-    indexed_per_key: dict[str, list[Identifier]] = {}
-    for key, (ident, doc) in desired.items():
-        indexed_per_key.setdefault(content.s3_key_for(doc.repo, doc.path), []).append(ident)
-    for s3_key, plan in by_key.items():
-        by_key[s3_key] = _with_indexed(plan, tuple(indexed_per_key.get(s3_key, ())))
-
-    # PUT only the desired identifiers that are new or whose owning doc changed this run - unless
-    # this is a migration run, when every eligible identifier is rewritten once (F5).
-    migrating = previous.version < MANIFEST_VERSION
-    puts: list[tuple[Identifier, SourceDoc]] = []
-    for key, (ident, doc) in desired.items():
-        owner_plan = by_key[content.s3_key_for(doc.repo, doc.path)]
-        if migrating or key not in prior_keys or owner_plan.write_body or owner_plan.write_sidecar:
-            puts.append((ident, doc))
-
-    # DELETE prior-indexed keys no longer desired - but never a preserved owner's key.
-    delete_keys = (prior_keys - set(desired.keys())) - preserved_owners
-    deletes: list[Identifier] = []
-    seen_del: set[str] = set()
-    for entry in previous.entries.values():
-        for ident in entry.identifiers:
-            if ident.key in delete_keys and ident.key not in seen_del:
-                deletes.append(ident)
-                seen_del.add(ident.key)
-    return tuple(puts), tuple(deletes), conflicts
+def to_state(manifest: Manifest) -> engine.SyncState:
+    """The engine's view of a loaded manifest. A legacy (v2) manifest opens the exact-row
+    rewrite window (F5)."""
+    return engine.SyncState(
+        entries={
+            key: engine.StateEntry(
+                key=e.s3_key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
+                version=e.commit_sha, identifiers=e.identifiers, label=e.path,
+            )
+            for key, e in manifest.entries.items()
+        },
+        rewrite_exact_rows=manifest.version < MANIFEST_VERSION,
+    )
 
 
-def _with_indexed(plan: DocPlan, indexed: tuple[Identifier, ...]) -> DocPlan:
-    return DocPlan(
-        doc=plan.doc,
-        s3_key=plan.s3_key,
-        body=plan.body,
-        sidecar=plan.sidecar,
-        body_sha=plan.body_sha,
-        sidecar_sha=plan.sidecar_sha,
-        write_body=plan.write_body,
-        write_sidecar=plan.write_sidecar,
-        indexed_identifiers=indexed,
+def from_state(state: engine.SyncState) -> Manifest:
+    """The manifest to persist. The version advances only when the rewrite window closed, i.e.
+    after a complete run: a run that could not read a file kept that file's legacy rows."""
+    return Manifest(
+        entries={
+            key: ManifestEntry(
+                path=e.label, s3_key=e.key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
+                commit_sha=e.version, identifiers=e.identifiers,
+            )
+            for key, e in state.entries.items()
+        },
+        version=LEGACY_EXACT_MANIFEST_VERSION if state.rewrite_exact_rows else MANIFEST_VERSION,
+    )
+
+
+def document_for(doc: SourceDoc) -> engine.Document:
+    """Render one GitLab doc for the engine: cleaned body, typed sidecar, front-matter
+    identifiers, and the doc itself as the exact-row origin."""
+    return engine.Document(
+        key=content.s3_key_for(doc.repo, doc.path),
+        body=content.clean_markdown(doc.content),
+        sidecar=content.build_sidecar(doc),
+        identifiers=doc.identifiers,
+        exact_eligible=content.is_exact_eligible(doc),
+        origin=doc,
+        version=doc.commit_sha,
+        label=doc.path,
     )
 
 
 def plan_sync(listing: SourceListing, previous: Manifest) -> SyncPlan:
-    """Decide, per doc, what to (re)write - and which prior docs to tombstone.
-
-    I1: a doc's .md / sidecar is only marked for write when its SHA differs from the prior
-    manifest. Freshness: any s3_key in the prior manifest but absent from ``listing.seen_keys``
-    is a deletion/rename → tombstone. Using ``seen_keys`` (not the fetched docs) means a transient
-    fetch failure never deletes a doc that still exists (Codex H1)."""
-    by_key: dict[str, DocPlan] = {}
-    for doc in listing.docs:
-        s3_key = content.s3_key_for(doc.repo, doc.path)
-        body = content.clean_markdown(doc.content)
-        sidecar = content.build_sidecar(doc)
-        body_sha = content.content_sha(body)
-        sidecar_sha = content.content_sha(sidecar)
-        prior = previous.get(s3_key)
-        by_key[s3_key] = DocPlan(
-            doc=doc,
-            s3_key=s3_key,
-            body=body,
-            sidecar=sidecar,
-            body_sha=body_sha,
-            sidecar_sha=sidecar_sha,
-            write_body=prior is None or prior.body_sha != body_sha,
-            write_sidecar=prior is None or prior.sidecar_sha != sidecar_sha,
-            indexed_identifiers=(),  # filled by _plan_identifiers
-        )
-
-    puts, deletes, conflicts = _plan_identifiers(
-        list(listing.docs), by_key, previous, listing.seen_keys
-    )
-
-    tombstones = tuple(
-        entry for s3_key, entry in previous.entries.items() if s3_key not in listing.seen_keys
-    )
+    """The GitLab-shaped view of the engine plan for one listing (pure; used by the planning
+    tests). A prior key absent from ``listing.seen_keys`` is a Tombstone; a seen-but-unfetched
+    doc is preserved and its identifiers stay untouchable (Codex H1/H4)."""
+    plan = engine.plan_sync([document_for(d) for d in listing.docs], to_state(previous), listing.seen_keys)
     return SyncPlan(
-        docs=tuple(by_key.values()),
-        tombstones=tombstones,
-        identifier_puts=puts,
-        identifier_deletes=deletes,
-        conflicts=conflicts,
+        docs=tuple(
+            DocPlan(
+                doc=d.document.origin, s3_key=d.document.key, body=d.document.body,
+                sidecar=d.document.sidecar, body_sha=d.body_sha, sidecar_sha=d.sidecar_sha,
+                write_body=d.write_body, write_sidecar=d.write_sidecar,
+                indexed_identifiers=d.indexed_identifiers,
+            )
+            for d in plan.docs
+        ),
+        tombstones=tuple(previous.entries[t.key] for t in plan.tombstones),
+        identifier_puts=tuple((ident, doc.origin) for ident, doc in plan.identifier_puts),
+        identifier_deletes=plan.identifier_deletes,
+        conflicts=plan.conflicts,
+        engine_plan=plan,
     )
 
 
 def build_next(plan: SyncPlan, previous: Manifest, listing: SourceListing) -> Manifest:
-    """The manifest to persist after a run: new state for every fetched doc, prior state CARRIED
-    for docs that still exist but we couldn't fetch (so they aren't tombstoned next run), and
-    tombstoned docs dropped."""
-    entries: dict[str, ManifestEntry] = {}
-    for d in plan.docs:
-        entries[d.s3_key] = ManifestEntry(
-            path=d.doc.path,
-            s3_key=d.s3_key,
-            body_sha=d.body_sha,
-            sidecar_sha=d.sidecar_sha,
-            commit_sha=d.doc.commit_sha,
-            identifiers=d.indexed_identifiers,
-        )
-    for s3_key in listing.seen_keys:
-        if s3_key not in entries and s3_key in previous.entries:
-            entries[s3_key] = previous.entries[s3_key]  # seen-but-unfetched → preserve as-is
-    # Advance the schema version ONLY when this run read the whole source. The version is what
-    # closes the migration window (see _plan_identifiers), and a run that could not fetch a file
-    # necessarily skipped that file's identifiers - their evidence was not read, so rewriting them
-    # from stale state would be wrong. Closing the window anyway would strand those rows at the
-    # legacy schema forever, because ordinary diffing never emits a write for an unchanged doc.
-    # So an incomplete run keeps the window open and the next complete run finishes the job.
-    # Accepted consequence: while a source stays incomplete, each run re-writes the identifiers it
-    # COULD read. Those puts are idempotent, bounded by identifier count, and touch no S3 object,
-    # so nothing is re-embedded - and such a source is already withholding its watermark (F3).
-    version = MANIFEST_VERSION if listing.complete else previous.version
-    return Manifest(entries=entries, version=version)
+    """The manifest the engine would persist after ``plan``."""
+    return from_state(
+        engine.next_state(plan.engine_plan, to_state(previous), listing.seen_keys, listing.complete)
+    )
 
 
 def serialize_manifest(manifest: Manifest) -> str:

@@ -1,20 +1,15 @@
-"""Injected boundary Protocols - the seams that keep ``sync.py`` AWS-free and testable.
+"""The Confluence source port - the seam that keeps the adapter testable without network calls.
 
-Mirrors gitlab_export/ports.py: the orchestrator depends only on these Protocols; real
-implementations (boto3 S3, urllib Confluence client, Bedrock StartIngestionJob) live in
-aws_adapters.py / confluence_client.py and are wired in handler.py. ``KbSync``/``ObjectStore``
-are the shared, source-agnostic Protocols from common.ports (identical to attachment_extract's
-and, for KbSync, gitlab_export's); ``ConfluenceSource`` is source-specific and stays local.
+The real implementation is ``confluence_client.ConfluenceHttpSource``. The store and KB ports are
+the engine's (``common.engine``).
 """
 from __future__ import annotations
 
 from typing import Protocol
 
-from common.ports import KbSync, ObjectStore  # shared, source-agnostic (slice-cleanup Commit 2)
-
 from .models import ConfluenceAttachment, ConfluencePage
 
-__all__ = ["ConfluenceSource", "KbSync", "ObjectStore"]
+__all__ = ["ConfluenceSource"]
 
 
 class ConfluenceSource(Protocol):

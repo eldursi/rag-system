@@ -1,7 +1,7 @@
 """Injected boundary Protocols - the seams that keep ``sync.py`` AWS-free and testable. Mirrors
 gitlab_export/confluence_export's discipline: the orchestrator depends only on these Protocols;
 real implementations (boto3 S3, Bedrock Data Automation, Bedrock StartIngestionJob) live in
-aws_adapters.py / gitlab_export's aws_adapters.py and are wired in handler.py.
+aws_adapters.py / common/aws_adapters.py and are wired in handler.py.
 
 ``KbSync``/``ObjectStore`` are the shared, source-agnostic Protocols from ``common.ports``;
 ``AttachmentCatalog``/``TextExtractor`` are source-specific and stay local. ``TerminalExtractionError``
