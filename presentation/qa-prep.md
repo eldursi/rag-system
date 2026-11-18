@@ -20,13 +20,13 @@ Read the page before the talk; quote its numbers, not these.
    Backing: ADR-0010, ADR-0019, ADR-0020, `docs/owner-checklist.md` row 2.1.
 
 3. **How do you stop hallucinations?**
-   Every answer passes one grounding gate: a Bedrock guardrail checks the answer against the
+   Every answer passes one grounding check: a Bedrock guardrail checks the answer against the
    retrieved passages and the question, and anything below the threshold becomes a refusal with
    no citations. A second guardrail blocks prompt attacks on the way in and masks PII on the way
    out. The audit record keeps the trace, so a wrong answer is traceable.
    Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
 
-4. **What does a question cost, and what stops a runaway bill?**
+4. **What does a question cost, and what limits the spending?**
    About 1 cent of model tokens per question on Haiku 4.5 at list price, which is roughly 77 USD a
    month at 9,000 questions. A DynamoDB counter stops the day at the daily cap (429), a monthly
    budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
@@ -57,7 +57,7 @@ Read the page before the talk; quote its numbers, not these.
 8. **Why write your own exporters instead of the native connectors?**
    AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
    2026-09-30, and GitLab has no connector at all. The exporters are one engine with one adapter
-   per source: change-only sync with a hash gate, tombstones for deleted pages, and the
+   per source: change-only sync with a SHA check, tombstones for deleted pages, and the
    `deprecated` label rule, none of which a connector offers.
    Backing: `docs/research/managed-services-review-2026-11-18.md`, D-50, D-77, D-101.
 
@@ -99,8 +99,8 @@ Read the page before the talk; quote its numbers, not these.
     Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
 
 14. **Is this agentic RAG?**
-    No: it is retrieval with a grounding gate, 1 search and 1 answer per question, and every answer
-    passes `AnswerPolicy.finalise` or becomes an honest refusal. Agentic RAG, where the model plans
+    No: it is retrieval with a grounding check, 1 search and 1 answer per question, and every answer
+    passes `AnswerPolicy.finalise` or becomes a refusal. Agentic RAG, where the model plans
     several steps and calls tools, is the next experiment, behind a switch like the Converse path.
     It would add questions that need several sources at once, a retry with a rewritten query before
     a refusal, and draft fixes a human approves, but each step is another paid model call and
