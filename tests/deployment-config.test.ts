@@ -40,6 +40,15 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
+  // D-63: apiProtection is optional reviewed context; unset means none, an unknown value is refused.
+  it('validates apiProtection and emits it only when present (D-63)', () => {
+    const withMode = (m: unknown) => ({ ...valid, context: { ...valid.context, apiProtection: m } });
+    expect(contextArguments(parseDeploymentConfig(withMode('none')))).toContain('apiProtection=none');
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('apiProtection');
+    expect(() => parseDeploymentConfig(withMode('iam'))).toThrow(/apiProtection.*allowed: none/);
+    expect(() => parseDeploymentConfig(withMode(''))).toThrow(/apiProtection/);
+  });
+
   // D-57: generation settings are optional reviewed context; when present they are validated and emitted.
   it('validates and emits generationTemperature and generationMaxTokens when present (D-57)', () => {
     const withGen = (t: unknown, m: unknown) => ({ ...valid, context: { ...valid.context, generationTemperature: t, generationMaxOutput: m } });

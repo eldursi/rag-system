@@ -13,6 +13,11 @@ owner-approved GitLab projects, Confluence spaces, and real network values. Keep
 threshold, retrieval breadth, deprecation filter, generation-template mode, and query-decomposition
 mode so a redeploy cannot silently reset those runtime choices.
 
+`context.apiProtection` is an optional deployer-editable setting (D-63). It selects how the `/query`
+API is protected. Unset means `none`, which is the public API of ADR-0019, and `none` is the only
+allowed value today. Any other value fails validation and synth with the list of allowed modes. A
+second mode, with its own inputs, is a follow-up ticket after the target account's pattern is known.
+
 The production commands are intentionally GitLab-oriented:
 
 The first two run anywhere. The third runs **only inside a GitLab job**, and the listing below is

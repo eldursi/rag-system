@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { apiProtectionProps, parseApiProtection } from '../api-protection.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -75,6 +76,8 @@ export interface QueryApiConstructProps {
   // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
+  // API protection mode (ticket 52, D-63). Unset = 'none'; an unknown value fails synth.
+  readonly apiProtection?: string;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -281,11 +284,13 @@ export class QueryApiConstruct extends Construct {
     // throttle below, the Lambda reserved concurrency and the daily cost cap; confidentiality is not
     // bounded at all - anyone with the URL can read the approved corpus through answers and citations.
     //
-    // API PROTECTION SWITCH (ticket 52): the single place for `props.apiProtection` to branch. It
-    // will choose the RestApi `policy` / endpoint type (and, if added, a secret-header check) here.
-    // Until then no `policy` is set, so the API is open.
+    // API PROTECTION SWITCH (ticket 52, D-63): the mode's RestApi props (policy, endpoint type) are
+    // spread in below. Modes live in infra/api-protection.ts; only `none` exists, so no `policy` is
+    // set and the API is open.
+    const protection = apiProtectionProps(parseApiProtection(props.apiProtection), this);
 
     const api = new RestApi(this, 'QueryApi', {
+      ...protection,
       // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
       // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
       // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) -

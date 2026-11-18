@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
 import { assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
@@ -32,6 +33,8 @@ export interface DeploymentConfig {
     // the generationMaxTokens CDK context.
     readonly generationMaxOutput?: number;
     readonly opsAlertEmail: string;
+    // D-63: optional so existing reviewed configs stay valid; unset -> 'none'.
+    readonly apiProtection?: ApiProtectionMode;
   };
 }
 
@@ -111,7 +114,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
-  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput']);
+  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -149,6 +152,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   // D-57: optional so existing reviewed configs stay valid; unset -> the stack defaults (0.2 / 800).
   const generationTemperature = context.generationTemperature === undefined ? undefined : parseGenerationTemperature(context.generationTemperature);
   const generationMaxOutput = context.generationMaxOutput === undefined ? undefined : parseGenerationMaxTokens(context.generationMaxOutput);
+  const apiProtection = context.apiProtection === undefined ? undefined : parseApiProtection(context.apiProtection, 'context.apiProtection');
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -163,6 +167,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
       ...(generationTemperature !== undefined ? { generationTemperature } : {}),
       ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
+      ...(apiProtection !== undefined ? { apiProtection } : {}),
       opsAlertEmail,
     },
   };
@@ -234,6 +239,7 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `queryDecomposition=${c.queryDecomposition ? 'on' : 'off'}`,
     ...(c.generationTemperature !== undefined ? ['--context', `generationTemperature=${c.generationTemperature}`] : []),
     ...(c.generationMaxOutput !== undefined ? ['--context', `generationMaxTokens=${c.generationMaxOutput}`] : []),
+    ...(c.apiProtection !== undefined ? ['--context', `apiProtection=${c.apiProtection}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

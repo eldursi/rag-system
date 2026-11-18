@@ -1,6 +1,6 @@
 # 52 — API protection as configuration, matching the target account's pattern
 
-Status: needs-info
+Status: done
 Blocked by: 11
 Plan row: R10 (access)
 Spec: ../spec.md
@@ -22,3 +22,5 @@ Infrastructure (query-api fitness) + one live check in the test account.
 Needs info: the protection pattern used by the other APIs in the target account, from the deployer-side agent. Ask early: it is code, so it must be built before handoff. Private APIs: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html ; IAM authorization: https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html
 
 ## Comments
+
+- 2026-11-18 (implementer): Built the switch with mode `none` only, per owner decision. Registry `infra/api-protection.ts`; construct, retrieval stack context and deployment config derive from it. D-63. Second mode is a follow-up ticket, so the "chosen mode" Done-when items (refusal test, mode inputs in the deploy guide, ADR records the mode) are deferred; `deployment/README.md` documents the setting. Tests: `tests/api-protection.test.ts`, additions to `tests/deployment-config.test.ts` and `tests/query-api-construct-required.test.ts`.

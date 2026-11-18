@@ -68,7 +68,8 @@ Not considered: per-user authentication (SSO). It remains out of scope (owner de
 
 - No source-network configuration is needed to deploy, smoke test or run the live eval.
   A `403` from the API now means something in front of it refuses the request.
-- Ticket 52 adds an `apiProtection` switch to the query API construct. That switch can enable one of
+- Ticket 52 added the `apiProtection` switch (D-63) with the single mode `none`, which is this ADR's
+  behaviour. A second mode is a follow-up ticket. The switch can enable one of
   the rejected options above. It needs its own ADR and changes the fitness test
   `tests/fitness/query-api.fitness.test.ts`, which pins "no resource policy" today.
 - **Reversal:** adding either control later does not change the application code path for answers.
