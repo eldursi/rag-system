@@ -1,6 +1,6 @@
 // lambda-handler tests: prove the API Gateway event ↔ QueryRequest/QueryResponse mapping on the
 // FAKE router graph (zero AWS). There is no IP allowlist (ADR-0019).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../fake/fake-audit-log.js';
@@ -151,6 +151,30 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
     const res = await handler(event(JSON.stringify({ text: '   ' }), { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);
+  });
+
+  // Ticket 22 (D-76): best effort must not mean invisible. A failed rejected-request audit write
+  // logs one `audit-delivery-failed` line, which a metric filter on the query Lambda logs counts.
+  it('logs audit-delivery-failed when auditing a rejected request fails', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
+      await handler(event('{not json'));
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(String(logged.mock.calls[0]![0])).toContain('audit-delivery-failed');
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('logs no audit-delivery failure when the rejected-request audit is written', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog())(event('{not json'));
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('still returns 400 if the audit write for a rejected request throws', async () => {

@@ -1,6 +1,6 @@
 // AuditLogPort contract: records the coarse request audit data required by ADR-0009 while
 // keeping the concrete sink (CloudWatch or another immutable store) outside core/modules.
-import type { Tier, TraceEvent } from '../../core/entities/entities.js';
+import type { RetrievalTraceEntry, Tier, TraceEvent } from '../../core/entities/entities.js';
 import type { AppError, AuditLogError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
@@ -43,6 +43,12 @@ export interface QueryAuditEvent {
   // cited passages / retrieved passages, 0-100. Mirrors the value the caller receives, so a
   // support conversation and the audit trail describe the same answer. 0 on a refusal.
   readonly contextUsagePercent?: number;
+  // Server-measured routing time, the same value the response reports. The latency metric reads it.
+  readonly latencyMs?: number;
+  // What retrieval returned, so a retrieval failure can be told apart from a generation failure
+  // (D-76): keys, scores where the generation path has them, cited flags. RetrieveAndGenerate
+  // exposes only its cited references, without scores. Absent when generation never ran.
+  readonly retrievalTrace?: readonly RetrievalTraceEntry[];
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or

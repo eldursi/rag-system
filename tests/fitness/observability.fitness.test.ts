@@ -8,6 +8,7 @@ import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { RagStack } from '../../infra/app.js';
+import { AUDIT_DELIVERY_FAILED } from '../../src/adapters/serving/lambda-handler.js';
 
 describe('fitness: observability - alarms + log retention (design Part 4)', () => {
   const app = new App();
@@ -82,6 +83,77 @@ describe('fitness: observability - alarms + log retention (design Part 4)', () =
     );
     configured.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmDescription: Match.stringLikeRegexp('sync state machine'),
+    });
+  });
+
+  // Ticket 22 (D-76, GENOPS02-BP01/BP02, GENOPS03-BP02): metrics from the audit record, one
+  // dashboard, Bedrock throttle + Refusal-rate + audit-delivery alarms, X-Ray, access logs.
+  describe('ticket 22: dashboard, audit metrics, alarms, tracing, access logs', () => {
+    const auditGroupId = (): string => {
+      const groups = retrievalT.findResources('AWS::Logs::LogGroup', {
+        Properties: { LogGroupName: '/rag/audit-retrieval' },
+      });
+      expect(Object.keys(groups)).toHaveLength(1);
+      return Object.keys(groups)[0]!;
+    };
+    const filtersOn = (logGroupRef: unknown) =>
+      Object.values(retrievalT.findResources('AWS::Logs::MetricFilter'))
+        .map((f) => f.Properties as { LogGroupName: unknown; FilterPattern: string; MetricTransformations: { MetricName: string; MetricValue: string }[] })
+        .filter((p) => JSON.stringify(p.LogGroupName) === JSON.stringify(logGroupRef));
+
+    it('derives latency, Refusal, error, tier and context-usage metrics from the audit record', () => {
+      const filters = filtersOn({ Ref: auditGroupId() });
+      const metric = (name: string) => filters.find((f) => f.MetricTransformations[0]!.MetricName === name);
+      expect(metric('Latency')?.MetricTransformations[0]!.MetricValue).toBe('$.latencyMs');
+      expect(metric('ContextUsagePercent')?.MetricTransformations[0]!.MetricValue).toBe('$.contextUsagePercent');
+      expect(metric('Refused')?.FilterPattern).toContain('refused');
+      expect(metric('Answered')?.FilterPattern).toContain('answered');
+      expect(metric('Errors')?.FilterPattern).toContain('error');
+      const byTier = metric('QueriesByTier') as unknown as { MetricTransformations: { Dimensions: { Key: string; Value: string }[] }[] };
+      expect(byTier.MetricTransformations[0]!.Dimensions).toEqual([{ Key: 'Tier', Value: '$.tier' }]);
+    });
+
+    it('counts failed rejected-request audit writes from the query Lambda log', () => {
+      const all = Object.values(retrievalT.findResources('AWS::Logs::MetricFilter'))
+        .map((f) => f.Properties as { FilterPattern: string; MetricTransformations: { MetricName: string }[] });
+      const failed = all.find((f) => f.MetricTransformations[0]!.MetricName === 'AuditDeliveryFailed');
+      expect(failed?.FilterPattern).toContain(AUDIT_DELIVERY_FAILED);
+    });
+
+    it('builds one dashboard', () => {
+      retrievalT.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
+    });
+
+    it('alarms on Bedrock throttles, the Refusal rate and audit-delivery failures, all to SNS', () => {
+      for (const description of ['Bedrock', 'Refusal rate', 'audit']) {
+        retrievalT.hasResourceProperties('AWS::CloudWatch::Alarm', {
+          AlarmDescription: Match.stringLikeRegexp(description),
+          AlarmActions: Match.anyValue(),
+        });
+      }
+      // All Bedrock runtime throttles, without the ModelId dimension: AWS publishes both and says a
+      // dimensioned query undercounts.
+      retrievalT.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        Namespace: 'AWS/Bedrock',
+        MetricName: 'InvocationThrottles',
+        Dimensions: Match.absent(),
+      });
+    });
+
+    it('enables X-Ray on the query Lambda and the API stage', () => {
+      retrievalT.hasResourceProperties('AWS::Lambda::Function', {
+        Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: 's3-vectors' }) },
+        TracingConfig: { Mode: 'Active' },
+      });
+      retrievalT.hasResourceProperties('AWS::ApiGateway::Stage', { TracingEnabled: true });
+    });
+
+    it('writes API Gateway access logs to a bounded-retention log group', () => {
+      const stages = retrievalT.findResources('AWS::ApiGateway::Stage');
+      const stage = Object.values(stages)[0]!.Properties as { AccessLogSetting?: { DestinationArn: { 'Fn::GetAtt': [string, string] } } };
+      const groupId = stage.AccessLogSetting!.DestinationArn['Fn::GetAtt'][0];
+      const group = retrievalT.findResources('AWS::Logs::LogGroup')[groupId]!;
+      expect((group.Properties as { RetentionInDays?: number }).RetentionInDays).toBeGreaterThan(0);
     });
   });
 

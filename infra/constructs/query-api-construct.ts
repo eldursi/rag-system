@@ -9,9 +9,9 @@
 // a change here lands on both.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';
+import { Runtime, Function as LambdaFunction, Code, Tracing } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, LambdaIntegration, AuthorizationType, Cors } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -78,9 +78,18 @@ export interface QueryApiConstructProps {
   readonly opsTopic?: ITopic;
   // API protection mode (ticket 52, D-63). Unset = 'none'; an unknown value fails synth.
   readonly apiProtection?: string;
+  // Ticket 22 (D-76): X-Ray on the query Lambda and the API stage, and API Gateway access logs to a
+  // bounded-retention group. Set by RetrievalStack only; the legacy RagStack is retired at cutover.
+  // Access logs need the Region's API Gateway CloudWatch role, so this also creates that
+  // account-level setting (AWS::ApiGateway::Account).
+  readonly tracingAndAccessLogs?: boolean;
 }
 
 export class QueryApiConstruct extends Construct {
+  // Read by ObservabilityConstruct (dashboard and metric filters).
+  readonly api: RestApi;
+  readonly queryFn: NodejsFunction;
+
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
     const stack = Stack.of(this);
@@ -157,8 +166,10 @@ export class QueryApiConstruct extends Construct {
     // an audit record. [VERIFY] the account's actual REST integration timeout at first deploy:
     // https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
     const queryTimeout = Duration.seconds(25);
+    const observed = props.tracingAndAccessLogs === true;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
+      ...(observed ? { tracing: Tracing.ACTIVE } : {}),
       entry: ENTRY,
       handler: 'handler',
       timeout: queryTimeout,
@@ -302,8 +313,18 @@ export class QueryApiConstruct extends Construct {
         stageName: 'prod',
         throttlingRateLimit: props.throttleRateLimit ?? 20,
         throttlingBurstLimit: props.throttleBurstLimit ?? 40,
+        ...(observed
+          ? {
+              tracingEnabled: true,
+              accessLogDestination: new LogGroupLogDestination(opsLogGroup(this, 'ApiAccessLogs')),
+              accessLogFormat: AccessLogFormat.jsonWithStandardFields(),
+            }
+          : {}),
       },
+      ...(observed ? { cloudWatchRole: true } : {}),
     });
+    this.api = api;
+    this.queryFn = queryFn;
     // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
     // a browser request. No configured origin means no preflight route and no direct browser use.
     const cors = props.allowedOrigins?.length ? {

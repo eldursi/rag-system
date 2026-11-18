@@ -488,6 +488,27 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(typeof event.contextUsagePercent).toBe('number');
   });
 
+  // Ticket 22 (D-76): the retrieval trace tells a retrieval failure apart from a generation
+  // failure. The RetrieveAndGenerate path exposes only cited references, without scores.
+  it('records the retrieval trace on the RetrieveAndGenerate path: cited keys, no scores', async () => {
+    const { res, event } = await ask();
+    expect(event.retrievalTrace).toEqual([{ key: 'logging.md', cited: true }]);
+    expect(event.retrievalTrace!.every((entry) => !('score' in entry))).toBe(true);
+    // The trace stays in the audit log: the public response does not carry it.
+    expect(JSON.stringify(res.body)).not.toContain('retrievalTrace');
+  });
+
+  it('records the trace on a refusal too, where it matters most', async () => {
+    const audit = new FakeAuditLog();
+    await handleQuery(createFakeRouter({ grounded: false }), audit, { text: 'how long are logs retained?', idempotencyKey: 'diag-3' });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', retrievalTrace: [{ key: 'logging.md', cited: true }] });
+  });
+
+  it('records the server-measured latency the response reports', async () => {
+    const { res, event } = await ask();
+    expect(event.latencyMs).toBe((res.body as { latencyMs: number }).latencyMs);
+  });
+
   it('leaves the evidence fields absent when there was no answer to explain', async () => {
     // An error path has no citations. Recording an empty list would read as "cited nothing",
     // which is a different statement from "never got that far".
@@ -500,6 +521,7 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(event.outcome).not.toBe('answered');
     expect(event.citedUris).toBeUndefined();
     expect(event.contextUsagePercent).toBeUndefined();
+    expect(event.retrievalTrace).toBeUndefined();
   });
 });
 

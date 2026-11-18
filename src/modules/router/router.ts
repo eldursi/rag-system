@@ -2,7 +2,7 @@
 // D-69); the serving module projects that outcome into the response and the audit record. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
 // lookup -> generate -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, ExactMatch, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
+import type { Answer, ExactMatch, Query, QueryClassification, RetrievalTraceEntry, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
@@ -40,6 +40,9 @@ export interface QueryOutcome {
   readonly retrievedPassages?: number;
   // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer.
   readonly related?: readonly RelatedLink[];
+  // The Draft's retrieval trace (D-68, D-76): retrieved keys, scores where the generation path has
+  // them, cited flags. Set whenever generation ran. Audit projection only, never the response.
+  readonly retrievalTrace?: readonly RetrievalTraceEntry[];
 }
 
 // Exact hits with a URL that the answer does not already cite, one link per URL. A hit without a
@@ -114,6 +117,7 @@ export class Router {
       tier,
       result,
       retrievedPassages: draft.value.evidence.passages.length,
+      retrievalTrace: draft.value.retrievalTrace,
       ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),
     };
   }
