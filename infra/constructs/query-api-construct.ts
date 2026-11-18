@@ -1,7 +1,7 @@
 // QueryApiConstruct: the /query edge (tickets #4/#6/#7) - a Bedrock Guardrail (contextual
 // grounding, BLOCK-only, ADR-0008), the query Lambda (the composed app), and an API Gateway REST
-// API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
-// NOT HTTP API + WAF).
+// API that is deliberately public and unauthenticated (ADR-0019, which supersedes ADR-0009; the IP
+// allowlist was removed). Backstage is the intended route, not an enforced boundary.
 //
 // Ownership: instantiated TWICE - by the legacy RagStack (infra/app.ts) and by RagRetrievalStack
 // (infra/retrieval-stack.ts), which IS the ADR-0016 split, built and live-verified in dev on
@@ -12,7 +12,7 @@ import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
 import { RestApi, LambdaIntegration, AuthorizationType, Cors } from 'aws-cdk-lib/aws-apigateway';
-import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
+import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -50,8 +50,6 @@ export interface QueryApiConstructProps {
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   readonly dailyCap: number;
-  // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
-  readonly allowedCidrs: string[];
   readonly allowedOrigins?: readonly string[];
   // Contextual-grounding GROUNDING threshold, range (0, 1] - 0 is refused because it would block
   // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
@@ -271,25 +269,13 @@ export class QueryApiConstruct extends Construct {
       );
     }
 
-    // REST API gated by a resource-policy IP allowlist (ADR-0009). Allow invoke, then DENY anything
-    // not from the allowlisted source IPs - this is the MVP access control (no SSO/per-user auth).
-    const policy = new PolicyDocument({
-      statements: [
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          principals: [new AnyPrincipal()],
-          actions: ['execute-api:Invoke'],
-          resources: ['execute-api:/*'],
-        }),
-        new PolicyStatement({
-          effect: Effect.DENY,
-          principals: [new StarPrincipal()],
-          actions: ['execute-api:Invoke'],
-          resources: ['execute-api:/*'],
-          conditions: { NotIpAddress: { 'aws:SourceIp': props.allowedCidrs } },
-        }),
-      ],
-    });
+    // REST API, public and unauthenticated (ADR-0019). Cost and abuse are bounded by the stage
+    // throttle below, the Lambda reserved concurrency and the daily cost cap; confidentiality is not
+    // bounded at all - anyone with the URL can read the approved corpus through answers and citations.
+    //
+    // API PROTECTION SWITCH (ticket 52): the single place for `props.apiProtection` to branch. It
+    // will choose the RestApi `policy` / endpoint type (and, if added, a secret-header check) here.
+    // Until then no `policy` is set, so the API is open.
 
     const api = new RestApi(this, 'QueryApi', {
       // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
@@ -297,7 +283,6 @@ export class QueryApiConstruct extends Construct {
       // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) -
       // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
       restApiName: `rag-query-api-${backend}`,
-      policy,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
       // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
       deployOptions: {
@@ -317,9 +302,9 @@ export class QueryApiConstruct extends Construct {
       ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })
       : api.root.addResource('query');
     queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
-      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
+      authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
     });
-    // POST /feedback: same Lambda (entry.ts dispatches by resource path), same IP allowlist. Records
+    // POST /feedback: same Lambda (entry.ts dispatches by resource path), same public API. Records
     // an up/down verdict on an answer (by traceId) for eval harvesting (ADR-0002). Never touches the
     // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
     // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
@@ -333,8 +318,8 @@ export class QueryApiConstruct extends Construct {
     }
 
     // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
-    // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
-    // could not sit behind that allowlist - invariant #12/ADR-0009). No AWS SDK, no data access.
+    // the SAME API, so it shares one URL and one protection switch with /query (ADR-0019). No AWS
+    // SDK, no data access.
     const uiFn = new LambdaFunction(this, 'UiFn', {
       runtime: Runtime.NODEJS_24_X,
       code: Code.fromAsset(UI_DIR),
@@ -347,7 +332,7 @@ export class QueryApiConstruct extends Construct {
       },
     });
     api.root.addMethod('GET', new LambdaIntegration(uiFn), {
-      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
+      authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
     });
 
     // Ops alarms (design Part 4) → ops-alerts topic, separate from the cost topic. Only created

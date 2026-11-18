@@ -47,7 +47,7 @@ when their pre-built asset directories exist.
   audit write; a deadline returns an audited typed HTTP 504.
 - Export Lambdas: Python 3.14, normally ten minutes; Bedrock Data Automation attachment extraction
   is a separate 15-minute Lambda and is provisioned only when `captureAttachments=true`.
-- API: source-IP allowlist is the MVP access control. CORS is emitted only for configured exact
+- API: public and unauthenticated (ADR-0019; the IP allowlist was removed). CORS is emitted only for configured exact
   trusted origins; no wildcard origin is configured by default.
 - Freshness: every configured source must have a complete-export, successful-index watermark no
   older than 28 hours. A pause, missing watermark, or stale watermark blocks every answer lane.
@@ -220,7 +220,7 @@ Recommendation: keep Managed Knowledge Base provisioning behind `ManagedKbConstr
 | Evaluation harness | Later slice. | Not binding enough. | Pull forward. The retrieval engine is chosen (ADR-0017); the eval harness now gates **org-wide rollout** on answer quality, citations, refusal behavior, freshness, latency, and cost. |
 | Grounding check | Custom groundedness gate. | Current proof uses post-retrieval `AnswerPolicy`/`ApplyGuardrail` for the managed path. | Keep one `AnswerPolicy` across all paths. In-call guardrails are only for a verified `CUSTOM` agentic path. |
 | Citations | Custom. | Managed citations are proven for the baseline. | Normalize citation output across Managed KB and S3 Vectors engine. |
-| Doc-level access control | N/A; all indexed docs employee-readable. | MVP uses employee-readable corpus and IP allowlist. | Keep restricted content out of the index until per-user identity and document-level filtering are explicitly designed and proven. |
+| Doc-level access control | N/A; all indexed docs employee-readable. | MVP uses an employee-readable corpus; the API is public (ADR-0019). | Keep restricted content out of the index until per-user identity and document-level filtering are explicitly designed and proven. |
 
 ---
 
@@ -261,7 +261,7 @@ flowchart LR
     end
 
     subgraph P4["4 · Serving"]
-        API[REST /query<br/>allowlist · audit · cost guard]
+        API[REST /query<br/>public · audit · cost guard]
     end
 
     SRC --> SPINE --> KB --> ROUTER
@@ -390,7 +390,7 @@ Citations are thin pointers (index spans → result references → source URL/ti
 ## 11. Adversarial review
 - **Days-old service, no field track record / community examples of the new Agentic Retriever** (existing agentic-RAG samples use older KB + LlamaIndex). Mitigation (ADR-0001): the **early eval (week-one smoke test) is the risk control** - prove accuracy on the corpus before building on top, abort/rethink cheaply if it fails. The `RetrievalPort` lets us swap to a *different managed* backend; the self-managed pipeline is **not** a buildable Plan B (ADR-0001), so it is not the mitigation.
 - **Accuracy unproven on your corpus** - "high accuracy" is measured, not taken on faith. Eval gate before launch.
-- **Access control accepted MVP risk (ADR-0009/0010)** - `/query` is a REST API gated by resource-policy IP allowlist only; no SSO/per-user auth in MVP. This deliberately accepts no per-user audit, revocation, user throttling, or `userContext` ACL enforcement, and is valid only because ADR-0010 limits the indexed corpus to employee-readable content.
+- **Access control accepted MVP risk (ADR-0009/0010)** - `/query` is a public, unauthenticated REST API (ADR-0019 superseded the IP allowlist of ADR-0009); anyone with the URL can read the corpus, a confidentiality risk, not only a cost risk. Backstage is the intended route, not an enforced boundary. No SSO/per-user auth in MVP. This deliberately accepts no per-user audit, revocation, user throttling, or `userContext` ACL enforcement, and is valid only because ADR-0010 limits the indexed corpus to employee-readable content.
 - **CDK provisioning uncertainty** for the managed KB - mitigated by keeping provisioning behind one construct (`ManagedKbConstruct`, §3). The Lambda-backed custom-resource path is live-proven; the current native CloudFormation/CDK path still needs target-account proof before it replaces the custom resource.
 - **Cost** - **mode-dependent (ADR-0006, superseding ADR-0003).** On **`MANAGED`** agentic has flat API pricing, but the `~$0.006/query` and `~$66/month` figures assume about two underlying retrieves and 11k monthly queries. Treat them as estimates until measured and reconciled against billing. On **`CUSTOM`-capable** it is token-metered; the `~$0.068/query` and `~$748/month` Sonnet-class figures are also estimates and would likely breach the £600 budget once storage, Guardrails, infra, and FX are included. The first real bill decides which cost world we're in (ADR-0006). Protection is an **org-wide cap + kill-switch** (ADR-0005 - no per-team breakdown); `maxAgentIteration` and the simple lane are cost levers only on the `CUSTOM` path. Confirm eu-west-1 Haiku/Nova token rates + the `eu.` inference-profile requirement in console.
 - **Lock-in** - managed owns chunking/embedding/retrieval; any native text-only Confluence path bypasses the spine. Mitigated by GitLab-in-S3, custom Confluence-to-S3 for multimodal spaces, and the retrieval port boundary.

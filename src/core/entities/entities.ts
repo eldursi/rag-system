@@ -25,7 +25,7 @@ export interface Identifier {
 
 export interface Query {
   readonly text: string;
-  // Logged for the IP-allowlist audit control (ADR-0009); no per-user identity in MVP.
+  // Logged for the audit control (ADR-0009, restated in ADR-0019); no per-user identity in MVP.
   readonly sourceIp?: string;
   readonly filters?: Readonly<Record<string, string>>;
   // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).

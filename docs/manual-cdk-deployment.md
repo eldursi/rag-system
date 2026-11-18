@@ -46,7 +46,7 @@ CDK cannot create or safely infer these facts. Obtain and record them before dep
 - model access and the real `eu.` Bedrock inference-profile ARN;
 - employee-readable, source-owner-approved GitLab projects and Confluence spaces;
 - real GitLab/Confluence credentials, stored only in the created Secrets Manager secrets;
-- the Backstage backend's public egress CIDR(s) and the exact browser origin;
+- the exact browser origin;
 - a real operations email address that Hiba monitors;
 - activation of the `project` AWS cost-allocation tag after the first tagged resources exist.
 
@@ -73,7 +73,7 @@ npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ./scripts/deploy-dev.sh              # diff only; --deploy to apply
 ```
 
-`./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` and `allowedCidrs` on
+`./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` on
 **every** deploy and both defaults are self-breaking. It reads the model ARN live from Bedrock and
 detects your public IP, so neither is typed.
 
@@ -88,12 +88,12 @@ Production is run by GitLab CI, not by an AI agent and not by a laptop. The huma
 
 1. In a reviewed commit, replace all non-secret placeholders in
    `deployment/production.json`: account ID, model profile ARN, approved GitLab/Confluence scope,
-   CIDRs, Backstage origin, base URLs, daily cap, and operations email. Keep
+   Backstage origin, base URLs, daily cap, and operations email. Keep
    `captureAttachments` `false`.
 2. Check the file locally; neither command performs an AWS action:
 
    ```bash
-   # shape only - schema, key set, CIDR/ARN formats. Exits 0 on the checked-in template.
+   # shape only - schema, key set, ARN formats. Exits 0 on the checked-in template.
    npm run deploy:validate -- --config deployment/production.json
    # readiness - names every field still holding a placeholder, all in one pass.
    npm run deploy:review -- --config deployment/production.json
@@ -123,7 +123,7 @@ The CloudFormation success state is not a release decision. Before trial traffic
 
 - an untrusted browser origin produces no query work or feedback write;
 - a logged-out Backstage session is denied and an authenticated session reaches the proxy;
-- Backstage's observed egress is admitted, while direct non-allowlisted API access is denied;
+- Backstage reaches the API; direct access is also possible, because the API is public (ADR-0019);
 - a grounded answer has usable citations, an unsupported question refuses honestly, and feedback
   records successfully;
 - a stale/missing source watermark and an urgent withdrawal pause block both Exact Match and
@@ -151,7 +151,7 @@ proxy, and authentication configuration.
 | Severity | Finding | Required response |
 |---|---|---|
 | High | A successful CDK deployment proves infrastructure creation, not source correctness, proxy authentication, freshness, or answer quality. | Treat the post-deployment proof above as a launch gate; do not label a green stack as production-ready. |
-| High | The network allowlist plus Backstage proxy is not document-level authorization. | Index only employee-readable, source-owner-approved content; do not claim SSO/ACL enforcement that is not implemented. |
+| High | The public API (no IP allowlist) plus the Backstage proxy is not document-level authorization. | Index only employee-readable, source-owner-approved content; do not claim SSO/ACL enforcement that is not implemented. |
 | High | The cost-allocation tag/budget is delayed and can initially be inert. | Activate and verify the tag in Cost Explorer; retain the query-count cap and kill switch as independent controls. |
 | Medium | `RagStack` is legacy and still synthesized alongside target stacks. | Name only `RagIngestionStack` and `RagRetrievalStack`; never use `--all` in a fresh or production account. |
 | Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
@@ -161,7 +161,7 @@ proxy, and authentication configuration.
 ## Stop conditions and rollback
 
 Stop and investigate rather than pressing through if the account/region, stack list, model ARN,
-CIDR/origin, source scope, or diff differs from the reviewed values. Use the query kill switch or
+origin, source scope, or diff differs from the reviewed values. Use the query kill switch or
 the latched withdrawal pause to contain answering; pause ingestion when corpus integrity is in
 doubt. Roll back the compatible configuration/endpoint before considering destructive actions.
 

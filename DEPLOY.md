@@ -24,7 +24,7 @@
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
 | **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture/BDA extraction is a later explicit opt-in. | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
-| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
 > `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
@@ -42,7 +42,7 @@ STS account before CDK, and makes a deploy consume a GitLab review artifact for 
 revision and byte-identical configuration. It does not run from a laptop.
 
 The checked-in configuration is intentionally a non-secret placeholder until the destination
-account, approved source scope, model profile, CIDRs, and real GitLab URL are known. `validate`
+account, approved source scope, model profile, and real GitLab URL are known. `validate`
 checks its schema; `review` and `deploy` reject that placeholder before an AWS or CDK action. The
 repository's `deployment/README.md` records the exact replacement and GitLab CI procedure.
 No production deployment, bootstrap, source sync, or re-index is implied by these files.
@@ -123,35 +123,28 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
 > yields a dev `/query` which answers** - tracked as an open owner decision on the board.
 > `docs/deploy-to-a-new-aws-account.md` is the step-by-step version of this.
 
-> ⚠️ **`RagRetrievalStack` needs BOTH `--context modelArn=…` AND `--context allowedCidrs=…` on EVERY
-> deploy.** Both defaults are intentionally safe but self-breaking: omit `modelArn` and the query
-> Lambda 502s at cold start (`missing required env var: MODEL_ARN`); omit `allowedCidrs` and the
-> allowlist resets to the closed placeholder `203.0.113.0/24` so `/query` 403s for everyone. A redeploy
-> that drops either flag takes the live API down.
+> ⚠️ **`RagRetrievalStack` needs `--context modelArn=…` on EVERY deploy.** The default is
+> intentionally safe but self-breaking: omit `modelArn` and the query Lambda 502s at cold start
+> (`missing required env var: MODEL_ARN`). A redeploy that drops the flag takes the live API down.
 
 **Recommended (removes the footgun above):** use the helper - it reads the model ARN *live* from
-Bedrock (never typed) and auto-detects your public IP, then diffs (default) or deploys:
+Bedrock (never typed), then diffs (default) or deploys:
 ```bash
 export AWS_PROFILE=<your-sso-profile>            # or: eval "$(aws configure export-credentials --profile <p> --format env)"
 ./scripts/deploy-dev.sh                          # cdk diff only (safe default)
 ./scripts/deploy-dev.sh --deploy                 # actually deploy both stacks
 # Override auto-detection when needed:
-ALLOWED_CIDRS=<office/VPN CIDR> ./scripts/deploy-dev.sh --deploy   # stable range instead of your /32
 MODEL_ARN=<arn> ./scripts/deploy-dev.sh --deploy                  # pin a specific profile
 ```
 
 **Manual (equivalent):** always diff first, with the SAME context flags you will deploy with:
 ```bash
 npx cdk diff RagIngestionStack RagRetrievalStack \
-  --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
-  --context allowedCidrs=<YOUR_OFFICE_OR_VPN_CIDR> \
   --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
 ```
-- **`allowedCidrs` is required in practice**: it defaults to the closed placeholder `203.0.113.0/24`, so
-  without it `/query` is reachable by nobody. Pass your office/VPN CIDR(s), comma-separated.
 - A dev deploy seeds `sample-corpus/` into the bucket and leaves the twice-daily sync (03:00/15:00
   UTC) **OFF** (no exporters configured), so nothing fails on a timer.
 - This deploy was the open launch gate (ADR-0017) and it **passed on 2026-07-28**: the live S3 Vectors KB
@@ -169,7 +162,7 @@ npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change
 ```bash
 # 1) deploy so the token secrets exist (Step Functions sync turns ON once any exporter is configured)
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
-  --context allowedCidrs=<CIDR> --context modelArn=<ARN> \
+  --context modelArn=<ARN> \
   --context gitlabProjects=group/repo-a,group/repo-b \
   --context confluenceSpaces=ENG,OPS
 
@@ -216,12 +209,12 @@ npx cdk deploy RagWebStack --require-approval never     # -> CloudFront URL (sta
 > the browser shows **"Failed to fetch"** even though `/query` is healthy. `scripts/deploy-web.sh`
 > prevents this by reading the live endpoint and asserting it is present in the bundle before deploy.
 - Both serve from a **private S3 bucket via CloudFront Origin Access Control** (no public bucket).
-- The app calls `/query` + `/feedback` cross-origin - the API has CORS enabled; access is still gated
-  by the **IP allowlist** (the browser's office/VPN IP must be in `allowedCidrs`).
+- The app calls `/query` + `/feedback` cross-origin - the API has CORS enabled; the API is public
+  (ADR-0019), so CORS (`allowedOrigins`) is the only browser-side restriction.
 - The app's API URL is baked in at `vite build`, so on a fresh account rebuild with your own endpoint.
 
 ## Verify a deploy (smoke test)
-After any `RagRetrievalStack` deploy, run the smoke test from an **allowlisted** machine - it asserts the live
+After any `RagRetrievalStack` deploy, run the smoke test - it asserts the live
 contract (UI 200, grounded cited answer, honest refusal, idempotency-key rejection) and exits non-zero on failure:
 ```bash
 RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" npm run smoke
@@ -254,14 +247,13 @@ likely cannot answer this question"* - rather than leaving it to look like a bro
 ## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
 `RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
 ```bash
-npm run diff -- RagStack --context allowedCidrs=<CIDR>
-npm run deploy -- RagStack --context allowedCidrs=<CIDR> [--context gitlabProjects=...]
+npm run diff -- RagStack
+npm run deploy -- RagStack [--context gitlabProjects=...]
 ```
 
 ## Context flags
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
-| `allowedCidrs` | Retrieval / Rag | `203.0.113.0/24` (closed) | office/VPN CIDRs that may call `/query` (ADR-0009) |
 | `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console and authenticated Backstage server-side proxy remain available. |
 | `modelArn` | Retrieval | _(none)_ | **required** `eu.` Haiku inference-profile ARN for `RetrieveAndGenerate` |
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |

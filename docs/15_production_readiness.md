@@ -25,7 +25,7 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 | Freshness + rich citations + deprecation suppression | 🟡 | Sidecar rendering (title/`modified_at`/`deprecated`) is live-proven. The **28-hour watermark contract is a separate, newer mechanism** (D-26/D-27): it is implemented and unit-proven, but no destination drill has exercised it. |
 | **Multimodal / images** | 🟡 | Confluence images → text via **BDA** (built, extract-to-text); **OFF + never run live** (needs `bdaProfileArn`). Text-only retrieval under the hood - see §5 |
 | Cost controls (cap, kill-switch, breaker) | 🟢 | Kill-switch 429 proven live; Budgets → breaker wired |
-| Access control | 🟡 | IP allowlist works; **no SSO/per-user auth** (ADR-0009 MVP); real office CIDRs [OWNER] |
+| Access control | 🟡 | Public API, IP allowlist removed (ADR-0019); **no SSO/per-user auth**; confidentiality risk accepted by the owner |
 | IAM least-privilege | 🟡 | KB role tightened; deploy role still admin-broad ([OWNER] policy) |
 | Observability | 🟡 | Alarms + audit + log retention built; **OpsAlerts SNS has no subscriber yet** [OWNER] |
 | Evaluation harness | 🔴 | Scaffold + live runner only; **no calibrated bars / LLM-judge** → R5; gates org-wide rollout (ADR-0002) |
@@ -44,7 +44,7 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 
 ## 2. Definition of "production ready" (the launch checklist)
 A launch is ready when **all** of these are green:
-- [ ] Deployed to the **prod account** with `env=prod` (RETAIN + termination protection), real office/VPN CIDRs.
+- [ ] Deployed to the **prod account** with `env=prod` (RETAIN + termination protection).
 - [ ] Generation on the **owner-approved model**; model access enabled.
 - [ ] **Real, source-owner-approved** GitLab/Confluence content indexed (ADR-0010 attestations recorded).
 - [ ] **Refusal is deterministic** (R1) and calibrated on the eval set (R5).
@@ -89,7 +89,7 @@ A launch is ready when **all** of these are green:
 
 ### Phase 3 - Production bring-up ([OWNER] + me)
 6. **[OWNER]** create the prod account; enable Bedrock model access (Titan V2 + chosen Claude).
-7. Deploy `RagIngestionStack` + `RagRetrievalStack` with `env=prod` + real CIDRs (`docs/12`).
+7. Deploy `RagIngestionStack` + `RagRetrievalStack` with `env=prod` (`docs/12`).
 8. **[OWNER]** provide real GitLab token/repos + Confluence spaces (+ ADR-0010 attestations); optional `bdaProfileArn` for images.
 9. First real ingest; `npm run smoke` + `eval:live` against prod.
 

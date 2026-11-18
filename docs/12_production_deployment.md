@@ -11,7 +11,6 @@ account it was proven in. This is the production path; `DEPLOY.md` is the day-to
 ## 0. Before you touch the account - decide these
 | Decision | Value you need |
 |---|---|
-| Office/VPN egress CIDRs allowed to call `/query` | e.g. `203.0.113.0/24,198.51.100.7/32` (ADR-0009) |
 | Generation model | the `eu.` inference-profile ARN (Haiku for cost, or Sonnet) - read live, never typed |
 | GitLab repos to index | employee-readable, source-owner-approved (ADR-0010) |
 | Confluence spaces to index | employee-readable, approved space keys (ADR-0010) |
@@ -24,7 +23,7 @@ AWS**:
 npm run deploy:validate -- --config deployment/production.json
 ```
 
-That checks the file's **shape** — schema version, the exact context-key set, CIDR and ARN formats.
+That checks the file's **shape** — schema version, the exact context-key set, and ARN formats.
 It reaches no network. Note it exits 0 on the checked-in template: structural validity is not
 readiness, and it says so.
 
@@ -35,7 +34,7 @@ npm run deploy:review -- --config deployment/production.json --review-output /tm
 ```
 
 It asserts readiness **before** it contacts AWS, so with the template it refuses immediately and
-names all six fields at once — account id, model ARN, CIDRs, both text-source scopes, ops email —
+names all five fields at once — account id, model ARN, both text-source scopes, ops email —
 writing no artifact. Once they are real it goes on to STS and the CDK diff, which do need AWS.
 
 Two things it will tell you that are easy to get wrong:
@@ -72,7 +71,6 @@ Always `cdk diff` with the exact flags first.
 ```bash
 FLAGS="--context env=prod \
   --context modelArn=<eu. inference-profile ARN> \
-  --context allowedCidrs=<office/VPN CIDRs> \
   --context gitlabProjects=<group/repo-a,group/repo-b> \
   --context confluenceSpaces=<SPACEKEY1,SPACEKEY2> \
   --context confluenceBaseUrl=https://<your>.atlassian.net"
@@ -113,7 +111,7 @@ runs twice daily (03:00 and 15:00 UTC); the sample-corpus seed is OFF. Trigger t
 waiting for the timer by **starting the state machine** - `start-ingestion-job` re-indexes what is
 already in S3 and does not run the exporters at all, so it would neither fetch source content nor
 take the per-source lease (see `docs/RUNBOOK.md` "Concurrent-sync safety" and "Re-ingest"). Then
-smoke-test from an allowlisted host:
+smoke-test:
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke
@@ -123,7 +121,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 - **Subscribe a pager/email to the `OpsAlerts` SNS topic** (in `RagIngestionStack`) - it receives API
   5xx, Lambda error/throttle/latency, DLQ-visible, and sync-failure alarms.
 - Confirm the **cost cap + kill-switch** (drill the kill-switch once per `docs/RUNBOOK.md`).
-- Point your client(s) at the `QueryApiEndpoint`; only allowlisted CIDRs get through (403 otherwise).
+- Point your client(s) at the `QueryApiEndpoint`. The API is public (ADR-0019): any caller reaches it.
 
 ## 6. Prod safeguards recap
 | Safeguard | How |
@@ -132,7 +130,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 | Accidental stack delete blocked | `--context env=prod` → termination protection |
 | Only approved content indexed | `gitlabProjects`/`confluenceSpaces` allowlists (ADR-0010) |
 | Spend bounded | `dailyCap` + Budgets alarm → circuit-breaker → kill-switch (ADR-0007) |
-| Access bounded | resource-policy IP allowlist (ADR-0009) - no SSO in MVP |
+| Access | public, unauthenticated API (ADR-0019) - cost bounded, confidentiality not |
 | No cross-project collision | rag-system stacks are `Rag*`-namespaced (D-21) |
 
 ## Teardown (non-prod only)

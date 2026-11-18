@@ -123,7 +123,7 @@ describe('smoke script: a failure says whose fault it is', () => {
   const cases: ReadonlyArray<[number, RegExp]> = [
     [429, /DAILY CAP is exhausted/],
     [503, /answering is PAUSED/i],
-    [403, /not in the API allowlist/],
+    [403, /API refused the request/],
   ];
   for (const [status, expected] of cases) {
     it(`explains a ${status} rather than just reporting it`, async () => {

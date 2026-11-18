@@ -41,7 +41,6 @@ function synthesizedResourcePaths(): string[] {
     context: {
       modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
       dailyCap: '10',
-      allowedCidrs: '203.0.113.0/24',
       allowedOrigins: 'https://backstage.example.test',
       gitlabProjects: 'group/repo',
       gitlabBaseUrl: 'https://gitlab.example.test',

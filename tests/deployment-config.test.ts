@@ -10,7 +10,6 @@ const valid = {
   context: {
     modelArn: 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.example',
     dailyCap: 2000,
-    allowedCidrs: ['198.51.100.0/24'],
     allowedOrigins: ['https://backstage.example.com'],
     gitlabProjects: ['group/approved-repository'],
     gitlabBaseUrl: 'https://gitlab.example.com',
@@ -31,7 +30,7 @@ describe('production deployment configuration', () => {
     const config = parseDeploymentConfig(valid);
     expect(contextArguments(config)).toEqual([
       '--context', 'env=prod', '--context', `modelArn=${valid.context.modelArn}`, '--context', 'dailyCap=2000',
-      '--context', 'allowedCidrs=198.51.100.0/24', '--context', 'allowedOrigins=https://backstage.example.com',
+      '--context', 'allowedOrigins=https://backstage.example.com',
       '--context', 'gitlabProjects=group/approved-repository', '--context', 'gitlabBaseUrl=https://gitlab.example.com',
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'captureAttachments=false', '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
@@ -41,18 +40,15 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
-  // The two validating calls in parseDeploymentConfig discard their result - they exist only to
-  // throw - which is precisely the shape that can be deleted without anything noticing. Proven on
-  // 2026-09-29 by deleting both: all 25 tests here and in deploy-production stayed green. The
-  // structural `strings()` check above them only proves the value is an array of strings, so
-  // without these the reviewed config is the last gate that would have caught a malformed
-  // allowlist, and it would not catch it.
-  describe('the admission allowlist is validated, not merely shaped', () => {
-    it('rejects a CIDR that is not one, which strings() alone would wave through', () => {
-      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['not-a-cidr'] } })).toThrow();
-      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['198.51.100.0/99'] } })).toThrow();
+  // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
+  // not be ignored: a silent ignore would let an operator believe the API is still gated.
+  describe('the removed IP allowlist key is refused', () => {
+    it('rejects allowedCidrs in the reviewed production config', () => {
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedCidrs: ['198.51.100.0/24'] } })).toThrow(/allowedCidrs/);
     });
+  });
 
+  describe('browser origins are validated, not merely shaped', () => {
     it('rejects a wildcard origin, the exact thing P1 removed from browser CORS', () => {
       // ADR-0009/P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
       // reaching a reviewed production config would put it straight back.
@@ -65,7 +61,7 @@ describe('production deployment configuration', () => {
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://user:pass@x.example.com'] } })).toThrow();
     });
 
-    it('still accepts the real allowlist, so the guard is not simply refusing everything', () => {
+    it('still accepts a real config, so the guard is not simply refusing everything', () => {
       expect(() => parseDeploymentConfig(valid)).not.toThrow();
     });
   });
@@ -118,7 +114,7 @@ describe('production deployment configuration', () => {
     const template = parseDeploymentConfig({
       ...valid,
       expectedAccountId: '000000000000',
-      context: { ...valid.context, modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me', allowedCidrs: ['203.0.113.0/24'], gitlabProjects: [], gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me', confluenceSpaces: [], confluenceBaseUrl: 'https://example.atlassian.net', opsAlertEmail: 'replace-me@example.invalid' },
+      context: { ...valid.context, modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me', gitlabProjects: [], gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me', confluenceSpaces: [], confluenceBaseUrl: 'https://example.atlassian.net', opsAlertEmail: 'replace-me@example.invalid' },
     });
     expect(() => assertDeployableProductionConfig(template)).toThrow('destination-account placeholder');
   });
@@ -136,7 +132,6 @@ describe('production deployment configuration', () => {
   describe('an unconfigured production config names every missing field at once', () => {
     const templateContext = {
       modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me',
-      allowedCidrs: ['203.0.113.0/24'],
       gitlabProjects: [],
       gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me',
       confluenceSpaces: [],
@@ -146,15 +141,14 @@ describe('production deployment configuration', () => {
     const template = () =>
       parseDeploymentConfig({ ...valid, expectedAccountId: '000000000000', context: { ...valid.context, ...templateContext } });
 
-    it('reports all six, so one CI run tells the operator the whole list', () => {
+    it('reports all five, so one CI run tells the operator the whole list', () => {
       let message = '';
       try { assertDeployableProductionConfig(template()); } catch (error) { message = (error as Error).message; }
 
-      expect(message).toContain('6 fields still need destination facts');
+      expect(message).toContain('5 fields still need destination facts');
       // Every field, each keeping the exact wording it had when it threw alone.
       expect(message).toContain('expectedAccountId is still the destination-account placeholder');
       expect(message).toContain('context.modelArn is still a placeholder');
-      expect(message).toContain('context.allowedCidrs still contains the closed placeholder CIDR');
       expect(message).toContain('GitLab text-source scope is not configured');
       expect(message).toContain('Confluence text-source scope is not configured');
       expect(message).toContain('context.opsAlertEmail is still a placeholder');
@@ -169,7 +163,7 @@ describe('production deployment configuration', () => {
       let message = '';
       try { assertDeployableProductionConfig(partly); } catch (error) { message = (error as Error).message; }
 
-      expect(message).toContain('3 fields still need destination facts');
+      expect(message).toContain('2 fields still need destination facts');
       expect(message).not.toContain('expectedAccountId');
       expect(message).not.toContain('context.modelArn');
       expect(message).not.toContain('opsAlertEmail');

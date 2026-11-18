@@ -37,12 +37,10 @@ import {
   DEFAULT_DAILY_CAP,
   COST_TAG_KEY,
   COST_TAG_VALUE,
-  DEFAULT_ALLOWED_CIDRS,
   CORPUS_PREFIX,
   INDEXED_PREFIXES,
   parseCsv,
   parseBoolean,
-  parseCidrs,
   parseOrigins,
   parsePositiveInteger,
   parseOptionalUnitInterval,
@@ -54,7 +52,6 @@ export interface RagStackProps extends StackProps {
   // dev default is DESTROY; prod passes RETAIN so data/KB survive a stack replacement.
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
-  readonly allowedCidrs?: readonly string[];
   readonly allowedOrigins?: readonly string[];
   // GitLab ingestion scope (ADR-0010). Empty = ingestion deploys but does nothing until configured.
   readonly allowedProjects?: readonly string[];
@@ -76,7 +73,6 @@ export class RagStack extends Stack {
     }
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
-    const allowedCidrs = parseCidrs(props?.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const allowedOrigins = parseOrigins(props?.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
     const captureAttachments = parseBoolean(
@@ -152,7 +148,6 @@ export class RagStack extends Stack {
       exactTable,
       auditLogGroup,
       dailyCap,
-      allowedCidrs: [...allowedCidrs],
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
     });

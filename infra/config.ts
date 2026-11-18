@@ -1,7 +1,6 @@
 // Shared infra configuration parsing + constants, used by RagStack (legacy single stack) and the
 // ADR-0017 IngestionStack/RetrievalStack pair. Extracted from app.ts so both stack files validate
-// context the same way - a CIDR or cap accepted by one stack must never be rejected by another.
-import { isIP } from 'node:net';
+// context the same way - an origin or cap accepted by one stack must never be rejected by another.
 
 export const ENV = { region: 'eu-west-1' } as const; // invariant #1: eu-west-1 only
 
@@ -39,8 +38,6 @@ export const COST_TAG_KEY = 'project';
 export const COST_TAG_VALUE = 'rag-system';
 // AWS Budgets tag-filter grammar: `user:<TagKey>$<TagValue>`.
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
-// RFC 5737 TEST-NET range: closed-by-default placeholder until real office/VPN CIDRs are supplied.
-export const DEFAULT_ALLOWED_CIDRS = ['203.0.113.0/24'] as const;
 export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
 export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
 // Everything the KB data sources index. confluence-attachments/ (raw images/PDFs awaiting BDA
@@ -111,19 +108,6 @@ export function parsePositiveInteger(value: unknown, fallback: number): number {
   return n;
 }
 
-export function parseCidrs(value: unknown, fallback: readonly string[]): string[] {
-  if (value === undefined) return [...fallback];
-  const cidrs = Array.isArray(value) ? value : String(value).split(',');
-  const cleaned = cidrs.map((v) => String(v).trim()).filter((v) => v.length > 0);
-  if (cleaned.length === 0) {
-    throw new Error('allowedCidrs config must contain at least one CIDR');
-  }
-  for (const cidr of cleaned) {
-    assertValidCidr(cidr);
-  }
-  return cleaned;
-}
-
 // Direct browser access is opt-in. A value must be a bare http(s) origin; paths, credentials and
 // wildcards would make a precise CORS/admission policy impossible to reason about.
 export function parseOrigins(value: unknown, fallback: readonly string[] = DEFAULT_ALLOWED_ORIGINS): string[] {
@@ -139,23 +123,4 @@ export function parseOrigins(value: unknown, fallback: readonly string[] = DEFAU
     }
     return url.origin;
   }))];
-}
-
-function assertValidCidr(cidr: string): void {
-  const [address, prefix, extra] = cidr.split('/');
-  if (!address || prefix === undefined || extra !== undefined) {
-    throw new Error(`allowedCidrs entries must be CIDR ranges (got ${JSON.stringify(cidr)})`);
-  }
-  const version = isIP(address);
-  if (version === 0 || !/^\d+$/.test(prefix)) {
-    throw new Error(`allowedCidrs entries must be valid CIDR ranges (got ${JSON.stringify(cidr)})`);
-  }
-  const prefixLength = Number(prefix);
-  const maxPrefix = version === 4 ? 32 : 128;
-  if (prefixLength < 0 || prefixLength > maxPrefix) {
-    throw new Error(`allowedCidrs prefix is out of range (got ${JSON.stringify(cidr)})`);
-  }
-  if (prefixLength === 0) {
-    throw new Error(`allowedCidrs must not include a global /0 range (got ${JSON.stringify(cidr)})`);
-  }
 }

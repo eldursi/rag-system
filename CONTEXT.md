@@ -64,7 +64,7 @@ A per-step record emitted by the agentic loop (planning, retrieval, expansion, s
 ### Query routing
 
 **Query**:
-A colleague's raw request: question text plus source network metadata and optional filters. MVP has no per-user identity (ADR-0009 accepted risk).
+A colleague's raw request: question text plus source network metadata and optional filters. MVP has no per-user identity (ADR-0009/0019 accepted risk).
 
 **QueryClassification**:
 The decision of which Tier a Query takes, plus any extracted Identifiers.

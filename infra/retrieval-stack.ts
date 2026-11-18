@@ -1,4 +1,4 @@
-// RetrievalStack (ADR-0016/0017): owns the judgment - /query REST API + IP allowlist, the query
+// RetrievalStack (ADR-0016/0017): owns the judgment - /query REST API (public, ADR-0019), the query
 // Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
 // kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack
 // (KB id + exact table only - docs/11 Part 1's trimmed export surface).
@@ -10,7 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { DEFAULT_ALLOWED_CIDRS, DEFAULT_DAILY_CAP, parseCidrs, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, assertEuModelArn } from './config.js';
+import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -24,7 +24,6 @@ export interface RetrievalStackProps extends StackProps {
   readonly opsTopic?: ITopic;
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
-  readonly allowedCidrs?: readonly string[];
   readonly allowedOrigins?: readonly string[];
   // The eu. Haiku inference-profile ARN for RetrieveAndGenerate (context `modelArn`). Optional at
   // synth so the local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at
@@ -43,7 +42,6 @@ export class RetrievalStack extends Stack {
     }
     const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
     const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
-    const allowedCidrs = parseCidrs(props.allowedCidrs ?? this.node.tryGetContext('allowedCidrs'), DEFAULT_ALLOWED_CIDRS);
     const allowedOrigins = parseOrigins(props.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
     const answerabilityModelArn =
@@ -104,7 +102,6 @@ export class RetrievalStack extends Stack {
       freshnessSources: props.freshnessSources,
       auditLogGroup,
       dailyCap,
-      allowedCidrs: [...allowedCidrs],
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
       opsTopic: props.opsTopic,

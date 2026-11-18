@@ -17,7 +17,7 @@ export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
-| `RagRetrievalStack` | `/query` REST API + IP allowlist, cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
+| `RagRetrievalStack` | `/query` REST API (public), cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 | `RagStack` (legacy) | the old Managed-KB engine, kept until cutover | - |
 
 Read live IDs: `aws bedrock-agent list-knowledge-bases` · `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
@@ -25,7 +25,7 @@ Read live IDs: `aws bedrock-agent list-knowledge-bases` · `aws cloudformation d
 ## Deploy a change
 ```bash
 npm run check                       # tsc + eslint + tests + synth - must be green
-npx cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN> --context allowedCidrs=<CIDR>
+npx cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN>
 # any-change, NOT never: CDK then shows IAM and security-group changes and waits. This page gets
 # followed under pressure, which is exactly when a silent security change is worst - and it is the
 # flag every other deploy path in the repo uses for these two stacks (DEPLOY.md, deploy-dev.sh,
@@ -36,15 +36,12 @@ npx cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN> --cont
 # Checked against the synthesized templates 2026-09-28. Worth knowing rather than assuming zero:
 # a change to that bucket policy WOULD be applied without showing you.
 npx cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
-  --context modelArn=<eu. inference-profile ARN> --context allowedCidrs=<office/VPN CIDR>[,<CIDR>...]
+  --context modelArn=<eu. inference-profile ARN>
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" npm run smoke
 ```
-- `modelArn` + `allowedCidrs` are **context params re-supplied every deploy** (not persisted in code).
-  **Omitting either still deploys cleanly — you find out from users.** Without `allowedCidrs` the
-  policy falls back to `DEFAULT_ALLOWED_CIDRS` (`203.0.113.0/24`, TEST-NET-3, routed by nobody), so
-  **everyone is locked out** — the fail-safe direction, and deliberately so: never "fix" that default
-  to something permissive. Without `modelArn` the query Lambda fails fast at cold start with
+- `modelArn` is a **context param re-supplied every deploy** (not persisted in code).
+  **Omitting it still deploys cleanly — you find out from users.** Without `modelArn` the query Lambda fails fast at cold start with
   `missing required env var: MODEL_ARN`, so **every `/query` 502s**. Neither shows up in
   `cdk diff` or the deploy output; the smoke test on the line below is what catches both, which is
   why it is part of the deploy block and not an optional extra.
@@ -53,12 +50,12 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
   Model access (eu-west-1), then redeploy `RagRetrievalStack` with the Haiku profile ARN.
 
 ## Verify (smoke test)
-From an **allowlisted** machine: `RAG_BASE_URL=".../prod/" npm run smoke`. Asserts UI 200, grounded
+`RAG_BASE_URL=".../prod/" npm run smoke`. Asserts UI 200, grounded
 cited answer, honest refusal, idempotency-key rejection. Exits non-zero on failure.
 
 **The gate itself was fault-injected on 2026-09-27**, before any deploy existed to test it against -
 because a verification tool nobody has seen fail is not known to work. Pointed at a local server
-returning a fixed status: `403` -> exit 1, *"your IP is not in the API allowlist (ADR-0009) - not a
+returning a fixed status: `403` -> exit 1, *"the API refused the request (access denied) - check what sits in front of it - not a
 deploy failure"*; `502` -> exit 1, *"a backend failure - check the query Lambda logs and the
 traceId"*; no `RAG_BASE_URL` -> exit 2 with the variable named. So the two faults this page promises
 it catches, it does catch, and it tells them apart. Repeat it the same way if `smoke.mjs` changes.
@@ -147,7 +144,7 @@ npm run freshness:control -- resume --table "$FRESHNESS_TABLE" --operator Hiba \
   --verification-reference "<incident/evidence reference>"
 ```
 
-**Read the latch directly** (works without an allowlisted machine, and is the check to run after
+**Read the latch directly** (works from any machine, and is the check to run after
 any table replacement - see Rollback). Empty output means NOT paused:
 
 ```bash
@@ -208,8 +205,8 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
   audit-backend problem into a 500 outage. So **absence of a record for a rejected request does not
   prove the request never arrived.** Absence of a record for an answer would be a real defect.
 
-  Note also that an **IP-allowlist** denial is refused by API Gateway's resource policy before any
-  Lambda runs, so it produces no audit record at all — look in API Gateway execution logs, not here.
+  Note also that a request refused by API Gateway itself (throttling, a future protection layer)
+  runs no Lambda, so it produces no audit record at all — look in API Gateway execution logs, not here.
 
   **Diagnosing a 👎 report.** The record carries `sourceIp`, `queryText`, `tier`, `outcome`,
   `status`, `traceId`, the `degraded`/`degradationKind` flags, `errorDetail` (the AWS message or

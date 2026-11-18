@@ -7,7 +7,7 @@
 //   1. The usage guard could never fire. It validated `base` AFTER normalising, and
 //      `''.replace(/\/?$/, '/')` is `'/'` - truthy. No environment variable produced
 //      "TypeError: Failed to parse URL from /query" and a stack trace.
-//   2. `res.ok` was never checked. A 403 (not allowlisted), 429 (daily cap exhausted) or 503
+//   2. `res.ok` was never checked. A 403 (access denied), 429 (daily cap exhausted) or 503
 //      (answering paused) parsed to `{}`, so a non-refusal case scored "expected source not
 //      cited" - recording an OUTAGE as a retrieval regression, in exactly the artefact whose
 //      numbers get believed.
@@ -128,12 +128,12 @@ describe('live eval: an outage is not an answer-quality result', () => {
     );
   });
 
-  it('names a 403 as the IP allowlist rather than a bad answer', async () => {
+  it('names a 403 as an access refusal rather than a bad answer', async () => {
     await withStub(
       () => ({ status: 403 }),
       async (baseUrl) => {
         const { out } = await runEval(baseUrl);
-        expect(out).toContain('allowlist');
+        expect(out).toContain('refused the request');
         expect(out).not.toContain('not cited');
       },
     );

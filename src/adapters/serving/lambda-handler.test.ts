@@ -1,5 +1,5 @@
 // lambda-handler tests: prove the API Gateway event ↔ QueryRequest/QueryResponse mapping on the
-// FAKE router graph (zero AWS). The IP allowlist is the API Gateway resource policy's job, not here.
+// FAKE router graph (zero AWS). There is no IP allowlist (ADR-0019).
 import { describe, it, expect } from 'vitest';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
 import { createFakeRouter } from '../../compose.js';
@@ -134,7 +134,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   });
 
   // M9 (ADR-0009): a request rejected at the edge is still audit-logged, with outcome 'rejected'
-  // and the source IP, so probing from allowlisted networks is still visible.
+  // and the source IP, so probing is still visible.
   it('audit-logs a malformed request as rejected', async () => {
     const audit = new FakeAuditLog();
     const handler = makeApiGatewayHandler(createFakeRouter({}), audit);

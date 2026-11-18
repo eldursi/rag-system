@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex" />
 <title>RAG console</title>
 <style>
-  /* Single deliberate dark theme - this is an internal query console (ADR-0009: IP-allowlisted,
+  /* Single deliberate dark theme - this is an internal query console (ADR-0019: public API,
      no per-user auth), so it commits to one calm, high-contrast dark surface. */
   :root {
     --ground: #0a0a0b;
@@ -187,7 +187,7 @@
 
     <div id="result"></div>
 
-    <footer>Internal use · IP-allowlisted · no answer ships without a supporting citation</footer>
+    <footer>Internal use · no answer ships without a supporting citation</footer>
   </div>
 
 <script>
@@ -346,7 +346,7 @@
         '<div class="card"><div class="notice err">' +
           '<span class="badge err"><span class="badge-dot"></span>error</span>' +
           '<div class="body"><p>Could not reach the query service.</p>' +
-          '<p class="sub">Check that you are on an allowlisted network (office / VPN).</p></div>' +
+          '<p class="sub">Check your network connection and try again.</p></div>' +
         "</div></div>";
     }).finally(function () { setLoading(false); });
   });

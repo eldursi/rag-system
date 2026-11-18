@@ -59,4 +59,4 @@ fi
 echo "Deploying RagWebStack..."
 npx cdk deploy RagWebStack --context env=dev --require-approval never
 echo
-echo "Done. Verify in a browser (from an allowlisted IP): the app should return grounded answers."
+echo "Done. Verify in a browser: the app should return grounded answers."

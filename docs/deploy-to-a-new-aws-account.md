@@ -250,10 +250,6 @@ list of resources it would create.
 **If it fails** with "could not read the ... inference-profile ARN": go back to Step 3, model access
 is not on.
 
-**If it fails** with "could not auto-detect your public IP": you are behind something blocking the
-lookup. Find your IP another way and pass it in:
-`ALLOWED_CIDRS=<your.ip.address>/32 ./scripts/deploy-dev.sh`
-
 ---
 
 ### Step 6: Actually deploy

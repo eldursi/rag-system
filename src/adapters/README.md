@@ -34,8 +34,8 @@ types live only here** (invariant #2) - never in `core` or `modules`.
   Fails CLOSED - a rejected/failed write surfaces `audit/backend-unavailable` so the handler 502s
   (ADR-0009 immutable audit substitute for the no-SSO MVP). **Pending (gate):** the log group/IAM.
 - `serving/` - `makeApiGatewayHandler` (API Gateway REST → `handleQuery`) + `entry.ts` (Lambda
-  entrypoint wiring `createProductionApp` from env). The office/VPN IP allowlist is the REST
-  resource policy's job, not the Lambda (ADR-0009, invariant #12). **Pending (gate):** deploy.
+  entrypoint wiring `createProductionApp` from env). There is no IP allowlist: the API is public
+  (ADR-0019). **Pending (gate):** deploy.
 
 ## Intentionally absent (blocked by the bake-off gate - ADR-0013 / ADR-0011)
 

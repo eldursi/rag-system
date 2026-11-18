@@ -1,5 +1,7 @@
 # No SSO for MVP; `/query` gated by REST API IP allowlist
 
+> **Superseded by [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) (2026-11-18).** The IP allowlist is removed; this page is kept as history.
+
 The original docs put **company SSO** in front of `/query`. Its stated job was *"caller identity for cost/rate-limiting"* - i.e. per-team cost attribution. **ADR-0005 removed per-team cost** (org-wide cap only), and **ADR-0010 requires the indexed corpus to be employee-readable**, so there is **no MVP doc-level ACL** need. Both original SSO justifications are therefore gone for the MVP.
 
 **Decision:** MVP has **no per-user authentication** on `/query`. Access is gated by an **IP allowlist** (office / VPN CIDR ranges) at the edge. No IdP integration, no user management.
