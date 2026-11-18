@@ -32,6 +32,8 @@ ingestion ("Shape B": simplest, but copies the ingestion stage per source and th
 export waits for the slower one); a parent with one child execution per source ("Shape A": per-source
 executions, but every child coordinates on the KB by itself and splits by source, not by stage).
 
+Full design: `../design-69-sync-shape-c.md` (2026-11-18, Opus architect; 10 sections: states, lease rules, IAM, alarms, failure modes, migration, tests, effort about 7 days, alternatives). Under review (AWS best practice, clean architecture, resiliency) before any build.
+
 ## Done when
 - [ ] 2 constructs (ExportAll, IngestAll) replace `sync-workflow-construct.ts`; IAM: ExportAll may `states:StartExecution` IngestAll; the D-98 simulator in
       `tests/fitness/sync-alarms.fitness.test.ts` covers: both ok; GitLab failed + Confluence ok;
