@@ -74,14 +74,14 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture:
 
 - ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)).
-- ⏳ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts`, but not deployed: it is built only with `--context legacyStack=true` (D-105). Ticket 25 deletes it after the cutover decision.
+- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - deleted on 2026-11-18 (D-109), together with the `legacyStack` flag and the managed-KB custom resource.
 - ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), the alert email (it needs a confirmed subscription), and tagged spend in Cost Explorer.
 
 ---
 
 ## Live today vs target architecture
 
-*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync, the golden set and its bars (ticket 13), and the cutover decision (ticket 25). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
+*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync, the golden set and its bars (ticket 13), and the cutover decision. The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
 
 | Area | Live today (dev account, 2026-11-18) | Target architecture (ADR-0017) |
 |---|---|---|
@@ -103,7 +103,7 @@ Use this status model while reading the rest of the docs:
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB code stays until the cutover decision, then its constructs - including the custom-resource Lambda - are deleted (ticket 25). It is not deployed today. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy stack and its custom-resource Lambda were deleted on 2026-11-18 (D-109). The `managed-kb` engine value in `src/compose.ts` is still code only, deployed by no stack (ticket 61 decides its removal). Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
 
 ## Main links
 

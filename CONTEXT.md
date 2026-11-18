@@ -37,7 +37,7 @@ The retrieval core that Bedrock manages. It reads the documents, cuts them into 
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
-Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the legacy Managed Knowledge Base engine uses it. By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
+Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the `managed-kb` engine in `src/compose.ts` uses it, and no stack deploys that engine now. By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
 _Avoid_: multi-hop search, agent loop
 
 **Simple Retrieval**:
@@ -156,7 +156,7 @@ The side-by-side test of the Managed Knowledge Base baseline against the S3 Vect
 _Avoid_: presenting it as the live architecture decision - the decision is made (ADR-0017)
 
 **Cutover spot check** _(ADR-0017)_:
-A side-by-side pass of about 30 questions through both `/query` endpoints (the legacy Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint switches to S3 Vectors. After a soak period (a time of running in parallel), the team deletes the legacy `RagStack`. This check, and not a measured bake-off, decides the cutover.
+A side-by-side pass of about 30 questions through both `/query` endpoints (the old Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint switches to S3 Vectors. The old `RagStack` was already deleted on 2026-11-18 (D-109). This check, and not a measured bake-off, decides the cutover.
 _Avoid_: measured comparison, bake-off
 
 **Smoke Test**:

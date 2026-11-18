@@ -3,10 +3,9 @@
 > Visual companion to `01_architecture.md`. Every diagram on this page shows the system **as of
 > 2026-11-18, D-80** (refreshed by D-81, then for D-90 to D-97: the Backstage backend plugin, the
 > `secret-header` mode, per-scope checkpoints and the new alarms, then for D-98 to D-105): the ADR-0017 **S3 Vectors engine**, split into
-> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) is built only
-> with `--context legacyStack=true` (D-105) until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
-> planned. These diagrams describe repository architecture. The 2 target stacks also run in the dev
-> account (last redeployed 2026-11-18); the legacy `RagStack` is not deployed. The
+> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) was deleted on
+> 2026-11-18 (D-109). Planned work is labelled planned. These diagrams describe repository architecture. The 2 target stacks also run in the dev
+> account (last redeployed 2026-11-18). The
 > code-grounded sequence diagrams are in [`system/diagrams.md`](system/diagrams.md).
 
 ---
@@ -16,7 +15,7 @@
 | Label | Meaning |
 |---|---|
 | **Current** | Built in this repository on 2026-11-18. Locally verified only until destination acceptance is recorded. |
-| **Legacy** | Still in the code, deleted by ticket 25 after the cutover decision. Do not build on it. |
+| **Legacy** | Code only: no stack deploys it. The `managed-kb` engine adapter is the one case (ticket 61 decides its removal). Do not build on it. |
 | **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet. |
 
 ---
@@ -271,16 +270,12 @@ flowchart TB
     subgraph Retrieve["RagRetrievalStack"]
         SERVE[Query pipeline + audit log + observability]
     end
-    subgraph Legacy["RagStack - legacy, only with legacyStack=true, ticket 25"]
-        KB1[Managed Knowledge Base path]
-    end
     GL --> ING
     CF --> ING
     WF --> ING
     WF --> KB2
     C -->|question| BS --> PUB --> SERVE
     SERVE --> KB2
-    KB1 -.not deployed - cutover comparison only.-> C
 ```
 
 **Justification.** GitLab and Confluence flow through the S3 evidence spine, so the corpus can be
@@ -315,7 +310,7 @@ flowchart LR
     end
     subgraph Adapters["Adapters - AWS only here"]
         A2[S3VectorsRetrieval - RetrieveAndGenerate]
-        A1[BedrockRetrieval - legacy]
+        A1[BedrockRetrieval - legacy, code only, deployed by no stack]
         A0[ConverseGeneration - generationPath converse, D-100]
         A3[dynamo freshness, exact, cost]
         A5[guardrails-grounding - ApplyGuardrail]
@@ -397,40 +392,13 @@ next source still syncs. The run still ends in `SyncFailed`, so `SyncFailedExecu
 
 ---
 
-## 9. Legacy - `RagStack` query path (until ticket 25)
+## 9. Deleted - the `RagStack` query path
 
-*As of 2026-11-18, D-80.* The legacy stack runs the same Router with a different generation
-adapter. Its freshness table is the cost table: it holds the pause item only, no Source
-Watermarks, so every response there carries `index.updatedAt: null` and `stale: true`. The
-answerability judge is wired on the S3 Vectors engine only.
-
-```mermaid
-sequenceDiagram
-    participant U as Colleague
-    participant API as API Gateway REST - RagStack, public
-    participant R as Router.run - same pipeline
-    participant CT as DynamoDB cost table - cap, kill switch, pause
-    participant EX as DynamoDB exact index
-    participant KB as Managed KB - AgenticRetrieveStream
-    participant G as Guardrail - ApplyGuardrail
-    participant AUD as CloudWatch /rag/audit
-
-    U->>API: POST /query
-    API->>R: run
-    R->>CT: freshness gate - pause item only
-    R->>CT: cost guard
-    R->>EX: exact lookup when identifiers
-    R->>KB: BedrockRetrieval.generate - maxAgentIteration 2
-    KB-->>R: Draft - text, Evidence
-    R->>G: Answer policy - one grounding check
-    R-->>API: QueryOutcome
-    API->>AUD: audit record, fail closed
-    API-->>U: answer or Refusal, index stale true
-```
-
-**Justification.** Kept only for the ADR-0017 cutover comparison. The legacy exporters in
-`RagStack` run on their own schedules and trigger their own ingestion jobs; they take no lease.
-Ticket 25 deletes the stack, the Managed KB custom resource and `BedrockRetrieval`.
+*Deleted on 2026-11-18, D-109.* This section had a sequence diagram of the legacy `RagStack` query
+path. The stack was deleted, so the diagram was removed. The section number stays, so links to
+sections 10 to 14 keep working. The old design ran the same Router with the Managed KB adapter
+(`BedrockRetrieval`). That adapter is still code, but no stack deploys it. Its history is in
+[D-80](decision-log.md) and [D-109](decision-log.md).
 
 ---
 
@@ -451,7 +419,7 @@ flowchart LR
         CNV[Converse<br/>citation markers 1 to k]
         RET --> RR --> CNV
     end
-    subgraph Old["BedrockRetrieval - legacy, ticket 25"]
+    subgraph Old["BedrockRetrieval - legacy, code only, deployed by no stack"]
         AG[AgenticRetrieveStream<br/>maxAgentIteration 2-3]
     end
     D[Draft<br/>text · Evidence · retrieval trace]
@@ -505,7 +473,7 @@ question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a messag
 
 ## 12. Current - provisioning and deploy-time checks
 
-*As of 2026-11-18, D-80.* What CDK builds natively, what is still a custom resource, and where the
+*As of 2026-11-18, D-80.* What CDK builds natively (no custom resource is left, D-109), and where the
 EU residency rule is checked (D-45, D-56, D-67).
 
 ```mermaid
@@ -513,10 +481,8 @@ flowchart TD
     CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header, indexWarnAfterHours,<br/>generationPath, rerankerModelArn, guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var - D-104] --> SYN
     SYN -->|assertEuModelArn - eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
-    SYN -->|legacyStack=true - D-105| LEG[+ RagStack legacy]
     SYN -->|unknown apiProtection, generationPath or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
-    LEG --> CR[ManagedKbConstruct custom resource<br/>legacy, deleted at cutover]
     PRE[deploy-dev.sh --preflight / pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
     RES -->|all in ALLOWED_MODEL_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
@@ -543,7 +509,7 @@ flowchart TB
     T16[16 - Converse adapter - done, D-100]
     T21[21 - query rewriting and reranking decision<br/>live A/B of the 2 paths - diagram 10]
     T24[24 - no legacy defaults - done]
-    T25[25 - delete RagStack<br/>removes diagram 9, legacy boxes in 6, 7, 12]
+    T25[25 - delete RagStack - done, D-109<br/>removed the diagram 9 body and the legacy box in 6]
     T00F[00f - first dev deploy in the new account]
     T34[34 - production go-live]
     T15 --> T16 --> T21
@@ -552,24 +518,21 @@ flowchart TB
     T16 --> T00F
 ```
 
-**Justification.** Blockers come from each ticket's `Blocked by` line. Ticket 25 waits for the
-owner's cutover decision (`ready-for-human`).
+**Justification.** Blockers come from each ticket's `Blocked by` line. Ticket 25 is done
+(D-109); the engine-switch removal (ticket 61) is the follow-up.
 
 ---
 
 ## 14. Current and next - the stack set across cutover
 
-*As of 2026-11-18, D-105.* What `cdk synth` produces now, and after ticket 25. Since D-105 the
-legacy `RagStack` is opt-in: a plain `cdk synth` or `--all` builds the 2 target stacks only.
+*As of 2026-11-18, D-105.* What `cdk synth` produces now. Since D-109 the
+legacy `RagStack` and its flag are deleted: a plain `cdk synth` or `--all` builds the 2 target stacks only.
 
 ```mermaid
 flowchart LR
     NOW[Now: 2 stacks<br/>RagIngestionStack · RagRetrievalStack]
-    FLAGS[+ RagDocsStack with docsStack=true<br/>+ RagStack legacy with legacyStack=true]
-    GATE{{Cutover spot check - owner go or no-go}}
-    AFTER[After ticket 25: the same 2 stacks,<br/>the legacyStack flag and RagStack deleted]
-    NOW -.context flags.-> FLAGS
-    NOW --> GATE --> AFTER
+    FLAGS[+ RagDocsStack with docsStack=true]
+    NOW -.context flag.-> FLAGS
 ```
 
 **Justification.** Accuracy is still the launch gate. The harness through `/query` is built (ticket

@@ -4,12 +4,11 @@ Six views of the same system, each drawn from the code cited in
 [`architecture.md`](architecture.md). They show the system **as of 2026-11-18, D-80** (refreshed
 by D-81, then for the backend plugin, `secret-header`, the new alarms and per-scope checkpoints, D-90 to D-97,
 then for D-98 to D-105): the ADR-0017 target engine, `RagIngestionStack` plus `RagRetrievalStack`. The legacy
-single `RagStack` is built only when you ask for it with `--context legacyStack=true` (D-105).
-Ticket 25 deletes it. It appears only where a diagram needs it, and it is always labelled legacy.
+single `RagStack` was deleted on 2026-11-18 (D-109).
 
 > **Status boundary:** these are the current CDK and runtime design, not proof of deployed
 > resources. The 2 target stacks were last redeployed to the dev account on 2026-11-18
-> ([live proof](../live-proof-2026-11-18.md)); the legacy `RagStack` is not deployed. Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
+> ([live proof](../live-proof-2026-11-18.md)). Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
 > attachment capture with BDA (D-71) are deleted.
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
@@ -124,7 +123,7 @@ graph LR
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
         A1["bedrock/s3-vectors-retrieval.ts - RetrieveAndGenerate, input-output guardrail in-call"]
-        A2["bedrock/bedrock-retrieval.ts - legacy, ticket 25 deletes"]
+        A2["bedrock/bedrock-retrieval.ts - legacy, code only, deployed by no stack"]
         A0["bedrock/converse-generation.ts - Retrieve, optional Rerank, Converse - generationPath converse"]
         AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -193,10 +192,7 @@ graph LR
 imports five values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
 (freshness, pause, lease), the configured source list and the shared OpsAlerts topic.
 
-A plain `cdk synth` builds 2 stacks. Two context flags add one more each:
-
-- `--context legacyStack=true` adds the legacy `RagStack` (D-105).
-- `--context docsStack=true` adds `RagDocsStack` (D-51).
+A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack` (D-51).
 
 There is no chat-app stack. `UiFn` (the `GET /` console) exists only in dev (ticket 20). Every
 compute unit is Lambda or Step Functions.
@@ -241,10 +237,6 @@ graph TD
 
     subgraph central["eu-central-1"]
         RRK["Bedrock Rerank - rerankerModelArn, converse path only, D-100"]
-    end
-
-    subgraph legacy["RagStack - legacy, only with legacyStack=true, ticket 25 deletes it"]
-        LEG["Managed KB custom resource, own exporters, QueryApi on managed-kb"]
     end
 
     subgraph web["RagDocsStack - only by context flag"]

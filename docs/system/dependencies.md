@@ -34,7 +34,7 @@ requirements file itself.
 | Package manager | pnpm, pinned by `packageManager` (`pnpm install --frozen-lockfile` in CI) | `package.json`, `.gitlab-ci.yml`, `pnpm-lock.yaml` |
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 20` | `frontend/package.json` |
-| Node (Lambda runtime) | `Runtime.NODEJS_20_X` | `infra/constructs/query-api-construct.ts`, `managed-kb-construct.ts`, `cost-control-construct.ts` |
+| Node (Lambda runtime) | `Runtime.NODEJS_20_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts` |
 | Python (Lambda runtime) | `Runtime.PYTHON_3_12` | `infra/constructs/python-export-lambda.ts` |
 | TypeScript | `^5.6.0` → **5.9.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
@@ -50,12 +50,11 @@ requirements file itself.
 
 All six resolve to the same pinned SDK version, and all are **bundled into the Lambda artifacts**
 (`bundling: { externalModules: [] }`) rather than taken from the Lambda runtime's built-in SDK —
-deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK
-(`infra/constructs/managed-kb-construct.ts` header).
+deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
-| `@aws-sdk/client-bedrock-agent` | `^3.1073.0` | 3.1073.0 | Managed-KB custom resource: Create/Get/Delete/Update KnowledgeBase + DataSource (`infra/lambdas/managed-kb/index.ts`) |
+| `@aws-sdk/client-bedrock-agent` | `^3.1073.0` | 3.1073.0 | No importer since D-109 deleted the managed-KB custom resource; removal is a dependency change for the owner |
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1073.0` | 3.1073.0 | `Retrieve`, `RetrieveAndGenerate`, `AgenticRetrieveStream` (`src/adapters/bedrock/{bedrock,s3-vectors}-retrieval.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1073.0` | 3.1073.0 | `ApplyGuardrail` (grounding) and `Converse` (answerability judge) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1073.0` | 3.1073.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
@@ -209,8 +208,8 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
 8. **Frontend is on older tooling than the root.** The root is on `vitest 5.1.1` and TypeScript 6.0.3 (D-66). The two
    frontend surfaces (`frontend/` and the Backstage plugin) are still on `vitest 2.1.9` and TypeScript 5.9.3, while the
    standalone app builds with Vite 8 and runs on Node 24; D-66 left `frontend/` to a follow-up.
-9. **Every Lambda bundles its own AWS SDK.** `bundling: { externalModules: [] }` on the query Lambda,
-   the managed-KB custom resources and the circuit breaker forces the six pinned `@aws-sdk/*` clients
+9. **Every Lambda bundles its own AWS SDK.** `bundling: { externalModules: [] }` on the query Lambda
+   and the circuit breaker forces the six pinned `@aws-sdk/*` clients
    *into* each artifact instead of using the runtime's copy. Deliberate and documented (the Managed-KB /
    agentic shapes are newer than the runtime SDK), but it means: larger cold-start artifacts, and an
    AWS SDK CVE requires a **redeploy of every function**, not just a runtime rollover.

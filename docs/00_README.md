@@ -11,7 +11,7 @@ Document status:
 - Version: `v3.4`.
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
 - ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` first deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). They were last redeployed to dev on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
-- The legacy `RagStack` (Managed KB) still exists in `infra/app.ts` until ticket 25 deletes it. It synthesizes only with `--context legacyStack=true` (D-105), and it is not deployed in the dev account ([managed-services review](research/managed-services-review-2026-11-18.md)).
+- The legacy `RagStack` (Managed KB), the `legacyStack` flag and the managed-KB custom resource were deleted on 2026-11-18 (D-109). `infra/app.ts` builds 2 stacks, and 3 with `--context docsStack=true`.
 
 !!! warning "This page predates the destination-account trial workstream"
     The cutover spot check is the remaining gate for the **legacy-to-S3-Vectors architecture
@@ -23,7 +23,7 @@ Document status:
 
 - Target design (now deployed in dev): four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Claude).
 
-The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven. The legacy Bedrock Managed-KB code is not deployed; it stays in the repository until the cutover decision, then ticket 25 deletes it. Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](decision-log.md) and [final improvements plan](archive/plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
+The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven. The legacy Managed-KB stack was deleted on 2026-11-18 (D-109). Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](decision-log.md) and [final improvements plan](archive/plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
 
 ## Live endpoints (dev)
 
@@ -40,34 +40,34 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 | Status | Meaning |
 |---|---|
-| **Current deployed proof** | What runs in the dev account today: `RagIngestionStack` and `RagRetrievalStack`, last redeployed on 2026-11-18. The legacy `RagStack` is not deployed. |
-| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `docs/archive/STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** is the ~30-question cutover spot check, then deleting the legacy `RagStack`. That is not the whole remaining work - see the trial slices on the [project board](archive/PROJECT-PLAN.md). |
+| **Current deployed proof** | What runs in the dev account today: `RagIngestionStack` and `RagRetrievalStack`, last redeployed on 2026-11-18. The legacy `RagStack` was deleted (D-109). |
+| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `docs/archive/STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** was the ~30-question cutover spot check. The legacy `RagStack` is already deleted (D-109). That is not the whole remaining work - see the trial slices on the [project board](archive/PROJECT-PLAN.md). |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
 | **Still verify** | Must be proven in the target AWS account before launch: Confluence behavior, S3 Vectors behavior, pricing, and real-query quality. |
 
 ## Live Today vs Target Architecture
 
-*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. No production account is deployed. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target stacks; a real source sync, the golden set (ticket 13) and the cutover decision (ticket 25) remain.*
+*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. No production account is deployed. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target stacks; a real source sync, the golden set (ticket 13) and the cutover decision remain.*
 
 
 | Area | Current deployed proof | Target architecture |
 |---|---|---|
-| CDK boundary | `RagIngestionStack` and `RagRetrievalStack` in dev. The legacy `RagStack` is not deployed. | Two stacks: `IngestionStack` and `RetrievalStack`. |
+| CDK boundary | `RagIngestionStack` and `RagRetrievalStack` in dev. The legacy `RagStack` was deleted (D-109). | Two stacks: `IngestionStack` and `RetrievalStack`. |
 | Source sync | Only the seed sample corpus is indexed. The sync workflow runs; with no token the GitLab export fails with HTTP 401 and the workflow cleans up. A real GitLab or Confluence sync is not proven. | GitLab plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Native text-heavy Confluence is only a proof-only candidate and is not default while the documented path depends on OpenSearch Serverless. There is no Jira tier (D-47). |
 | Document processing | The seed corpus is indexed in the S3 Vectors KB (11/11 documents). | Text-first processing writes normalized S3 objects, metadata sidecars, exact identifiers, and tombstones. Attachment capture and Bedrock Data Automation were deleted (D-71); ingestion is text only. |
-| Retrieval | The S3 Vectors engine: `RetrieveAndGenerate` with Haiku 4.5 through a tagged application inference profile, the input-output guardrail, and exact lookup for `related` links. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `AnswerGenerationPort` (D-68).** The legacy Managed KB runs in parallel only until the ~30-question cutover spot check passes, then it is deleted - no measured bake-off. |
+| Retrieval | The S3 Vectors engine: `RetrieveAndGenerate` with Haiku 4.5 through a tagged application inference profile, the input-output guardrail, and exact lookup for `related` links. | **S3 Vectors is the chosen target engine (ADR-0017), built in code behind `AnswerGenerationPort` (D-68).** The legacy Managed KB stack was deleted (D-109) - no measured bake-off. |
 | Serving | API Gateway REST in mode `none`, Query Lambda, DynamoDB cost guard, CloudWatch audit, feedback. | Same controlled `/query` boundary, but with retrieval strategy, citations, refusal, trace IDs, cost data, and evaluation outputs treated as first-class architecture. |
 
 ## 30-Second Summary
 
 - Goal: colleagues ask natural-language questions and get grounded answers with citations.
-- Current state: the two-stack S3 Vectors engine is deployed to dev and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)); the legacy `RagStack` stays in code until ticket 25.
+- Current state: the two-stack S3 Vectors engine is deployed to dev and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)); the legacy `RagStack` was deleted (D-109).
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, sync state, tombstones, and exact-index records.
 - Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (first 2026-07-28, last 2026-11-18); a production deploy is still open.
-- Legacy retrieval: Managed Knowledge Base - in code only, not deployed; ticket 25 deletes it after the cutover decision.
+- Legacy retrieval: the `managed-kb` engine value in `src/compose.ts` is code only, deployed by no stack (ticket 61 decides its removal).
 - Access model: `/query` is an API Gateway REST API. Mode `none` (default) is public (ADR-0019; the IP allowlist was removed); mode `secret-header` accepts only the shared secret that the Backstage backend plugin sends (ADR-0020). No per-user SSO.
 - Backstage: a chat widget and page (`@internal/plugin-rag`) plus a backend plugin (`@internal/plugin-rag-backend`) that checks sign-in and forwards to the API (D-90 to D-93).
 - Corpus rule: index only content approved for org-wide employee retrieval.
@@ -127,7 +127,7 @@ The rethink changes the target architecture, not the fact that the current proof
 Main decisions:
 
 - The S3 Vectors engine is the chosen retrieval target (ADR-0017), built in code.
-- Keep the legacy Managed Knowledge Base path running only until the cutover spot check passes, then delete it.
+- The legacy Managed Knowledge Base stack is deleted (D-109).
 - Use the same frozen corpus, metadata, answer policy, and real questions for both paths during the cutover check.
 - Delete the losing retrieval path after the comparison.
 - Split `RagStack` into `IngestionStack` and `RetrievalStack`.
@@ -142,7 +142,7 @@ These facts are either proven locally/live in the current proof, or confirmed by
 - AWS Bedrock Knowledge Bases documents S3 and Confluence connectors. The same connector list does not include GitLab, so GitLab content must go through custom export into S3 unless AWS adds a connector later.
 - AWS documentation says multimodal content is supported only with S3 and custom data sources for *classic* (customer-managed) knowledge bases; the classic Confluence connector is preview, Cloud-only, and documented as requiring OpenSearch Serverless. The *Managed Knowledge Base* now documents 7 native connectors including Confluence with a built-in multimodal parser (2026-07-13) - its multimodal behavior still needs target-account proof.
 - S3 Vectors is GA in eu-west-1 (2026-07-13 fact-check), with native CloudFormation/CDK shapes (`S3_VECTORS` storage type + `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0). Bedrock KB on S3 Vectors is semantic-only, caps custom metadata at **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24), and Bedrock reranking models are not available in eu-west-1 - see `01_architecture.md` Fact-Check Status and the ADR-0015 amendment.
-- Runtime APIs used: `StartIngestionJob` (both engines), `RetrieveAndGenerate` (the S3 Vectors engine, D-68) and `AgenticRetrieveStream` (the legacy Managed KB engine only; plain `Retrieve` mode was removed, D-68). The Converse experiment (D-100, off by default) uses `Retrieve`, `Converse`, and `Rerank` in eu-central-1, the only EU Region with Rerank.
+- Runtime APIs used: `StartIngestionJob` (both engines), `RetrieveAndGenerate` (the S3 Vectors engine, D-68) and `AgenticRetrieveStream` (the `managed-kb` engine only, which no stack deploys; plain `Retrieve` mode was removed, D-68). The Converse experiment (D-100, off by default) uses `Retrieve`, `Converse`, and `Rerank` in eu-central-1, the only EU Region with Rerank.
 - CloudFormation has no tier setting for the contextual-grounding filter, so grounding stays Classic when `guardrailTier=standard` (D-99).
 - `MANAGED` agentic retrieval does not require customer model access.
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because the indexed corpus must be employee-readable and `/query` has no per-user identity.
@@ -195,14 +195,14 @@ The real next steps (see `docs/archive/10_next_phase_vertical_slices.md`):
 2. **Real sources:** point ingestion at approved GitLab repos (`.md` changes only) + selected
    Confluence spaces with source-owner sign-off.
 3. **Cutover spot check (ADR-0017):** ~30 real questions across both `/query`s on identical frozen
-   corpus; owner go/no-go; on go, flip the endpoint and delete the legacy `RagStack`. The legacy
-   stack is not deployed today, so this check first needs `--context legacyStack=true` (D-105).
+   corpus; owner go/no-go; on go, flip the endpoint. The legacy `RagStack` is already deleted (D-109), so a new
+   side-by-side run needs a native Managed KB first.
 4. **After cutover:** first-bill reconciliation; the owner-reviewed golden set and bars for the
    evaluation through `/query` (ticket 13, D-83) before org-wide rollout.
 
 ## Conventions
 - eu-west-1 only; OpenSearch not used; CDK TypeScript; ingestion Python.
 - `/query` access = REST API, mode `none` (public, ADR-0019) or `secret-header` (ADR-0020), no IP allowlist; do not add SSO/per-user auth without a new ADR.
-- Retrieval core = the chosen S3 Vectors engine (ADR-0017) + the legacy Managed KB path, both behind `AnswerGenerationPort` (D-68), selected by `RETRIEVAL_BACKEND` (until ticket 25); app layer decoupled behind ports.
+- Retrieval core = the chosen S3 Vectors engine (ADR-0017) behind `AnswerGenerationPort` (D-68), selected by `RETRIEVAL_BACKEND` (the `managed-kb` value is code only, deployed by no stack); app layer decoupled behind ports.
 - Diagrams are Mermaid - render in GitHub/wikis/Cursor; ask for a pre-rendered PDF if your viewer doesn't.
 - Earlier documents (`rag_architecture_v2.md`, `rag_architecture_v3_managed_kb.md`, the eu-west-1 appendix, old pre-gate plans, etc.) are **historic / superseded**. They are retained for evidence only; implement from the current docs, active ADRs and `AGENTS.md`.

@@ -17,9 +17,9 @@ contract for the production configuration.
 
 | Your goal | Allowed path | Do not do |
 |---|---|---|
-| Prove the system in a disposable development account | Follow [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), which names the two target stacks explicitly. | Deploy `RagStack`, use `--all`, or set `env=prod`. |
+| Prove the system in a disposable development account | Follow [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), which names the two target stacks explicitly. | Use `--all`, or set `env=prod`. |
 | Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `pnpm run deploy:production` from a laptop. |
-| Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Deploy a legacy `RagStack` into a fresh account merely to retire it. |
+| Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Build a copy of the old stack to retire it. The old `RagStack` code was deleted (D-109). |
 
 The repository now rejects `--context env=prod` outside GitLab CI. The check sits at the entry point
 of CDK (the AWS Cloud Development Kit, which describes the infrastructure as code). This is
@@ -170,7 +170,6 @@ For the Backstage host route, the sidebar, the proxy and the authentication sett
 | High | A successful CDK deployment proves infrastructure creation, not source correctness, proxy authentication, freshness, or answer quality. | Treat the post-deployment proof above as a launch gate; do not label a green stack as production-ready. |
 | High | The public API (no IP allowlist) plus the Backstage proxy is not document-level authorization. | Index only employee-readable, source-owner-approved content; do not claim SSO/ACL enforcement that is not implemented. |
 | High | The cost-allocation tag/budget is delayed and can initially be inert. | Activate and verify the tag in Cost Explorer; retain the query-count cap and kill switch as independent controls. |
-| Medium | `RagStack` is legacy. Since D-105 it is synthesized only with `--context legacyStack=true`, so a plain synth has the 2 target stacks only. | Name only `RagIngestionStack` and `RagRetrievalStack`; never set `legacyStack=true` or use `--all` in a fresh or production account. |
 | Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
 | Medium | The Backstage plugin is package-tested but not yet proven in the destination host. | Install the exact tarball, test logged-out denial and authenticated proxy behavior, and record the actual egress before trial access. |
 | Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Attachments were deleted (D-71); retain experimental labeling, and do not promote to general use until P8b evidence exists. |

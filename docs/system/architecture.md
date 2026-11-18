@@ -85,8 +85,7 @@ true once scoped, so read them as three different questions:
 | Number | Scope | Source |
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **Three** | Those two **plus** the legacy `RagStack`, kept in code for the ADR-0017 cutover decision and not deployed today. Since [D-105](../decision-log.md#d-105) it is opt-in: only `--context legacyStack=true` builds it, so a bare `cdk synth` or `--all` gives the 2 target stacks | ADR-0016, ADR-0017, `infra/app.ts` |
-| **Four** | The full synthesizable set: the three above **plus** `RagDocsStack`, appended only by `--context docsStack=true` (D-51), which needs the built `site/`. The CloudFront chat stack (`RagWebStack`) was removed (ticket 20) | §3.3, `infra/app.ts` |
+| **Three** | The full synthesizable set: the two above **plus** `RagDocsStack`, appended only by `--context docsStack=true` (D-51), which needs the built `site/`. The CloudFront chat stack (`RagWebStack`) was removed (ticket 20) | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission reads it to
 block on the operator pause and to report the index age. A missing, stale or partial watermark answers and
@@ -163,16 +162,13 @@ so `Code.fromAsset` zips the source directly with no Docker step
 
 ### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `pnpm exec tsx infra/app.ts`)
 
-`infra/app.ts` `buildApp()` synthesizes **up to four** stacks — the two-stack application
-split of §2d, the legacy stack it is replacing, and one optional docs-site stack (see the
-stack-count table in §2d):
+`infra/app.ts` `buildApp()` synthesizes **up to three** stacks — the two-stack application
+split of §2d and one optional docs-site stack (see the stack-count table in §2d). The legacy
+single `RagStack` was deleted on 2026-11-18 ([D-109](../decision-log.md#d-109)):
 
-1. `RagStack` (`infra/app.ts`) — the legacy single stack: Managed KB + its custom-resource
-   provisioner, `/query`, cost, ingestion, Confluence. Built only with
-   `--context legacyStack=true` ([D-105](../decision-log.md#d-105)).
-2. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
+1. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
    two exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
-3. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
+2. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
 4. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`) — CloudFront + private S3 static docs
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
@@ -332,11 +328,11 @@ ingestion outcomes are delivered to CloudWatch Logs and a metric filter on
 `number_of_resources_failed` raises an alarm — this catches the "job COMPLETE but N documents
 silently failed to embed" class (`infra/constructs/s3-vectors-kb-construct.ts`).
 
-**Legacy engine:** a Bedrock *Managed* Knowledge Base with a managed vector store, provisioned by a
-Lambda-backed custom resource in `infra/constructs/managed-kb-construct.ts` (AGENTS.md rule 12).
-It is scheduled for deletion after cutover. CloudFormation now supports a Managed Knowledge Base
-natively (`Type: MANAGED`, ADR-0011 amendment, 2026-11-18), so a custom resource is no longer the
-only path; any new managed-KB work starts from the native type, not from this construct.
+**Legacy engine (deleted):** a Bedrock *Managed* Knowledge Base with a managed vector store, provisioned by a
+Lambda-backed custom resource. The stack, the construct and the handler were deleted on 2026-11-18
+([D-109](../decision-log.md#d-109)). The `managed-kb` engine value in `src/compose.ts` is code only,
+deployed by no stack (ticket 61 decides its removal). A future Managed KB uses the native
+`Type: MANAGED` (ADR-0011 amendment, AGENTS.md rule 12), never a custom resource.
 
 ### Stage 5 — Retrieval
 
@@ -349,7 +345,7 @@ CDK construct (`infra/constructs/query-api-construct.ts`). Each adapter has one 
 |---|---|---|
 | S3 Vectors, default (`generationPath=retrieve-and-generate`) | `RetrieveAndGenerateCommand`, with the input-output guardrail in-call (D-99) | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
 | S3 Vectors, experiment (`generationPath=converse`, D-100) | `Retrieve`, optional `Rerank` (eu-central-1), `Converse` | `src/adapters/bedrock/converse-generation.ts`, `knowledge-base-retrieval.ts` |
-| Legacy Managed KB | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
+| Legacy Managed KB (code only, deployed by no stack) | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | Exact identifiers (for `related` links) | DynamoDB `BatchGetItem` on `kind#value` | `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 
 Both S3 Vectors paths share one vector-search configuration
@@ -372,7 +368,7 @@ a citation.
 **None on the default path.** No Bedrock reranker is available in `eu-west-1`, recorded
 as an accepted handicap of the chosen engine (ADR-0017, reconfirmed on cost in
 [D-52](../decision-log.md#d-52)). Retrieval on this engine is **semantic-only** — no hybrid/keyword
-arm either (ADR-0015 accepted risk). The Managed KB has both a reranker and hybrid search; the owner
+arm either (ADR-0015 accepted risk). The deleted Managed KB had both a reranker and hybrid search; the owner
 accepted the trade-off for lower cost. Query decomposition
 (`src/adapters/bedrock/s3-vectors-retrieval.ts`) and prompt-level recency steering are the
 compensating levers.
@@ -476,7 +472,6 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
-| **Lambda (Node 24)** | Managed-KB custom resource (legacy stack only) | `infra/lambdas/managed-kb/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`EXPORT_TIMEOUT`, the Lambda maximum, D-96); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
@@ -600,7 +595,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 3. **Two stacks, one-way dependency (ADR-0016).** Ingestion and retrieval become separately
    deployable, and the export surface is deliberately narrow — five values: the KB id, the exact
    table, the freshness table, the configured sources and the ops topic (`infra/retrieval-stack.ts`
-   `RetrievalStackProps`). *Rationale:* the single `RagStack` packed ingestion,
+   `RetrievalStackProps`). *Rationale:* the old single `RagStack` (deleted, D-109) packed ingestion,
    retrieval and serving too tightly (`docs/01_architecture.md`).
 4. **Honest seams over decorative ones (ADR-0012).** A fake never counts as a second adapter, so
    only `AnswerGenerationPort` is a "real seam". An earlier `GenerationPort` was **deleted** once managed generation
@@ -624,7 +619,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    **activated as a cost-allocation tag** in the Billing console (Billing → Cost allocation tags →
    User-defined); until then it matches nothing, the budget never fires, and the money backstop is
    inert. Activation is not retroactive and can take up to 24 h. Fitness tests keep the filter from being dropped: `tests/fitness/cost-controls.fitness.test.ts`
-   for both target budgets, and `tests/fitness/wiring.fitness.test.ts` for the legacy `RagStack`. The remaining
+   for both target budgets, and `tests/fitness/wiring.fitness.test.ts` for the 2 target stacks. The remaining
    cross-project couplings — Bedrock throughput quotas and the Lambda concurrency pool, both
    per-account — are untouched by any tag (`docs/system/services.md` §"Cross-project coupling").
 7. **Public API, no SSO, no IP allowlist (ADR-0019, superseding ADR-0009).** Backstage is the
@@ -645,7 +640,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 ## 7. Extension points and seams
 
 **Real seam (three production adapters).**
-`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB), `S3VectorsRetrieval` (target engine,
+`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB; code only, deployed by no stack), `S3VectorsRetrieval` (target engine,
 RetrieveAndGenerate) and `ConverseGeneration` (target engine, Retrieve → optional Rerank → Converse,
 [D-100](../decision-log.md#d-100)). `RETRIEVAL_BACKEND` picks the engine and `GENERATION_PATH` picks
 between the 2 target adapters, both at `src/compose.ts`. `RETRIEVAL_BACKEND` comes from the CDK prop
@@ -751,11 +746,11 @@ Do not use this historical list to override the current sections.
    `infra/app.ts` adds `RagDocsStack` only by an explicit context flag (D-51; originally when its built
    assets existed); `RagWebStack` was removed (ticket 20, 2026-11-18), so the full set is now four.
    The three numbers answer three different questions and are reconciled in the table in §2d:
-   two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
-   `RagStack`), four is the full synthesizable set. The wording in the sources is what drifts, not
-   the code. *(Superseded by [D-105](../decision-log.md#d-105): a bare `cdk synth` now builds the 2
-   target stacks only; `RagStack` needs `--context legacyStack=true`. The header comment of
-   `infra/app.ts` still says "THREE stacks by default" and is stale.)*
+   two is the application split, three was the bare-`cdk synth` core set (the split plus the legacy
+   `RagStack`), four was the full synthesizable set. The wording in the sources is what drifts, not
+   the code. *(Superseded: [D-105](../decision-log.md#d-105) made `RagStack` opt-in and
+   [D-109](../decision-log.md#d-109) deleted it. A bare `cdk synth` builds the 2 target stacks; with
+   `--context docsStack=true` it builds 3.)*
 7. ~~**`Tier` has four arms, the classifier emits two.**~~ **— fixed 2026-09-24.** The gap was real
    and had reached a consumer. `classifier.ts` has exactly two `tier:` returns and the Router passes
    the tier through unchanged on every branch, so `lane` can only ever be `exact` or `agentic` —
