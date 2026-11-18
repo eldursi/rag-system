@@ -1,6 +1,6 @@
 # The rag-system talk
 
-A 27-minute conference talk for about 120 engineers (principal, senior and platform). It has 22
+A 29-minute conference talk for about 120 engineers (principal, senior and platform). It has 27
 slides. Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page.
 
 | File | What it is |
@@ -14,14 +14,16 @@ slides. Every fact on a slide comes from a dated page in `docs/`, and each speak
 
 | Slides | Part | Ends at |
 |---|---|---|
-| 1-2 | What RAG is here, and the 6 requirements | minute 2.5 |
-| 3-5 | The configuration that carries those requirements: production config, env contract, guardrails | minute 6.5 |
-| 6-12 | The architecture diagram, built click by click: ask a question (7-9), keep the corpus fresh (10-11), operate and pay (12) | minute 16.5 |
-| 13-18 | The schedule, then 5 trade-offs as "options considered" | minute 22.5 |
-| 19-21 | Evidence, the UI, limits and next steps | minute 26 |
-| 22 | Next phase (proposal), links and the open question | minute 27 |
+| 1-2 | What the service does, and the 6 requirements | minute 2.5 |
+| 3-5 | The configuration that carries those requirements: production config, env contract, guardrails | minute 5 |
+| 6-11 | The architecture diagram, built click by click: the question path (6-9) and the sync path (10-11) | minute 11 |
+| 12-15 | The sync state machine (12), the 2 languages (13), alarms and spending limits (14), resilience patterns (15) | minute 17 |
+| 16-20 | Considerations 1 to 5: the knowledge base, the vector store, the generation call and model, guardrails, cost | minute 22 |
+| 21-22 | The sync schedule, and our own exporters | minute 23.5 |
+| 23-24 | The evidence, and the chat UI | minute 26 |
+| 25-27 | Next steps, later steps, agentic RAG and the open question | minute 29 |
 
-Slides 4 and 13 say "SKIP IF BEHIND" in their notes. Each note starts with a time mark such as
+Slides 4 and 21 say "SKIP IF BEHIND" in their notes. Each note starts with a time mark such as
 `[min 12.5]`: the minute you should reach at the end of that slide.
 
 ## Sources of the facts

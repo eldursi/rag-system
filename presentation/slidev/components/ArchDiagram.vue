@@ -19,7 +19,7 @@ const R3 = 545
 const boxes: Box[] = [
   { id: 'backstage', x: 0, y: R1, title: 'Backstage', sub: 'sign-in proxy', icon: 'backstage', ext: true },
   { id: 'apigw', x: 330, y: R1, title: 'API Gateway', sub: 'POST /query', icon: 'apigw' },
-  { id: 'lambda', x: 660, y: R1, title: 'Query Lambda', sub: 'gates + audit', icon: 'lambda' },
+  { id: 'lambda', x: 660, y: R1, title: 'Query Lambda', sub: 'checks + audit', icon: 'lambda' },
   { id: 'bedrock', x: 990, y: R1, title: 'Bedrock', sub: 'KB · Haiku 4.5', icon: 'kb' },
   { id: 'vectors', x: 1320, y: R1, title: 'S3 Vectors', sub: 'vector index', icon: 's3vectors' },
   { id: 'dynamo', x: 330, y: R2, title: 'DynamoDB', sub: 'cap · pause', icon: 'dynamodb' },
@@ -28,7 +28,7 @@ const boxes: Box[] = [
   { id: 'corpus', x: 990, y: R3, title: 'S3 corpus', sub: 'docs + sidecars', icon: 's3' },
 ]
 
-// Arrows. `lane` sets the style: query = solid (request time), sync = dashed (scheduled).
+// Arrows. `lane` (the path) sets the style: query = solid (request time), sync = dashed (scheduled).
 type Edge = { id: string, d: string, lane: 'query' | 'sync', n: [number, number] }
 const edges: Edge[] = [
   { id: 'q1', lane: 'query', d: `M280,${R1 + 85} L330,${R1 + 85}`, n: [305, R1 + 85] },
@@ -73,22 +73,22 @@ const badges = [
 // (max 8 words), `at` is where the callout sits. `n` numbers the callout and the arrow alike.
 // Spotlight (owner rule 2026-11-18): only the step's focus is in colour; everything else is
 // greyed out. Step 0 of each scene focuses its whole region; the clicks narrow inside it.
-// Regions in talk order: 1 front door, 2 gates, 3 retrieval and generation, 4 answer gate and
-// audit, 5 sync lane, 6 operate and pay, 7 everything lit (`all`).
+// Regions in talk order: 1 entry, 2 pause and cap checks, 3 retrieval and generation, 4 answer check and
+// audit, 5 sync path, 6 alarms and spending limits, 7 everything lit (`all`).
 type Step = { n?: number, edge?: string[], nodes?: string[], badges?: string[], say?: string, at?: [number, number], lane?: 'query' | 'sync', all?: boolean }
 const TOP: [number, number] = [0, 8]
 const BOTTOM: [number, number] = [0, 752]
 const scenes: Record<string, Step[]> = {
   overview: [
-    { say: 'One system, two lanes, two meeting points', at: TOP },
-    { lane: 'query', edge: ['q1', 'q2', 'q3', 'q4', 'vec', 'q6', 'q7'], nodes: ['backstage', 'apigw', 'lambda', 'dynamo', 'bedrock', 'vectors'], badges: ['gin', 'gground'], say: 'Ask a question: solid arrows, seconds', at: TOP },
-    { lane: 'sync', edge: ['s1', 's2', 's3', 's4', 's5', 'vec'], nodes: ['sync', 'sources', 'export', 'corpus', 'dynamo', 'bedrock', 'vectors'], say: 'Keep it fresh: dashed arrows, twice a day', at: BOTTOM },
+    { say: 'The two paths share DynamoDB and the Knowledge Base', at: TOP },
+    { lane: 'query', edge: ['q1', 'q2', 'q3', 'q4', 'vec', 'q6', 'q7'], nodes: ['backstage', 'apigw', 'lambda', 'dynamo', 'bedrock', 'vectors'], badges: ['gin', 'gground'], say: 'Question path: solid arrows, seconds', at: TOP },
+    { lane: 'sync', edge: ['s1', 's2', 's3', 's4', 's5', 'vec'], nodes: ['sync', 'sources', 'export', 'corpus', 'dynamo', 'bedrock', 'vectors'], say: 'Sync path: dashed arrows, twice a day', at: BOTTOM },
   ],
   ask1: [
-    { nodes: ['backstage', 'apigw'], say: 'The front door: Backstage, then API Gateway', at: TOP },
+    { nodes: ['backstage', 'apigw'], say: 'The request goes from Backstage to API Gateway', at: TOP },
     { n: 1, lane: 'query', edge: ['q1'], nodes: ['apigw'], say: 'POST /query with an idempotency key', at: TOP },
-    { n: 2, lane: 'query', edge: ['q2'], nodes: ['lambda'], say: 'One lane for every question', at: TOP },
-    { n: 3, lane: 'query', edge: ['q3'], nodes: ['dynamo'], say: 'Pause check, then cap: no paid work yet', at: TOP },
+    { n: 2, lane: 'query', edge: ['q2'], nodes: ['lambda'], say: 'One Lambda handles every question', at: TOP },
+    { n: 3, lane: 'query', edge: ['q3'], nodes: ['dynamo'], say: 'Pause check, then daily cap, before any paid call', at: TOP },
   ],
   ask2: [
     { lane: 'query', edge: ['q4', 'vec'], nodes: ['bedrock', 'vectors'], badges: ['gin'], say: 'Retrieval and generation: Bedrock, S3 Vectors', at: TOP },
@@ -96,16 +96,16 @@ const scenes: Record<string, Step[]> = {
     { n: 5, lane: 'query', edge: ['vec'], nodes: ['vectors'], say: 'Top 12 chunks; deprecated pages filtered out', at: TOP },
   ],
   ask3: [
-    { lane: 'query', edge: ['q6', 'q7'], nodes: ['lambda', 'backstage'], badges: ['gground', 'audit'], say: 'Answer gate, audit, and the reply', at: TOP },
+    { lane: 'query', edge: ['q6', 'q7'], nodes: ['lambda', 'backstage'], badges: ['gground', 'audit'], say: 'Grounding check, audit record and reply', at: TOP },
     { n: 6, lane: 'query', edge: ['q6'], nodes: ['bedrock'], badges: ['gground'], say: 'Grounding check: below 0.7 means refuse', at: TOP },
     { n: 7, lane: 'query', nodes: ['lambda'], badges: ['audit'], say: 'Audit record written, or no answer', at: TOP },
     { n: 8, lane: 'query', edge: ['q7'], nodes: ['backstage'], say: 'Answer, citations, index age, traceId', at: TOP },
   ],
   fresh1: [
-    { lane: 'sync', edge: ['s1', 's2', 's3'], nodes: ['sync', 'sources', 'export', 'corpus'], say: 'The sync lane: 03:00 and 15:00 UTC', at: BOTTOM },
+    { lane: 'sync', edge: ['s1', 's2', 's3'], nodes: ['sync', 'sources', 'export', 'corpus'], say: 'The sync path: 03:00 and 15:00 UTC', at: BOTTOM },
     { n: 1, lane: 'sync', edge: ['s1'], nodes: ['export'], say: 'Lease the source, then run its exporter', at: BOTTOM },
     { n: 2, lane: 'sync', edge: ['s2'], nodes: ['sources', 'export'], say: 'Fetch only changed GitLab and Confluence pages', at: BOTTOM },
-    { n: 3, lane: 'sync', edge: ['s3'], nodes: ['corpus'], say: 'SHA-gated write; deleted pages are tombstoned', at: BOTTOM },
+    { n: 3, lane: 'sync', edge: ['s3'], nodes: ['corpus'], say: 'Write only changed files; mark deleted pages', at: BOTTOM },
   ],
   fresh2: [
     { lane: 'sync', edge: ['s5', 'vec', 's4'], nodes: ['corpus', 'bedrock', 'vectors', 'dynamo'], say: 'From corpus to index, then commit', at: BOTTOM },
@@ -114,11 +114,11 @@ const scenes: Record<string, Step[]> = {
     { n: 6, lane: 'sync', edge: ['s4'], nodes: ['dynamo'], say: 'Complete run only: commit watermark, release lease', at: BOTTOM },
   ],
   operate: [
-    { nodes: ['lambda', 'dynamo'], badges: ['alarms', 'budget'], say: 'Operate and pay: alarms, cap, budget', at: TOP },
-    { n: 1, lane: 'query', nodes: ['lambda'], badges: ['alarms'], say: '26 alarms page OpsAlerts by email', at: TOP },
+    { nodes: ['lambda', 'dynamo'], badges: ['alarms', 'budget'], say: 'Alarms, the daily cap and the monthly budget', at: TOP },
+    { n: 1, lane: 'query', nodes: ['lambda'], badges: ['alarms'], say: '27 alarms notify OpsAlerts by email', at: TOP },
     { n: 2, lane: 'query', edge: ['q3'], nodes: ['dynamo'], say: '10 questions a day, then HTTP 429', at: TOP },
     { n: 3, lane: 'query', nodes: ['dynamo'], badges: ['budget'], say: '50 USD a month trips the kill switch', at: TOP },
-    { all: true, say: 'All together: one system, two lanes', at: TOP },
+    { all: true, say: 'All together: the whole system', at: TOP },
   ],
 }
 
@@ -213,9 +213,9 @@ const showLegend = computed(() => props.scene === 'overview' && props.step === 0
     <!-- legend: shown once, on the overview slide -->
     <g v-if="showLegend" class="legend">
       <line x1="330" y1="780" x2="400" y2="780" class="lg-solid" />
-      <text x="412" y="791">request time</text>
+      <text x="412" y="791">question path</text>
       <line x1="640" y1="780" x2="710" y2="780" class="lg-dash" />
-      <text x="722" y="791">scheduled sync</text>
+      <text x="722" y="791">sync path</text>
       <circle cx="985" cy="780" r="18" class="lg-amber" />
       <text x="1014" y="791">guardrail</text>
       <rect x="1180" y="762" width="56" height="36" rx="8" class="lg-region" />
@@ -285,7 +285,7 @@ html.dark svg.arch {
 
 /* Spotlight states: idle (all lit), on (the focus of this click), dim (everything else, greyed). */
 .node, .edge, .badge, .sources { transition: filter .4s ease, opacity .4s ease; }
-.dim { filter: grayscale(.8) opacity(.25); }
+.dim { filter: grayscale(.8) opacity(.35); }
 .node.on .box { filter: drop-shadow(0 0 10px var(--c-query)); }
 .on.edge.lane-sync .line { filter: drop-shadow(0 0 6px var(--c-sync)); }
 .on.edge.lane-query .line { filter: drop-shadow(0 0 6px var(--c-query)); }
