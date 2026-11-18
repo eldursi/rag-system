@@ -344,8 +344,8 @@ clicks: 4
 
 <!--
 [min 17.5] This starts the decisions section: 5 considerations. Each slide shows the options, what we chose and why.
-Click 1, June: the first iteration was a Bedrock Managed Knowledge Base. AWS runs the vector store and offers native connectors. It was fast to start: live on 2026-06-23, 10 of 10 documents indexed (ADR-0011 update). What we learned: the store is not ours and we cannot choose it; Bedrock has no GitLab connector; the Confluence connector could not do our change-only sync or drop a page with the deprecated label (managed-services review, item 6).
-Click 2, July: the rethink of 2026-07-12 (ADR-0015) put a challenger beside it: a classic Knowledge Base that we own, on S3 Vectors. On 2026-07-14 the owner chose it for the lowest running cost and full control (ADR-0017). It bought EU storage, cost in cents a month at our size, and control. It cost us our own exporters (slide 22).
+Click 1: the first iteration was a Bedrock Managed Knowledge Base. AWS runs the vector store and offers native connectors. It was fast to start: live on 2026-06-23, 10 of 10 documents indexed (ADR-0011 update). What we learned: the store is not ours and we cannot choose it; Bedrock has no GitLab connector; the Confluence connector could not do our change-only sync or drop a page with the deprecated label (managed-services review, item 6).
+Click 2: the rethink (ADR-0015) put a challenger beside it: a classic Knowledge Base that we own, on S3 Vectors. On 2026-07-14 the owner chose it for the lowest running cost and full control (ADR-0017). It bought EU storage, cost in cents a month at our size, and control. It cost us our own exporters (slide 22).
 Click 3: the third option was no Knowledge Base at all: our own pipeline from Step Functions to S3 Vectors. ADR-0015 rejected it: the most code we own, and it reopens solved problems.
 Click 4: on 2026-11-18 the owner reconfirmed S3 Vectors for cost (D-52), and the legacy Managed KB code was deleted (D-109).
 -->
