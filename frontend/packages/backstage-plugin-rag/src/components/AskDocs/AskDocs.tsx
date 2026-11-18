@@ -1,7 +1,9 @@
+// The Backstage surface's question box, status line and answer area.
+// It only draws what `rag-chat-core` decides (D-60). Ticket 19 deletes this duplicate of `RagChat`.
 import { useCallback, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, Button, CircularProgress, TextField, Typography, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
-import { toErrorView } from '@rag/chat-core';
+import { isSubmitKey, toErrorView } from '@rag/chat-core';
 import type { ErrorView, RagErrorTone } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { useRagClient } from '../../hooks/useRagClient.js';
@@ -24,15 +26,8 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-/**
- * The RAG chat UI (Backstage leg): a query box, loading state, and the
- * answer view (Markdown answer, numbered citations, a distinct refusal
- * surface, footer metadata chips, and the feedback/report control).
- * Consumes `@rag/chat-core`'s `useRagQuery` hook against a client built
- * from Backstage config + `fetchApi` (see `useRagClient`).
- */
 // Material-UI's severity vocabulary, kept here rather than in chat-core: the tone is a product
-// decision shared by both legs, the colour it maps to is this leg's design system.
+// decision shared by both surfaces, the colour it maps to is this surface's design system.
 function severityFor(tone: RagErrorTone): 'info' | 'warning' | 'error' {
   switch (tone) {
     case 'paused':
@@ -40,8 +35,8 @@ function severityFor(tone: RagErrorTone): 'info' | 'warning' | 'error' {
       return 'info';
     case 'budget':
     case 'rejected':
-    // Not an error in this deployment's sense: the service is healthy and this network cannot reach
-    // it. A warning tells the reader to act without implying something is broken.
+    // A proxy refused the request (D-89); the service is healthy. A warning tells the reader to
+    // act without implying something is broken.
     case 'blocked':
       return 'warning';
     case 'broken':
@@ -60,16 +55,20 @@ function ErrorAlert({ error }: { error: ErrorView }): React.JSX.Element {
   );
 }
 
+/**
+ * The RAG chat UI (Backstage surface): a query box, loading state, and the
+ * answer view (Markdown answer, numbered citations, a distinct refusal
+ * surface, footer metadata chips, and the feedback/report control).
+ * Consumes `@rag/chat-core`'s `useRagQuery` hook against a client built
+ * from Backstage config + `fetchApi` (see `useRagClient`).
+ */
 export function AskDocs(): React.JSX.Element {
   const classes = useStyles();
   const client = useRagClient();
   const { ask, cancel, loading, result } = useRagQuery(client);
   const [text, setText] = useState('');
-  // Material-UI v4's TextField only emits `htmlFor` when it is GIVEN an id - unlike v5, it does
-  // not generate one. Without this the visible "Ask a question" label was not programmatically
-  // associated with the field, so a screen reader announced an unlabelled text box. Found by the
-  // first test written against this package, which could not locate the input by its own label.
-  // The standalone leg has always done this via useId.
+  // Material-UI v4's TextField emits `htmlFor` only when it is GIVEN an id; without it a screen
+  // reader announces an unlabelled text box.
   const inputId = useId();
 
   const submit = useCallback(() => {
@@ -88,13 +87,14 @@ export function AskDocs(): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
-      // An IME uses Enter to CONFIRM a candidate; that keydown is indistinguishable from a submit
-      // without this check. A CJK user picking the first word of their question would otherwise
-      // fire the query half-typed, and each fresh attempt consumes a daily-cap unit.
-      if ((event.nativeEvent as KeyboardEventInit).isComposing) return;
-      const isSubmitCombo =
-        event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey);
-      if (isSubmitCombo) {
+      // One rule for both surfaces, in chat-core (ticket 19 deletes this duplicate component).
+      if (isSubmitKey({
+          key: event.key,
+          shiftKey: event.shiftKey,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          isComposing: (event.nativeEvent as KeyboardEventInit).isComposing,
+        })) {
         event.preventDefault();
         submit();
       }
@@ -118,7 +118,7 @@ export function AskDocs(): React.JSX.Element {
           fullWidth
           // `readOnly`, not `disabled`: a disabled field cannot hold focus, so submitting used to
           // drop focus to <body> for up to 35 seconds, with no way to re-read or copy the question
-          // and nothing for a screen reader to return to. Matches the standalone leg.
+          // and nothing for a screen reader to return to. Matches the standalone surface.
           InputProps={{ readOnly: loading }}
         />
         <div className={classes.actions}>
@@ -141,12 +141,8 @@ export function AskDocs(): React.JSX.Element {
 
       <div className={classes.result} aria-live="polite">
         {/*
-          A screen reader needs TEXT here. Both branches below are gated on `!loading`, so while a
-          request was in flight this live region was empty and a screen-reader user heard nothing
-          at all for up to 35 seconds. The CircularProgress above is not a substitute: it sits
-          OUTSIDE this region, and a role="progressbar" appearing in the DOM is not an
-          announcement. The standalone leg has always rendered a status line here; this leg did
-          not, and having no tests is why nobody noticed.
+          A screen reader needs TEXT in this live region while a request is in flight; the
+          CircularProgress sits outside it and is not an announcement.
         */}
         {loading && <Typography variant="body2">Searching the docs…</Typography>}
         {!loading && result && !result.ok && (

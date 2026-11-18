@@ -43,7 +43,7 @@ const groundedAnswer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 42,
-  lane: 'exact',
+  lane: 'agentic',
   latencyMs: 250,
   traceId: 'trace-grounded-1',
 };
@@ -54,7 +54,7 @@ const refusalAnswer: RagAnswer = {
   refused: true,
   degraded: false,
   contextUsagePercent: 0,
-  lane: 'exact',
+  lane: 'agentic',
   latencyMs: 120,
   traceId: 'trace-refused-1',
 };

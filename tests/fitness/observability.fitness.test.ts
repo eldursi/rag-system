@@ -1,4 +1,4 @@
-// Fitness test file: locks the design Part 4 observability guarantees - every Lambda/state-machine
+// Pins the observability guarantees of D-76 - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
 // (API 5xx, Query Lambda health, ingestion DLQs, sync failures) alarm to the shared ops-alerts SNS
 // topic. The legacy RagStack is deliberately kept alarm-free (it is retired at cutover).

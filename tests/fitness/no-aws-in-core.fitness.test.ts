@@ -1,5 +1,5 @@
-// Fitness test file: enforces the architecture rule that AWS SDK/CDK imports are restricted
-// to adapters/infra, keeping core and modules portable and AWS-free.
+// Pins AGENTS.md rule 3 (layering, ADR-0012): AWS SDK/CDK imports live only in adapters and infra,
+// so core and modules stay portable and AWS-free.
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

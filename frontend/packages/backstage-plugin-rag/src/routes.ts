@@ -1,3 +1,4 @@
+// The plugin's route reference, which the host app binds to a path.
 import { createRouteRef } from '@backstage/core-plugin-api';
 
 /**

@@ -1,30 +1,9 @@
-// `lane` declares four values and can only ever carry one ('agentic', since D-53; the header below
-// records the earlier two-lane state that motivated this guard).
-//
-// `contracts/query-response.contract.json` pins `lanes` as the backend's `Tier` union - 'simple',
-// 'exact', 'agentic', 'live' - and both contract tests check that the two sides' unions agree. What
-// nothing checked is whether /query can actually EMIT all four. It cannot:
-// `classifier.ts` has exactly two returns ('exact' and 'agentic'), and the Router passes
-// `classification.tier` through unchanged on every branch, including the fail-soft ones. So
-// 'simple' and 'live' are declared-but-unreachable.
-//
-// That is not a harmless over-declaration, because a consumer reasonably trusts the contract:
-// `laneLabel()` in the frontend is a four-arm switch rendering a user-facing badge, and its
-// 'simple' -> "Doc search" and 'live' -> "Live Jira" arms are dead. The Backstage plugin's default
-// test fixture used `lane: 'simple'`, so its assertions ran against a response shape the backend
-// cannot produce - a test proving the UI handles an input it will never receive.
-//
-// The fix is not to delete the arms. 'simple' and 'live' are real routing concepts in
-// docs/04_domain_model.md and CONTEXT.md, the switch's exhaustiveness over the closed union is
-// worth keeping, and the Jira live tier is wired in the adapter already - only the classifier does
-// not select it. The fix is to say which are reachable and pin it, so that wiring a lane is a
-// deliberate act that updates the contract rather than something a consumer has to infer.
-//
-// Deliberately derived from the classifier's own source rather than a typed-in list: a hand-copied
-// set would go stale the moment a lane is wired, which is exactly the event this guard exists for.
-// Reading the source is also the only way to prove the NEGATIVE - that the classifier *cannot* emit
-// 'live'. A behavioural test can only prove the lanes it happens to trigger, and the classifier's
-// per-query behaviour is already pinned in src/modules/router/classifier-ambiguity.test.ts.
+// Pins which lanes /query can emit (D-53): `reachableLanes` in
+// `contracts/query-response.contract.json` must equal the tiers `src/modules/router/classifier.ts`
+// returns. Today that is 'agentic' only. 'live' stays declared, with no adapter behind it (D-47).
+// The other lanes stay declared so `laneLabel()` keeps an exhaustive switch; they are not traffic.
+// The set is read from the classifier source, not typed in: only the source proves the classifier
+// cannot emit a lane. Wiring a lane must update `reachableLanes` in the same change.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { repoPath } from './support/live-docs.js';

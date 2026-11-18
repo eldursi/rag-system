@@ -1,5 +1,5 @@
-// Fitness test file: protects the agentic runtime cost/latency bound by requiring
-// maxAgentIteration to be present and within the documented range.
+// Pins AGENTS.md rule 5 (one answer gate): an agentic call always sets maxAgentIteration within
+// the allowed range, which bounds its cost and latency.
 import { describe, it, expect } from 'vitest';
 import {
   buildAgenticConfig,

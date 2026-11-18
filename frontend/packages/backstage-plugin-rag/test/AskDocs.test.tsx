@@ -1,9 +1,5 @@
-// First tests for the Backstage leg.
-//
-// This package had NO test script at all - build, pack:check, prepack, typecheck - which is why
-// three accessibility defects lived here unnoticed: an index hidden from screen readers, an input
-// that dropped focus on submit, and a live region that announced nothing while a request ran.
-// It is also the leg that will actually face users through Backstage SSO.
+// Behaviour tests for the Backstage surface, the one users reach through the Backstage proxy
+// (ADR-0019). They pin the index announcement, focus on submit and the in-flight live region.
 //
 // These pin behaviour a user can feel, not markup. `useRagClient` is mocked because it reaches
 // Backstage's api registry (config/discovery/fetch); everything below the mock is the real
@@ -28,10 +24,9 @@ const answer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 50,
-  // 'exact', not 'simple': the backend can only ever emit 'exact' or 'agentic'
-  // (contracts/query-response.contract.json `reachableLanes`). This fixture previously used
-  // 'simple', so every assertion below ran against a response shape /query cannot produce.
-  lane: 'exact',
+  // 'agentic': the only lane /query can emit (D-53, contracts/query-response.contract.json
+  // `reachableLanes`), so the assertions below run against a shape the backend produces.
+  lane: 'agentic',
   latencyMs: 120,
   traceId: 'trace-1',
 };
@@ -48,7 +43,7 @@ const ok = () =>
     new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
 
-describe('AskDocs (Backstage leg)', () => {
+describe('AskDocs (Backstage surface)', () => {
   it('announces that a search started, so a screen reader is not left silent', async () => {
     let release: (r: Response) => void = () => {};
     const pending = new Promise<Response>((resolve) => { release = resolve; });
@@ -116,11 +111,8 @@ describe('AskDocs (Backstage leg)', () => {
   });
 });
 
-// D-30 named TWO render surfaces: "a partial /query body produced an answer whose `citations` was
-// undefined, which both render surfaces dereference with no error boundary - a white screen."
-// The standalone surface was rendered in a browser and proven on 2026-09-24. THIS one - the leg
-// that actually ships into Backstage behind SSO - had four tests, all accessibility, and none
-// covering the defect D-30 was about or any error the backend can return.
+// Bodies the backend can really send. A partial body with no `citations` must not white-screen this
+// surface; `toRagAnswer` in `rag-chat-core/src/client.ts` fills in the missing fields.
 describe('AskDocs: a body the backend can really send', () => {
   const respond = (status: number, body: unknown) => () =>
     Promise.resolve(
@@ -137,10 +129,10 @@ describe('AskDocs: a body the backend can really send', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
   };
 
-  it('renders an answer whose citations key is absent, instead of white-screening (D-30)', async () => {
+  it('renders an answer whose citations key is absent, instead of white-screening', async () => {
     // The exact shape: a 200, an answer, and NO `citations` key at all. Before the fix this
     // surface dereferenced it with no error boundary.
-    await ask(respond(200, { answer: 'A partial body with no citations key.', refused: false, lane: 'exact', traceId: 't-partial', latencyMs: 12 }));
+    await ask(respond(200, { answer: 'A partial body with no citations key.', refused: false, lane: 'agentic', traceId: 't-partial', latencyMs: 12 }));
 
     expect(await screen.findByText(/partial body with no citations key/i)).toBeTruthy();
     // Still interactive afterwards - a crashed React tree would have unmounted the input.

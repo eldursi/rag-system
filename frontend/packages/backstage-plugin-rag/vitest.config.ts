@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-// Deliberately leaner than the `@rag/chat-ui` config next door. This package installs from its OWN
-// lockfile with --legacy-peer-deps (its Material-UI v4 peer ranges would force that on the whole
-// workspace), so every dependency added here is one more thing that install has to satisfy.
+// Deliberately leaner than the `@rag/chat-ui` config next door. This package installs from its own
+// pnpm root and lock file (`pnpm run backstage:install`, D-46), so every dependency added here is one
+// more thing that install has to satisfy.
 // esbuild's automatic JSX transform removes the need for @vitejs/plugin-react, and plain vitest
 // assertions remove the need for @testing-library/jest-dom.
 export default defineConfig({

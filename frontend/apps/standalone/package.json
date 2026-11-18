@@ -2,7 +2,7 @@
   "name": "standalone",
   "version": "0.1.0",
   "private": true,
-  "description": "Standalone Vite + React SPA mounting <RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />. The 'standalone app' leg of docs/plans/frontend-chat-architecture-plan.md; a local dev harness only (ticket 20, D-51), not hosted.",
+  "description": "Standalone Vite + React SPA mounting <RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />. The standalone surface (docs/archive/plans/frontend-chat-architecture-plan.md); a local dev harness only (ticket 20, D-51), not hosted.",
   "type": "module",
   "scripts": {
     "dev": "vite",

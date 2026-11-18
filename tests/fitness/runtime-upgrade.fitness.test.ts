@@ -1,8 +1,10 @@
+// Pins the Lambda runtime baseline (D-66): target-stack functions run Node.js 24 and Python 3.14.
+// Must not pass on a stack that still has an older runtime; bump it with a decision-log entry.
 import { describe, it } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
 describe('fitness: supported Lambda runtime baseline', () => {
   it('uses Node.js 24 and Python 3.14 for target-stack functions', () => {

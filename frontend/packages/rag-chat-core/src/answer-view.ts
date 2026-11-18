@@ -1,5 +1,5 @@
 /**
- * The answer view-model: every display decision for a `/query` result, made once.
+ * The answer view-model: every display decision for a `/query` result, made once (D-60).
  *
  * `@rag/chat-ui` and the Backstage plugin used to each decide for themselves what a Refusal says,
  * which badges show and how a cap or pause reads. Each surface now only draws what this returns.
@@ -23,10 +23,10 @@ export interface CitationView {
   freshness: string | null;
 }
 
-/** A footer chip. `warning` is for something the reader must notice; `trace` is the support id. */
+/** A footer chip. `trace` is the support id; every other chip is `plain`. */
 export interface BadgeView {
   label: string;
-  tone: 'plain' | 'warning' | 'trace';
+  tone: 'plain' | 'trace';
 }
 
 /**
@@ -123,8 +123,8 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
     };
   }
 
+  // No `degraded` badge: the backend always sends `degraded: false` since D-53 (D-89).
   const badges: BadgeView[] = [];
-  if (answer.degraded) badges.push({ label: 'degraded', tone: 'warning' });
   // `laneLabel` is null for a tier this build does not know: hide the badge rather than show it raw.
   const lane = laneLabel(answer.lane);
   if (lane) badges.push({ label: lane, tone: 'plain' });
@@ -142,7 +142,7 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
   };
 }
 
-/** Cap, pause, broken backend, client abort and blocked network all come through here. */
+/** Cap, pause, broken backend, client abort and a proxy refusal all come through here. */
 export function toErrorView(error: RagError, now: number = Date.now()): ErrorView {
   return {
     tone: errorTone(error.kind),

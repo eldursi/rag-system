@@ -1,3 +1,5 @@
+// Draws one numbered source card from a `CitationView` (D-60) with Material UI.
+// Must not decide the label, link or freshness text; that is `rag-chat-core`.
 import { Card, CardContent, Link, Typography, makeStyles } from '@material-ui/core';
 import type { CitationView } from '@rag/chat-core';
 
@@ -28,7 +30,7 @@ export function CitationCard({ citation }: CitationCardProps): React.JSX.Element
         <Typography variant="subtitle2" component="div">
           {/* NOT aria-hidden. The answer refers to its sources as [1], [2]; hiding the number
               left a screen-reader user with an unnumbered list of titles and no way to map a
-              claim to its source. The standalone leg announces it - the two legs disagreed. */}
+              claim to its source. The standalone surface announces it too. */}
           <span className={classes.index}>[{citation.index}]</span>
           {citation.href ? (
             <Link href={citation.href} target="_blank" rel="noopener noreferrer">

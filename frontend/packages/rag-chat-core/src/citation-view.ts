@@ -1,22 +1,7 @@
 /**
  * Presentation helpers for a citation: is this a link, what does the preview read, what date does
- * the freshness line show.
- *
- * These are pure, framework-free, and were copied into BOTH render surfaces - `@rag/chat-ui` and
- * the Backstage plugin - which is how they drifted. `formatFreshness` ended up with two different
- * first guards:
- *
- *   chat-ui: if (!modifiedAt && modifiedAt !== 0) return null;
- *   plugin:  if (modifiedAt === undefined) return null;
- *
- * They agree on undefined, 0, NaN and real timestamps, and disagree on `null`, where one returns
- * null and the other renders 1 January 1970. That input is unreachable today - `toRagCitations`
- * only assigns a finite number - but the guarantee holding the two spellings together was stated
- * in a third file that neither copy mentioned. One implementation, two callers.
- *
- * (Worth recording: the drift was first reported as a disagreement on NaN. That was wrong - it
- * came from comparing only the first line of each function rather than running both. Both catch
- * NaN, just at different points.)
+ * the freshness line show. One implementation for both surfaces (D-60): the copies in each surface
+ * drifted apart.
  */
 
 /** True for an http(s) URL. Anything else - an s3:// URI, a bare path, junk - is not a link. */

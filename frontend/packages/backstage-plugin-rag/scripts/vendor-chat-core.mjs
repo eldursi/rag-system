@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// F6: make the published plugin self-contained.
+// D-30: make the published plugin self-contained.
 //
 // The plugin consumes the shared runtime `@rag/chat-core`, which lives in this repository and is
 // not published to any registry. Depending on it through `file:../rag-chat-core` meant the tarball
@@ -9,8 +9,8 @@
 //
 // Of the three supported distribution paths (publish both packages to a registry, bundle the
 // shared runtime, or document a verified vendored layout) bundling is the one that needs no
-// registry, no publishing credentials and no extra host instructions. chat-core is four modules
-// with no runtime dependency beyond `react`, which the plugin already declares as a peer, so it
+// registry, no publishing credentials and no extra host instructions. chat-core has no runtime
+// dependency beyond `react`, which the plugin already declares as a peer, so it
 // vendors cleanly.
 //
 // Source imports stay `@rag/chat-core` - developers and typecheck see no change. Only the EMITTED

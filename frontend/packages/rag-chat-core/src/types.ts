@@ -79,18 +79,17 @@ export type RagLane = (typeof RAG_LANES)[number] | 'unknown';
  */
 export function laneLabel(lane: RagLane): string | null {
   switch (lane) {
-    // 'simple' and 'live' are DECLARED but not reachable: the backend classifier only ever returns
-    // 'exact' or 'agentic' (contracts/query-response.contract.json `reachableLanes`). Both arms are
-    // kept deliberately - the union is closed, the switch must stay exhaustive, and the labels are
-    // ready if a lane is wired - but no production answer renders them today.
+    // Only 'agentic' is reachable (D-53, contracts/query-response.contract.json `reachableLanes`);
+    // the other arms keep the switch exhaustive over the closed union.
     case 'simple':
       return 'Doc search';
     case 'exact':
       return 'Exact match';
     case 'agentic':
       return 'Multi-step search';
+    // 'live' is declared only: D-47 deleted the Jira tier, so the label names no source.
     case 'live':
-      return 'Live Jira';
+      return 'Live data';
     case 'unknown':
       return null;
   }
@@ -175,9 +174,9 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'timeout':
     case 'cancelled':
       return 'stopped';
-    // Nothing is broken and nothing is paused: this page cannot reach the API from where the reader
-    // is sitting. Its own category because the next move - change network - is not "try again
-    // later" and not "rephrase".
+    // Nothing is broken and nothing is paused: a proxy in front of the API refused the request
+    // (D-89). Its own category because the next move - sign in again or ask the proxy's admins - is
+    // not "try again later" and not "rephrase".
     case 'not_allowed':
       return 'blocked';
     // Everything else is ours to fix, and the user can only be told that it is being seen.
@@ -200,7 +199,7 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
 /**
  * The heading a colleague reads above the message.
  *
- * Both legs used a two-way "Request stopped" / "Request failed", which put a cap exhausted, a
+ * Both surfaces used a two-way "Request stopped" / "Request failed", which put a cap exhausted, a
  * deliberate pause and a broken backend under the same three words. The message underneath is
  * already caller-safe copy from the backend ([[D-36]]); this is the part that tells the reader
  * WHICH of those it is before they read it.
@@ -216,7 +215,7 @@ export function errorTitle(kind: RagErrorKind): string {
     case 'stopped':
       return 'Request stopped';
     case 'blocked':
-      return 'Not available on this network';
+      return 'Access refused';
     case 'broken':
       return 'Something went wrong';
   }

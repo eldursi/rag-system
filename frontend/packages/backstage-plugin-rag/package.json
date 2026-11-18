@@ -2,7 +2,7 @@
   "name": "@internal/plugin-rag",
   "version": "0.1.0",
   "private": true,
-  "description": "Backstage frontend plugin: an 'Ask the docs' RAG chat page (Material-UI) on @rag/chat-core, routed through the Backstage proxy so only Backstage's egress IP needs the RAG allowlist and Backstage SSO gates users.",
+  "description": "Backstage frontend plugin: an 'Ask the docs' RAG chat page (Material-UI) on @rag/chat-core, routed through the Backstage proxy (the intended route, not an enforced boundary; ADR-0019).",
   "backstage": {
     "role": "frontend-plugin"
   },

@@ -6,13 +6,13 @@ Internal, org-wide, high-accuracy retrieval-augmented question answering over in
 
 ### Architecture model
 
-**Current deployed proof**:
-The single deployed `RagStack` verified live on 2026-06-23. It proves the Bedrock Managed Knowledge Base path, `/query`, exact lookup, cost controls, audit, and GitLab ingestion plumbing. It is not the ADR-0016 target split.
-_Avoid_: final architecture, target stack
+**Legacy stack**:
+The single `RagStack` in `infra/app.ts`, on the Bedrock Managed Knowledge Base path. Ticket 25 deletes it. Do not build new work on it.
+_Avoid_: current deployed proof, final architecture
 
-**Proposed target**:
-The ADR-0015/0016 architecture that splits the system into `IngestionStack` and `RetrievalStack`, keeps the Managed Knowledge Base path as the baseline, and measures the S3 Vectors challenger. It is decided architecture, not current implementation. _(Updated 2026-07-16: **ADR-0017** superseded the "measure the challenger" framing - the S3 Vectors path is the chosen target, decided by a cutover spot check, and the two-stack split is now **deployed & live-verified in dev** (2026-07-28) as `RagIngestionStack` + `RagRetrievalStack`. Production cutover is still open.)_
-_Avoid_: current deployment, deployed split
+**Target stacks**:
+`RagIngestionStack` and `RagRetrievalStack`: the two-stack split (ADR-0016) on the S3 Vectors Knowledge Base (ADR-0017). New work goes here.
+_Avoid_: proposed target, challenger
 
 **Historic / superseded**:
 Older pre-gate plans, earlier architecture drafts, and stale implementation notes kept for context only. They are not build instructions unless reconciled with the current docs, active ADRs and `AGENTS.md` (which `CLAUDE.md` imports).
@@ -104,6 +104,10 @@ _Avoid_: hallucination check, fact-check
 **Refusal**:
 An honest "I couldn't find a grounded answer in the docs" returned when Evidence is insufficient - preferred over a confident guess.
 _Avoid_: fallback, error, no-answer
+
+**Surface**:
+A frontend that draws the answer view-model from `rag-chat-core` (D-60): the Backstage plugin or the standalone page. A Surface only draws; it decides no wording.
+_Avoid_: leg
 
 ### Ingestion & freshness
 

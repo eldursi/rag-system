@@ -1,3 +1,6 @@
+// `RagClient`: calls `/query` and `/feedback` and turns every outcome into a value (`RagResult`).
+// It never rejects, and it validates the wire shape here so surfaces render without guards.
+// Pinned against the backend by `contracts/query-response.contract.json`.
 import {
   RAG_ERROR_KIND,
   RAG_TIMEOUT_ABORT_REASON,
@@ -123,8 +126,8 @@ export class RagClient {
     } catch (err) {
       // An abort can land here too: the headers arrived, the body read did not finish - so the abort
       // check comes first and keeps its own copy.
-      if (response.status === 403 && !signal?.aborted) {
-        return { ok: false, status: response.status, error: toNotAllowedError() };
+      if (isProxyRefusal(response.status) && !signal?.aborted) {
+        return { ok: false, status: response.status, error: toNotAllowedError(response.status) };
       }
       return {
         ok: false,
@@ -291,23 +294,28 @@ function toRagError(body: unknown, status: number): RagError {
     };
   }
   // Reached only when the response carried no `{error}` to relay.
-  if (status === 403) return toNotAllowedError();
+  if (isProxyRefusal(status)) return toNotAllowedError(status);
   return { error: `Request failed with status ${status}`, kind: 'unknown_error' };
 }
 
 /**
- * The resource-policy IP allowlist 403 (ADR-0009), which API Gateway enforces BEFORE the Lambda.
- *
- * Needed in two places because such a response has no usable `{error}` in EITHER shape: API Gateway
- * may answer with its own JSON (`{"Message": …}`, which parses but carries no `error`) or with a
- * non-JSON body (which fails `response.json()` and used to surface as "Response body was not valid
- * JSON" under "Something went wrong"). Both are the same fact for the reader.
- *
- * `error` holds the technical cause, as it does for network errors; the sentence a colleague reads
- * comes from `ragErrorMessage`, which owns the copy for every client-produced kind.
+ * True for the statuses a proxy uses to refuse a request (D-89). The API itself has no
+ * authentication (ADR-0019), so only a proxy in front of it, such as Backstage, sends these.
  */
-function toNotAllowedError(): RagError {
-  return { error: 'forbidden by the API IP allowlist', kind: RAG_ERROR_KIND.notAllowed };
+function isProxyRefusal(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * A 401 or 403 with no `{error}` to relay: a proxy refused the request (D-89).
+ *
+ * Needed in two places because the proxy may answer with its own JSON (which parses but carries no
+ * `error`) or with a non-JSON body (which fails `response.json()`). Both are the same fact for the
+ * reader. `error` holds the technical cause; the sentence a colleague reads comes from
+ * `ragErrorMessage`, which owns the copy for every client-produced kind.
+ */
+function toNotAllowedError(status: number): RagError {
+  return { error: `refused by a proxy in front of the RAG API (HTTP ${status})`, kind: RAG_ERROR_KIND.notAllowed };
 }
 
 function toNetworkError(err: unknown, fallbackMessage = 'Network error'): RagError {

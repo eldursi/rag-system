@@ -1,5 +1,7 @@
+// `<RagChat>`: the standalone surface's question box, status line and answer area.
+// It only draws what `rag-chat-core` decides (D-60); request state lives in `useRagQuery`.
 import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { RagClient, toErrorView } from '@rag/chat-core';
+import { RagClient, isSubmitKey, toErrorView } from '@rag/chat-core';
 import type { ErrorView } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { AnswerView, IndexNotice } from './AnswerView.js';
@@ -26,7 +28,7 @@ function resolveClient(props: RagChatProps): RagClient {
 }
 
 /**
- * The standalone-leg chat component: a query box, loading state, and the
+ * The standalone surface's chat component: a query box, loading state, and the
  * answer view (Markdown answer, numbered citations, refusal surface,
  * footer metadata, and the feedback/report control). Consumes
  * `@rag/chat-core` only — no host-specific styling assumptions.
@@ -36,11 +38,8 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
   const clientIdentity = 'client' in props ? props.client : props.apiBaseUrl;
   const client = useMemo<RagClient>(
     () => resolveClient(props),
-    // Deliberately narrower than `props`. `resolveClient` only reads the client (or the base URL
-    // it builds one from), so keying on that identity rebuilds the client exactly when it changes
-    // - where depending on `props` would rebuild it on every render that passes a fresh object
-    // literal, discarding the in-flight request's client each time. Verified load-bearing: the
-    // rule does fire without this line, now that a linter actually runs here.
+    // Deliberately narrower than `props`: keyed on the client identity, so a fresh props object
+    // does not rebuild the client and discard the in-flight request's client.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clientIdentity]
   );
@@ -64,15 +63,14 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // An IME (Japanese, Chinese, Korean) uses Enter to CONFIRM a candidate, and that keydown
-      // reaches us looking exactly like a submit. Without this guard a CJK user picking the first
-      // word of their question fires the query with a half-typed sentence - and, because every
-      // fresh attempt consumes a daily-cap unit, pays for it. `isComposing` is the platform's own
-      // signal for "this keystroke belongs to the input method, not to you".
-      if (event.nativeEvent.isComposing) return;
-      const isCmdEnter = (event.metaKey || event.ctrlKey) && event.key === 'Enter';
-      const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey;
-      if (isCmdEnter || isPlainEnter) {
+      // One rule for both surfaces, in chat-core (ticket 19 deletes the plugin copy of this file).
+      if (isSubmitKey({
+          key: event.key,
+          shiftKey: event.shiftKey,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          isComposing: event.nativeEvent.isComposing,
+        })) {
         event.preventDefault();
         submit();
       }

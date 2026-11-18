@@ -1,3 +1,5 @@
+// Builds a `RagClient` that calls the RAG API through the Backstage proxy (ADR-0019:
+// the intended route, not an enforced boundary). The base URL comes from `discoveryApi`.
 import { useMemo } from 'react';
 import { configApiRef, discoveryApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
 import { RagClient } from '@rag/chat-core';

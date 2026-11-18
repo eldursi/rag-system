@@ -308,12 +308,6 @@ a.rag-chat__citation-title {
   border-radius: 999px;
 }
 
-.rag-chat__badge--degraded {
-  color: var(--rag-chat-refusal-fg);
-  border-color: var(--rag-chat-refusal-border);
-  background: var(--rag-chat-refusal-bg);
-}
-
 .rag-chat__badge--trace {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }

@@ -55,8 +55,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
     claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
 11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
 12. **Legacy path.** The legacy managed KB comes only from `ManagedKbConstruct`, a custom resource
-    deleted at cutover. CloudFormation now supports a Managed KB natively (`Type: MANAGED`, ADR-0011
-    amendment), so new managed-KB work uses the native type, not a new custom resource.
+    deleted at cutover. CloudFormation supports a Managed KB natively (`Type: MANAGED`, ADR-0011
+    amendment): new managed-KB work uses the native type, not a new custom resource.
 
 ## One-way doors (replacement, not configuration)
 - KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:
@@ -70,7 +70,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 ## Workflow for a plan row
 1. Write a failing test that encodes the row's **Done when**. Done: it fails for the intended reason.
 2. Implement the smallest change inside the row. Done: the new test passes.
-3. Run the green checkpoint below. Done: all 4 exit 0, with test counts recorded.
+3. Run the green checkpoint below. Done: all 4 exit 0, with test counts recorded. A frontend change
+   also runs the frontend line under Commands.
 4. Record it: a `docs/decision-log.md` entry, the ticket's `Status:` line, and the ADR
    amendment the row names. Done: `mkdocs build --strict` exits 0.
 

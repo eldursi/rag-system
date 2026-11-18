@@ -1,11 +1,6 @@
 // Flat ESLint config for the frontend workspace.
 //
-// Why this exists at all: the root `eslint.config.mjs` ignores `frontend/**`, justified as "a
-// SEPARATE npm workspace with its own lint/build tooling". That was true of build and test and
-// false of lint - there was no config and no `lint` script in any of the five package.json files,
-// so `RagChat.tsx` carried an `eslint-disable-next-line react-hooks/exhaustive-deps` suppressing a
-// rule nothing ran. Three real defects lived here behind that gap: a focusable <button> with no
-// handler, a disabled input that dropped focus on submit, and an unguarded IME Enter.
+// The root `eslint.config.mjs` ignores `frontend/**`, so this config is the only linter here.
 //
 // Deliberately minimal, following ADR-0014's test - a dependency must remove more than it adds.
 // Only two rule sets earn their place, and both are here because they catch bugs a user can FEEL:
