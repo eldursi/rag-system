@@ -17,11 +17,13 @@
 // So this synthesises the real stack, takes the real variable names off the real Lambda, and
 // boots the real composition root with them. It is the only place the two halves meet.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { SYNC_MACHINE_TIMEOUT } from '../../infra/constructs/sync-workflow-construct.js';
+import { queryLambdaEnvironment } from '../../infra/constructs/query-api-construct.js';
 import { createProductionApp } from '../../src/compose.js';
 
 // A PRODUCTION-SHAPED context. This matters: synthesising with CDK defaults produces a stack that
@@ -202,5 +204,58 @@ describe('fitness: the deployed lease duration tracks the sync machine timeout',
       // Leasing is only meaningful against the control table; they are set together by contract.
       expect(vars.CONTROL_TABLE_NAME, 'lease duration without a control table').toBeDefined();
     }
+  });
+});
+
+// D-104 (ticket 26): one env contract, `contracts/query-lambda-env.contract.json`. Infrastructure
+// writes from it and the composition root reads through it, so the two halves cannot name different
+// variables. Two directions: every listed key is deployable, and compose reads nothing unlisted.
+describe('fitness: the query Lambda env contract file (D-104)', () => {
+  const contract = JSON.parse(readFileSync(new URL('../../contracts/query-lambda-env.contract.json', import.meta.url), 'utf8')) as {
+    variables: { name: string }[];
+    platform: { name: string; writer: string }[];
+  };
+  const CONTRACT_KEYS = contract.variables.map((v) => v.name).sort();
+  // Written by CDK's paramsAndSecrets option, not by this project; listed in the contract's `platform`.
+  const EXTENSION_KEYS = contract.platform.filter((v) => v.writer === 'paramsAndSecrets').map((v) => v.name);
+
+  it('the synthesised env keys, across the deploy modes, equal the contract keys', () => {
+    const everyOptionOn = {
+      apiProtection: 'secret-header',
+      generationPath: 'converse',
+      rerankerModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker',
+      answerabilityModelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge',
+      answerabilityCheck: 'on',
+      generationTemperature: '0.2',
+      generationMaxTokens: '800',
+      generationPromptTemplate: 'Use $search_results$ and $output_format_instructions$.',
+    };
+    const deployed = new Set([...Object.keys(queryLambdaEnv()), ...Object.keys(queryLambdaEnv(everyOptionOn))]);
+    expect([...deployed].filter((name) => !EXTENSION_KEYS.includes(name)).sort()).toEqual(CONTRACT_KEYS);
+  });
+
+  it('compose reads no variable outside the contract', () => {
+    const read = new Set<string>();
+    const vars = asDeployedEnv(queryLambdaEnv({ apiProtection: 'secret-header' }));
+    const env = new Proxy(vars, {
+      get: (target, name) => {
+        if (typeof name === 'string') read.add(name);
+        return target[name as string];
+      },
+    });
+    createProductionApp(env);
+    expect(read.size, 'the proxy saw the reads').toBeGreaterThan(0);
+    expect([...read].filter((name) => !CONTRACT_KEYS.includes(name))).toEqual([]);
+  });
+
+  it('the construct refuses a variable the contract does not list, and a missing required one', () => {
+    const deployed = asDeployedEnv(queryLambdaEnv());
+    expect(() => queryLambdaEnvironment({ ...deployed, NOT_IN_CONTRACT: 'x' })).toThrow(/NOT_IN_CONTRACT/);
+    const { DAILY_CAP: _omit, ...missing } = deployed;
+    expect(() => queryLambdaEnvironment(missing)).toThrow(/DAILY_CAP/);
+  });
+
+  it('ANSWERABILITY_CHECK is settable by deploy (ticket 42 decides its future)', () => {
+    expect(queryLambdaEnv({ answerabilityCheck: 'off' }).ANSWERABILITY_CHECK).toBe('off');
   });
 });

@@ -55,3 +55,27 @@ describe('model configuration on the retrieval stack', () => {
     expect(() => synth({ modelArn: GEN, answerabilityModelArn: global })).toThrow(/EU/);
   });
 });
+
+// Ticket 26 (D-104): the embedding model is configuration (context `embeddingModelArn`), with Titan
+// Text Embeddings V2 as the default. Changing it replaces the KB index (D-22).
+describe('embedding model configuration on the ingestion stack', () => {
+  const kbEmbeddingModel = (context: Record<string, unknown>): unknown => {
+    const kb = Object.values(Template.fromStack(buildIngestionStack(new App({ context }), false)).findResources('AWS::Bedrock::KnowledgeBase'));
+    expect(kb).toHaveLength(1);
+    return JSON.stringify((kb[0] as any).Properties.KnowledgeBaseConfiguration.VectorKnowledgeBaseConfiguration.EmbeddingModelArn);
+  };
+
+  it('defaults to Titan Text Embeddings V2 in eu-west-1', () => {
+    expect(kbEmbeddingModel({})).toContain('foundation-model/amazon.titan-embed-text-v2:0');
+  });
+
+  it('takes the embedding model from context', () => {
+    const arn = 'arn:aws:bedrock:eu-west-1::foundation-model/cohere.embed-multilingual-v3';
+    expect(kbEmbeddingModel({ embeddingModelArn: arn })).toBe(JSON.stringify(arn));
+  });
+
+  it('refuses an embedding model outside eu-west-1 or that is not a foundation model', () => {
+    expect(() => kbEmbeddingModel({ embeddingModelArn: 'arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v2:0' })).toThrow(/embeddingModelArn/);
+    expect(() => kbEmbeddingModel({ embeddingModelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.x' })).toThrow(/embeddingModelArn/);
+  });
+});

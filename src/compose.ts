@@ -28,6 +28,7 @@ import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.j
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
 import { deadlineAwareClient } from './adapters/request-deadline.js';
 import { extensionSecret } from './adapters/secrets/extension-secret.js';
+import envContract from '../contracts/query-lambda-env.contract.json' with { type: 'json' };
 
 export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
@@ -69,10 +70,33 @@ export function answerabilityModelArn(env: NodeJS.ProcessEnv): string {
   return arn;
 }
 
-// Reads config from the environment so the same image runs per-env via CDK-injected variables.
-export function createProductionApp(env: NodeJS.ProcessEnv = process.env): ProductionApp {
-  const required = (name: string): string => {
+// The one reader of the query Lambda environment (ticket 26, D-104). Built from
+// `contracts/query-lambda-env.contract.json`, the list infrastructure writes from:
+// - a missing `required` variable fails here, at cold start, and names the variable;
+// - a variable the contract does not list is ignored (the Lambda runtime sets many);
+// - reading a name the contract does not list is a programming error and throws.
+// An absent or empty optional variable reads as the contract's default.
+export interface QueryLambdaConfig {
+  optional(name: string): string | undefined;
+  required(name: string): string;
+  requiredPositiveInt(name: string): number;
+  optionalPositiveInt(name: string): number | undefined;
+  optionalTemperature(name: string): number | undefined;
+}
+
+export function readConfig(env: NodeJS.ProcessEnv): QueryLambdaConfig {
+  const contract = new Map(envContract.variables.map((v) => [v.name, v]));
+  for (const variable of envContract.variables) {
+    if (variable.presence === 'required' && !env[variable.name]) throw new Error(`missing required env var: ${variable.name}`);
+  }
+  const optional = (name: string): string | undefined => {
+    const variable = contract.get(name);
+    if (!variable) throw new Error(`env var ${name} is not in contracts/query-lambda-env.contract.json`);
     const v = env[name];
+    return v === undefined || v === '' ? (variable.default ?? undefined) : v;
+  };
+  const required = (name: string): string => {
+    const v = optional(name);
     if (!v) throw new Error(`missing required env var: ${name}`);
     return v;
   };
@@ -86,30 +110,39 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     }
     return n;
   };
-  const optionalPositiveInt = (name: string): number | undefined => {
-    const v = env[name];
-    return v === undefined || v === '' ? undefined : requiredPositiveInt(name);
+  return {
+    optional,
+    required,
+    requiredPositiveInt,
+    optionalPositiveInt: (name) => (optional(name) === undefined ? undefined : requiredPositiveInt(name)),
+    // Temperature may be 0, so this is not a positive-int read (D-57).
+    optionalTemperature: (name) => {
+      const v = optional(name)?.trim();
+      if (v === undefined || v === '') return undefined;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1) {
+        throw new Error(`env var ${name} must be a number from 0 to 1 (got ${JSON.stringify(v)})`);
+      }
+      return n;
+    },
   };
-  // Temperature may be 0, so this is not a positive-int read (D-57).
-  const optionalTemperature = (name: string): number | undefined => {
-    const v = env[name]?.trim();
-    if (v === undefined || v === '') return undefined;
-    const n = Number(v);
-    if (!Number.isFinite(n) || n < 0 || n > 1) {
-      throw new Error(`env var ${name} must be a number from 0 to 1 (got ${JSON.stringify(v)})`);
-    }
-    return n;
-  };
+}
+
+// Reads config from the environment so the same image runs per-env via CDK-injected variables.
+export function createProductionApp(env: NodeJS.ProcessEnv = process.env): ProductionApp {
+  const config = readConfig(env);
+  const { required, requiredPositiveInt, optionalPositiveInt, optionalTemperature } = config;
 
   const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
   // Legacy engine: MANAGED unless a modelArn is pinned - ADR-0004/0006's open measured FM
   // comparison decides CUSTOM, not ADR-0017 (which decided the retrieval engine).
-  const modelArn = env.MODEL_ARN;
+  const modelArn = config.optional('MODEL_ARN');
   const foundationModel: FoundationModel | undefined = modelArn
     ? { type: 'CUSTOM', modelArn }
     : undefined;
-  const maxAgentIteration = optionalPositiveInt('MAX_AGENT_ITERATION');
-  const requiredFreshnessSources = (env.FRESHNESS_REQUIRED_SOURCES ?? '')
+  // The legacy engine's agentic loop runs at the adapter's bound (2, AGENTS.md rule 5). There is no
+  // MAX_AGENT_ITERATION variable: infrastructure never set it (D-104).
+  const requiredFreshnessSources = (config.optional('FRESHNESS_REQUIRED_SOURCES') ?? '')
     .split(',')
     .map((source) => source.trim())
     .filter(Boolean);
@@ -153,14 +186,14 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // Answer generation (AnswerGenerationPort, D-68). GENERATION_PATH (ticket 16, D-100) is an
   // experiment switch on the s3-vectors engine: unset = RetrieveAndGenerate, the default and the
   // rollback; `converse` = Retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
-  const generationPath = env.GENERATION_PATH || 'retrieve-and-generate';
+  const generationPath = required('GENERATION_PATH');
   if (generationPath !== 'retrieve-and-generate' && generationPath !== 'converse') {
     throw new Error(`GENERATION_PATH must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(generationPath)})`);
   }
   if (generationPath === 'converse' && backend !== 's3-vectors') {
     throw new Error("GENERATION_PATH 'converse' needs RETRIEVAL_BACKEND 's3-vectors'");
   }
-  const rerankerModelArn = env.RERANKER_MODEL_ARN;
+  const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
   const generation =
     backend === 's3-vectors' && generationPath === 'converse'
       ? new ConverseGeneration(
@@ -170,7 +203,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
             knowledgeBaseId,
             modelArn: required('MODEL_ARN'),
             numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
-            suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
+            suppressDeprecated: config.optional('SUPPRESS_DEPRECATED') !== 'false',
             generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
             generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
           },
@@ -183,21 +216,20 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
-          suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
-          queryDecomposition: env.QUERY_DECOMPOSITION === 'on', // docs/14 R2, default OFF
+          suppressDeprecated: config.optional('SUPPRESS_DEPRECATED') !== 'false',
+          queryDecomposition: config.optional('QUERY_DECOMPOSITION') === 'on', // docs/14 R2, default OFF
           generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
           generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
           // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
           // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
           // a custom value must contain both placeholders (D-58) - see resolveGenerationPromptTemplate.
-          generationPromptTemplate: resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE),
+          generationPromptTemplate: resolveGenerationPromptTemplate(config.optional('GENERATION_PROMPT_TEMPLATE')),
           // Ticket 15 (D-99): the non-grounding input-output guardrail, applied in-call.
           inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
         })
       : new BedrockRetrieval(agentRuntime, {
           knowledgeBaseId,
           foundationModel,
-          maxAgentIteration,
         });
 
   const router = new Router({
@@ -221,7 +253,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       // has MODEL_ARN) unless ANSWERABILITY_CHECK='off'. Turns a grounded non-answer into a
       // deterministic refusal - the fix for the measured non-deterministic-refusal gap that a top-1
       // score gate can't catch (docs/14 R1). Fails open, so a judge outage never refuses good answers.
-      backend === 's3-vectors' && env.ANSWERABILITY_CHECK !== 'off'
+      backend === 's3-vectors' && config.optional('ANSWERABILITY_CHECK') !== 'off'
         ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: answerabilityModelArn(env) })
         : undefined,
     ),
@@ -229,8 +261,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   // Feedback store: DynamoDB when a table is configured (RetrievalStack), else a no-op (the legacy
   // RagStack has no /feedback route, so its query Lambda must still compose without a table).
-  const feedback: FeedbackPort = env.FEEDBACK_TABLE_NAME
-    ? new DynamoFeedback(docClient, { tableName: env.FEEDBACK_TABLE_NAME })
+  const feedbackTableName = config.optional('FEEDBACK_TABLE_NAME');
+  const feedback: FeedbackPort = feedbackTableName
+    ? new DynamoFeedback(docClient, { tableName: feedbackTableName })
     : new NoopFeedback();
 
   const auditLog = new CloudWatchAuditLog(deadlineAwareClient(makeCloudWatchLogsClient()), {
@@ -240,7 +273,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   // API protection mode (ADR-0020, D-95). Unset is `none`, so the legacy stack, which never sets
   // it, keeps the public API. An unknown value fails here, at cold start, not open.
-  const apiProtection = env.API_PROTECTION || 'none';
+  const apiProtection = required('API_PROTECTION');
   if (apiProtection !== 'none' && apiProtection !== 'secret-header') {
     throw new Error(`API_PROTECTION must be 'none' or 'secret-header' (got ${JSON.stringify(apiProtection)})`);
   }

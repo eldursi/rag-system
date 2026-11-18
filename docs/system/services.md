@@ -320,11 +320,13 @@ version parameter, which is infrastructure, not app config.
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `docsStack`. The list is `grep tryGetContext infra`.
 
-**Query Lambda environment** (`infra/constructs/query-api-construct.ts`, read in `src/compose.ts`)
+**Query Lambda environment**: the full list, with defaults, readers and context keys, is
+`contracts/query-lambda-env.contract.json` (D-104). `infra/constructs/query-api-construct.ts` writes
+from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` | `RETRIEVAL_BACKEND`, `MODEL_ARN` (required when `RETRIEVAL_BACKEND=s3-vectors`), `FEEDBACK_TABLE_NAME`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `QUERY_DECOMPOSITION`, `MAX_AGENT_ITERATION`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `RETRIEVAL_BACKEND`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` | `MODEL_ARN` and `IO_GUARDRAIL_*` (required when `RETRIEVAL_BACKEND=s3-vectors`), `FRESHNESS_REQUIRED_SOURCES`, `FEEDBACK_TABLE_NAME`, `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Console Lambda**: `ENGINE_LABEL`.
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
