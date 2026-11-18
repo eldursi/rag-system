@@ -21,7 +21,7 @@ const CONTRACT = JSON.parse(
 
 const { example } = CONTRACT.watermark;
 const SOURCE = example.commit.source;
-// One hour after the example run was indexed: inside the 28-hour window.
+// One hour after the example run was indexed: inside the 48-hour warning threshold.
 const NOW = Date.parse(example.commit.indexedAt) + 60 * 60 * 1_000;
 
 function gateOver(item: Record<string, unknown>): DynamoFreshnessGate {
@@ -34,6 +34,7 @@ function gateOver(item: Record<string, unknown>): DynamoFreshnessGate {
     tableName: 'control',
     requiredSources: [SOURCE],
     partitionKeyName: CONTRACT.partitionKey,
+    indexWarnAfterHours: 48,
     now: () => NOW,
   });
 }
@@ -44,18 +45,26 @@ describe('source-record contract: the TypeScript reader', () => {
     expect(Object.keys(example.item).sort()).toEqual([...CONTRACT.watermark.attributes].sort());
   });
 
-  it('admits the watermark item the Python writer produces', async () => {
-    expect(await gateOver(example.item).authorizeAnswering()).toEqual({ ok: true, value: { decision: 'available' } });
+  // D-75: the reader dates the index from `snapshotCapturedAt` and reads `partial` as written.
+  it('reads the watermark item the Python writer produces, partial included', async () => {
+    expect(await gateOver(example.item).authorizeAnswering()).toEqual({
+      ok: true,
+      value: {
+        decision: 'available',
+        index: { updatedAt: new Date(String(example.item.snapshotCapturedAt)).toISOString(), stale: false, partial: example.item.partial },
+      },
+    });
   });
 
-  // Every attribute the gate depends on is in the contract: dropping any one closes answering.
+  // Every attribute the reader depends on is in the contract: dropping any one makes the index
+  // age unknown (D-75: it still answers, with no date and `stale` set).
   for (const attribute of ['snapshotCapturedAt', 'indexedAt', 'jobId']) {
-    it(`blocks when the contract attribute ${attribute} is missing`, async () => {
+    it(`reports an unknown index age when the contract attribute ${attribute} is missing`, async () => {
       expect(CONTRACT.watermark.attributes).toContain(attribute);
       const { [attribute]: _dropped, ...rest } = example.item;
       expect(await gateOver(rest).authorizeAnswering()).toEqual({
         ok: true,
-        value: expect.objectContaining({ decision: 'blocked', cause: 'stale-or-unknown' }),
+        value: { decision: 'available', index: { updatedAt: null, stale: true, partial: example.item.partial } },
       });
     });
   }

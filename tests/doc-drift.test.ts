@@ -25,6 +25,7 @@ import {
   SYNC_MACHINE_TIMEOUT,
   FRESHNESS_ALARM_WINDOW_HOURS,
 } from '../infra/constructs/sync-workflow-construct.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../infra/config.js';
 import { LIVE_DOCS, readDoc, repoPath } from './support/live-docs.js';
 
 describe('the documentation states the sync cadence the code schedules', () => {
@@ -66,32 +67,32 @@ describe('the documentation states the sync cadence the code schedules', () => {
 });
 
 describe('the freshness numbers in the docs are the ones the code enforces', () => {
-  // The three numbers are a chain, and the chain is the safety property: a missed run must leave
-  // the watermark younger than the gate, and ops must be paged before the gate closes.
-  const FRESHNESS_CEILING_HOURS = 28; // src/adapters/dynamo/dynamo-freshness-gate.ts
+  // The three numbers are a chain: a missed run must leave the watermark younger than the
+  // stale-index threshold, and ops must be paged before users see a stale index (D-75).
+  const INDEX_WARN_HOURS = 48; // DEFAULT_INDEX_WARN_AFTER_HOURS, infra/config.ts
 
-  it('the freshness gate constant is still the 28 hours the docs describe', () => {
-    // Read from source rather than imported: the adapter pulls in the AWS SDK, and this file must
-    // stay cheap. If someone changes the constant, this fails and points at the documents below.
-    const gate = readFileSync(repoPath('src/adapters/dynamo/dynamo-freshness-gate.ts'), 'utf8');
-    const m = gate.match(/DEFAULT_MAX_FRESHNESS_SECONDS\s*=\s*(\d+)\s*\*\s*60\s*\*\s*60/);
-    expect(m, 'DEFAULT_MAX_FRESHNESS_SECONDS no longer matches the expected shape').not.toBeNull();
-    expect(Number(m![1])).toBe(FRESHNESS_CEILING_HOURS);
+  it('the stale-index threshold default is still the 48 hours the docs describe', () => {
+    expect(DEFAULT_INDEX_WARN_AFTER_HOURS).toBe(INDEX_WARN_HOURS);
   });
 
-  it('one missed run still leaves the watermark inside the gate', () => {
-    // The reason the cadence is twice daily. If this inverts, answering closes the same working
-    // morning as a single bad run — which is exactly what the change was made to prevent.
+  it('the 28-hour refusal constant is gone from the freshness gate (D-75)', () => {
+    const gate = readFileSync(repoPath('src/adapters/dynamo/dynamo-freshness-gate.ts'), 'utf8');
+    expect(gate).not.toMatch(/MAX_FRESHNESS_SECONDS/);
+  });
+
+  it('one missed run still leaves the watermark inside the threshold', () => {
+    // The reason the cadence is twice daily. If this inverts, a single bad run shows every user
+    // a stale index.
     const gaps = SYNC_SCHEDULE_HOURS_UTC.map((h, i, a) => {
       const next = a[(i + 1) % a.length]!;
       return (next - h + 24) % 24;
     });
     const worstAfterOneMiss = Math.max(...gaps.map((g, i, a) => g + a[(i + 1) % a.length]!));
-    expect(worstAfterOneMiss).toBeLessThan(FRESHNESS_CEILING_HOURS);
+    expect(worstAfterOneMiss).toBeLessThan(INDEX_WARN_HOURS);
   });
 
-  it('ops is paged before the gate closes, not after', () => {
-    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBeLessThan(FRESHNESS_CEILING_HOURS);
+  it('ops is paged before users see a stale index, not after', () => {
+    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBeLessThan(INDEX_WARN_HOURS);
     expect(SYNC_MACHINE_TIMEOUT.toHours()).toBeLessThan(FRESHNESS_ALARM_WINDOW_HOURS);
   });
 });

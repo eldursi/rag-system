@@ -21,11 +21,10 @@ export type CostGuardError =
   | { kind: 'cost/kill-switch'; reason: string } // /rag/kill-switch engaged
   | { kind: 'cost/backend-unavailable'; message: string };
 
-// Evidence currency is an admission condition, not a content-based refusal. A failed freshness
-// read fails CLOSED, because it cannot prove both enabled sources are current and indexed.
+// The operator pause is the only freshness block (D-75); a stale index answers and says so. A
+// failed control read fails CLOSED, because it cannot prove the pause is off.
 export type FreshnessError =
   | { kind: 'freshness/paused'; reason: string }
-  | { kind: 'freshness/stale-or-unknown'; reason: string }
   | { kind: 'freshness/backend-unavailable'; message: string };
 
 export type GroundingError =
@@ -97,7 +96,6 @@ export const APP_ERROR_KINDS = [
   'cost/kill-switch',
   'cost/backend-unavailable',
   'freshness/paused',
-  'freshness/stale-or-unknown',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
   'ingestion/source-unavailable',

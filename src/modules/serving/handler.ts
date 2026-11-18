@@ -8,6 +8,7 @@ import type { Answer, Query, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError, type AuditLogError } from '../../core/errors/errors.js';
 import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
+import type { IndexStatus } from '../ports/freshness-gate-port.js';
 import { withRequestDeadline } from './request-deadline.js';
 
 // This is the AWS-FREE half of ticket #6: the post-gate API Gateway + Lambda adapter wraps
@@ -46,11 +47,20 @@ export interface AnswerBody extends ResponseDiagnostics {
   // Share of retrieved passages the answer actually cited, 0–100 ("percentage of context" from
   // docs/10). 0 on a refusal (nothing cited) or when no context was retrieved.
   readonly contextUsagePercent: number;
+  // How old and how complete the index behind this answer or Refusal is (D-75).
+  readonly index: IndexStatus;
 }
 export interface ErrorBody extends ResponseDiagnostics {
   readonly error: string;
   readonly kind: AppError['kind'];
+  // Present whenever the freshness gate read the index (the operator pause included); absent when
+  // that read failed, the run timed out, or the request was refused at the edge.
+  readonly index?: IndexStatus;
 }
+
+// An answer always passes the freshness gate, so `outcome.index` is set. If it were not, the index
+// age is unknown, and unknown reads as stale (D-75).
+const UNKNOWN_INDEX: IndexStatus = { updatedAt: null, stale: true, partial: false };
 
 export interface QueryResponse {
   readonly status: number; // generic HTTP-style code - not an AWS type
@@ -65,9 +75,8 @@ function statusForError(error: AppError): number {
     case 'cost/kill-switch':
       return 429; // budget/runaway guard tripped (ADR-0007)
     case 'freshness/paused':
-    case 'freshness/stale-or-unknown':
     case 'freshness/backend-unavailable':
-      return 503; // evidence safety gate: retry only after verified resume/freshness
+      return 503; // operator pause (or its state cannot be read): retry after the operator resumes
     case 'lookup/not-found':
       return 400;
     case 'retrieval/timeout':
@@ -130,9 +139,6 @@ function messageForError(error: AppError): string {
     // on, and the reason itself is often the sensitive part (see the header comment).
     case 'freshness/paused':
       return 'Answering is paused while the document index is being updated. Please try again later.';
-    case 'freshness/stale-or-unknown':
-      return 'Answers are paused because the document index could not be confirmed up to date. '
-        + 'Please try again later.';
 
     // Our problem, not theirs: say so, and say it is being seen.
     case 'retrieval/timeout':
@@ -207,10 +213,10 @@ function diagnosticsOf(served: RoutedQuery): ResponseDiagnostics {
   return { lane: served.outcome.tier, latencyMs: served.latencyMs, traceId: served.traceId };
 }
 
-function errorResponse(diagnostics: ResponseDiagnostics, error: AppError): QueryResponse {
+function errorResponse(diagnostics: ResponseDiagnostics, error: AppError, index?: IndexStatus): QueryResponse {
   return {
     status: statusForError(error),
-    body: { ...diagnostics, error: messageForError(error), kind: error.kind },
+    body: { ...diagnostics, error: messageForError(error), kind: error.kind, ...(index ? { index } : {}) },
   };
 }
 
@@ -229,9 +235,10 @@ function toResponse(served: RoutedQuery): QueryResponse {
         degraded: false,
         related: outcome.related ?? [],
         contextUsagePercent: contextUsagePercent(outcome),
+        index: outcome.index ?? UNKNOWN_INDEX,
       },
     }),
-    err: (error) => errorResponse(diagnostics, error),
+    err: (error) => errorResponse(diagnostics, error, outcome.index),
   });
 }
 
@@ -309,6 +316,6 @@ export async function handleQuery(
   }
   const served: RoutedQuery = { kind: 'routed', request: req, traceId, latencyMs: Date.now() - start, outcome };
   const logged = await writeAudit(auditLog, served);
-  if (!logged.ok) return errorResponse(diagnosticsOf(served), logged.error);
+  if (!logged.ok) return errorResponse(diagnosticsOf(served), logged.error, outcome.index);
   return toResponse(served);
 }

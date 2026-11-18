@@ -1,8 +1,9 @@
 // Fitness test file (author-owned): locks the ingestion-sync ALARM backstop.
 //
-// Why this file exists: the 28-hour fail-closed freshness rule (D-26) has NO operator escape
-// hatch, so an unnoticed sync failure closes /query answering 28 hours later with nobody paged.
-// Alarms are the only backstop, and three of them could not fire before this slice:
+// Why this file exists: an unnoticed sync failure leaves /query answering from an ageing index with
+// nobody paged. Since D-75 a stale index answers and is flagged `stale` instead of refusing (the
+// old 28-hour refusal, D-26, is gone), so these alarms are the only signal ops gets. Three of them
+// could not fire before this slice:
 //
 //   1. The export DLQ alarms watched a queue nothing can write to. A Lambda `deadLetterQueue`
 //      receives ASYNCHRONOUS invocation failures only; the Step Functions workflow invokes the
@@ -71,7 +72,7 @@ function stateMachineDefinition(t: Template): { States: Record<string, Record<st
   return JSON.parse(json) as { States: Record<string, Record<string, unknown>> };
 }
 
-describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-closed rule', () => {
+describe('fitness: ingestion sync alarms are the only ops signal for a stale index', () => {
   // 1. Export failures alarm on a metric the sync path can actually move.
   it('alarms export Lambda Errors, not a DLQ no synchronous invoke can reach', () => {
     const t = syncedTemplate();
@@ -119,7 +120,7 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       // A CloudWatch alarm cannot read a DynamoDB item - the metric is what makes the watermark
       // observable. It is reached ONLY after the exportComplete===true arm has durably written
       // the watermark. Publishing first would let a failed PutItem suppress the stale-evidence
-      // alarm for the whole freshness window even though query admission correctly closes at 28h.
+      // alarm for the whole freshness window while /query reports the index stale (D-75).
       const choice = States[`ExportComplete-${source}`] as { Choices: { Next: string }[]; Default: string };
       expect(choice.Choices.map((c) => c.Next)).toEqual([`CommitSource-${source}`]);
       expect(choice.Default).toBe(`NotifyIncomplete-${source}`);
@@ -176,6 +177,10 @@ describe('fitness: ingestion sync alarms are the only backstop for the 28h fail-
       expect((a.Period ?? 0) * (a.EvaluationPeriods ?? 0)).toBe(FRESHNESS_ALARM_WINDOW_HOURS * 3600);
       expect(a.Period).toBeGreaterThanOrEqual(3600);
       expect(a.AlarmActions && a.AlarmActions.length > 0, 'freshness alarm has no SNS action').toBe(true);
+      // D-75: the alarm is the stale-index warning to ops. Answering no longer closes, so the
+      // description must not send an operator after a refusal that does not happen.
+      expect(a.AlarmDescription).toMatch(/stale/i);
+      expect(a.AlarmDescription).not.toMatch(/answering closes|28h/i);
     }
   });
 

@@ -1,6 +1,6 @@
 # 09 — Freshness: always answer, show the index age
 
-Status: ready-for-agent
+Status: done
 Blocked by: 48, 49
 Plan row: R5
 Spec: ../spec.md
@@ -24,3 +24,5 @@ Query behaviour (handler + router with fakes) + contract tests.
 The operator pause is a fixed hard stop (owner decision).
 
 ## Comments
+
+- 2026-11-18 (implementer, D-75): done. The gate admission is `{ decision, index }`; only the pause blocks. `index` is on every answer and Refusal, and on an error body whenever the gate read it. Context `indexWarnAfterHours` (default 48) -> env `INDEX_WARN_AFTER_HOURS`, also an optional key in the production deployment config. The reader reads `partial` from the watermark (one additive field; ticket 07 may touch the same lines). Deleted: the 28-hour constant, `MAX_FRESHNESS_SECONDS` and the `freshness/stale-or-unknown` kind (backend, contract, `rag-chat-core`; the Backstage plugin test that sent that kind now sends `freshness/paused`). Kept fail-closed: an invalid pause record blocks, and a failed control read is still 503 `freshness/backend-unavailable`. Counts: `pnpm run check` vitest 80 files, 665 passed, 1 failed, 1 todo; the 1 failure is `tests/deploy-guide.test.ts` (DEPLOY.md contains the dev account id), a file this ticket does not touch. typecheck, lint, lint:mermaid pass; `eval:gate:test` 16/16 and `synth` pass when run alone. Ingestion 233 OK. mkdocs strict OK. Frontend lint, typecheck, test (70 + 21), build and `backstage:check` (9) pass. Eval Python suite refused by the guard. Deviation: the ticket names a Python contract test for `query-response.contract.json`; none exists, so both pins are TypeScript (backend fitness test and `rag-chat-core` contract test). Not done: other live docs (DEPLOY.md, RUNBOOK.md, architecture.md and more) still describe the 28-hour refusal.

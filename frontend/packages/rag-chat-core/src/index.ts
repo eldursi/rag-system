@@ -19,7 +19,7 @@ export {
   ragErrorMessage,
 } from './errors.js';
 export type { RagClientErrorKind } from './errors.js';
-export { RAG_BACKEND_ERROR_KINDS, RAG_LANES, errorTitle, errorTone, laneLabel } from './types.js';
+export { RAG_BACKEND_ERROR_KINDS, RAG_INDEX_FIELDS, RAG_LANES, errorTitle, errorTone, laneLabel } from './types.js';
 export type {
   FeedbackVerdict,
   RagAnswer,
@@ -28,6 +28,7 @@ export type {
   RagLane,
   RagCitation,
   RagError,
+  RagIndexStatus,
   RagFeedbackInput,
   RagFeedbackResult,
   RagResult,

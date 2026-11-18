@@ -5,7 +5,7 @@
 // enforce its own title: it imports eight fakes by name and asserts each `toBeInstanceOf` itself,
 // which is a list of instances, not a rule. Proven on 2026-09-27 by adding a ninth port with no
 // fake - the suite stayed green - and confirmed by counting: nine ports on disk, eight asserted.
-// The omitted one was `FreshnessGatePort`, the port behind the 28-hour fail-closed rule.
+// The omitted one was `FreshnessGatePort`, the port behind the operator pause and the index age (D-75).
 //
 // Nothing was broken by that: `FakeFreshnessGate implements FreshnessGatePort` does exist, and
 // `tsc` enforces the `implements` half for every fake that exists. What nothing enforced was a port

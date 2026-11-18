@@ -5,12 +5,13 @@
 //
 //   SYNC_MACHINE_TIMEOUT      how long a run may hold its source lease   (sync-workflow-construct)
 //   SYNC_SCHEDULE_HOURS_UTC   when runs start                            (sync-workflow-construct)
-//   MAX_FRESHNESS_SECONDS     how old a watermark may be before answering stops  (query-api)
+//   INDEX_WARN_AFTER_HOURS    how old the index may be before /query reports it stale  (query-api)
 //
 // The failure this exists to prevent is arithmetic, not a bug in any one of them. With a single
-// run at 03:00, a Monday capture closed the gate at 07:00 on Tuesday, and Tuesday's 03:00 run was
-// the only chance to refresh it - so ONE failed sync closed answering four hours later, the same
-// working morning. Every individual number looked reasonable.
+// run at 03:00 and the old 28-hour refusal, ONE failed sync closed answering the same working
+// morning. D-75 replaced that refusal with a `stale` flag (context indexWarnAfterHours, default 48),
+// but the arithmetic still matters: one failed run must not show every user a stale warning, and
+// ops must be paged before users see one.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -43,34 +44,34 @@ function worstAgeAfterOneMissHours(hours: readonly number[]): number {
   return Math.max(...g.map((gap, i) => gap + g[(i + 1) % g.length]!));
 }
 
-// The deployed freshness ceiling, read off the synthesised Lambda rather than re-declared here -
-// a constant copied into the test would agree with itself forever.
-function deployedFreshnessHours(): number {
+// The deployed stale-index threshold (D-75), read off the synthesised Lambda rather than
+// re-declared here - a constant copied into the test would agree with itself forever.
+function deployedIndexWarnHours(): number {
   const app = new App();
   const ingestion = buildIngestionStack(app, false);
   const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
   const fn = Object.values(template.findResources('AWS::Lambda::Function')).find(
-    (f) => (f as any).Properties?.Environment?.Variables?.MAX_FRESHNESS_SECONDS !== undefined,
+    (f) => (f as any).Properties?.Environment?.Variables?.INDEX_WARN_AFTER_HOURS !== undefined,
   ) as any;
-  expect(fn, 'a query Lambda carrying MAX_FRESHNESS_SECONDS').toBeDefined();
-  return Number(fn.Properties.Environment.Variables.MAX_FRESHNESS_SECONDS) / 3600;
+  expect(fn, 'a query Lambda carrying INDEX_WARN_AFTER_HOURS').toBeDefined();
+  return Number(fn.Properties.Environment.Variables.INDEX_WARN_AFTER_HOURS);
 }
 
 describe('fitness: the sync cadence survives one missed run', () => {
-  it('runs more than once per freshness window', () => {
+  it('runs more than once per stale-index threshold', () => {
     expect(SYNC_SCHEDULE_HOURS_UTC.length, 'one run a day leaves no slack at all').toBeGreaterThan(1);
   });
 
   // THE INVARIANT. Miss one run and the next capture lands two gaps after the last good one, so
-  // answering survives a single failure only while that worst case stays under the freshness
-  // ceiling. At one run a day it is 48h against 28h - precisely why a single bad night closed the
-  // service. At two runs it is 24h, whatever the split, because consecutive gaps always sum to a
-  // day. Two consecutive failures still close it, and should: the pipeline is broken by then.
-  it('one missed run still lands inside the freshness window', () => {
+  // the index stays unflagged through a single failure only while that worst case stays under the
+  // stale-index threshold. At two runs a day it is 24h, whatever the split, because consecutive
+  // gaps always sum to a day. Repeated failures do mark it stale, and should: the pipeline is
+  // broken by then, and users must see that their answers rest on an old index.
+  it('one missed run does not mark the index stale', () => {
     const worst = worstAgeAfterOneMissHours(SYNC_SCHEDULE_HOURS_UTC);
-    const window = deployedFreshnessHours();
-    expect(worst, `a missed run leaves the watermark ${worst}h old, against a ${window}h ceiling`)
-      .toBeLessThan(window);
+    const threshold = deployedIndexWarnHours();
+    expect(worst, `a missed run leaves the watermark ${worst}h old, against a ${threshold}h threshold`)
+      .toBeLessThan(threshold);
   });
 
   // Each run leases its sources for the machine's whole timeout. Runs closer together than that
@@ -112,29 +113,29 @@ describe('fitness: the sync cadence survives one missed run', () => {
   });
 });
 
-// The freshness alarm is the only thing that tells an operator the gate is about to close, and it
+// The freshness alarm is the only thing that tells an operator the index is going stale, and it
 // has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct
-// night, which trains people to ignore it. Too late and it arrives after admission has already
-// stopped, which is a notification rather than a warning.
+// night, which trains people to ignore it. Too late and users already see a stale index before
+// ops hears of it (D-75: a stale index answers and alarms instead of refusing).
 //
 // This was a live defect, not a hypothetical: the window was a hard-coded 26h, justified as "the
 // 24-hour nightly cadence plus a full 4-hour machine timeout". Moving to two runs a day left that
 // premise false and nothing said so - 26h of silence then meant TWO missed runs, and the page
-// would have arrived roughly two hours before the gate closed instead of half a day.
-describe('fitness: the freshness alarm warns before the gate closes', () => {
+// would have arrived roughly two hours before the old 28-hour gate closed instead of half a day.
+describe('fitness: the freshness alarm warns before users see a stale index', () => {
   it('does not page on the longest silence a healthy system can produce', () => {
     expect(FRESHNESS_ALARM_WINDOW_HOURS,
       `a fast run followed by a slow one is ${MAX_HEALTHY_WATERMARK_SILENCE_HOURS}h of legitimate silence`)
       .toBeGreaterThan(MAX_HEALTHY_WATERMARK_SILENCE_HOURS);
   });
 
-  it('pages with real warning left, not as the gate shuts', () => {
-    const window = deployedFreshnessHours();
-    expect(FRESHNESS_ALARM_WINDOW_HOURS, 'the alarm must fire before admission closes')
+  it('pages with real warning left, not as the index turns stale', () => {
+    const window = deployedIndexWarnHours();
+    expect(FRESHNESS_ALARM_WINDOW_HOURS, 'the alarm must fire before users see a stale index')
       .toBeLessThan(window);
-    // A page that lands minutes before the service stops is not actionable. Half the freshness
-    // ceiling is an arbitrary line, but SOME lower bound on warning time has to be asserted or
-    // "before the gate" quietly degrades into "as the gate shuts".
+    // A page that lands minutes before users see the stale flag is not actionable. A quarter of
+    // the threshold is an arbitrary line, but SOME lower bound on warning time has to be asserted
+    // or "before stale" quietly degrades into "as it turns stale".
     expect(window - FRESHNESS_ALARM_WINDOW_HOURS, 'too little warning to act on')
       .toBeGreaterThan(window / 4);
   });

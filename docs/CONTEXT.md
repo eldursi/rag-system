@@ -50,7 +50,7 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **Tombstone:** a delete marker that prevents removed or renamed source content from being cited.
 
-**Freshness:** two related things, and conflating them has caused real confusion. (1) *Ranking*: newer, non-deprecated, non-tombstoned evidence should win when evidence conflicts. (2) *Admission* (D-26/D-27): a safety control - every answer lane is paused when a source's Source Watermark is unknown, unreadable, or older than 28 hours. The second is not a tiebreak; it stops answering.
+**Freshness:** two related things, and conflating them has caused real confusion. (1) *Ranking*: newer, non-deprecated, non-tombstoned evidence should win when evidence conflicts. (2) *Index age* (D-75): every answer and Refusal reports `index: { updatedAt, stale, partial }` from the Source Watermarks. A stale or unknown watermark answers and warns; only the operator pause stops answering.
 
 **Source watermark:** the record that one source's snapshot was captured and fully indexed. Written only when this run's ingestion job succeeded with no document failures *and* the export was complete; read before every answer lane (D-27).
 

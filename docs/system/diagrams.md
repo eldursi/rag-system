@@ -340,11 +340,11 @@ sequenceDiagram
             L->>R: run
             R->>R: classify - identifiers found or not
             R->>DF: authorizeAnswering - strongly consistent read of pause and every source watermark
-            alt paused, stale past 28h, or unreadable
+            alt operator pause engaged or its record invalid
                 R->>A: audit with the tier it would have taken
-                R-->>U: 503 freshness/paused or freshness/stale-or-unknown
-            else fresh
-                R->>R: admitted - this runs before any lane and before any paid work
+                R-->>U: 503 freshness/paused (D-75: the only freshness block)
+            else not paused
+                R->>R: admitted with index updatedAt, stale, partial - a stale index still answers
             end
             alt exact tier
                 R->>DX: lookup identifiers

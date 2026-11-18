@@ -26,8 +26,8 @@
 // that preserved an unreadable file indexes what it could read, alerts, and leaves the watermark
 // alone, so unreadable content ages out instead of looking permanently fresh.
 //
-// Alarms (F5): the 28-hour fail-closed freshness rule has NO operator escape hatch, so alarms are
-// the only backstop - and three of them could not fire. `metricFailed()` is ExecutionsFailed alone,
+// Alarms (F5): a stale index answers and is only flagged `stale` to users (D-75), so alarms are
+// the only signal ops gets - and three of them could not fire. `metricFailed()` is ExecutionsFailed alone,
 // which misses the 4h machine timeout (a top-level Step Functions timeout is not catchable by
 // in-machine catchers, so it raises no SnsPublish either) and misses aborts; both now have their
 // own alarm. Worse, an INCOMPLETE export SUCCEEDS by design (notifyIncomplete -> release ->
@@ -76,18 +76,16 @@ import { opsAlarm } from './ops-alarm.js';
 // reintroduce the window where an expired owner is still writing.
 export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
 
-// TWO runs a day, not one, and the second is what stops a single bad night closing the service.
+// TWO runs a day, not one, and the second is what stops a single bad night reaching users.
 //
-// Answering is admitted only while a source's watermark is under 28 hours old ([[D-27]]), and that
-// age is measured from the EXPORTER'S CAPTURE time, not from when the job finished. With one run
-// at 03:00 the arithmetic was: Monday's capture closes the gate at 07:00 on Tuesday, and Tuesday's
-// 03:00 run is the only chance to refresh it. So a single failed sync closed answering four hours
-// later - the same working morning, before anyone was reasonably going to fix it.
+// This was chosen when answering closed at a 28-hour watermark age ([[D-27]]); a single failed
+// sync then closed answering the same working morning. Since [[D-75]] nothing closes: an index
+// older than `indexWarnAfterHours` (default 48) answers and is flagged `stale`. The age is still
+// measured from the EXPORTER'S CAPTURE time, not from when the job finished.
 //
-// A second run twelve hours later changes the failure from "one bad night" to "two consecutive bad
-// runs": Monday 15:00 capture -> Tuesday 03:00 fails -> Tuesday 15:00 recovers, and the gate never
-// closes. Two consecutive failures still close it, which is correct - at that point the ingestion
-// path is genuinely broken and serving stale evidence would be the worse answer.
+// A second run twelve hours later means one failed run never ages the index past 24 hours, so a
+// single failure is invisible to users; repeated failures do show the stale flag, which is
+// correct - at that point the ingestion path is genuinely broken.
 //
 // The gap MUST exceed SYNC_MACHINE_TIMEOUT. Each run leases its sources for the machine's whole
 // timeout, so two runs closer together than that would have the second exporting nothing and
@@ -118,8 +116,8 @@ export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
 // success, so the gap between two publishes is worst when a fast run is followed by a slow one:
 // the schedule gap plus one full machine timeout. Alarming at exactly that would page on a slow
 // but correct night, so there is a margin on top - and the whole thing still has to land inside
-// the 28-hour fail-closed cut-off ([[D-26]]), because a page after admission has already closed
-// is not a warning, it is a notification. The fitness test pins both bounds.
+// the stale-index threshold (`indexWarnAfterHours`, [[D-75]]), because a page after users already
+// see a stale index is not a warning, it is a notification. The fitness test pins both bounds.
 //
 // Expressed as 2-hour periods rather than one long one because CloudWatch caps an alarm's total
 // evaluation range at 7 days AND at ONE day when the period is under an hour; a 2-hour period is
@@ -231,7 +229,7 @@ export class SyncWorkflowConstruct extends Construct {
     // F5: the alarm that catches the silent failure the execution metrics structurally cannot.
     // An incomplete export SUCCEEDS (notifyIncomplete -> release -> onSuccess -> Succeed), so
     // ExecutionsFailed stays at zero through exactly the outcome that withholds the watermark and
-    // closes answering 28 hours later. Watching the heartbeat's ABSENCE covers that, plus timeout,
+    // later marks the index stale (D-75). Watching the heartbeat's ABSENCE covers that, plus timeout,
     // abort, and a nightly rule that never fired.
     //
     // treatMissingData is the load-bearing argument: opsAlarm defaults it to NOT_BREACHING, which
@@ -254,7 +252,8 @@ export class SyncWorkflowConstruct extends Construct {
         evaluationPeriods: FRESHNESS_ALARM_EVALUATION_PERIODS,
         treatMissingData: TreatMissingData.BREACHING,
         alarmDescription:
-          `No verified ${branch.name} watermark for ~${FRESHNESS_ALARM_WINDOW_HOURS}h - /query answering closes at 28h (D-26). ` +
+          `No verified ${branch.name} watermark for ~${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
+          'the index stale once it passes indexWarnAfterHours (D-75). ' +
           'Covers a failed, timed-out, aborted or incomplete sync AND a nightly rule that never fired.',
       });
     }
@@ -481,7 +480,7 @@ export class SyncWorkflowConstruct extends Construct {
     // its old object (H1) and reports exportComplete=false; re-indexing that retained body would
     // otherwise renew the watermark and keep stale evidence apparently fresh indefinitely.
     // So: index what we could read, alert, and withhold the watermark. This source then ages out
-    // past the 28-hour limit and query admission closes on its own (D-26).
+    // past `indexWarnAfterHours` and /query reports the index stale on its own (D-75).
     const notifyIncomplete = new SnsPublish(this, `NotifyIncomplete-${n}`, {
       topic: this.opsTopic,
       subject: `RAG ingestion export incomplete (${n}) - freshness withheld`,

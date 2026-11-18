@@ -7,7 +7,7 @@ import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
-import type { FreshnessGatePort } from '../ports/freshness-gate-port.js';
+import type { FreshnessGatePort, IndexStatus } from '../ports/freshness-gate-port.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
 import { classify } from './classifier.js';
 
@@ -40,6 +40,10 @@ export interface QueryOutcome {
   readonly retrievedPassages?: number;
   // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer.
   readonly related?: readonly RelatedLink[];
+  // The index age and completeness the freshness gate read (D-75). Set on every outcome after a
+  // successful gate read, the operator pause included; absent only when the gate read failed or
+  // the run timed out or threw.
+  readonly index?: IndexStatus;
 }
 
 // Managed generation (generateResponse=true): the real adapter supplies the KB's synthesised
@@ -90,35 +94,37 @@ export class Router {
   // freshness gate -> cost guard -> exact lookup -> generate -> Answer policy. One lane for every
   // question (D-53): each step either stops the request with a typed error or hands on to the next.
   private async steps(query: Query, { tier, mode, identifiers }: QueryClassification): Promise<QueryOutcome> {
-    // Currency/pause admission comes first, so a blocked request starts no lookup and no paid work.
+    // Pause admission comes first, so a paused request starts no lookup and no paid work. A stale
+    // index never blocks (D-75): it answers and reports itself in `index`.
     const freshness = await this.deps.freshnessGate.authorizeAnswering();
     if (!freshness.ok) return { tier, result: freshness };
+    const { index } = freshness.value;
     if (freshness.value.decision === 'blocked') {
-      const kind = freshness.value.cause === 'paused' ? 'freshness/paused' : 'freshness/stale-or-unknown';
-      return { tier, result: err({ kind, reason: freshness.value.reason ?? 'answering is unavailable' }) };
+      return { tier, index, result: err({ kind: 'freshness/paused', reason: freshness.value.reason }) };
     }
     // Cost guard BEFORE any lookup or model call (invariant B1 / ADR-0007). Every fresh execution
     // consumes a new allowance, even when the caller repeats its request key.
     const auth = await this.deps.costGuard.authorizeAgenticCall();
-    if (!auth.ok) return { tier, result: auth };
+    if (!auth.ok) return { tier, index, result: auth };
     if (auth.value.decision === 'blocked') {
       // Distinguish the two block causes so the audit log records the right kind (Codex L5).
       const kind = auth.value.cause === 'kill-switch' ? 'cost/kill-switch' : 'cost/over-cap';
-      return { tier, result: err({ kind, reason: auth.value.reason }) };
+      return { tier, index, result: err({ kind, reason: auth.value.reason }) };
     }
     // Exact lookup only on detected identifiers. A backend failure is surfaced, not skipped: a
     // silently missing link reads the same as "no document owns this identifier".
     let matches: readonly ExactMatch[] = [];
     if (identifiers.length > 0) {
       const looked = await this.deps.exactLookup.lookup(identifiers);
-      if (!looked.ok) return { tier, result: looked };
+      if (!looked.ok) return { tier, index, result: looked };
       matches = looked.value;
     }
     const retrieved = await this.deps.retrieval.retrieve(query, mode);
-    if (!retrieved.ok) return { tier, result: retrieved };
+    if (!retrieved.ok) return { tier, index, result: retrieved };
     const result = await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value);
     return {
       tier,
+      index,
       result,
       retrievedPassages: retrieved.value.passages.length,
       ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),

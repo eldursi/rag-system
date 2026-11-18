@@ -14,10 +14,11 @@ import { TIERS } from '../../src/core/entities/entities.js';
 import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
 import { REQUEST_ERROR_KINDS } from '../../src/adapters/serving/lambda-handler.js';
 import { RELATED_LINK_FIELDS } from '../../src/modules/router/router.js';
+import { INDEX_STATUS_FIELDS } from '../../src/modules/ports/freshness-gate-port.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[] };
+) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[]; indexFields: string[] };
 
 describe('fitness: /query response contract (backend side)', () => {
   it('Tier is exactly the contract lane set', () => {
@@ -37,9 +38,14 @@ describe('fitness: /query response contract (backend side)', () => {
     expect([...RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
   });
 
+  // D-75: every answer and Refusal carries `index: { updatedAt, stale, partial }`.
+  it('the index status carries exactly the contract fields', () => {
+    expect([...INDEX_STATUS_FIELDS].sort()).toEqual([...contract.indexFields].sort());
+  });
+
   // Order is not part of the contract, but duplicates and emptiness would make the check vacuous.
   it('the contract lane set is well formed', () => {
-    for (const set of [contract.lanes, contract.errorKinds, contract.relatedLinkFields]) {
+    for (const set of [contract.lanes, contract.errorKinds, contract.relatedLinkFields, contract.indexFields]) {
       expect(set.length).toBeGreaterThan(0);
       expect(new Set(set).size).toBe(set.length);
     }
