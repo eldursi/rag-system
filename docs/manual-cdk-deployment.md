@@ -68,7 +68,7 @@ The short form, for orientation only:
 export AWS_PROFILE=<your-sso-profile> AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 aws sts get-caller-identity          # confirm the 12-digit account before anything else
 pnpm install --frozen-lockfile && pnpm run check
-# console: Bedrock -> Model access -> Claude Sonnet 4.5 + Titan Text Embeddings V2, eu-west-1
+# console: Bedrock -> Model access -> Claude Haiku 4.5 + Titan Text Embeddings V2, eu-west-1
 pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 ./scripts/deploy-dev.sh              # diff only; --deploy to apply
 ```

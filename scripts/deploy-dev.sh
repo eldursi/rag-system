@@ -18,7 +18,7 @@
 # Override auto-detection with env vars if you need to:
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup (e.g. the tagged application inference
 #                           profile, docs/17_secrets_and_tokens.md)
-#   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the current generation model)
+#   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the eu. Haiku 4.5 profile)
 #   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
 set -euo pipefail
@@ -101,7 +101,7 @@ preflight_deploy() {
 
   # 4) Models: profile -> base models -> availability. Residency (D-56) runs once on the resolved ARNs.
   local -a specs=() resolved_arns=()
-  specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}}")
+  specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-eu.anthropic.claude-haiku-4-5-20251001-v1:0}}")
   if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then specs+=("answerabilityModelArn|$ANSWERABILITY_MODEL_ARN"); fi
   local spec name ident profile arn bases base avail auth ent agr reg life anthropic=0
   for spec in "${specs[@]}"; do
@@ -208,9 +208,9 @@ if ! aws sts get-caller-identity --region "$REGION" >/dev/null 2>&1; then
 fi
 
 # 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN). Looks up
-#    MODEL_PROFILE_ID (default: the eu. Sonnet 4.5 profile, the current generation model); set
+#    MODEL_PROFILE_ID (default: the eu. Haiku 4.5 profile; Sonnet 4.5 is Legacy and refused, D-45); set
 #    MODEL_ARN to skip the lookup. The stack refuses non-EU (global./us./...) profiles.
-MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}"
+MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-eu.anthropic.claude-haiku-4-5-20251001-v1:0}"
 if [[ -z "${MODEL_ARN:-}" ]]; then
   MODEL_ARN="$(aws bedrock list-inference-profiles --region "$REGION" \
     --query "inferenceProfileSummaries[?inferenceProfileId=='$MODEL_PROFILE_ID'].inferenceProfileArn | [0]" \
