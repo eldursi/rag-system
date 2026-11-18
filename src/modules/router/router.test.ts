@@ -130,13 +130,40 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // paused, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
-  it('surfaces a typed error when the exact-lookup backend is down, rather than answering', async () => {
-    const exactLookup: ExactLookupPort = {
-      async lookup() { return err({ kind: 'lookup/backend-unavailable', message: 'ddb down' }); },
-    };
-    const res = await ask(new Router(deps({ exactLookup })), 'Explain /checkout');
-    expect(res.status).toBe(502);
-    expect(kindOf(res)).toBe('lookup/backend-unavailable');
+  // D-98: the exact lookup only feeds `related`, which is decorative (D-53); the answer never
+  // depends on it. So a lookup fault - a malformed exact-index row or a table outage - fails soft:
+  // the question is answered without `related`, and the fault goes on the audit record only.
+  for (const [what, message] of [
+    ['a malformed exact-index row', 'exact-index row route#/checkout is missing text'],
+    ['an exact-lookup table outage', 'ddb down'],
+  ] as const) {
+    it(`answers without related links on ${what}, and audits the fault (D-98)`, async () => {
+      let generations = 0;
+      const generation: AnswerGenerationPort = {
+        async generate() { generations += 1; return ok(FakeAnswerGeneration.defaultDraft()); },
+      };
+      const exactLookup: ExactLookupPort = {
+        async lookup() { return err({ kind: 'lookup/backend-unavailable', message }); },
+      };
+      const audit = new FakeAuditLog();
+      const res = await handleQuery(new Router(deps({ exactLookup, generation })), audit, {
+        text: 'Explain /checkout',
+        idempotencyKey: 'pipeline-test',
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ refused: false, related: [] });
+      expect(JSON.stringify(res.body)).not.toContain(message);
+      expect(res.body).not.toHaveProperty('lookupFault');
+      expect(generations).toBe(1);
+      expect(audit.events).toHaveLength(1);
+      expect(audit.events[0]).toMatchObject({ outcome: 'answered', status: 200, lookupFault: message });
+    });
+  }
+
+  it('records no lookup fault on a healthy lookup', async () => {
+    const audit = new FakeAuditLog();
+    await handleQuery(new Router(deps()), audit, { text: 'Explain /checkout', idempotencyKey: 'pipeline-test' });
+    expect(audit.events[0]?.lookupFault).toBeUndefined();
   });
 
   // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an

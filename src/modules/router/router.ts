@@ -36,11 +36,15 @@ export interface QueryOutcome {
   readonly result: Result<Answer, AppError>;
   // How many passages the answered path actually retrieved (the denominator for the serving
   // layer's "context usage" figure - what share of retrieved context the answer cited). Set only
-  // when an answer path ran (a finalise call); absent on earlier errors (cost block, exact lookup
-  // failure) where no context was fetched. Metadata only - never changes routing.
+  // when an answer path ran (a finalise call); absent on earlier errors (cost block, freshness
+  // pause) where no context was fetched. Metadata only - never changes routing.
   readonly retrievedPassages?: number;
-  // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer.
+  // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer
+  // and the exact lookup did not fail.
   readonly related?: readonly RelatedLink[];
+  // D-98: why the exact lookup failed (a malformed exact-index row or a backend outage), when it
+  // did. The run still answers, without `related`. Audit projection only, never the response.
+  readonly lookupFault?: string;
   // The Draft's retrieval trace (D-68, D-76): retrieved keys, scores where the generation path has
   // them, cited flags. Set whenever generation ran. Audit projection only, never the response.
   readonly retrievalTrace?: readonly RetrievalTraceEntry[];
@@ -108,16 +112,19 @@ export class Router {
       const kind = auth.value.cause === 'kill-switch' ? 'cost/kill-switch' : 'cost/over-cap';
       return { tier, index, result: err({ kind, reason: auth.value.reason }) };
     }
-    // Exact lookup only on detected identifiers. A backend failure is surfaced, not skipped: a
-    // silently missing link reads the same as "no document owns this identifier".
+    // Exact lookup only on detected identifiers. D-98: a lookup fault fails soft. `related` is
+    // decorative (D-53) and the answer never depends on it, so a malformed exact-index row or a
+    // table outage must not turn an already-charged question into a 502. The fault is recorded
+    // in `lookupFault` (audit only) and `related` is omitted.
     let matches: readonly ExactMatch[] = [];
+    let lookupFault: string | undefined;
     if (identifiers.length > 0) {
       const looked = await this.deps.exactLookup.lookup(identifiers);
-      if (!looked.ok) return { tier, index, result: looked };
-      matches = looked.value;
+      if (looked.ok) matches = looked.value;
+      else lookupFault = looked.error.message;
     }
     const draft = await this.deps.generation.generate(query);
-    if (!draft.ok) return { tier, index, result: draft };
+    if (!draft.ok) return { tier, index, result: draft, ...(lookupFault ? { lookupFault } : {}) };
     const result = await this.deps.answerPolicy.finalise(query.text, draft.value.text, draft.value.evidence);
     return {
       tier,
@@ -125,7 +132,8 @@ export class Router {
       result,
       retrievedPassages: draft.value.evidence.passages.length,
       retrievalTrace: draft.value.retrievalTrace,
-      ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),
+      ...(lookupFault ? { lookupFault } : {}),
+      ...(result.ok && !lookupFault ? { related: relatedLinks(matches, result.value) } : {}),
     };
   }
 }

@@ -12,8 +12,9 @@
 // MISS vs FAILURE: an identifier that is simply not in the index is OMITTED from the result - the
 // answer is generated either way and a miss only means no `related` link (no not-found kind
 // exists, D-86). A real backend FAILURE (table missing, IAM, throttle, timeout, unprocessed keys)
-// returns lookup/backend-unavailable, which the Router surfaces - never silently skipped, because
-// a missing link reads the same as "no document owns this identifier".
+// returns lookup/backend-unavailable, and so does a malformed row (no text, unsupported evidence
+// version). The adapter never reports a fault as a miss. The Router fails soft on it (D-98): the
+// answer goes out without `related`, and the message, which names the row, goes on the audit record.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
@@ -117,7 +118,7 @@ export class DynamoExactLookup implements ExactLookupPort {
       return ok(matches);
     } catch (e) {
       // Table missing / IAM / throttle / timeout / network → transient-or-config backend failure.
-      // The Router surfaces it as a typed error (AGENTS.md rule 4), never a throw or a skip.
+      // A typed error (AGENTS.md rule 4), never a throw; the Router audits it as `lookupFault` (D-98).
       return err({ kind: 'lookup/backend-unavailable', message: errorMessage(e) });
     }
   }

@@ -49,6 +49,9 @@ export interface QueryAuditEvent {
   // (D-76): keys, scores where the generation path has them, cited flags. RetrieveAndGenerate
   // exposes only its cited references, without scores. Absent when generation never ran.
   readonly retrievalTrace?: readonly RetrievalTraceEntry[];
+  // D-98: why the exact lookup failed, when it did. The answer went out without `related` links,
+  // so this is the only record that the links were withheld rather than absent.
+  readonly lookupFault?: string;
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or
