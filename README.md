@@ -4,15 +4,9 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Ji
 
 > **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) and [`docs/00_README.md`](docs/00_README.md).
 
-## Live endpoints (dev)
+## Dev endpoints
 
-Shared dev account `284455008985`, eu-west-1. `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. IDs change on each recreate; read them live from stack outputs.
-
-| Surface | URL |
-|---|---|
-| `/query` API (`RagRetrievalStack`) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` |
-| Docs site (`RagDocsStack`) | https://dmrk48kaxes01.cloudfront.net/ |
-| Standalone chat app (`RagWebStack`) | https://d2d74m9yuabw9c.cloudfront.net/ |
+`/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URLs on `RagDocsStack` and `RagWebStack`). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
 Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet enabled). Live deploy evidence: [`docs/STEP0_CONSOLE_GATE.md`](docs/STEP0_CONSOLE_GATE.md).
 

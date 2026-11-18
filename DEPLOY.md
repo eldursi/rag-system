@@ -8,10 +8,11 @@
      root, e.g. on GitHub. That is a known consequence of the symlink, not a bug to fix - the
      published site is the surface CI enforces. -->
 
-> **Deploying to a new AWS account by hand, with no agent?** Start with
+> **Deploying to a new AWS account?** Start with
 > [deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md) (repo path:
-> `docs/deploy-to-a-new-aws-account.md`). It is the linear, plain-language walkthrough: one command
-> per step, what a good result looks like, and what to do when it fails.
+> `docs/deploy-to-a-new-aws-account.md`). A deployer agent or a person follows it from a fresh clone:
+> one command per step, a "Worked when" check for each, the human-only steps marked, and the
+> list of settings the deployer may edit.
 >
 > **Human-operated deployment guide:** [manual-cdk-deployment.md](manual-cdk-deployment.md) (repo
 > path: `docs/manual-cdk-deployment.md`) separates the safe local development path from the
@@ -23,7 +24,7 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture/BDA extraction is a later explicit opt-in. | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture/BDA extraction is a later explicit opt-in. | **DEPLOYED & live-verified** (2026-07-28, dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
@@ -85,23 +86,17 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    > *after* it is switched on. **Verify** with a tag-scoped Cost Explorer query (filter
    > Tag `project = rag-system`) before relying on the breaker.
 
-4. **Enable Bedrock model access** (an account toggle the API/CDK can't set) -
-   Console → **Bedrock → Model access → Manage model access**, in **eu-west-1**:
-   - **Titan Text Embeddings V2** - the S3 Vectors classic `VECTOR` KB embeds chunks with it.
-   - **A Haiku-class model via its `eu.` inference profile** - `RetrieveAndGenerate` generation.
-   - *(Only if a `CUSTOM` FM variant is ever tested: also a Sonnet-class model.)*
-   > The **legacy `RagStack` (MANAGED) needs no customer model access** (invariant/live-confirmed). The
-   > **S3 Vectors engine DOES** - without Titan V2 + `eu.` Haiku enabled, KB creation and `RetrieveAndGenerate` fail.
+4. **Enable Bedrock model access and the Anthropic use case** (an account toggle the API and CDK
+   cannot set). A human does this in the console: **Bedrock → Model catalog**, region **eu-west-1**,
+   for **Claude Sonnet 4.5** and **Amazon Titan Text Embeddings V2**. The new-account guide
+   ([deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), Steps 6 and 7) has the check
+   commands and the tagged application inference profile that `modelArn` must use.
+   > The legacy `RagStack` needs no customer model access. The S3 Vectors engine does: without
+   > Titan V2 and a Claude model, KB creation and `RetrieveAndGenerate` fail.
 
-5. **Read the exact `eu.` Haiku inference-profile ARN live** (never typed - working-agreement rule) and
-   pass it to `RagRetrievalStack` as `--context modelArn=...`:
-   ```bash
-   aws bedrock list-inference-profiles --region eu-west-1 \
-     --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku')].[inferenceProfileId,inferenceProfileArn]" \
-     --output table
-   ```
-   Without `modelArn`, `RagRetrievalStack` synths fine but the query Lambda **fails fast at cold start**
-   (`missing required env var: MODEL_ARN`).
+5. **Preflight.** `./scripts/deploy-dev.sh --preflight` is read-only and checks the account, region,
+   bootstrap, models, use case and alert email. It needs `expectedAccountId` and `opsAlertEmail`
+   (`--context` or `EXPECTED_ACCOUNT_ID` / `OPS_ALERT_EMAIL`); `--deploy` runs it first.
 
 6. **GitLab / Confluence tokens** - put into the secrets CDK creates, *after* deploy (see below).
    A dev deploy can be done without them, but it will not answer questions: the seeded sample
