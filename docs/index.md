@@ -115,6 +115,7 @@ Dated history lives in the [archive](archive/index.md).
 **Start and status**
 
 - [Requirements](requirements.md) - what the system must do, and how we know it does.
+- [Owner checklist](owner-checklist.md): the decisions only the owner can make, tracked with dates.
 - [Decision log](decision-log.md) - every numbered decision. Current status lives here and in the ticket `Status:` lines under `.scratch/`.
 - [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) - the architecture decision records. An ADR wins when it conflicts with other prose.
 - [RAG quality roadmap](14_rag_quality_roadmap.md) - the planned answer-quality improvements.

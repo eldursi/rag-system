@@ -63,6 +63,7 @@ extra_javascript:
 nav:
   - Home: index.md
   - Requirements: requirements.md
+  - Owner checklist: owner-checklist.md
   - Architecture:
       - Core Architecture: 01_architecture.md
       - System Architecture (code-grounded): system/architecture.md
