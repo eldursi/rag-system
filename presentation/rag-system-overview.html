@@ -319,8 +319,8 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <!-- 6 -->
-<section class="slide" data-sect="The system" data-budget="2:00" data-anim="map" data-steps="8">
-  <div class="kicker">The whole system &middot; click any box, or step with &rarr;</div>
+<section class="slide" data-sect="The system" data-budget="2:00" data-anim="map" data-steps="9">
+  <div class="kicker">The whole system &middot; as of 2026-11-18, D-80 &middot; click any box, or step with &rarr;</div>
   <div class="map" id="archmap">
     <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true">
       <defs>
@@ -365,15 +365,15 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <div class="nd warn" id="n-kb"         style="left:67%;top:18%"><div class="t">KNOWLEDGE BASE</div><div class="s">chunk &middot; embed</div></div>
     <div class="nd warn" id="n-vectors"    style="left:88%;top:18%"><div class="t">S3 VECTORS</div><div class="s">1024-dim</div></div>
 
-    <div class="nd good" id="n-ddb"        style="left:47%;top:48%"><div class="t">DYNAMODB</div><div class="s">lease &middot; watermark &middot; cap &middot; exact</div></div>
+    <div class="nd good" id="n-ddb"        style="left:47%;top:48%"><div class="t">DYNAMODB</div><div class="s">source record &middot; cap &middot; exact ids</div></div>
 
     <div class="nd" id="n-person"  style="left:7%;top:76%"><div class="t">COLLEAGUE</div><div class="s">asks</div></div>
     <div class="nd" id="n-ui"      style="left:22%;top:76%"><div class="t">BACKSTAGE</div><div class="s">plugin</div></div>
-    <div class="nd" id="n-api"     style="left:37%;top:76%"><div class="t">API GATEWAY</div><div class="s">IP allowlist</div></div>
-    <div class="nd" id="n-router"  style="left:55%;top:76%"><div class="t">ROUTER</div><div class="s">picks the lane</div></div>
+    <div class="nd" id="n-api"     style="left:37%;top:76%"><div class="t">API GATEWAY</div><div class="s">public &middot; throttled</div></div>
+    <div class="nd" id="n-router"  style="left:55%;top:76%"><div class="t">QUERY PIPELINE</div><div class="s">one lane &middot; one outcome</div></div>
     <div class="nd" id="n-policy"  style="left:74%;top:76%"><div class="t">ANSWER POLICY</div><div class="s">ground or refuse</div></div>
     <div class="nd good" id="n-answer" style="left:91%;top:76%"><div class="t">ANSWER</div><div class="s">with citations</div></div>
-    <div class="nd" id="n-jira"    style="left:55%;top:94%"><div class="t">JIRA</div><div class="s">optional &middot; never indexed</div></div>
+    <div class="nd" id="n-obs"     style="left:55%;top:94%"><div class="t">AUDIT &amp; ALARMS</div><div class="s">audit record &middot; dashboard</div></div>
   </div>
 
   <div id="mapcap"><span class="step">Press &rarr; to walk it &middot; click any box for detail</span>Two things happen here, and they happen at different times.</div>
@@ -385,10 +385,10 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   </div>
   <script type="application/x-notes">
   <p><strong>This is the slide to present from, not to read.</strong> Step it with the arrow key; each press lights the next part and changes the caption. Roughly 18 seconds a step.</p>
-  <p>The shape is the message: <strong>two bands, two different times.</strong> Everything on top happens on a schedule with nobody watching. Everything on the bottom happens in the two seconds after someone presses Enter. They meet in exactly two places — the Knowledge Base and DynamoDB — and that is the whole architecture.</p>
+  <p>The shape is the message: <strong>two bands, two different times.</strong> Everything on top happens on a schedule with nobody watching. Everything on the bottom happens in the two seconds after someone presses Enter. They meet in exactly two places — the Knowledge Base and DynamoDB — and that is the whole architecture. The box under the pipeline is where every request ends up: one audit record, from which the dashboard and alarms are derived.</p>
   <p><strong>Use the two play buttons for the reveal.</strong> "Play a question" traces one colleague's question all the way to a cited answer in about four seconds; "Play a sync run" does the same for the ingestion path. If the room is quiet, play the question twice — once while you narrate, once in silence.</p>
   <p><strong>If someone asks about a specific box, click it.</strong> Every box has real detail behind it — the actual service, the real limit, the decision it encodes — so you can follow a question without leaving the diagram or hunting for a different slide. Escape clears the selection and returns to the walkthrough.</p>
-  <p>Don't try to cover all fourteen boxes. The three that repay attention are <strong>SYNC WORKFLOW</strong> (why a lease exists), <strong>DYNAMODB</strong> (every safety property is a conditional write) and <strong>ANSWER POLICY</strong> (the refusal).</p>
+  <p>Don't try to cover all fourteen boxes. The three that repay attention are <strong>SYNC WORKFLOW</strong> (why a lease exists), <strong>DYNAMODB</strong> (every safety property is a conditional write or a transaction) and <strong>ANSWER POLICY</strong> (the refusal).</p>
   </script>
 </section>
 
@@ -396,40 +396,44 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 <section class="slide" data-sect="The system" data-budget="2:00" data-anim="pipe">
   <div class="kicker">Scheduled sync &middot; Step Functions &middot; 03:00 &amp; 15:00 UTC</div>
   <div class="pipe" id="pipeflow">
-    <div class="stage" data-i="0"><div class="n">01</div><div class="l">Take the source lease<small>One writer per source. AWS allows exactly one ingestion job per knowledge base.</small></div><div class="tag">exclusive</div></div>
-    <div class="stage" data-i="1"><div class="n">02</div><div class="l">Export changed documents<small>Fingerprint each file; skip anything unchanged. Removed docs get a tombstone.</small></div><div class="tag">incremental</div></div>
-    <div class="stage gate" data-i="2"><div class="n">03</div><div class="l">Did we read everything we listed?<small>A file we listed but failed to fetch makes the run incomplete.</small></div><div class="tag">gate</div></div>
+    <div class="stage" data-i="0"><div class="n">01</div><div class="l">Exporter takes the source lease<small>Before its first write. AWS allows exactly one ingestion job per knowledge base.</small></div><div class="tag">exclusive</div></div>
+    <div class="stage" data-i="1"><div class="n">02</div><div class="l">Ask the source what changed<small>GitLab: HEAD SHA, then compare. Confluence: page versions. Removed docs get a tombstone.</small></div><div class="tag">change-only</div></div>
+    <div class="stage gate" data-i="2"><div class="n">03</div><div class="l">Did we read everything we listed?<small>An unread file makes the run incomplete. A bad file is quarantined; an unlistable project goes stale. Both alarm.</small></div><div class="tag">gate</div></div>
     <div class="stage" data-i="3"><div class="n">04</div><div class="l">Index into the knowledge base<small>Chunk, embed, store. Poll to a terminal state.</small></div><div class="tag">bedrock</div></div>
-    <div class="stage term" data-i="4"><div class="n">05</div><div class="l">Publish the freshness watermark<small>Only on a complete export with zero document failures.</small></div><div class="tag">proof</div></div>
-    <div class="stage" data-i="5"><div class="n">06</div><div class="l">Release the lease<small>Always &mdash; success or failure.</small></div><div class="tag">finally</div></div>
+    <div class="stage term" data-i="4"><div class="n">05</div><div class="l">Commit: watermark + lease in one transaction<small>Only on a complete export with zero document failures. Quarantine or stale sets <span class="mono">partial</span>.</small></div><div class="tag">proof</div></div>
+    <div class="stage" data-i="5"><div class="n">06</div><div class="l">Otherwise: release the lease<small>Every other path. The engine is the only writer of the source record.</small></div><div class="tag">finally</div></div>
   </div>
   <div class="caption" id="pipecap"><span class="step">The gate is the point</span>An incomplete run may still index what it read &mdash; but it must not claim the corpus is fresh.</div>
   <div class="ctl"><button onclick="replay('pipe')">&#8635; Replay</button></div>
   <script type="application/x-notes">
   <p>Step through. The two stages to dwell on are <strong>01</strong> and <strong>03</strong>.</p>
-  <p><strong>01 &mdash; the lease:</strong> "AWS permits exactly one ingestion job per knowledge base at a time. That's not our rule, it's a hard service quota. So a source is leased before its first write and held right through indexing. If a second run can't take the lease, it exports nothing and exits quietly rather than corrupting the first."</p>
+  <p><strong>01 &mdash; the lease:</strong> "AWS permits exactly one ingestion job per knowledge base at a time. That's not our rule, it's a hard service quota. So the exporter leases its source before its first write, and the lease is held right through indexing. If a second run can't take the lease, it exports nothing, alerts and exits rather than corrupting the first."</p>
+  <p><strong>02 &mdash; change-only:</strong> "We ask the source what changed. GitLab gives us the branch HEAD and a compare; Confluence lists page versions without bodies. An unchanged run fetches nothing at all."</p>
   <p><strong>03 &mdash; the completeness gate.</strong> This is the subtle one and it's worth the airtime. "Suppose we list two hundred pages and one of them fails to download. The naive thing is to carry on and declare success. We keep the old copy of that page &mdash; we don't delete it &mdash; but the run is marked incomplete, and an incomplete run is <em>not allowed to advance the freshness watermark</em>."</p>
   <p><strong>Why that matters:</strong> "Otherwise retained old content would keep looking freshly verified. The watermark is evidence that we genuinely re-read everything, not a timestamp of the last attempt."</p>
-  <p>That watermark is what the 28-hour rule reads, three slides from here.</p>
+  <p><strong>05 and 06 &mdash; one writer.</strong> "The workflow never writes the database itself. It calls the same exporter again with <em>commit</em> or <em>release</em>. Commit writes the watermark and deletes the lease in one DynamoDB transaction, and only while this run still owns the lease." That watermark is what every answer's index age is read from, three slides from here.</p>
   </script>
 </section>
 
 <!-- 8 -->
 <section class="slide" data-sect="The system" data-budget="1:30">
   <div class="kicker">Retrieval</div>
-  <h2>The question picks the lane.</h2>
+  <h2>One lane for every question.</h2>
   <table class="v" style="margin-top:1vh">
-    <tr><th>Lane</th><th>When</th><th>Why it exists</th></tr>
-    <tr><td style="color:var(--accent)">EXACT</td><td>The question names an identifier &mdash; ticket key, error code, feature flag, route</td><td class="n">Semantic search is weak on exact strings. Resolved deterministically from an index, with <strong>no generative model</strong>. A live Jira status can be overlaid here, time-boxed, never indexed &mdash; built, but OFF until Jira credentials are supplied.</td></tr>
-    <tr><td style="color:var(--violet)">AGENTIC</td><td>Everything else</td><td class="n">Retrieve, then generate over the passages &mdash; one metered call. This is the default, not the exception.</td></tr>
+    <tr><th>Step</th><th>What it does</th><th>If it says no</th></tr>
+    <tr><td style="color:var(--accent)">1 &middot; Freshness gate</td><td class="n">Reads every source watermark, strongly consistent. A stale index still answers and says how old it is.</td><td class="n">Operator pause only &rarr; 503</td></tr>
+    <tr><td style="color:var(--accent)">2 &middot; Cost guard</td><td class="n">Kill switch and daily counter in one transaction. <strong>Every question uses one unit.</strong></td><td class="n">429</td></tr>
+    <tr><td style="color:var(--accent)">3 &middot; Exact lookup</td><td class="n">Only when the question names an identifier. A hit the answer does not cite comes back as a <span class="mono">related</span> link, never as a citation.</td><td class="n">Lookup down &rarr; error</td></tr>
+    <tr><td style="color:var(--violet)">4 &middot; Generate</td><td class="n">RetrieveAndGenerate behind <span class="mono">AnswerGenerationPort</span> &mdash; one metered call.</td><td class="n">Typed error</td></tr>
+    <tr><td style="color:var(--violet)">5 &middot; Answer policy</td><td class="n">The one grounding check, then citations resolved.</td><td class="n">Honest refusal</td></tr>
   </table>
-  <p class="sub" style="max-width:54ch;margin-top:1.4vh">Two lanes ship. <span class="mono">Tier</span> also declares <span class="mono">simple</span> and <span class="mono">live</span> &mdash; deliberately not routed yet, pending the evaluation that would show they earn their cost.</p>
+  <p class="sub" style="max-width:54ch;margin-top:1.4vh">One run, one outcome &mdash; projected once into the response and once into the audit record.</p>
   <script type="application/x-notes">
-  <p><strong>The EXACT lane is the most interesting thing on this slide</strong> and the least obvious. "Embeddings are good at meaning and surprisingly bad at identifiers. 'PROJ-1423' and 'PROJ-1424' are near-identical as meanings and completely different as facts. So when we detect an identifier we bypass semantic search and do a direct lookup."</p>
-  <p><strong>Be precise about cost, because someone will check.</strong> The exact lane skips the <em>generative</em> model, not all spend - it still runs a retrieve to enrich the hit, and the grounding check still runs. "No generative LLM" is true; "costs nothing" is not.</p>
-  <p><strong>Say the second row out loud: AGENTIC is the DEFAULT.</strong> Anything without an identifier lands there. The classifier is two-way and its own comment says so, so implying most traffic takes a cheap path would be describing a system we have not built.</p>
-  <p>If asked why <span class="mono">simple</span> and <span class="mono">live</span> are declared but not routed: adding a cheaper lane is only justified once a measurement shows it costs no accuracy, and that measurement is the thing we do not have. Same argument as everything else here.</p>
-  <p>Jira ties back to the decision two slides ago. Time-boxed at two seconds, so a slow Jira cannot hang the answer; if it does not respond we answer from indexed material and say so. <strong>Say that it is built but not switched on.</strong> <code>buildLiveData</code> returns a no-op unless <code>JIRA_BASE_URL</code>/<code>JIRA_EMAIL</code>/<code>JIRA_API_TOKEN</code> are all present, no stack sets them, and D-26 defers live Jira. Describe it as designed-and-ready, never as something to demo.</p>
+  <p><strong>There used to be two lanes, and the change is the story.</strong> An EXACT lane answered identifier questions from the top indexed chunk with no model call. In practice ordinary questions matched the identifier patterns &mdash; "read/write", "UTF-8" &mdash; the grounding check compared that chunk with itself, and the lane skipped the daily cap. So it was removed (D-53).</p>
+  <p><strong>What identifiers still buy:</strong> "Embeddings are bad at identifiers. 'PROJ-1423' and 'PROJ-1424' are near-identical as meanings and completely different as facts. So when we detect one, we still look it up exactly &mdash; but the hit becomes a link next to the answer, not a substitute for it."</p>
+  <p><strong>Be precise about cost, because someone will check.</strong> Every answered question now goes through generation and consumes one unit of the daily cap. There is no free lane.</p>
+  <p><strong>The order is the design.</strong> The pause and the cap come before any lookup or paid call. A lookup failure stops the request rather than silently dropping the link, because a missing link reads the same as "no document owns this identifier".</p>
+  <p>If asked why there is no live Jira lane: it was built, never switched on, and deleted by the owner (D-47). Reading Jira through an unauthenticated API would bypass the employee-readable rule.</p>
   </script>
 </section>
 
@@ -454,26 +458,28 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p><strong>Say:</strong> "A refusal is a feature, not an outage. 'I couldn't find a grounded answer in the docs' is a useful thing to hear &mdash; it tells you to go and ask a human, and it tells us to go and write the missing page."</p>
   <p>The third bullet is subtle and worth explaining: a model can produce a <em>perfectly faithful</em> answer that is still a non-answer &mdash; "the documentation does not specify this". That's technically grounded, so the grounding check passes it. We catch it separately and turn it into an honest refusal rather than shipping it with a weak citation.</p>
   <p>The last bullet is the one to say slowly: <strong>every citation is resolved back to a real retrieved passage before the response leaves the system.</strong> A citation that points at nothing is a bug we can detect at the boundary, not a thing we hope doesn't happen.</p>
-  <p>If asked how the check works: Bedrock Guardrails contextual grounding, configured to block rather than warn.</p>
+  <p>If asked how the check works: one <span class="mono">ApplyGuardrail</span> call in the Answer policy &mdash; Bedrock Guardrails contextual grounding with query, evidence and answer, configured to block rather than warn. There is no second check inside the generation call (D-49).</p>
   </script>
 </section>
 
 <!-- 10 -->
 <section class="slide" data-sect="Honesty" data-budget="1:30">
-  <div class="kicker">Two switches that fail closed</div>
-  <h2>When in doubt, stop.</h2>
+  <div class="kicker">Two switches that fail closed &mdash; and one that warns</div>
+  <h2>When in doubt, stop. When stale, say so.</h2>
   <div class="cards" style="margin-top:1vh">
-    <div class="card w"><h5>THE 28-HOUR RULE</h5><p>If a source's freshness watermark is older than 28 hours &mdash; or unreadable, or missing &mdash; <strong>all answering pauses</strong>. Syncing twice a day means one missed run still leaves the watermark 24h old against that 28h ceiling &mdash; and ops is paged at 18h.</p></div>
-    <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of guarded attempts per day, checked atomically before any generated answer. A kill switch stops that lane at once &mdash; the freshness pause is the one that stops <em>everything</em>.</p></div>
+    <div class="card w"><h5>THE OPERATOR PAUSE</h5><p>One item in the control table. Set it and <strong>all answering stops</strong> with a 503. An unreadable pause record also blocks.</p></div>
+    <div class="card g"><h5>THE DAILY CAP</h5><p>An org-wide budget of questions per day, checked atomically before any lookup or model call. A kill switch stops it at once.</p></div>
+    <div class="card v"><h5>THE INDEX AGE</h5><p>Every answer carries <span class="mono">index</span>: <span class="mono">updatedAt</span>, <span class="mono">stale</span>, <span class="mono">partial</span>. Older than 48h &rarr; a visible warning, not a refusal.</p></div>
   </div>
   <div class="stat" style="margin-top:3vh">
-    <div><div class="v">28h</div><div class="k">stale &rarr; paused</div></div>
-    <div><div class="v">0</div><div class="k">operator override</div></div>
+    <div><div class="v">48h</div><div class="k">stale &rarr; warned</div></div>
+    <div><div class="v">1</div><div class="k">pause that blocks</div></div>
     <div><div class="v">1</div><div class="k">writer per source</div></div>
   </div>
   <script type="application/x-notes">
-  <p><strong>"Zero operator override" is a deliberate decision, not an oversight.</strong> If the freshness rule could be waived under pressure, it would be &mdash; at 2am, during an incident, by someone who just wants an answer. That's exactly the moment a stale answer does the most damage. So there's no escape hatch. The fix is to make the sync work, not to silence the gate.</p>
-  <p>Note the direction of failure throughout: an unknown watermark pauses answering. A missing statistic fails the gate. An ambiguous cost-guard result blocks rather than allows. <strong>Every ambiguous case resolves towards doing less, not more.</strong></p>
+  <p><strong>This changed, and the change is worth explaining.</strong> The system used to refuse every question once any watermark was older than 28 hours. One bad night closed the service for everyone. Now a stale index answers and shows its age (D-75): "Index updated 3 hours ago", plus a warning when it is older than <span class="mono">indexWarnAfterHours</span> (default 48) or when a source was only partly synced.</p>
+  <p><strong>The hard stop that remains is deliberate:</strong> the operator pause, for the case where indexed content must not be served at all &mdash; something withdrawn for a good reason. If its record cannot be read, the gate still blocks, because nothing proves the pause is off.</p>
+  <p>Ops still hears about staleness before users do: a freshness alarm per source watches for a missing watermark heartbeat, and quarantine and stale-project alarms fire from the sync itself.</p>
   <p>The cap is org-wide rather than per-team &mdash; deliberately simple. A retry counts as a fresh attempt.</p>
   </script>
 </section>
@@ -485,14 +491,14 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <h2 style="margin-bottom:.3em">Demo</h2>
     <ol>
       <li>An ordinary question &rarr; grounded answer <span class="dim">+ click a citation through to the source page</span></li>
-      <li>A ticket key &rarr; the exact lane, instantly</li>
+      <li>A question naming an identifier &rarr; the answer, plus a <strong>related</strong> link</li>
       <li>Something we have no documentation for &rarr; <strong>an honest refusal</strong></li>
     </ol>
   </div>
   <script type="application/x-notes">
   <p><strong>Budget 60 seconds each. Do not improvise a fourth.</strong></p>
   <p><strong>1.</strong> Ask something you know is covered. When the answer lands, <em>click the citation</em> &mdash; that's the moment the room believes it. "This isn't the model remembering. That's our page."</p>
-  <p><strong>2.</strong> Paste a real ticket key. Point out the latency difference and say "no model was involved in that one."</p>
+  <p><strong>2.</strong> Ask about a real identifier a document declares. Point at the related link under the answer and the index age line: "the exact index found the owning page; the answer still had to be generated and grounded."</p>
   <p><strong>3.</strong> This is the one to end on, and it's the one people don't expect you to show. Ask something genuinely uncovered and let the refusal sit on screen for a beat. "That's the system working. It found nothing it could stand behind, so it said so."</p>
   <p><strong>If the demo fails:</strong> say so plainly, then go back to slide 6 and hit <strong>Play a question</strong> - it walks the same path with no backend at all, so you show the architecture instead of losing the section. Offer the live version afterwards. Do not debug live &mdash; you have a hard budget and three and a half minutes of deck left.</p>
   </script>
@@ -594,15 +600,15 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
 </section>
 
 <section class="slide" data-sect="Appendix · AWS" data-appendix="1">
-  <div class="kicker">One region &middot; eu-west-1 &middot; three stacks today, two after cutover</div>
+  <div class="kicker">One region &middot; eu-west-1 &middot; three stacks today (one legacy), two after ticket 25 &middot; as of 2026-11-18</div>
   <div class="pipe" style="gap:.4em">
     <div class="stage lit"><div class="n">S3</div><div class="l">Corpus bucket + S3 Vectors bucket &amp; index<small>Raw exported documents, and the vectors themselves. Chosen on the shape of the bill &mdash; consumption-priced, not per-hour.</small></div><div class="tag">storage</div></div>
     <div class="stage lit"><div class="n">BR</div><div class="l">Bedrock Knowledge Base &mdash; Titan Text Embeddings V2, 1024 dims<small>Owns parsing, chunking (512 tokens / 20% overlap), embedding and retrieval.</small></div><div class="tag">managed</div></div>
-    <div class="stage lit"><div class="n">BR</div><div class="l">RetrieveAndGenerate + an <span class="mono">eu.</span> Claude inference profile<small>One metered call: retrieve and answer. The guardrail is attached to it.</small></div><div class="tag">managed</div></div>
-    <div class="stage gate lit"><div class="n">BR</div><div class="l">Guardrails &mdash; contextual grounding, BLOCK-only<small>Threshold 0.7, provisional until the eval harness calibrates it.</small></div><div class="tag">gate</div></div>
-    <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the sync workflow<small>03:00 and 15:00 UTC, 4-hour timeout, one execution per source.</small></div><div class="tag">orchestration</div></div>
-    <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &mdash; exact index, cost guard, freshness control, feedback<small>Four in the target split; six live while the legacy stack still serves.</small></div><div class="tag">state</div></div>
-    <div class="stage term lit"><div class="n">API</div><div class="l">API Gateway REST + Lambda<small>IP allowlist by resource policy. Python exporters, TypeScript query handler.</small></div><div class="tag">serving</div></div>
+    <div class="stage lit"><div class="n">BR</div><div class="l">RetrieveAndGenerate + a tagged application inference profile<small>One metered call behind <span class="mono">AnswerGenerationPort</span>. Model is configuration; EU destinations checked at deploy.</small></div><div class="tag">managed</div></div>
+    <div class="stage gate lit"><div class="n">BR</div><div class="l">Guardrails &mdash; one ApplyGuardrail in the Answer policy<small>Contextual grounding, BLOCK-only. Threshold 0.7, provisional until calibrated.</small></div><div class="tag">gate</div></div>
+    <div class="stage lit"><div class="n">SF</div><div class="l">Step Functions Standard &mdash; the sync workflow<small>03:00 and 15:00 UTC, 4-hour timeout. Commits or releases through the exporter.</small></div><div class="tag">orchestration</div></div>
+    <div class="stage lit"><div class="n">DDB</div><div class="l">DynamoDB &mdash; exact index, cost guard, source record, feedback<small>Four in the target split; two more in the legacy stack until ticket 25.</small></div><div class="tag">state</div></div>
+    <div class="stage term lit"><div class="n">API</div><div class="l">API Gateway REST + Lambda<small>Public, <span class="mono">apiProtection: none</span> (ADR-0019). Throttled, X-Ray, access logs.</small></div><div class="tag">serving</div></div>
   </div>
   <script type="application/x-notes">
   <p><strong>Do not say "we evaluated the options" about the store.</strong> ADR-0017 records the opposite, explicitly: no measured comparison happened. The store was chosen on the <em>shape</em> of the pricing model, which is a sound reason &mdash; but it is a reasoned choice, not a benchmark. This deck is only credible because it holds that line everywhere else (the Glean card says plainly "we haven't priced them"), so hold it here too.</p>
@@ -611,7 +617,8 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <p><strong>Be careful with the word "always-on" here, because this has moved.</strong> When that call was made, OpenSearch Serverless carried a two-OCU minimum you paid for continuously. Its newer collections scale to zero after ten minutes of inactivity, so "you pay for an idle cluster" is no longer categorically true. The decision still stands &mdash; compute-hours plus cold starts on scale-from-zero, against storage and requests &mdash; but if you say "always-on" to someone who has used it recently, you will be corrected, and correctly.</p>
   <p>The sharper point, if it comes up: <strong>moving to OpenSearch would not buy us a reranker.</strong> That is a region constraint, not a store one. It would buy hybrid keyword+vector search and nothing else.</p>
   <p><strong>The Knowledge Base is the "library" we chose not to write.</strong> Parsing, chunking, embedding and retrieval are all managed. That's why there's no LangChain here &mdash; an orchestration framework on top of a managed retrieval service would duplicate it.</p>
-  <p><strong>Four DynamoDB tables in the target split sound like a lot until you notice what they are:</strong> the daily cap, the kill switch and the source lease are conditional writes; the freshness watermark and the exact index are strongly consistent reads. That's the pattern: make the guarantee atomic, or don't claim it. (Six tables are live right now, because the legacy stack still serves until cutover.)</p>
+  <p><strong>Four DynamoDB tables in the target split sound like a lot until you notice what they are:</strong> the daily cap, the kill switch and the source lease are conditional writes; the freshness watermark and the exact index are strongly consistent reads. That's the pattern: make the guarantee atomic, or don't claim it. (The legacy <span class="mono">RagStack</span> adds two more until ticket 25 deletes it.)</p>
+  <p><strong>Two honest notes on the serving edge.</strong> The API is public and unauthenticated by owner decision (ADR-0019): Backstage is the intended route, not an enforced boundary. And the model ARN is an application inference profile tagged to this project, so model spend lands under the budget filter; deploy resolves it and refuses any destination outside the EU list.</p>
   </script>
 </section>
 
@@ -622,9 +629,9 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     <tr><th>Limit</th><th>Consequence</th></tr>
     <tr><td>1 ingestion job per KB<br><span class="cite">concurrent, not adjustable</span></td><td class="n">This is <em>why</em> the source lease exists. Not a precaution &mdash; a hard service quota that two overlapping runs would hit.</td></tr>
     <tr><td>1&nbsp;KB metadata / 35 keys<br><span class="cite">per vector, via Bedrock KB</span></td><td class="n">Raw S3 Vectors allows 40&nbsp;KB total / 50 keys, so this is a <strong>40&times;</strong> tightening &mdash; and it throws at <em>ingestion</em>. Titles and URLs are the fields that grow.</td></tr>
-    <tr><td>50 text units of grounding source<br><span class="cite">eu-west-1; 100 in us-east-1</span></td><td class="n">Region-split, and the prose page never says so. Caps how much evidence the guardrail can see &mdash; roughly 50,000 characters.</td></tr>
+    <tr><td>50 text units of grounding source<br><span class="cite">eu-west-1; 100 in us-east-1</span></td><td class="n">Region-split, and the prose page never says so. Caps how much evidence the one grounding check can see &mdash; roughly 50,000 characters.</td></tr>
     <tr><td>No reranker in eu-west-1<br><span class="cite">Frankfurt has both</span></td><td class="n">One of the highest-value accuracy upgrades, unavailable in Ireland &mdash; though <em>available in eu-central-1</em>. Residency did not cost us this; choosing Ireland specifically did.</td></tr>
-    <tr><td>Semantic search only</td><td class="n">Hybrid keyword+vector needs OpenSearch. Exact strings are handled by a separate deterministic lane instead.</td></tr>
+    <tr><td>Semantic search only</td><td class="n">Hybrid keyword+vector needs OpenSearch. Exact strings get a deterministic lookup that returns <span class="mono">related</span> links.</td></tr>
     <tr><td>API Gateway 29s<br><span class="cite">edge-optimized: the default we inherited</span></td><td class="n">Not raisable on this endpoint type. Lambda is 25s so <em>we</em> time out first and return a typed error with a trace id. Honest caveat: a <em>regional</em> REST API can be raised &mdash; this row is chosen-then-forced, not forced.</td></tr>
   </table>
   <script type="application/x-notes">
@@ -640,14 +647,15 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <h2 style="margin-bottom:.5em">Atomic, or not claimed.</h2>
   <div class="cards">
     <div class="card g"><h5>DAILY CAP</h5><p>Kill-switch check and counter increment in <strong>one</strong> DynamoDB transaction. Two simultaneous questions at the cap cannot both pass.</p></div>
-    <div class="card w"><h5>SOURCE LEASE</h5><p>A conditional write that succeeds only if no live lease exists. The loser exports nothing and exits.</p></div>
-    <div class="card v"><h5>FRESHNESS</h5><p>Strongly consistent read of the watermark before every lane. An unknown or unreadable value pauses answering.</p></div>
-    <div class="card"><h5>EXACT LOOKUP</h5><p>Strongly consistent too &mdash; a stale replica could otherwise cite a document that was just withdrawn.</p></div>
+    <div class="card w"><h5>SOURCE RECORD</h5><p>Lease: a conditional write. Commit: watermark put and lease delete in one transaction, only while still owner.</p></div>
+    <div class="card v"><h5>FRESHNESS</h5><p>Strongly consistent read of the pause and watermarks before any work. An unreadable pause blocks; an old watermark warns.</p></div>
+    <div class="card"><h5>EXACT LOOKUP</h5><p>Strongly consistent too &mdash; a stale replica could otherwise link a document that was just withdrawn.</p></div>
   </div>
   <script type="application/x-notes">
   <p>The theme: <strong>a safety property that isn't atomic isn't a property, it's a hope.</strong></p>
   <p>The cap is the clearest example. Checking the kill switch and then incrementing a counter as two operations leaves a window where two requests both read "under the cap" and both proceed. As one transaction, that window doesn't exist.</p>
-  <p>On strongly consistent reads: DynamoDB defaults to eventually consistent, which is cheaper and faster. Both of these opted out deliberately. For the exact lane the reasoning is sharp &mdash; a document withdrawn for a good reason could still be cited from a stale replica, which is exactly the scenario the urgent-pause control exists for.</p>
+  <p>On strongly consistent reads: DynamoDB defaults to eventually consistent, which is cheaper and faster. Both of these opted out deliberately. For the exact lookup the reasoning is sharp &mdash; a document withdrawn for a good reason could still be linked from a stale replica, which is exactly the scenario the urgent-pause control exists for.</p>
+  <p>On the commit: the workflow never writes DynamoDB. It invokes the exporter with <span class="mono">action: commit</span>; a run that lost its lease writes nothing and alerts (D-70).</p>
   <p>If asked about cost: strongly consistent reads cost double. On this query volume that is pennies, and it buys a guarantee.</p>
   </script>
 </section>
@@ -656,14 +664,14 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   <div class="kicker">Deployment</div>
   <h2 style="margin-bottom:.5em">Three stacks, one region, no console.</h2>
   <ul class="points" style="max-width:46ch">
-    <li><strong>CDK.</strong> Ingestion and retrieval deploy independently &mdash; a retrieval fix doesn't touch the sync workflow. The legacy stack still serves until cutover, so it is three today and two after.</li>
+    <li><strong>CDK.</strong> Ingestion and retrieval deploy independently &mdash; a retrieval fix doesn't touch the sync workflow. The legacy <span class="mono">RagStack</span> is still in the app until ticket 25 deletes it, so it is three today and two after.</li>
     <li><strong>A checked-in production config</strong> that refuses placeholders, the wrong account, or a source scope it doesn't recognise &mdash; <em>before</em> CDK runs.</li>
     <li><strong>GitLab CI only.</strong> Raw <span class="mono">cdk deploy</span> against production fails at the app entry point.</li>
-    <li><strong>Alarms to one SNS topic</strong>, one named operator. No SLA &mdash; it's an internal trial and says so.</li>
+    <li><strong>Alarms to one SNS topic</strong> &mdash; sync, quarantine, stale project, throttles, Refusal rate, audit delivery &mdash; one named operator. No SLA.</li>
   </ul>
   <script type="application/x-notes">
   <p>The split matters operationally: the retrieval stack is the one that changes often, and it can be deployed without going anywhere near the sync workflow.</p>
-  <p><strong>The config gate is worth dwelling on.</strong> It validates the deployment inputs before CDK is invoked at all &mdash; account id, region, the model ARN's shape, the source scope. The reason is that a CDK failure halfway through leaves you reasoning about partially-applied infrastructure; a config failure leaves you with nothing changed.</p>
+  <p><strong>The config gate is worth dwelling on.</strong> It validates the deployment inputs before CDK is invoked at all &mdash; account id, region, the model ARN's shape, the source scope &mdash; and the deploy script resolves each model profile and refuses any non-EU destination. The reason is that a CDK failure halfway through leaves you reasoning about partially-applied infrastructure; a config failure leaves you with nothing changed.</p>
   <p>"No console" is a real constraint, not a preference. Anything created by hand is invisible to the next deploy and will be silently reverted or duplicated.</p>
   <p>Be straight about the last point: one alert recipient and no SLA is appropriate for an internal trial and inappropriate for anything anyone depends on. If this becomes load-bearing, that changes first.</p>
   </script>
@@ -721,12 +729,12 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     ],
     pipe: [
       ['The gate is the point', 'An incomplete run may still index what it read &mdash; but it must not claim the corpus is fresh.'],
-      ['01 &middot; Lease', 'One writer per source. AWS permits exactly one ingestion job per knowledge base, so this is a real constraint, not a precaution.'],
-      ['02 &middot; Export', 'Fingerprint every file and skip the unchanged. Deleted documents get a tombstone so they are never cited again.'],
-      ['03 &middot; Completeness gate', 'Did we actually read every document we listed? A file we listed but could not fetch is kept, not deleted &mdash; and marks the run incomplete.'],
+      ['01 &middot; Lease', 'The exporter takes it before its first write. AWS permits exactly one ingestion job per knowledge base, so this is a real constraint, not a precaution.'],
+      ['02 &middot; Change-only export', 'GitLab compares HEAD SHAs; Confluence compares page versions. An unchanged run fetches nothing. Deleted documents get a tombstone.'],
+      ['03 &middot; Completeness gate', 'An unread file is kept and marks the run incomplete. A bad file is quarantined, an unlistable project goes stale &mdash; both alarm and set partial.'],
       ['04 &middot; Index', 'Bedrock chunks, embeds and stores. We poll to a terminal state rather than assuming success.'],
-      ['05 &middot; Watermark', 'Published only on a complete export with zero document failures. It is evidence of verified capture, not a timestamp of the last attempt.'],
-      ['06 &middot; Release', 'The lease is released whatever happened, so a failed run never locks the source out of tomorrow night.']
+      ['05 &middot; Commit', 'The workflow calls the exporter with action commit: watermark put and lease delete in one transaction, only while this run still owns the lease.'],
+      ['06 &middot; Release', 'Every other path calls action release, so a failed run never locks the source out of tomorrow night. The workflow itself writes no database item.']
     ]
   };
 
@@ -739,19 +747,21 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     { n: [], w: [], b: ['sync', 'query'], cap: ['Two bands',
         'Everything on top runs twice a day with nobody watching. Everything on the bottom runs in the two seconds after someone presses Enter.'] },
     { n: ['gitlab', 'confluence', 'sync'], w: [1, 2], b: ['sync'], cap: ['1 &middot; Export what changed',
-        'The workflow leases each source, then pulls only the documents whose content actually changed. A removed page gets a tombstone so it can never be cited again.'] },
+        'Each exporter leases its source, then asks it what changed &mdash; HEAD SHA and compare, or page versions. A removed page gets a tombstone so it can never be cited again.'] },
     { n: ['spine', 'kb', 'vectors'], w: [3, 4, 5], b: ['sync'], cap: ['2 &middot; Index it',
         'Normalised text lands in S3, then the Knowledge Base chunks and embeds it into S3 Vectors. We own none of that &mdash; it is the managed part.'] },
     { n: ['sync', 'ddb'], w: [6], b: ['sync'], cap: ['3 &middot; Prove it happened',
-        'The freshness watermark is written only when the run read everything it listed AND indexed it with zero failures. It is evidence, not a timestamp.'] },
+        'The exporter commits the watermark and frees the lease in one transaction, only when the run read everything it listed AND indexed it with zero failures.'] },
     { n: ['person', 'ui', 'api', 'router'], w: [7, 8, 9], b: ['query'], cap: ['4 &middot; A question arrives',
-        'Through Backstage, into an IP-allowlisted API, to the Router &mdash; which reads the question and decides, by regex scan alone, which of the two shipping lanes it takes.'] },
+        'Through Backstage, into a public, throttled API, to the Query pipeline &mdash; one lane for every question, which ends in one outcome.'] },
     { n: ['router', 'ddb'], w: [10], b: ['query'], cap: ['5 &middot; Gates first, before any paid work',
-        'Is the corpus fresh enough? Is there daily allowance left? A strongly consistent READ of the watermark, then a conditional WRITE on the cost table - different tables, both fail closed.'] },
-    { n: ['router', 'kb', 'jira'], w: [11, 12], b: ['query'], cap: ['6 &middot; Retrieve',
-        'Passages come back from the Knowledge Base. A question naming a Jira ticket can also fetch it live &mdash; time-boxed, never indexed, and off until configured.'] },
+        'Is answering paused? Is there daily allowance left? A strongly consistent READ of the control table, then a transaction on the cost table. A stale index answers and says so.'] },
+    { n: ['router', 'kb'], w: [11], b: ['query'], cap: ['6 &middot; Look up, then generate',
+        'Named identifiers are looked up exactly; then one RetrieveAndGenerate call drafts the answer from Knowledge Base passages.'] },
     { n: ['policy', 'answer'], w: [13, 14], b: ['query'], cap: ['7 &middot; Ground it, or refuse',
         'The answer is checked against its own evidence and every citation resolved to a real passage. Unsupported means refused &mdash; that is the whole point.'] },
+    { n: ['router', 'obs'], w: [12], b: ['query'], cap: ['8 &middot; One outcome, two projections',
+        'The same outcome becomes the response (with index age and related links) and the audit record (with the retrieval trace). Metrics and alarms read the audit log.'] },
   ];
 
   // What each box actually is, for when somebody asks mid-talk.
@@ -759,17 +769,17 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
     gitlab:     ['GitLab', 'Approved repositories, Markdown only. Exported on the sync schedule - never queried live.'],
     confluence: ['Confluence', 'Page text exported to S3 ourselves rather than through the native connector, which skips the diagram-heavy pages we care about.'],
     sync:       ['Sync workflow', 'Step Functions Standard, 03:00 and 15:00 UTC, 4-hour timeout. Leases the source before its first write and holds it through indexing - AWS allows exactly ONE ingestion job per knowledge base, so this is a hard quota, not a precaution. Twice a day because freshness is measured from CAPTURE time: with one run, a single failure closed answering the same morning.'],
-    spine:      ['S3 evidence spine', 'The replayable record: raw files, normalised text, metadata sidecars, manifests. Everything downstream can be rebuilt from it.'],
+    spine:      ['S3 evidence spine', 'The replayable record: raw files, normalised text, metadata sidecars, sync state. Everything downstream can be rebuilt from it.'],
     kb:         ['Bedrock Knowledge Base', 'Owns parsing, chunking (512 tokens / 20% overlap) and embedding with Titan Text Embeddings V2. The managed retrieval core - the reason there is no orchestration framework in this codebase.'],
     vectors:    ['S3 Vectors', 'The cheap durable vector store. Semantic search only - no hybrid keyword+vector - and 1 KB of metadata per vector, which throws at ingestion if exceeded.'],
-    ddb:        ['DynamoDB', 'Four tables in the target split - source lease, freshness watermark, daily cap with its kill switch, exact-match index - and every safety property in the system lives here. The lease and the cap are CONDITIONAL WRITES; the watermark and the exact index are STRONGLY CONSISTENT READS, because a stale replica could admit a query the pause was meant to stop, or cite a document just withdrawn. A guarantee that is not atomic is not a guarantee. Six tables are live today: the legacy stack still serves until cutover.'],
-    person:     ['A colleague', 'No per-user identity in the trial - access is by IP allowlist and the Backstage host. An accepted, recorded risk.'],
+    ddb:        ['DynamoDB', 'Four tables in the target split - source record (lease and watermark, written only by the ingestion engine), daily cap with its kill switch, exact-match index, feedback. The lease and the cap are CONDITIONAL WRITES, the commit is ONE TRANSACTION; the pause, watermarks and exact index are STRONGLY CONSISTENT READS. A guarantee that is not atomic is not a guarantee. The legacy RagStack adds two more tables until ticket 25.'],
+    person:     ['A colleague', 'No per-user identity in the trial, and no IP allowlist - Backstage is the intended route, not an enforced boundary. An accepted, recorded risk (ADR-0019).'],
     ui:         ['Backstage plugin', 'Ships as a self-contained tarball. There is also a standalone SPA and a stdlib-only console served from the API itself.'],
-    api:        ['API Gateway', 'REST, edge-optimized, IP-allowlisted by resource policy. Its 29-second integration timeout cannot be raised on THIS endpoint type - AWS allows an increase for regional and private REST APIs, traded against a lower account throttle quota, but not for edge-optimized. So 29s follows from a choice, not a hard ceiling. The Lambda is set to 25 so we time out first and return a trace id.'],
-    router:     ['Router', 'Two lanes, chosen by a regex scan for identifiers - no model makes this decision. A ticket key, error code, feature flag or route takes EXACT (deterministic lookup, no generative model, plus an optional live Jira overlay, off by default); everything else takes AGENTIC, which is the default rather than the exception. Mis-routing fails toward doing MORE: an unrecognised identifier simply becomes an ordinary question.'],
-    policy:     ['Answer policy', 'Refuses on no passages, no resolvable citation, or an answer unsupported by its evidence - checked by Bedrock Guardrails contextual grounding, configured to block rather than warn.'],
-    answer:     ['The answer', 'Every citation resolved to a real retrieved passage before the response leaves the system, so a citation pointing at nothing is a detectable bug rather than a hope.'],
-    jira:       ['Jira', 'Fetched at query time, deliberately never indexed - a ticket can change four times in a morning, and a twelve-hour-stale index would confidently call a resolved incident open. Built and tested, but it SHIPS DISABLED: compose returns a no-op unless Jira credentials are supplied, and D-26 defers live Jira.'],
+    api:        ['API Gateway', 'REST, edge-optimized, public: apiProtection mode none, no resource policy (ADR-0019). Stage throttle, reserved concurrency, X-Ray and access logs. Its 29-second integration timeout cannot be raised on THIS endpoint type - AWS allows an increase for regional and private REST APIs, traded against a lower account throttle quota, but not for edge-optimized. So 29s follows from a choice, not a hard ceiling. The Lambda is set to 25 so we time out first and return a trace id.'],
+    router:     ['Router', 'One lane for every question: freshness gate, cost guard, exact lookup (only on detected identifiers), generate, Answer policy. It returns one QueryOutcome and never throws. Exact hits the answer does not cite become related links, never citations.'],
+    policy:     ['Answer policy', 'The one grounding check (D-49). Refuses on no passages, no resolvable citation, or an answer unsupported by its evidence - one ApplyGuardrail call with query, evidence and answer, configured to block rather than warn.'],
+    answer:     ['The answer', 'Every citation resolved to a real retrieved passage. It also carries related links and index {updatedAt, stale, partial}, shown as an age line and a warning.'],
+    obs:        ['Audit and alarms', 'One audit record per request, written before the answer is returned (an answered request fails closed). It carries the retrieval trace the response does not. Metric filters derive latency, answered, refused and errors; alarms fire on Bedrock throttles, a Refusal rate of 50% or more, and failed audit delivery.'],
   };
 
   function mapEl(id) { return document.getElementById(id); }
@@ -832,9 +842,9 @@ body.notes-on .stat .k{margin-top:.35em;font-size:.6rem}
   var PATHS = {
     sync:  { nodes: ['gitlab', 'confluence', 'sync', 'spine', 'kb', 'vectors', 'ddb'],
              wires: [1, 2, 3, 4, 5, 6], bands: ['sync'],
-             cap: ['Playing &middot; a sync run', 'Lease, export what changed, index it, and only then write the watermark that says it happened.'] },
-    query: { nodes: ['person', 'ui', 'api', 'router', 'ddb', 'kb', 'policy', 'answer'],
-             wires: [7, 8, 9, 10, 11, 13, 14], bands: ['query'],
+             cap: ['Playing &middot; a sync run', 'Lease, export what changed, index it, and only then commit the watermark that says it happened.'] },
+    query: { nodes: ['person', 'ui', 'api', 'router', 'ddb', 'kb', 'policy', 'answer', 'obs'],
+             wires: [7, 8, 9, 10, 11, 13, 14, 12], bands: ['query'],
              cap: ['Playing &middot; one question', 'Gates before any paid work, retrieve, ground it, answer with citations - in about two seconds.'] },
   };
 

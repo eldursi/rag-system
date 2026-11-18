@@ -293,7 +293,8 @@
     margin: 1.2rem 0;
     overflow-x: auto;
   }
-  .pipe-track { display: flex; align-items: stretch; gap: 0; min-width: 780px; }
+  .pipe-track { display: flex; align-items: stretch; gap: 0; min-width: 900px; }
+  .fig-date { margin: 0.5rem 0 0; font-size: 0.72rem; color: var(--faint); }
   .pipe-step { flex: 1; position: relative; padding: 0 0.35rem; }
   .pipe-node {
     background: var(--surface-2);
@@ -423,11 +424,11 @@
 <header class="hero">
   <span class="eyebrow">Guided walkthrough</span>
   <h1>How your RAG system works, from question to cited answer.</h1>
-  <p class="lede">An internal question-answering system over approved GitLab Markdown, Confluence page text, and optional live Jira data - wrapped in an application layer you own. The chosen target is an <strong>S3 Vectors engine</strong> in a two-stack split (ADR-0017). This page describes the current repository design, not resources proven live in a destination AWS account.</p>
+  <p class="lede">An internal question-answering system over approved GitLab Markdown and Confluence page text - wrapped in an application layer you own. The chosen target is an <strong>S3 Vectors engine</strong> in a two-stack split (ADR-0017). This page describes the repository as merged on 2026-11-18 (decision log up to D-80), not resources proven live in a destination AWS account.</p>
   <div class="chips">
     <span class="chip"><span class="dot accent"></span>S3 Vectors target: locally verified</span>
-    <span class="chip"><span class="dot accent"></span>eu-west-1 only</span>
-    <span class="chip"><span class="dot accent"></span>17 ADRs · 14 diagrams</span>
+    <span class="chip"><span class="dot accent"></span>eu-west-1 only · <code>eu.</code> models</span>
+    <span class="chip"><span class="dot accent"></span>19 ADRs · 14 diagrams</span>
     <span class="chip"><span class="dot warn"></span>Open gate: destination acceptance → cutover</span>
   </div>
 </header>
@@ -438,14 +439,14 @@
   <p>Every RAG system has two halves. The first half is <strong>mechanical</strong>: chunking documents, computing embeddings, hybrid search, reranking, multi-hop retrieval. The second half is <strong>judgment</strong>: which sources are allowed in, how queries get routed, when to refuse an answer, how much the org may spend per day, and what gets audited.</p>
   <p>This system rents chunking, embeddings and semantic retrieval from Bedrock Knowledge Bases over S3 Vectors. Everything judgment-shaped stays in your code, behind <a href="#ports">ports</a>: source eligibility, freshness, exact identifiers, grounding, spend controls and audit. S3 Vectors is semantic-only and lacks an in-region reranker, so Exact Match and grounding are deliberate compensating controls.</p>
   <div class="cards">
-    <div class="card"><h4>Retrieval core <span class="tag live">AWS-owned</span></h4><p>Classic S3 Vectors Knowledge Base with <code>Retrieve</code> for evidence and <code>RetrieveAndGenerate</code> for generated answers. It is semantic-only; query decomposition is optional and bounded by the application contract.</p></div>
-    <div class="card"><h4>Application layer <span class="tag live">Yours</span></h4><p>TypeScript, hexagonal. Tiered router, exact-identifier lookup, org-wide cost cap, one grounding policy for every path, audit logging, and a <strong>wired</strong> Jira live tier.</p></div>
-    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three core stacks synthesize: legacy <code>RagStack</code> plus target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code>. Docs/web stacks are optional when assets are built. Synthesis is not deployment proof.</p></div>
-    <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>GitLab (<strong><code>.md</code> changes only</strong>) + Confluence page-text export → S3 evidence spine. SHA-gated writes and tombstones avoid needless re-indexing; attachments are not exported.</p></div>
+    <div class="card"><h4>Retrieval core <span class="tag live">AWS-owned</span></h4><p>Classic S3 Vectors Knowledge Base. One <code>RetrieveAndGenerate</code> call retrieves and writes each answer. It is semantic-only; query decomposition is optional.</p></div>
+    <div class="card"><h4>Application layer <span class="tag live">Yours</span></h4><p>TypeScript, hexagonal. One Query pipeline for every question: freshness gate, cost guard, exact lookup, generation behind <code>AnswerGenerationPort</code>, one Answer policy, audit.</p></div>
+    <div class="card"><h4>Infrastructure <span class="tag live">CDK</span></h4><p>Three stacks synthesize by default: legacy <code>RagStack</code> (deleted by ticket 25) plus target <code>RagIngestionStack</code> + <code>RagRetrievalStack</code>. Docs and web stacks need <code>--context docsStack=true</code> / <code>webStack=true</code> (D-51). Synthesis is not deployment proof.</p></div>
+    <div class="card"><h4>Ingestion <span class="tag live">Python</span></h4><p>One shared engine, <code>ingestion/common/engine.py</code>, with 2 adapters: GitLab Markdown and Confluence page text (D-50). Change-only sync, SHA-gated writes and Tombstones (D-77).</p></div>
   </div>
   <div class="callout">
     <span class="title">Why this shape - and why swappable matters now</span>
-    The earlier self-managed design existed only because affordable hybrid search wasn't available (OpenSearch is excluded on standing cost). Once managed Bedrock retrieval shipped in eu-west-1, the mechanical half went managed and the differentiating logic stayed in the app layer. That swappability is no longer hypothetical: the same <code>RetrievalPort</code> now has <strong>two</strong> production adapters - the legacy Managed KB and the chosen S3 Vectors engine (ADR-0017) - selected by an env var.
+    The earlier self-managed design existed only because affordable hybrid search wasn't available (OpenSearch is excluded on standing cost). Once managed Bedrock retrieval shipped in eu-west-1, the mechanical half went managed and the differentiating logic stayed in the app layer. Generation sits behind one seam, <code>AnswerGenerationPort</code> (D-68): <code>generate(query)</code> returns a <strong>Draft</strong> (text, Evidence, retrieval trace). It has 2 production adapters: <code>S3VectorsRetrieval</code> (RetrieveAndGenerate, the target) and the legacy <code>BedrockRetrieval</code>. A Converse adapter is planned (ticket 16).
   </div>
 </section>
 
@@ -459,64 +460,67 @@
       <tr><td><b>Current target assembly</b></td><td>S3 Vectors KB, source workflow, freshness gate, `/query`, audit and cost controls synth and pass local tests.</td></tr>
       <tr><td><b>Destination proof required</b></td><td>Model access, source sync, S3 Vectors ingestion, cited answers/refusals, alarms, pause, overlap, Backstage and CI all require captured account evidence.</td></tr>
       <tr><td><b>Honest refusal (R1)</b></td><td>Out-of-corpus question → <code>200 refused:true</code> - “I couldn't find a grounded answer in the docs.”</td></tr>
-      <tr><td><b>Citations (C1)</b></td><td>Both tiers return resolvable title + S3 <code>sourceUri</code> (from <code>_source_uri</code> / <code>_document_title</code>).</td></tr>
-      <tr><td><b>Access control</b></td><td>Non-allowlisted IP → <code>403</code> (REST API resource-policy allowlist, ADR-0009).</td></tr>
-      <tr><td><b>Cost controls</b></td><td>Default agentic cap is 10 per UTC day; a validated Budgets notification can latch the DynamoDB kill switch. Both need destination proof.</td></tr>
+      <tr><td><b>Citations (C1)</b></td><td>Every answer returns resolvable title + S3 <code>sourceUri</code> (from <code>_source_uri</code> / <code>_document_title</code>).</td></tr>
+      <tr><td><b>Access control</b></td><td>None. The API is public and unauthenticated (ADR-0019, D-48); <code>apiProtection</code> has one mode, <code>none</code> (D-63). Backstage is the intended route, not an enforced boundary.</td></tr>
+      <tr><td><b>Cost controls</b></td><td>Every question takes one unit of the daily cap (default 10 per UTC day); a validated Budgets notification can latch the DynamoDB kill switch. Both need destination proof.</td></tr>
     </tbody>
   </table></div>
   <div class="callout good">
-    <span class="title">Four bugs only the live API could catch</span>
-    The deploy surfaced four failures no unit or synth test found: the data-source <code>connectorParameters</code> shape, contextual grounding requiring the <em>query</em>, the IAM action <code>bedrock:AgenticRetrieveStream</code> needing a <code>*</code> grant, and in-call Guardrails being rejected on <code>MANAGED</code>. Each was fixed, redeployed, and re-verified. This is why the working agreement says: verify AWS facts live before building on them (ADR-0011).
+    <span class="title">Four bugs only the live API could catch (2026-06-23, legacy stack)</span>
+    The deploy surfaced four failures no unit or synth test found: the data-source <code>connectorParameters</code> shape, contextual grounding requiring the <em>query</em>, the IAM action <code>bedrock:AgenticRetrieveStream</code> needing a <code>*</code> grant, and in-call Guardrails being rejected on <code>MANAGED</code>. Each was fixed, redeployed, and re-verified. The in-call guardrail is now removed on every path (D-49). This is why the working agreement says: verify AWS facts live before building on them (ADR-0011).
   </div>
 </section>
 
 <!-- ================= 3 JOURNEY OF A QUERY ================= -->
 <section class="lesson reveal" id="journey">
   <div class="lesson-head"><span class="lesson-num">03</span><h2>The journey of a query</h2></div>
-  <p>Watch a request move through the current target path. Each stage exists in code; live acceptance remains separate.</p>
+  <p>Watch one request move through the Query pipeline (<code>src/modules/router/router.ts</code>, D-69). Every question takes the same lane. Each step either stops the request with a typed error or hands it on. The run returns one <code>QueryOutcome</code>; the serving module projects it twice.</p>
 
-  <div class="pipeline" id="pipeline">
+  <div class="pipeline" id="pipeline" role="group" aria-label="Query pipeline: public API edge, freshness gate, cost guard, exact lookup, generate, Answer policy, audit record, response.">
     <div class="pipe-track">
-      <div class="pipe-step" data-caption="A colleague calls POST /query. There is no SSO in MVP - the API Gateway REST resource policy only admits office/VPN CIDRs (ADR-0009).">
-        <div class="pipe-node"><b>IP allowlist</b><small>REST resource policy · 403 outside CIDRs</small></div>
+      <div class="pipe-step" data-caption="A caller sends POST /query. The REST API is public and unauthenticated (ADR-0019); apiProtection is 'none' (D-63). Stage throttle and reserved concurrency bound the load. The edge validates origin, content type and body; a rejected request gets a 400 and a best-effort audit record.">
+        <div class="pipe-node"><b>Public API edge</b><small>apiProtection none · validate · 400</small></div>
       </div>
-      <div class="pipe-step" data-caption="A strongly-consistent freshness gate runs first. A configured source that is paused, missing a completed-index watermark, or older than 28 hours blocks every answer lane. Only then does the deterministic classifier choose exact or generated retrieval; Jira is an optional fail-soft live overlay.">
-        <div class="pipe-node"><b>Freshness + classifier</b><small>watermark/pause → exact | generated</small></div>
+      <div class="pipe-step" data-caption="The freshness gate reads the pause item and every source watermark (strongly consistent). Only the operator pause blocks (503 freshness/paused). A stale or never-synced index still answers and reports index {updatedAt, stale, partial} (D-75).">
+        <div class="pipe-node"><b>Freshness gate</b><small>pause → 503 · else index {updatedAt, stale, partial}</small></div>
       </div>
-      <div class="pipe-step" data-caption="Before an agentic call, the cost guard performs an atomic DynamoDB check-and-increment against the org-wide daily cap (day-one default 10 per UTC day), with the kill-switch in the same transaction. Every fresh execution counts; request keys only correlate audit records.">
-        <div class="pipe-node"><b>Cost guard</b><small>org-wide daily cap + kill-switch</small></div>
+      <div class="pipe-step" data-caption="Before any lookup or model call, the cost guard does one atomic DynamoDB check-and-increment: kill switch plus the org-wide daily cap (default 10 per UTC day). Every question takes one unit (D-53). Blocked → 429.">
+        <div class="pipe-node"><b>Cost guard</b><small>one unit per question · kill switch</small></div>
       </div>
-      <div class="pipe-step" data-caption="Exact tier: DynamoDB exact lookup plus Bedrock Retrieve. Generated tier: Bedrock RetrieveAndGenerate over the S3 Vectors Knowledge Base, with top-k evidence and deprecated-document suppression. The request deadline returns an audited 504 before Lambda's hard timeout.">
-        <div class="pipe-node hot"><b>Retrieval</b><small>exact: Dynamo + Retrieve · generated: RetrieveAndGenerate</small></div>
+      <div class="pipe-step" data-caption="Only when the classifier finds identifiers: a DynamoDB exact lookup. Hits are not evidence. A hit the answer does not cite becomes a related link {title, url} (D-53). A lookup backend failure stops the request.">
+        <div class="pipe-node"><b>Exact lookup</b><small>identifiers only · hits → related links</small></div>
       </div>
-      <div class="pipe-step" data-caption="One AnswerPolicy gates every path: ApplyGuardrail with all three inputs - evidence + query + answer. Grounded → cited answer. Ungrounded → graceful refusal. (In-call guardrails only work on CUSTOM; the live API rejects them on MANAGED.)">
-        <div class="pipe-node"><b>AnswerPolicy</b><small>ApplyGuardrail: evidence + query + answer</small></div>
+      <div class="pipe-step" data-caption="AnswerGenerationPort.generate(query) returns a Draft: text, Evidence and a retrieval trace (D-68). The S3VectorsRetrieval adapter calls RetrieveAndGenerate on the S3 Vectors Knowledge Base (top-k 12, deprecated filtered). The legacy BedrockRetrieval adapter serves RagStack. A Converse adapter is planned (ticket 16).">
+        <div class="pipe-node hot"><b>Generate</b><small>AnswerGenerationPort → Draft · RetrieveAndGenerate</small></div>
       </div>
-      <div class="pipe-step" data-caption="Every request - including rejected ones - is recorded through AuditLogPort to CloudWatch: IP, timestamp, query, tier, outcome. The answered path fails closed on audit-write failure.">
-        <div class="pipe-node"><b>Audit log</b><small>IP · query · tier · outcome</small></div>
+      <div class="pipe-step" data-caption="AnswerPolicy.finalise is the one answer gate and the one grounding check (D-49): ApplyGuardrail with source, query and answer. An optional answerability judge refuses a faithful non-answer. Ungrounded or uncited → refused:true, never an ungrounded guess.">
+        <div class="pipe-node"><b>Answer policy</b><small>one ApplyGuardrail check · optional judge</small></div>
       </div>
-      <div class="pipe-step" data-caption="The caller gets a grounded answer with thin-pointer citations (title + source URI + modified date), or refused:true - never an ungrounded guess. Response v2 adds diagnostics on every response: lane, latencyMs, traceId, degraded, and context-usage percent, rendered in a built-in dark query console.">
-        <div class="pipe-node"><b>Answer</b><small>cited answer · or refusal · +v2 diagnostics</small></div>
+      <div class="pipe-step" data-caption="Projection 1 of the one QueryOutcome: the audit record, written first. It carries tier, outcome, traceId, latencyMs, cited URIs and the retrievalTrace (D-76). If this write fails, the caller gets an error, not the answer (fail closed, ADR-0019).">
+        <div class="pipe-node"><b>Audit record</b><small>written first · fail closed · retrievalTrace</small></div>
+      </div>
+      <div class="pipe-step" data-caption="Projection 2: the response. answer, citations, refused, related, contextUsagePercent and index on every answer and Refusal, plus lane, latencyMs and traceId. lane is always 'agentic'; degraded is always false. rag-chat-core turns index into an age line and warnings (D-78).">
+        <div class="pipe-node"><b>Response</b><small>answer · citations · related · index</small></div>
       </div>
     </div>
-    <div class="pipe-caption"><span class="step-label" id="pipe-step-label">1/7</span><span id="pipe-caption-text"></span></div>
+    <div class="pipe-caption"><span class="step-label" id="pipe-step-label">1/8</span><span id="pipe-caption-text"></span></div>
     <div class="pipe-controls">
       <button type="button" id="pipe-prev" aria-label="Previous stage">← Prev</button>
       <button type="button" id="pipe-play" aria-label="Play or pause the animation">Pause</button>
       <button type="button" id="pipe-next" aria-label="Next stage">Next →</button>
     </div>
+    <p class="fig-date">The Query pipeline from <code>router.ts</code> and <code>serving/handler.ts</code>, as of 2026-11-18, D-80.</p>
   </div>
 
-  <h3>The tiers, and why classification happens first</h3>
+  <h3>One lane for every question</h3>
   <div class="table-wrap"><table>
-    <thead><tr><th>Tier</th><th>Trigger</th><th>Path</th><th>Why</th></tr></thead>
+    <thead><tr><th>Question</th><th>What happens</th><th>Why</th></tr></thead>
     <tbody>
-      <tr><td><b>Exact</b></td><td>Query contains identifiers</td><td>DynamoDB exact lookup + <code>Retrieve</code></td><td>Semantic search is weak on exact strings; this is deterministic</td></tr>
-      <tr><td><b>Generated</b> (default)</td><td>Everything else</td><td><code>RetrieveAndGenerate</code> over S3 Vectors</td><td>Grounded natural-language answer with citations; the shared cap applies</td></tr>
-      <tr><td><b>Simple</b></td><td>Strategy requests evidence only</td><td><code>Retrieve</code> only</td><td>Returns evidence without generation</td></tr>
-      <tr><td><b>Live</b> <span class="tag live">wired</span></td><td>Query contains a Jira key</td><td>Jira live overlay (time-boxed, fail-soft) merged into the exact tier</td><td>Ticket state changes too fast to index - fetched live, leads the answer</td></tr>
+      <tr><td><b>Any question</b></td><td>Freshness gate → cost guard → generate → Answer policy</td><td>Grounding, Refusal and the daily cap apply to every answer (D-53)</td></tr>
+      <tr><td><b>Names an identifier</b> (repo, error code, flag)</td><td>Same lane, plus an exact lookup before generation</td><td>Exact hits the answer does not cite are returned as <code>related</code> links, never as citations</td></tr>
     </tbody>
   </table></div>
+  <p>The removed exact lane answered from one exact chunk with no model call and skipped the cap; ordinary words such as "ci/cd" matched it (D-53). The Jira live tier (D-47) and the plain-<code>Retrieve</code> mode (D-68) are deleted too. The response keeps <code>lane</code> (always <code>agentic</code>) and <code>degraded</code> (always <code>false</code>) so clients do not break.</p>
 </section>
 
 <!-- ================= 4 FOUR PLANES ================= -->
@@ -524,12 +528,12 @@
   <div class="lesson-head"><span class="lesson-num">04</span><h2>The four planes - the system's mental model</h2></div>
   <p>The target architecture (ADR-0015/0016 rethink, target chosen by ADR-0017) reads the system as four planes, each with one job. Keep these visible in code, stacks, and reviews:</p>
   <div class="cards">
-    <div class="card"><h4>1 · Source sync <span class="tag target">acquisition</span></h4><p>“What is the latest approved source material?” GitLab export + custom Confluence-to-S3 for diagram-heavy spaces; Jira stays live. Owns freshness, deletes/renames, provenance.</p></div>
-    <div class="card"><h4>2 · Processing &amp; indexing <span class="tag target">evidence</span></h4><p>“What evidence exists, and how is it indexed?” Normalized S3 objects, <code>.metadata.json</code> sidecars, exact-index rows, tombstones - then KB sync into the S3 Vectors engine (and the legacy KB until cutover).</p></div>
-    <div class="card"><h4>3 · Retrieval strategy <span class="tag target">judgment</span></h4><p>“Which evidence should be trusted for this query?” Freshness admission, classification, exact priority, deprecated-evidence filtering, citations, grounding and refusal. The target has no reranker.</p></div>
-    <div class="card"><h4>4 · Serving <span class="tag target">interaction</span></h4><p>“How do users safely interact?” One controlled <code>/query</code> API with freshness, cost, audit and access policy. The standalone SPA, Backstage plugin and built-in console never talk to Bedrock directly.</p></div>
+    <div class="card"><h4>1 · Source sync <span class="tag target">acquisition</span></h4><p>“What is the latest approved source material?” One shared engine with a GitLab adapter and a Confluence page-text adapter. Change-only sync: GitLab compares HEAD SHAs, Confluence compares page versions (D-77). Owns freshness, deletes/renames, provenance.</p></div>
+    <div class="card"><h4>2 · Processing &amp; indexing <span class="tag target">evidence</span></h4><p>“What evidence exists, and how is it indexed?” Normalized S3 objects, <code>.metadata.json</code> sidecars, exact-index rows, Tombstones - then KB sync into the S3 Vectors engine (and the legacy KB until ticket 25 deletes it).</p></div>
+    <div class="card"><h4>3 · Retrieval strategy <span class="tag target">judgment</span></h4><p>“Which evidence should be trusted for this query?” Freshness gate, cost guard, exact lookup for <code>related</code> links, deprecated-evidence filtering, generation, one grounding check and Refusal. The target has no reranker.</p></div>
+    <div class="card"><h4>4 · Serving <span class="tag target">interaction</span></h4><p>“How do users safely interact?” One public <code>/query</code> API (ADR-0019) with freshness, cost and audit; every response carries <code>index</code>. The standalone SPA, Backstage plugin and built-in console never talk to Bedrock directly.</p></div>
   </div>
-  <p>The S3 evidence spine is the durable asset: raw + normalized objects, sidecars, manifests, and tombstones that can be <em>replayed</em> into any retrieval backend. That's what let the chosen S3 Vectors engine be built alongside the legacy path from identical content (lesson 9), and what protects you from lock-in.</p>
+  <p>The S3 evidence spine is the durable asset: normalized objects, sidecars, sync state and Tombstones that can be <em>replayed</em> into any retrieval backend. That's what let the chosen S3 Vectors engine be built alongside the legacy path from identical content (lesson 9), and what protects you from lock-in.</p>
 </section>
 
 <!-- ================= 5 PORTS & ADAPTERS ================= -->
@@ -539,17 +543,18 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Port</th><th>Contract</th><th>Production adapter</th></tr></thead>
     <tbody>
-      <tr><td><code>RetrievalPort</code> <span class="tag live">real seam</span></td><td><code>retrieve(query, mode)</code> - mode ∈ {simple, agentic}</td><td><code>bedrock/bedrock-retrieval.ts</code> (legacy) <b>+</b> <code>bedrock/s3-vectors-retrieval.ts</code> (target), via <code>RETRIEVAL_BACKEND</code></td></tr>
+      <tr><td><code>AnswerGenerationPort</code> <span class="tag live">real seam</span></td><td><code>generate(query)</code> → Draft (text, Evidence, retrieval trace)</td><td><code>bedrock/s3-vectors-retrieval.ts</code> (RetrieveAndGenerate, target) <b>+</b> <code>bedrock/bedrock-retrieval.ts</code> (legacy, ticket 25), via <code>RETRIEVAL_BACKEND</code>; Converse adapter planned (ticket 16)</td></tr>
+      <tr><td><code>FreshnessGatePort</code></td><td><code>authorizeAnswering()</code> → available or blocked (pause only), plus <code>index</code></td><td><code>dynamo/dynamo-freshness-gate.ts</code></td></tr>
       <tr><td><code>ExactLookupPort</code></td><td><code>lookup(identifiers)</code></td><td><code>dynamo/dynamo-exact-lookup.ts</code></td></tr>
-      <tr><td><code>CostGuardPort</code></td><td><code>authorizeAgenticCall()</code> - atomic check-and-increment per fresh execution</td><td><code>dynamo/dynamo-cost-guard.ts</code></td></tr>
-      <tr><td><code>GroundingPort</code></td><td>grounding check used by <code>AnswerPolicy</code></td><td><code>bedrock/guardrails-grounding.ts</code> (<code>ApplyGuardrail</code>)</td></tr>
+      <tr><td><code>CostGuardPort</code></td><td><code>authorizeAgenticCall()</code> - atomic check-and-increment, one unit per question</td><td><code>dynamo/dynamo-cost-guard.ts</code></td></tr>
+      <tr><td><code>GroundingPort</code></td><td>the one grounding check, used by <code>AnswerPolicy</code> (D-49)</td><td><code>bedrock/guardrails-grounding.ts</code> (<code>ApplyGuardrail</code>)</td></tr>
+      <tr><td><code>AnswerabilityPort</code></td><td><code>assess(query, answerText)</code> - optional yes/no judge</td><td><code>bedrock/bedrock-answerability.ts</code> (<code>answerabilityModelArn</code>, D-45)</td></tr>
       <tr><td><code>AuditLogPort</code></td><td><code>recordQuery(event)</code></td><td><code>cloudwatch/cloudwatch-audit-log.ts</code></td></tr>
-      <tr><td><code>LiveDataPort</code></td><td><code>fetch(issueKeys)</code> - time-boxed, fail-soft</td><td><code>jira/jira-live-data.ts</code> (wired into the exact tier; <code>NoopLiveData</code> until Jira env is set)</td></tr>
     </tbody>
   </table></div>
   <div class="callout">
     <span class="title">The honesty rule for seams (ADR-0012)</span>
-    Every external-boundary port has one production adapter plus one fake for tests - but a fake never counts as proof of substitutability. A port is only a <strong>real seam</strong> when it has ≥2 <em>production</em> adapters. <code>RetrievalPort</code> <strong>is now a real seam</strong>: the legacy <code>BedrockRetrieval</code> and the target <code>S3VectorsRetrieval</code> both sit behind it, selected by <code>RETRIEVAL_BACKEND</code>. Notable deletions: <code>GenerationPort</code> died because it had zero real adapters - the agentic call returns the synthesized answer itself. <code>IngestionSourcePort</code> was deleted 2026-07-17 (owner-confirmed) for the same reason - Python owns ingestion end-to-end; its seam is now <code>KbSync</code>/<code>ObjectStore</code> Protocols in <code>ingestion/common/ports.py</code>.
+    Every external-boundary port has one production adapter plus one fake for tests - but a fake never counts as proof of substitutability. A port is only a <strong>real seam</strong> when it has ≥2 <em>production</em> adapters. <code>AnswerGenerationPort</code> <strong>is the real seam</strong> (D-68): it replaced <code>RetrievalPort</code>, the slice ADR-0012 anticipated, and both production adapters pass one seam suite (<code>answer-generation-seam.test.ts</code>). Evidence no longer carries generated text. <code>LiveDataPort</code> was deleted with the Jira tier (D-47). <code>IngestionSourcePort</code> was deleted 2026-07-17 - Python owns ingestion end-to-end: one engine, <code>ingestion/common/engine.py</code>, and one adapter per source with <code>list_changes(state)</code> and <code>fetch(ref)</code> (D-50).
   </div>
   <p>There is also deliberately <strong>no LangChain/LangGraph</strong> (ADR-0014): the managed runtime owns retrieval orchestration, so a framework would add a layer without removing code. Strands Agents is pre-sanctioned <em>if</em> a future slice needs a real multi-tool loop.</p>
 </section>
@@ -557,13 +562,15 @@
 <!-- ================= 6 INGESTION ================= -->
 <section class="lesson reveal" id="ingestion">
   <div class="lesson-head"><span class="lesson-num">06</span><h2>Ingestion &amp; freshness - never re-embed, never cite the dead</h2></div>
-  <p>The nightly GitLab export (Python, stdlib-only so the Lambda ships without Docker) consumes <strong><code>.md</code> file changes only</strong> and enforces invariants that matter more than they look:</p>
+  <p>Both sources run on one engine, <code>ingestion/common/engine.py</code> (D-50), inside a per-source Python Lambda (stdlib-only, no Docker). An adapter only reports what changed and fetches one document; the engine owns everything below. Sync is <strong>change-only</strong> (D-77): GitLab compares HEAD SHAs and reads only changed <code>.md</code> files; Confluence compares page versions.</p>
   <ul>
     <li><strong>I1 - SHA-gated idempotent writes:</strong> the exporter hashes the <em>cleaned content</em> (not the git commit), so whitespace edits and rebases never trigger re-embedding. Unchanged docs are never rewritten. The metadata sidecar is SHA-tracked <em>separately</em>, so a deprecation label refreshes metadata without re-embedding the body.</li>
     <li><strong>F1 - tombstones:</strong> deletes and renames remove the S3 object, its sidecar, and the DynamoDB exact-lookup rows. A tombstoned doc is never cited.</li>
-    <li><strong>Freshness (built):</strong> a numeric <code>modified_at</code> sidecar attribute plus a <code>deprecated</code> flag; the S3 Vectors retrieval filter suppresses deprecated docs, and the answer prompt surfaces each source's title + date.</li>
+    <li><strong>Quarantine (D-61):</strong> a document that is not UTF-8 or is over 1 MiB is quarantined, logged as <code>RAG_INGEST_QUARANTINE</code> and alarmed; it is not fetched again until it changes. Transient errors are retried first; a document that still fails is unread and the run is incomplete.</li>
+    <li><strong>Stale projects (D-74):</strong> a GitLab project or Confluence space that cannot be listed keeps its documents, logs <code>RAG_INGEST_PROJECT_STALE</code> and alarms; the run still completes with <code>partial = true</code>.</li>
+    <li><strong>Deprecation (built):</strong> a numeric <code>modified_at</code> sidecar attribute plus a <code>deprecated</code> flag; the S3 Vectors retrieval filter suppresses deprecated docs, and the answer prompt surfaces each source's title + date.</li>
   </ul>
-  <p>For each configured source, the Standard workflow owns export and indexing under a source lease. It advances the source watermark only after a complete export and successful, zero-failure ingestion; otherwise it alerts and withholds freshness. Jira is <strong>not indexed by the target path</strong> - changing tickets are fetched live at answer time. Confluence attachment capture and Bedrock Data Automation are explicit opt-ins, not part of the text-only default.</p>
+  <p>The Standard Step Functions workflow runs each configured source at 03:00 and 15:00 UTC: <code>Export</code> → <code>StartIngestionJob</code> → poll → <code>CommitSource</code> or <code>ReleaseLock</code>. The workflow writes no DynamoDB item. The engine is the only writer of the source record (D-70): the exporter takes the lease before its first write, and the workflow invokes it again with <code>action: commit</code> (Source Watermark plus lease release in one transaction, only after a complete export and a zero-failure job) or <code>action: release</code> (every other path). A stale index still answers and warns (D-75). Attachments and Bedrock Data Automation are deleted (D-71); there is no Jira source (D-47).</p>
   <div class="callout warn">
     <span class="title">Corpus rule (ADR-0010)</span>
     Only employee-readable content is indexed. No document-level ACLs exist in MVP, so this rule is the entire access-control story for corpus content. Restricted spaces are excluded or made employee-readable upstream, with source-owner approval before any source is enabled.
@@ -575,14 +582,14 @@
   <div class="lesson-head"><span class="lesson-num">07</span><h2>Grounding &amp; accuracy - one gate, every path</h2></div>
   <p>“High accuracy” is a measured launch gate, not a vibe. The stack, in order of leverage:</p>
   <ol>
-    <li><strong>Hybrid search + managed reranking</strong> - built into the legacy Managed KB (this is what the chosen S3 Vectors engine lacks in eu-west-1 - an accepted handicap; the exact-lookup tier is the compensating control).</li>
-    <li><strong>Agentic retrieval</strong> for complex queries - multi-hop with per-step sufficiency, diagnosable via streamed <code>traceEvent</code>s.</li>
-    <li><strong>Exact-lookup tier</strong> - deterministic coverage of identifiers, where vector search is weakest.</li>
-    <li><strong>One <code>AnswerPolicy</code> across all paths</strong> - the live-verified grounding gate. Every answer runs <code>ApplyGuardrail</code> with evidence + query + answer; ungrounded → <code>refused: true</code>.</li>
+    <li><strong>Hybrid search + managed reranking</strong> - built into the legacy Managed KB only (the chosen S3 Vectors engine lacks both in eu-west-1 - an accepted handicap).</li>
+    <li><strong>Retrieval trace</strong> - each audit record lists the retrieved sources with <code>cited</code> flags (D-76), so a wrong answer can be traced to its evidence.</li>
+    <li><strong>Exact lookup</strong> - deterministic resolution of identifiers, where vector search is weakest; hits the answer does not cite are shown as <code>related</code> links (D-53).</li>
+    <li><strong>One <code>AnswerPolicy</code>, one grounding check</strong> (D-49) - every answer runs <code>ApplyGuardrail</code> once with source + query + answer; ungrounded → <code>refused: true</code>. No guardrail is attached in-call.</li>
   </ol>
   <div class="callout good">
-    <span class="title">Live-corrected placement</span>
-    The in-call agentic guardrail works <strong>only on <code>CUSTOM</code></strong> - the live API rejects it on <code>MANAGED</code>. So on the default path, grounding always runs post-retrieval in the AnswerPolicy. Contextual grounding is block/allow; don't generalize that behavior to other Guardrails policies.
+    <span class="title">One check, not two (D-49)</span>
+    Earlier, each answer was grounded twice: in-call on <code>RetrieveAndGenerate</code> and again in the Answer policy. The in-call copy added a charge and a hop and decided nothing new, so it is removed. Ticket 15 may later attach a separate, non-grounding guardrail in-call (prompt-attack filters, PII masking).
   </div>
   <div class="callout warn">
     <span class="title">Known soft spot</span>
@@ -592,29 +599,30 @@
 
 <!-- ================= 8 COST ================= -->
 <section class="lesson reveal" id="cost">
-  <div class="lesson-head"><span class="lesson-num">08</span><h2>Cost model &amp; controls - why <code>MANAGED</code> is the default</h2></div>
-  <p>Agentic pricing is <strong>mode-dependent</strong> (ADR-0006), and that one fact shapes the whole budget story:</p>
+  <div class="lesson-head"><span class="lesson-num">08</span><h2>Cost model &amp; controls</h2></div>
+  <p>The table below prices the <strong>legacy</strong> Managed KB path (<code>RagStack</code>, deleted by ticket 25). Its agentic pricing is <strong>mode-dependent</strong> (ADR-0006):</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Mode</th><th>Pricing</th><th class="num-cell">≈ per query</th><th>Verdict</th></tr></thead>
     <tbody>
-      <tr><td><code>MANAGED</code> (AWS's planning LLM)</td><td>$4.00 / 1k agentic calls + $1.00 / 1k underlying retrieves</td><td class="num-cell"><b>~$0.006</b> <small>(if ~2 underlying retrieves)</small></td><td>Default - reconcile with billing</td></tr>
+      <tr><td><code>MANAGED</code> (AWS's planning LLM)</td><td>$4.00 / 1k agentic calls + $1.00 / 1k underlying retrieves</td><td class="num-cell"><b>~$0.006</b> <small>(if ~2 underlying retrieves)</small></td><td>Legacy default - reconcile with billing</td></tr>
       <tr><td><code>CUSTOM</code> (your <code>modelArn</code>)</td><td>$1.00 / 1k retrieves + your model's token bill</td><td class="num-cell">~$0.068 <small>(Sonnet-class)</small></td><td>~$748/mo - breaks the £600 budget</td></tr>
     </tbody>
   </table></div>
-  <p>Index storage is $5.00/GB-month; parsing, embedding, and reranking are included. The chosen S3 Vectors engine (S3 Vectors + <code>RetrieveAndGenerate</code> + <code>eu.</code> Haiku-class) is token-metered but Haiku-cheap - part of why it was chosen (ADR-0017). First-bill reconciliation against these estimates is a post-deploy step (ADR-0006).</p>
+  <p>Index storage is $5.00/GB-month; parsing, embedding, and reranking are included. The chosen S3 Vectors engine (S3 Vectors + <code>RetrieveAndGenerate</code>) is token-metered, so its cost follows the model. <strong>Models are configuration</strong> (D-45): <code>modelArn</code> and <code>answerabilityModelArn</code> come from CDK context, ideally an application inference profile tagged <code>project=rag-system</code> so model spend falls under the budget filter (D-56). The deploy tooling resolves every model ARN and refuses a destination region outside the EU set (EU residency check, D-56). The production model is an open owner choice (D-52). First-bill reconciliation is a post-deploy step (ADR-0006).</p>
   <h3>The protection stack (implemented; destination proof required)</h3>
   <ul>
-    <li><strong>Org-wide daily agentic-query cap</strong> (day-one default 10 per UTC day) - one atomic DynamoDB check-and-increment; deliberately <em>no per-team breakdown</em> (ADR-0005: infeasible here).</li>
+    <li><strong>Org-wide daily cap</strong> (default 10 per UTC day) - every question takes one unit (D-53) in one atomic DynamoDB check-and-increment; deliberately <em>no per-team breakdown</em> (ADR-0005: infeasible here).</li>
     <li><strong>Kill-switch</strong> - a DynamoDB item checked in the <em>same transaction</em> as the counter, so “switch off AND under cap THEN increment” is race-free.</li>
     <li><strong>Budgets → SNS → circuit-breaker Lambda</strong> - flips the kill-switch automatically on a budget alarm.</li>
-    <li><strong><code>maxAgentIteration</code> always set (2–3)</strong> - the loop is never unbounded.</li>
+    <li><strong><code>maxAgentIteration</code> always set (2–3)</strong> on the legacy agentic call - the loop is never unbounded.</li>
+    <li><strong>Stage throttle and reserved concurrency</strong> - bound a public API (ADR-0019) before it reaches the cap.</li>
   </ul>
 </section>
 
 <!-- ================= 9 BAKE-OFF ================= -->
 <section class="lesson reveal" id="bakeoff">
   <div class="lesson-head"><span class="lesson-num">09</span><h2>The decision - S3 Vectors chosen, cutover confirms</h2></div>
-  <p>This was originally framed as a measured bake-off (ADR-0015). <strong>ADR-0017 (owner decision, 2026-07-14) settled it by choice, not measurement:</strong> the S3 Vectors engine is the production target. Once it is deployed alongside the still-live legacy path, both run in parallel only until a <strong>~30-question cutover spot check</strong> - same frozen corpus, same AnswerPolicy - passes an owner go/no-go; then the legacy Managed KB (and its custom-resource Lambda) is deleted.</p>
+  <p>This was originally framed as a measured bake-off (ADR-0015). <strong>ADR-0017 (owner decision, 2026-07-14) settled it by choice, not measurement:</strong> the S3 Vectors engine is the production target. Once it is deployed alongside the still-live legacy path, both run in parallel only until a <strong>~30-question cutover spot check</strong> - same frozen corpus, same AnswerPolicy - passes an owner go/no-go; then ticket 25 deletes the legacy <code>RagStack</code> with its Managed KB and custom-resource Lambda. Until then <code>RagStack</code> still synthesizes and is labelled legacy everywhere.</p>
   <div class="versus">
     <div class="arm baseline">
       <h4>Legacy - Managed Knowledge Base <span class="tag open">retiring</span></h4>
@@ -632,16 +640,16 @@
       <div class="sub">Current CDK/runtime target · destination acceptance still required</div>
       <ul>
         <li>Classic <code>VECTOR</code> KB on S3 Vectors, Titan V2 embeddings</li>
-        <li><code>RetrieveAndGenerate</code> + <code>eu.</code> Haiku-class model</li>
+        <li><code>RetrieveAndGenerate</code> + an <code>eu.</code> model chosen by configuration (D-45)</li>
         <li><strong>Semantic-only</strong> - no hybrid search on S3 Vectors</li>
         <li><strong>No reranker in eu-west-1</strong> - accepted handicap</li>
-        <li>2 KB-filterable / 50-key custom-metadata cap per vector (D-25 corrected the old "1 KB / 35-key")</li>
+        <li>1 KB / 35-key custom-metadata cap per vector in a Bedrock KB (D-25 amended, D-44); the raw S3 Vectors limit of 2 KB / 50 keys does not bind</li>
       </ul>
     </div>
   </div>
   <div class="callout">
     <span class="title">Why the handicaps are accepted, not fixed</span>
-    The S3 Vectors engine runs unreranked, semantic-only retrieval on purpose: it is simpler, natively provisioned, and Haiku-cheap. If it loses on exact identifiers and rare terms - its stated risk - the DynamoDB exact-lookup tier is the compensating control, and the cutover spot check is where that's judged on real questions.
+    The S3 Vectors engine runs unreranked, semantic-only retrieval on purpose: it is simpler, natively provisioned, and cheap (S3 Vectors reconfirmed for cost, D-52). If it loses on exact identifiers and rare terms - its stated risk - the DynamoDB exact lookup only adds <code>related</code> links (D-53); supplying exact documents as evidence waits for the Converse path (ticket 16), and the cutover spot check is where that's judged on real questions.
   </div>
   <p>Cutover checks: answer quality, citation quality, refusal behavior, freshness, and latency across both <code>/query</code> endpoints - a qualitative owner go/no-go (ADR-0017), <em>not</em> a measured accuracy/cost bake-off. The parked eval harness (ADR-0002, LLM-judge over real queries) still gates the broader <em>org-wide</em> rollout.</p>
 </section>
@@ -649,31 +657,42 @@
 <!-- ================= 10 TARGET ================= -->
 <section class="lesson reveal" id="target">
   <div class="lesson-head"><span class="lesson-num">10</span><h2>Target architecture - the two-stack split</h2></div>
-  <p>The legacy <code>RagStack</code> packs ingestion, retrieval, and serving into one deployment lifecycle. ADR-0016 splits it along the real seam - evidence production vs. query serving - with a one-way dependency. The current target is built and locally verified; deploy/account acceptance is tracked separately. A properly-generated view is in <a href="aws-architecture.html">the AWS architecture diagram</a>:</p>
+  <p>The legacy <code>RagStack</code> packs ingestion, retrieval, and serving into one deployment lifecycle. ADR-0016 splits it along the real seam - evidence production vs. query serving - with a one-way dependency. The current target is built and locally verified; deploy/account acceptance is tracked separately. The service view is in <a href="aws-architecture.html">the AWS architecture diagram</a>:</p>
 
   <div class="diagram"><div class="diagram-inner">
     <div class="lane ingest">
       <div class="lane-label">RagIngestionStack - owns the evidence</div>
       <div class="lane-boxes">
-        <div class="node"><b>Source exporters</b><small>GitLab · custom Confluence-to-S3 (diagram-heavy spaces)</small></div>
-        <div class="node"><b>S3 evidence spine</b><small>raw/ + normalized/ + .metadata.json sidecars + manifests + tombstones</small></div>
-        <div class="node"><b>DynamoDB control</b><small>exact identifiers + watermarks + pause + leases</small></div>
-        <div class="node chal"><b>S3 Vectors KB <span class="tag chal">target</span></b><small>classic VECTOR on S3 Vectors</small></div>
-        <div class="node"><b>Step Functions sync</b><small>lease → export → ingest/poll → durable watermark</small></div>
+        <div class="node"><b>2 export Lambdas</b><small>one engine · GitLab + Confluence adapters · change-only</small></div>
+        <div class="node"><b>S3 evidence spine</b><small>.md + .metadata.json sidecars · sync state · Tombstones</small></div>
+        <div class="node"><b>DynamoDB</b><small>exact index · source record (lease + watermark, partial) · pause</small></div>
+        <div class="node chal"><b>S3 Vectors KB <span class="tag chal">target</span></b><small>classic VECTOR · 2 data sources</small></div>
+        <div class="node"><b>Step Functions sync</b><small>Export → StartIngestionJob → poll → CommitSource | ReleaseLock</small></div>
+        <div class="node"><b>OpsAlerts alarms</b><small>quarantine · stale project · freshness · sync failed</small></div>
       </div>
     </div>
-    <div class="flow-arrow">▼ &nbsp;exported KB IDs (one-way) &nbsp;▼</div>
+    <div class="flow-arrow">▼ &nbsp;one-way: KB ID · exact table · freshness table + sources · ops topic &nbsp;▼</div>
     <div class="lane retrieve">
       <div class="lane-label">RagRetrievalStack - owns the judgment</div>
       <div class="lane-boxes">
-        <div class="node"><b>/query REST API</b><small>resource-policy IP allowlist</small></div>
-        <div class="node hot"><b>Retrieval strategy</b><small>freshness → classify → exact/retrieve → filters → grounding</small></div>
-        <div class="node"><b>AnswerPolicy</b><small>grounding + citations + refusal</small></div>
-        <div class="node"><b>Cost guard + audit</b><small>org cap · kill-switch · CloudWatch audit</small></div>
-        <div class="node"><b>Jira live tool</b><small>changing tickets, fail-soft</small></div>
+        <div class="node"><b>/query REST API</b><small>public · apiProtection none · throttle</small></div>
+        <div class="node hot"><b>Query pipeline</b><small>freshness → cost → exact → generate → Answer policy</small></div>
+        <div class="node"><b>AnswerGenerationPort</b><small>RetrieveAndGenerate · Converse planned (16)</small></div>
+        <div class="node"><b>Cost guard</b><small>daily cap · kill switch · Budgets breaker</small></div>
+        <div class="node"><b>Audit log</b><small>fail closed · retrievalTrace · latencyMs</small></div>
+        <div class="node"><b>Observability</b><small>audit metrics · dashboard · 3 alarms · X-Ray</small></div>
       </div>
     </div>
-  </div></div>
+    <div class="lane">
+      <div class="lane-label">RagStack - legacy, deleted by ticket 25</div>
+      <div class="lane-boxes">
+        <div class="node"><b>Managed KB</b><small>custom resource · AgenticRetrieveStream</small></div>
+        <div class="node"><b>Same Query pipeline</b><small>BedrockRetrieval adapter · pause-only freshness</small></div>
+      </div>
+    </div>
+  </div>
+  <p class="fig-date">The 3 stacks <code>cdk synth</code> builds by default (<code>infra/app.ts</code>), as of 2026-11-18, D-80. Docs and web stacks need a context flag (D-51).</p>
+  </div>
 
   <p>Why Standard (not Express) Step Functions: ingestion-job polling can far exceed Express's 5-minute cap (ADR-0016 amendment). Why the split before deeper retrieval work: cross-stack coupling hardens fast - the fitness tests will assert stack ownership so resources can't drift back.</p>
 </section>
@@ -684,10 +703,10 @@
   <div class="cards">
     <div class="card"><h4>Destination deployment <span class="tag open">required</span></h4><p>Confirm account prerequisites, approved sources, model access, CI review/deploy and the full post-deploy drill set. Local synthesis and tests do not establish these facts.</p></div>
     <div class="card"><h4>Cutover spot check <span class="tag open">ADR-0017</span></h4><p>~30 real questions through both <code>/query</code>s on identical frozen corpus; owner go/no-go; on go, flip the endpoint and delete the legacy <code>RagStack</code>.</p></div>
-    <div class="card"><h4>Eval harness <span class="tag open">#15</span></h4><p>Scaffold runs live; needs an owner-curated golden set, calibrated numeric bars, and the LLM-judge layer. Gates <em>org-wide</em> rollout.</p></div>
-    <div class="card"><h4>Confluence live proof <span class="tag open">#12</span></h4><p>Page-text export is built; exercise selected spaces, auth and deletes against a real instance.</p></div>
+    <div class="card"><h4>Eval harness <span class="tag open">tickets 12-13</span></h4><p>Scaffold runs live; needs an owner-curated golden set, calibrated numeric bars (<code>eval/bars.json</code>, D-79), and the LLM-judge layer. Gates <em>org-wide</em> rollout.</p></div>
+    <div class="card"><h4>Confluence live proof <span class="tag open">first run</span></h4><p>Page-text export with change-only sync is built; the D-77 <code>[VERIFY]</code> items are open; exercise selected spaces, auth and deletes against a real instance.</p></div>
     <div class="card"><h4>Guardrail calibration <span class="tag open">R1</span></h4><p>Threshold 0.7 is uncalibrated; refusal is non-deterministic on borderline queries.</p></div>
-    <div class="card"><h4>Launch inputs <span class="tag open">ops</span></h4><p>Real office/VPN CIDRs, GitLab token + approved projects, source-owner attestations, first-bill reconciliation.</p></div>
+    <div class="card"><h4>Launch inputs <span class="tag open">ops</span></h4><p>GitLab token + approved projects, Confluence spaces, a tagged application inference profile, source-owner attestations, first-bill reconciliation.</p></div>
   </div>
 </section>
 
@@ -699,21 +718,22 @@
     <tbody>
       <tr><td><a href="00_README.html"><code>docs/00_README.md</code></a></td><td>Index + 30-second summary + verified facts - start here</td></tr>
       <tr><td><a href="01_architecture.html"><code>docs/01_architecture.md</code></a></td><td>Full architecture: verified facts, CDK reality, ports, router, 2026-07-13 fact-check</td></tr>
-      <tr><td><a href="02_architecture_diagrams.html"><code>docs/02_architecture_diagrams.md</code></a></td><td>14 Mermaid diagrams - target, current proof, and legacy views, each labeled</td></tr>
-      <tr><td><a href="archive/09_implementation_action_plan.html"><code>docs/09_implementation_action_plan.md</code></a></td><td>The phased action plan for the two-stack target (Phases 0–10)</td></tr>
-      <tr><td><a href="archive/10_next_phase_vertical_slices.html"><code>docs/10_next_phase_vertical_slices.md</code></a></td><td>The active build plan (ADR-0017): functional slices + hardening, much of it built</td></tr>
-      <tr><td><a href="archive/08_tickets.html"><code>docs/08_tickets.md</code></a></td><td>Dependency-ordered tickets + decision tickets D1–D4</td></tr>
-      <tr><td><code>docs/adr/</code></td><td>17 ADRs - authoritative; they override prose where they conflict (ADR-0017 is the hinge)</td></tr>
-      <tr><td><a href="archive/NEXT_AGENT_HANDOFF.html"><code>docs/NEXT_AGENT_HANDOFF.md</code></a></td><td>Current branch state, validation, remaining work and no-deployment boundary</td></tr>
-      <tr><td><a href="architecture-diagram.html">Architecture diagram</a></td><td>Standalone two-stack diagram (editorial SVG, diagram-design skill)</td></tr>
+      <tr><td><a href="02_architecture_diagrams.html"><code>docs/02_architecture_diagrams.md</code></a></td><td>14 Mermaid diagrams of the merged system, dated 2026-11-18 (D-80)</td></tr>
+      <tr><td><a href="archive/09_implementation_action_plan.html"><code>docs/archive/09_implementation_action_plan.md</code></a></td><td>History (archived, D-80): the phased action plan for the two-stack target</td></tr>
+      <tr><td><a href="archive/10_next_phase_vertical_slices.html"><code>docs/archive/10_next_phase_vertical_slices.md</code></a></td><td>History (archived, D-80): the 2026-07 build plan</td></tr>
+      <tr><td><a href="archive/08_tickets.html"><code>docs/archive/08_tickets.md</code></a></td><td>History (archived, D-80): the old ticket list; current tickets are in <code>.scratch/architecture-review-2026-11/</code></td></tr>
+      <tr><td><code>docs/adr/</code></td><td>19 ADRs - authoritative; they override prose where they conflict (ADR-0017 is the hinge)</td></tr>
+      <tr><td><a href="archive/NEXT_AGENT_HANDOFF.html"><code>docs/archive/NEXT_AGENT_HANDOFF.md</code></a></td><td>History (archived, D-80): the 2026-09 branch state and handoff</td></tr>
+      <tr><td><a href="architecture-diagram.html">Architecture diagram</a></td><td>Standalone two-stack diagram (SVG)</td></tr>
       <tr><td><a href="archive/architecture-review-2026-07-12/index.html">Visual review</a></td><td>Navigable HTML review of the 2026-07-12 rethink (historical snapshot)</td></tr>
-      <tr><td><code>DEPLOY.md</code> · <code>CONTEXT.md</code> · <code>CLAUDE.md</code></td><td>Deploy runbook · domain glossary · decision ledger + hard invariants</td></tr>
+      <tr><td><code>DEPLOY.md</code> · <code>CONTEXT.md</code> · <code>AGENTS.md</code></td><td>Deploy runbook · domain glossary · rules and hard invariants (<code>CLAUDE.md</code> only imports <code>AGENTS.md</code>, D-64)</td></tr>
+      <tr><td><a href="decision-log.html"><code>docs/decision-log.md</code></a></td><td>Numbered decisions; D-45 to D-80 describe the system on this page</td></tr>
     </tbody>
   </table></div>
 </section>
 
 <footer>
-  Updated 2026-09-23 from the CDK/runtime source, <code>docs/01_architecture.md</code>, <code>docs/system/architecture.md</code>, <code>docs/NEXT_AGENT_HANDOFF.md</code>, and ADR-0017. It describes the S3 Vectors target, current text-only ingestion default, freshness controls and delivery surfaces; destination deployment remains a separate acceptance step.
+  Updated 2026-11-18 (D-80) from the CDK/runtime source (<code>infra/</code>, <code>src/modules/router/router.ts</code>, <code>src/modules/serving/handler.ts</code>, <code>ingestion/common/engine.py</code>), <code>docs/system/architecture.md</code> and <code>docs/decision-log.md</code>. It describes the S3 Vectors target, text-only change-only ingestion, the Query pipeline and its freshness warning; destination deployment remains a separate acceptance step.
 </footer>
 
 </div>
