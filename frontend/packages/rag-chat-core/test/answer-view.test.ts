@@ -61,11 +61,11 @@ describe('toAnswerView: answer', () => {
   });
 });
 
-describe('toAnswerView: degraded', () => {
-  it('puts a warning "degraded" badge first', () => {
+describe('toAnswerView: degraded (always false since D-53)', () => {
+  it('shows no degraded badge, even if a backend sends the flag', () => {
     const view = toAnswerView(answer({ degraded: true }));
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.badges[0]).toEqual({ label: 'degraded', tone: 'warning' });
+    expect(view.badges.map((b) => b.label)).not.toContain('degraded');
   });
 });
 
@@ -92,7 +92,7 @@ describe('toAnswerView: Refusal', () => {
 describe('toErrorView', () => {
   const err = (kind: RagError['kind'], message = 'backend text'): RagError => ({ error: message, kind });
 
-  it('cap: budget tone, daily limit title, backend sentence', () => {
+  it('a spent daily cap reads as a budget limit and keeps the backend sentence', () => {
     expect(toErrorView(err('cost/over-cap', 'Limit hit.'))).toEqual({
       tone: 'budget',
       title: 'Daily limit reached',
@@ -100,7 +100,7 @@ describe('toErrorView', () => {
     });
   });
 
-  it('pause: paused tone', () => {
+  it('a freshness pause reads as paused, not as a failure', () => {
     expect(toErrorView(err('freshness/paused'))).toMatchObject({ tone: 'paused', title: 'Answering is paused' });
   });
 
@@ -113,11 +113,11 @@ describe('toErrorView', () => {
     expect(toErrorView(err('timeout')).message).toMatch(/No response after 35 seconds/);
   });
 
-  it('a network block (Backstage) reads as blocked', () => {
-    expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Not available on this network' });
+  it('a request refused by a proxy reads as refused access, not as a fault (D-89)', () => {
+    expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Access refused' });
   });
 
-  it('a broken backend reads as broken', () => {
+  it('an unexpected backend error reads as something went wrong', () => {
     expect(toErrorView(err('serving/unexpected'))).toMatchObject({ tone: 'broken', title: 'Something went wrong' });
   });
 });

@@ -1,3 +1,5 @@
+// Draws one answer from `toAnswerView` (D-60) with Material UI.
+// Must not decide wording or badges; that is `rag-chat-core`. Ticket 19 deletes this copy.
 import { Box, Chip, List, Typography, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
 import { MarkdownContent } from '@backstage/core-components';
@@ -91,13 +93,7 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
 
       <Box className={classes.meta}>
         {view.badges.map((badge) => (
-          <Chip
-            key={badge.label}
-            size="small"
-            color={badge.tone === 'warning' ? 'secondary' : 'default'}
-            variant={badge.tone === 'warning' ? 'default' : 'outlined'}
-            label={badge.label}
-          />
+          <Chip key={badge.label} size="small" variant="outlined" label={badge.label} />
         ))}
       </Box>
 

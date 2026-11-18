@@ -1,3 +1,5 @@
+// `RagClient` behaviour: results as values, the wire-shape guards in `toRagAnswer`, abort and
+// proxy-refusal kinds (D-89).
 import { describe, expect, it, vi } from 'vitest';
 import { RagClient } from '../src/client.js';
 import { ragErrorMessage } from '../src/errors.js';
@@ -34,7 +36,7 @@ const sampleAnswer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 42,
-  lane: 'exact',
+  lane: 'agentic',
   latencyMs: 250,
   traceId: 'trace-1',
 };
@@ -289,17 +291,12 @@ describe('RagClient.query response normalisation', () => {
   });
 });
 
-// The IP allowlist (ADR-0009) is the MVP's ONLY access control, and the chat app is served from
-// CloudFront rather than from behind it - so a colleague on a home network loads the page fine and
-// then cannot ask anything. API Gateway enforces that 403 before the Lambda, so there is no
-// `{error, kind}` to relay, and it used to read "Request failed with status 403" (or, for a non-JSON
-// body, "Response body was not valid JSON") under the heading "Something went wrong". That sends
-// someone to report a bug against a system behaving exactly as configured.
-describe('a 403 from the IP allowlist tells the reader what to do about it', () => {
-  it('names the network as the cause when the body is API Gateway JSON with no error field', async () => {
-    const { fetchImpl } = fakeFetch(() =>
-      jsonResponse(403, { Message: 'User: anonymous is not authorized to perform: execute-api:Invoke' })
-    );
+// The API has no IP allowlist and no authentication of its own (ADR-0019, D-48), so API Gateway
+// sends no bodiless 401 or 403. Such a response comes from a proxy in front of the API, in practice
+// the Backstage proxy (D-89). The reader gets proxy guidance, not network or VPN advice.
+describe('a bodiless 401 or 403 from a proxy tells the reader what to do about it', () => {
+  it('names the proxy as the cause when the 403 body is JSON with no error field', async () => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse(403, { Message: 'Forbidden by upstream' }));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
 
     const result = await client.query('hello');
@@ -309,12 +306,13 @@ describe('a 403 from the IP allowlist tells the reader what to do about it', () 
       expect(result.status).toBe(403);
       expect(result.error.kind).toBe('not_allowed');
       // The sentence a colleague actually reads.
-      expect(ragErrorMessage(result.error)).toContain('office network or VPN');
-      // And a heading that does not claim a fault.
-      expect(errorTitle(result.error.kind)).toBe('Not available on this network');
+      expect(ragErrorMessage(result.error)).toContain('Backstage');
+      expect(ragErrorMessage(result.error)).not.toMatch(/VPN|office network/);
+      // And a heading that does not claim a fault or a network problem.
+      expect(errorTitle(result.error.kind)).toBe('Access refused');
       expect(errorTone(result.error.kind)).toBe('blocked');
-      // API Gateway's own wording must not reach the reader.
-      expect(ragErrorMessage(result.error)).not.toContain('execute-api');
+      // The proxy's own wording must not reach the reader.
+      expect(ragErrorMessage(result.error)).not.toContain('upstream');
     }
   });
 
@@ -328,14 +326,28 @@ describe('a 403 from the IP allowlist tells the reader what to do about it', () 
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.kind).toBe('not_allowed');
-      expect(ragErrorMessage(result.error)).toContain('office network or VPN');
+      expect(ragErrorMessage(result.error)).toContain('Backstage');
       expect(ragErrorMessage(result.error)).not.toContain('valid JSON');
+    }
+  });
+
+  it('gives the same guidance for a bodiless 401 (an expired Backstage session)', async () => {
+    const { fetchImpl } = fakeFetch(() => new Response('Unauthorized', { status: 401 }));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(401);
+      expect(result.error.kind).toBe('not_allowed');
+      expect(errorTitle(result.error.kind)).toBe('Access refused');
     }
   });
 
   it("does NOT override a 403 the Lambda itself explained", async () => {
     // `request/disallowed-origin` is a real backend 403 WITH a caller-safe sentence. Replacing it
-    // with network advice would be wrong: the network is fine, the page's origin is not allowlisted.
+    // with proxy advice would be wrong: the proxy is fine, the page's origin is not allowed.
     const body = { error: 'browser origin is not allowed', kind: 'request/disallowed-origin', traceId: 't-403' };
     const { fetchImpl } = fakeFetch(() => jsonResponse(403, body));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
@@ -349,7 +361,7 @@ describe('a 403 from the IP allowlist tells the reader what to do about it', () 
     }
   });
 
-  it('still reports a cancelled request as cancelled, not as a network restriction', async () => {
+  it('still reports a cancelled request as cancelled, not as a refused request', async () => {
     // The non-JSON branch is shared with aborts, so the abort must keep winning.
     const controller = new AbortController();
     const { fetchImpl } = fakeFetch(() => {

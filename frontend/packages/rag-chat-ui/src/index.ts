@@ -1,3 +1,5 @@
+// Public entry of `@rag/chat-ui`: React components for the standalone surface.
+// The Backstage plugin must not import this package (it uses Material UI).
 export { RagChat } from './RagChat.js';
 export type { RagChatProps } from './RagChat.js';
 export { AnswerView } from './AnswerView.js';

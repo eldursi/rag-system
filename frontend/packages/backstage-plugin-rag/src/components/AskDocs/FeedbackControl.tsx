@@ -1,3 +1,5 @@
+// The thumbs-up / report-a-problem control under an answer, with Material UI.
+// Ticket 19 deletes this copy of the `@rag/chat-ui` control.
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Box,
@@ -16,13 +18,16 @@ import { ThumbUp as ThumbUpIcon, ThumbDown as ThumbDownIcon } from '@material-ui
 import type { RagClient } from '@rag/chat-core';
 import { useRagFeedback } from '@rag/chat-core/react';
 
+/** How long the "Thanks — reported" toast stays; the status line beside it stays for good. */
+const TOAST_MS = 4000;
+
 export interface FeedbackControlProps {
   client: RagClient;
   traceId: string;
 }
 
 /**
- * The "report a problem" control (features-today #1). 👍 submits verdict
+ * The "report a problem" control. 👍 submits verdict
  * 'up' immediately; 👎 opens a small comment dialog whose Submit posts
  * verdict 'down' with the (optional) comment via `useRagFeedback`. Either
  * path ends in a "Thanks — reported" confirmation (a transient Snackbar
@@ -59,7 +64,7 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
         </Typography>
         <Snackbar
           open={toastOpen}
-          autoHideDuration={4000}
+          autoHideDuration={TOAST_MS}
           onClose={() => setToastOpen(false)}
           message="Thanks — reported"
         />

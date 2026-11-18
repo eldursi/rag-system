@@ -1,3 +1,5 @@
+// Draws one answer from `toAnswerView` (D-60) for the standalone surface.
+// Must not decide wording or badges; that is `rag-chat-core`.
 import ReactMarkdown from 'react-markdown';
 import { toAnswerView } from '@rag/chat-core';
 import type { IndexView, RagAnswer, RagClient } from '@rag/chat-core';
@@ -61,11 +63,7 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
         {view.badges.map((badge) => (
           <span
             key={badge.label}
-            className={
-              badge.tone === 'plain'
-                ? 'rag-chat__badge'
-                : `rag-chat__badge rag-chat__badge--${badge.tone === 'warning' ? 'degraded' : 'trace'}`
-            }
+            className={badge.tone === 'trace' ? 'rag-chat__badge rag-chat__badge--trace' : 'rag-chat__badge'}
           >
             {badge.label}
           </span>

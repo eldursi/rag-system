@@ -5,7 +5,7 @@ A Backstage **frontend plugin** that adds an "Ask the docs" page backed by the R
 [`docs/archive/plans/frontend-chat-architecture-plan.md`](../../../docs/archive/plans/frontend-chat-architecture-plan.md):
 headless logic lives in `@rag/chat-core` (shared with the standalone app and `@rag/chat-ui`); this
 package renders that logic with **Backstage-native Material-UI** components so it matches the host
-app's theme instead of clashing with it (`@rag/chat-ui`'s Tailwind/shadcn styling is deliberately
+app's theme instead of clashing with it (`@rag/chat-ui`'s own scoped stylesheet is deliberately
 *not* reused here).
 
 ## What's exported
@@ -223,7 +223,7 @@ return new RagClient({ apiBaseUrl, fetchImpl: (input, init) => fetchApi.fetch(in
   (`state === 'error'` from `useRagFeedback`).
 
 This is the same `@rag/chat-core` `submitFeedback`/`useRagFeedback` path the standalone app uses —
-only the rendering differs (MUI here vs. the shadcn/AI-Elements styling in `@rag/chat-ui`).
+only the rendering differs (MUI here vs. `@rag/chat-ui`'s own scoped stylesheet).
 
 ## Dependency isolation (why this package has its own `node_modules`)
 

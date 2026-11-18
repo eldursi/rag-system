@@ -1,3 +1,4 @@
+// The routable "Ask the docs" page: Backstage header and layout around `<AskDocs>`.
 import { Content, ContentHeader, Header, Page, SupportButton } from '@backstage/core-components';
 import { AskDocs } from '../AskDocs/index.js';
 
@@ -10,7 +11,7 @@ export function RagPage(): React.JSX.Element {
     <Page themeId="tool">
       <Header
         title="Ask the docs"
-        subtitle="Ask questions answered from the indexed internal corpus (GitLab, Confluence, Jira)."
+        subtitle="Ask questions answered from the indexed internal corpus (GitLab and Confluence)."
       />
       <Content>
         <ContentHeader title="Ask a question">

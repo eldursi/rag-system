@@ -1,3 +1,5 @@
+// The thumbs-up / report-a-problem control under an answer, on `useRagFeedback`.
+// Ticket 19 deletes the plugin's copy; keep the 2 in step until then.
 import { useState, type FormEvent } from 'react';
 import type { RagClient } from '@rag/chat-core';
 import { useRagFeedback } from '@rag/chat-core/react';
@@ -8,7 +10,7 @@ export interface FeedbackControlProps {
 }
 
 /**
- * The "report a problem" control (features-today #1). 👍 submits verdict
+ * The "report a problem" control. 👍 submits verdict
  * 'up' immediately; 👎 / "Report a problem" reveals a short comment
  * textarea whose Submit posts verdict 'down' with the comment. Either path
  * ends in a "Thanks — reported" confirmation.

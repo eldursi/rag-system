@@ -1,3 +1,4 @@
+// Registers the Backstage plugin and its "Ask the docs" routable page.
 import { createPlugin, createRoutableExtension } from '@backstage/core-plugin-api';
 import { rootRouteRef } from './routes.js';
 
@@ -5,7 +6,7 @@ import { rootRouteRef } from './routes.js';
  * The RAG Backstage frontend plugin. Registers a single routable page
  * ("Ask the docs") bound to `rootRouteRef`. Consumes `@rag/chat-core` for
  * the API client/types/hooks; renders with Backstage-native Material-UI
- * (never `@rag/chat-ui`'s Tailwind/shadcn styling, which would clash with
+ * (never `@rag/chat-ui`'s own scoped stylesheet, which would clash with
  * the host app's MUI theme).
  */
 export const ragPlugin = createPlugin({

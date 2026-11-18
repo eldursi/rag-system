@@ -1,5 +1,5 @@
-// Fitness test file: locks the four cost-control guarantees the money backstop depends on
-// (ticket #14, ADR-0007 layer 3). Each `it` here is written to FAIL if the specific guard it
+// Pins AGENTS.md rule 6 (cost, ADR-0007 layer 3, ADR-0018): the four cost-control guarantees the
+// money backstop depends on. Each `it` here is written to FAIL if the specific guard it
 // names is removed - they were mutation-tested one by one, because a guard test that passes
 // both with and without the guard is worse than no test (this repo has shipped two of those).
 //

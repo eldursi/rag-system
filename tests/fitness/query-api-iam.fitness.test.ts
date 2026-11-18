@@ -1,10 +1,9 @@
-// Fitness test: locks the security-critical IAM grants + Guardrail config that the Codex full
-// review (2026-06-22) added, so a future refactor of the constructs can't silently drop them and
-// still synth green. These are SYNTH-LEVEL assertions (no live AWS) - they guard regressions in:
-//   H1  cost Lambda needs dynamodb:TransactWriteItems (DynamoCostGuard does an atomic TransactWrite)
-//   H3  the Guardrail's contextual-grounding filter must BLOCK (ADR-0008 BLOCK-only)
-//   H5  the agentic loop needs bedrock:InvokeModelWithResponseStream + GetDocumentContent
-//   M6  the managed-KB service role must be RETAINed alongside the KB under prod RemovalPolicy
+// Pins the security-critical IAM grants and Guardrail config of the query constructs, so a refactor
+// cannot drop them and still synth green. SYNTH-LEVEL assertions (no live AWS):
+//   - the cost Lambda has dynamodb:TransactWriteItems (DynamoCostGuard writes atomically; ADR-0007)
+//   - the Guardrail's contextual-grounding filter BLOCKs (ADR-0008)
+//   - the agentic loop has bedrock:InvokeModelWithResponseStream and GetDocumentContent
+//   - the managed-KB service role is RETAINed with the KB under the prod RemovalPolicy
 import { describe, it, expect } from 'vitest';
 import { App, RemovalPolicy } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -17,20 +16,20 @@ function template(props: { removalPolicy?: RemovalPolicy } = {}): Template {
 }
 
 describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => {
-  // H1: grantReadWriteData does NOT include the transaction action, but the cost guard does the
+  // `grantReadWriteData` does NOT include the transaction action, but the cost guard does the
   // cap+kill-switch as one TransactWrite - without this the first agentic call 403s.
   it('grants dynamodb:TransactWriteItems to the query Lambda', () => {
     expect(JSON.stringify(template().toJSON())).toContain('dynamodb:TransactWriteItems');
   });
 
-  // H5: the agentic retrieval loop streams the planning LLM and reads source docs.
+  // The agentic retrieval loop streams the planning LLM and reads source docs.
   it('grants the agentic-loop Bedrock streaming + document actions', () => {
     const json = JSON.stringify(template().toJSON());
     expect(json).toContain('bedrock:InvokeModelWithResponseStream');
     expect(json).toContain('bedrock:GetDocumentContent');
   });
 
-  // H3: the contextual-grounding filter must be BLOCK (not the NONE default) - ADR-0008 BLOCK-only.
+  // The contextual-grounding filter must be BLOCK (not the NONE default) - ADR-0008 BLOCK-only.
   it('synthesizes the Guardrail GROUNDING filter with Action BLOCK', () => {
     template().hasResourceProperties('AWS::Bedrock::Guardrail', {
       ContextualGroundingPolicyConfig: {
@@ -39,7 +38,7 @@ describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => 
     });
   });
 
-  // M6: the KB SERVICE role must follow the KB's removal policy - Retain under prod RETAIN (else
+  // The KB SERVICE role must follow the KB's removal policy - Retain under prod RETAIN (else
   // stack deletion can orphan a retained KB pointing at a deleted role), Delete under dev DESTROY.
   // (We target the KB role by logical id; the API Gateway account-level CloudWatch role is always
   // Retain by CDK default and is unrelated.)

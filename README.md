@@ -2,7 +2,7 @@
 
 Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
-> **Status:** the S3 Vectors engine (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) deploys to dev; the legacy `RagStack` still exists in `infra/app.ts` until ticket 25 deletes it. Current state: [`docs/decision-log.md`](docs/decision-log.md) (as of 2026-11-18) and [`docs/00_README.md`](docs/00_README.md).
+> **Status:** read [`docs/decision-log.md`](docs/decision-log.md) and the ticket `Status:` lines under `.scratch/`. This file does not hold status.
 
 ## Dev endpoints
 
@@ -21,7 +21,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 | Path | What |
 |---|---|
-| `infra/` | AWS CDK app - the three stacks + constructs |
+| `infra/` | AWS CDK app - the stacks (`infra/app.ts`) + constructs |
 | `src/` | Application layer (core / modules / adapters), TypeScript |
 | `ingestion/` | Python exporters (GitLab, Confluence) |
 | `eval/` | Eval harness scaffold (golden set, scoring) |
@@ -36,8 +36,8 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ```bash
 pnpm install --frozen-lockfile
 pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> eval gate -> cdk synth
-(cd ingestion && python3 -m unittest discover -s tests -t .)   # 238 tests
-(cd eval      && python3 -m unittest discover -s tests -t .)   # 25 tests
+(cd ingestion && python3 -m unittest discover -s tests -t .)
+(cd eval      && python3 -m unittest discover -s tests -t .)
 mkdocs build --strict                                          # the ONLY check on documentation links
 (cd frontend  && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test)
 ```
@@ -48,8 +48,8 @@ commits before anyone ran `mkdocs`. The five commands above are what CI runs. Th
 deliberate: each returns you to the repository root.
 
 **Read the test count, not just the exit code.** A truncated `node_modules` can make `pnpm run check`
-exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Expect
-**81 files / 699 tests** (+1 todo) at the root.
+exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Compare
+the count with the last green checkpoint, not with a number written here.
 
 ## Deploy
 
@@ -67,7 +67,7 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 - [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
 - [`docs/decision-log.md`](docs/decision-log.md) - the numbered decisions; current status lives here and in the tickets under `.scratch/`.
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
-- [`docs/adr/`](docs/adr/) - the 18 architecture decision records (authoritative when they conflict with prose).
+- [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
 - [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
   (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
   top (archived 2026-11-18): for *current* status read the decision log.**
@@ -79,4 +79,4 @@ Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). K
 
 ## CI
 
-The current CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `pnpm run check`). Note: this repo is hosted on GitHub, which does **not** run `.gitlab-ci.yml` - there is no active CI here yet. Adding a `.github/workflows/` mirror is a pending task.
+The CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `pnpm run check`). GitHub does not run `.gitlab-ci.yml`. CI status is in [`docs/decision-log.md`](docs/decision-log.md).

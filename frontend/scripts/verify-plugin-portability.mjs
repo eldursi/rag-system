@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// F6 regression: the advertised Backstage deliverable must install into a Backstage checkout that
+// D-30 regression: the advertised Backstage deliverable must install into a Backstage checkout that
 // has no access to this repository.
 //
 // The plugin depends on the shared runtime `@rag/chat-core` through `file:../rag-chat-core`. In
