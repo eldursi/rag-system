@@ -32,7 +32,7 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 > temporary credentials, then deploy.
 
 ## 2. Bedrock model access - an account console toggle (NOT a CDK resource)
-Console → **Bedrock → Model access → Manage model access**, region **eu-west-1**. Enable:
+Console → **Bedrock → Model catalog**, region **eu-west-1**. Request access, and submit the Anthropic use case form once per account. Enable:
 | Model | Why | Required? |
 |---|---|---|
 | **Titan Text Embeddings V2** | The S3 Vectors KB embeds every chunk with it. **KB creation fails without it.** | **Yes** |

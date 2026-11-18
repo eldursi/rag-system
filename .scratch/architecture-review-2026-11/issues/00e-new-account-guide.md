@@ -1,6 +1,6 @@
 # 00e — New-account guide an agent can run top to bottom
 
-Status: ready-for-agent
+Status: done
 Blocked by: 00c, 00d
 Plan row: R27 (agent ready)
 Spec: ../spec.md
@@ -23,3 +23,5 @@ Docs build + the smoke test.
 Research: `../reports/agent-ready-repo.md` (2026-11-18).
 
 ## Comments
+
+2026-11-18 (implementer, D-72): guide rewritten (15 steps, roles, deployer-editable settings, `DEPLOYER-FILL` placeholders, exact smoke result). `tests/deploy-guide.test.ts` added (14 tests). README, DEPLOY.md and docs/17 cleaned of the dev account id, live URLs and the old console path. Deviations: AGENTS.md roles section not written (outside the implementer scope, proposed text in the report); no dev config file exists, so "deployer-editable files" is a list of env vars and `--context` values; the no-source smoke result is 6 failed checks (502), not a refusal. Counts are in the report.
