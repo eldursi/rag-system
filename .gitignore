@@ -19,6 +19,10 @@ spikes/bakeoff/results.csv
 # not content. Committing them creates embedded repositories that clones cannot resolve.
 .claude/worktrees/
 
+# Machine-local agent settings (paths, one-off approvals, the account id). The shared rules live in
+# .claude/settings.json. The file was tracked once: it must be untracked with `rm --cached`.
+.claude/settings.local.json
+
 # iCloud Drive conflict copies. This checkout lives on iCloud, which resolves a sync conflict by
 # writing "<name> 2.md" alongside the original rather than by asking. They are stale snapshots,
 # never intentional content, and one under docs/ already broke a strict docs build locally.

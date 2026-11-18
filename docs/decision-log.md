@@ -49,6 +49,18 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-65"></a>
+### D-65 🟡 Shared agent settings deny every deploy entry point except `scripts/deploy-dev.sh` *(2026-11-18, ticket 00b)*
+`.claude/settings.json` is committed: allow list for the green checkpoint, `scripts/doctor.sh`, read-only
+git and `./scripts/deploy-dev.sh`; ask for `./scripts/deploy-dev.sh *--deploy*`; deny `cdk deploy`,
+`run deploy`, `deploy:production`, `deploy-production.ts deploy` and the secret files (`.env*`, `gl.json`,
+`cf.json`). A PreToolUse Bash hook, `scripts/block-non-dev-deploy.sh` (tested in
+`tests/block-non-dev-deploy-hook.test.ts`), blocks the same commands plus `GITLAB_CI=` and `env=prod`.
+`.claude/settings.local.json` is machine-local and ignored. The hook and deny rules see only the typed
+command, not what a package script expands to, so they are a convenience; production protection stays in CI
+and IAM. No Codex project config is added (Codex reads `AGENTS.md`; no repo-level rule format was
+adopted). **Pending:** the owner's approval of the rule set (status stays 🟡 until recorded here).
+
 <a id="d-59"></a>
 ### D-59 🟢 AWS dependencies moved to current minors; majors left to ticket 29 *(2026-11-18, ticket 28)*
 Minor and patch upgrades only, one pnpm install, no code change. Before to after: `aws-cdk-lib` 2.260.0 to 2.277.0, `aws-cdk` 2.1128.0 to 2.1148.1, `constructs` 10.6.0 to 10.8.1, all six `@aws-sdk/*` clients 3.1073.0 to 3.1170.0, and the local-only `ingestion/requirements.txt` boto3 pin 1.43.34 to 1.44.5 (the Lambda uses its runtime's boto3; the pin is for local parity). No `allowBuilds` change. Left behind: `@types/node` 22 to 26, `eslint` 9 to 10, `typescript` 5 to 7 and `vitest` 2 to 5 are majors (ticket 29); `esbuild` 0.28.1, `tsx` and `typescript-eslint` are not AWS packages and stay out of scope. `cdk synth` diff (before vs after) is asset hashes only, plus 3 real changes: the CDK `BucketDeployment` Lambda gains `Architectures: arm64` and `MemorySize: 1024` (new library defaults; replaces that function on deploy), and the daily `AWS::Budgets::Budget` gains `ResourceTags: project=rag-system` (CDK now tags the budget itself; the `user:project$rag-system` cost filter is unchanged). No `cdk.json` flag was needed. A new warning lists 84 unset feature flags (was 80).
