@@ -80,6 +80,15 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withCost({ organizationManagementAccount: 'yes' }))).toThrow(/organizationManagementAccount/);
   });
 
+  it('validates and emits anomalyMonitorArn when present (D-84 amendment)', () => {
+    const withArn = (v: unknown) => ({ ...valid, context: { ...valid.context, anomalyMonitorArn: v } });
+    const arn = 'arn:aws:ce::123456789012:anomalymonitor/11111111-2222-3333-4444-555555555555';
+    expect(contextArguments(parseDeploymentConfig(withArn(arn)))).toContain(`anomalyMonitorArn=${arn}`);
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('anomalyMonitorArn');
+    expect(() => parseDeploymentConfig(withArn('arn:aws:ce::123:anomalymonitor/x'))).toThrow(/anomalyMonitorArn/);
+    expect(() => parseDeploymentConfig(withArn(5))).toThrow(/anomalyMonitorArn/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   describe('custom generation prompt templates', () => {

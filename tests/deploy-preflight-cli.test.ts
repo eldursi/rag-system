@@ -16,6 +16,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'deploy-dev.sh');
 const run = promisify(execFile);
 const ACCOUNT = '123456789012';
+const MONITOR_ARN = 'arn:aws:ce::123456789012:anomalymonitor/11111111-2222-3333-4444-555555555555';
 const PROFILE_ARN = `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.anthropic.fake-v1:0`;
 
 // The fake is steered by env vars so one script serves every scenario.
@@ -35,6 +36,12 @@ case "$1 $2" in
     else printf '\\nAn error occurred (ResourceNotFoundException) when calling the Converse operation: Access denied. This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days. Please upgrade to an active model on Amazon Bedrock\\n' >&2; exit 254; fi ;;
   "bedrock get-use-case-for-model-access") echo '{"formData":"e30="}' ;;
   "ce list-cost-allocation-tags") echo "{\\"CostAllocationTags\\":[{\\"TagKey\\":\\"project\\",\\"Status\\":\\"\${FAKE_COST_TAG:-Active}\\"}]}" ;;
+  "ce get-anomaly-monitors")
+    case "\${FAKE_MONITORS:-none}" in
+      service) echo '{"AnomalyMonitors":[{"MonitorArn":"${MONITOR_ARN}","MonitorName":"Default-Services-Monitor","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}]}' ;;
+      denied) echo "An error occurred (AccessDeniedException) when calling the GetAnomalyMonitors operation" >&2; exit 254 ;;
+      *) echo '{"AnomalyMonitors":[]}' ;;
+    esac ;;
   *) echo "fake aws: unexpected $*" >&2; exit 99 ;;
 esac
 `;
@@ -73,7 +80,7 @@ describe('deploy-dev.sh --preflight', () => {
     // Residency (D-56) runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model residency: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
-    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags)$/);
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors)$/);
   });
 
   it('passes the lifecycle check and the 1-token probe of the profile ARN', async () => {
@@ -150,6 +157,29 @@ describe('deploy-dev.sh --preflight', () => {
     expect(code).toBe(0);
     expect(stdout).toContain('WARN cost-allocation tag project is not Active');
     expect(fixLines(stdout)).toHaveLength(0);
+  });
+
+  it('fails when the account already holds an AWS-services anomaly monitor and none is configured', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_MONITORS: 'service', ANOMALY_MONITOR_ARN: '' });
+    expect(code).toBe(1);
+    expect(stdout).toContain('FAIL the account already holds an AWS-services Cost Anomaly monitor');
+    expect(stdout).toContain(`fix: pass --context anomalyMonitorArn=${MONITOR_ARN}`);
+  });
+
+  it('passes with an existing monitor when anomalyMonitorArn or organizationManagementAccount=true is set', async () => {
+    for (const extra of [['--context', `anomalyMonitorArn=${MONITOR_ARN}`], ['--context', 'organizationManagementAccount=true']]) {
+      const { code, stdout } = await preflight([...GOOD, ...extra], { FAKE_MONITORS: 'service' });
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS Cost Anomaly monitor');
+    }
+    const viaEnv = await preflight(GOOD, { FAKE_MONITORS: 'service', ANOMALY_MONITOR_ARN: MONITOR_ARN });
+    expect(viaEnv.code).toBe(0);
+  });
+
+  it('warns, and does not fail, when Cost Explorer denies the monitor listing', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_MONITORS: 'denied' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('WARN cannot list Cost Anomaly monitors');
   });
 
   it('checks the judge model too when ANSWERABILITY_MODEL_ARN is set', async () => {
