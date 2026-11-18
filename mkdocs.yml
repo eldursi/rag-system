@@ -89,6 +89,7 @@ nav:
       - Live Proof 2026-11-18: live-proof-2026-11-18.md
       - Deploy Guide: DEPLOY.md
       - Production Path & Launch Gate: manual-cdk-deployment.md
+      - GitLab CI Pipeline: ci-pipeline.md
       - Production Deployment (separate account): 12_production_deployment.md
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md
