@@ -7,7 +7,7 @@ This system answers employees' questions from internal documents in GitLab and C
 ### Architecture model
 
 **Legacy stack**:
-The single `RagStack` in `infra/app.ts`. It uses the Bedrock Managed Knowledge Base path. Ticket 25 deletes it. Do not build new work on it. (A stack is one group of AWS resources that is deployed together.)
+The single `RagStack` in `infra/app.ts`. It uses the Bedrock Managed Knowledge Base path. It is built only when a deploy passes `--context legacyStack=true` (D-105). Ticket 25 deletes it. Do not build new work on it. (A stack is one group of AWS resources that is deployed together.)
 _Avoid_: current deployed proof, final architecture
 
 **Target stacks**:
@@ -33,11 +33,11 @@ _Avoid_: ingestion plane when talking only about source fetch
 ### Retrieval core
 
 **Knowledge Base**:
-The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors it has no hybrid search (which mixes keyword search and meaning search) and no reranker (which re-sorts the results) (ADR-0017, D-52). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
+The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors it has no hybrid search (which mixes keyword search and meaning search) and no reranker (which re-sorts the results) (ADR-0017, D-52). An experiment, off by default, can re-sort the results with Bedrock Rerank in eu-central-1 (D-100). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
-Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the legacy Managed Knowledge Base engine uses it. The S3 Vectors engine makes a single `RetrieveAndGenerate` pass.
+Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the legacy Managed Knowledge Base engine uses it. By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
 _Avoid_: multi-hop search, agent loop
 
 **Simple Retrieval**:
@@ -164,7 +164,7 @@ The cheap, manual check of accuracy and cost with real questions. It is useful e
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:
-The formal system that measures accuracy. We have postponed it. It has 4 parts: a curated golden set (questions with known good answers), scoring by a judge, a minimum score for each category, and a CI regression gate (an automatic check that fails when quality drops).
+The formal system that measures accuracy. It has 4 parts: a curated golden set (questions with known good answers), scoring by a judge, a minimum score for each category, and a CI regression gate (an automatic check that fails when quality drops). The code exists and calls only `/query` (D-83). The owner golden set and calibrated bars do not exist yet (ticket 13), so the harness gates nothing today.
 _Avoid_: eval (bare), test suite
 
 **Launch Gate**:

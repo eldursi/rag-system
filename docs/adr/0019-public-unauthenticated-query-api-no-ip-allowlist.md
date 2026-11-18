@@ -78,3 +78,9 @@ We did not consider authentication for each user (SSO). It remains out of scope 
 - **Reversal:** if we add either control later, the code path for answers does not change.
 - The `query-api` fitness test now asserts that the REST API has no resource policy. It also asserts that no
   `allowedCidrs` or `aws:SourceIp` text remains in `infra/`, `src/`, `scripts/` or `deployment/`.
+
+## Amendment - 2026-11-18 - no Jira in the corpus
+
+The decision stands. The text above stays as written. The words "and Jira when it is enabled" in the accepted
+risk no longer apply. The Jira live tier is deleted (D-47), so the API reads only the indexed GitLab and
+Confluence text. `tests/no-live-tier.test.ts` keeps the tier out.

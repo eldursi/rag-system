@@ -24,3 +24,4 @@ Docs build.
   one dependency is conditional: ADR-0016 says "if the chunking A/B (ticket 17) adopts section objects,
   IngestionStack gains a second experimental Knowledge Base and the `gitlab-sections/` prefix". Re-check
   that sentence when ticket 17 lands. "Blocked by 11" (ticket 11) was not verified by me. Test counts: see the report.
+- 2026-11-18 (doc review B): Status stays `ready-for-agent`. Mismatch noted: the amendments are in the ADR files, but no decision-log entry names ticket 31, the Done-when boxes are unticked, and `Blocked by: 17` is not done (ticket 17 is `ready-for-agent`). The rule is "a ticket whose D-entry is merged is done", and there is no D-entry, so the line is not changed. To close it: run the green checkpoint, add a D-entry, and tick the boxes; the ticket-17 sentence in ADR-0016 stays conditional.

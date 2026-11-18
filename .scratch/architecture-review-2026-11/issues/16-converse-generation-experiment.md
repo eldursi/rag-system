@@ -34,3 +34,6 @@ Main reason: one API for every Bedrock model. It is also the documented path to 
 - The Rerank `[VERIFY]` is now a fact. `bedrock:Rerank` has no resource type, so `*` is its only possible scope, and AWS's own example policy uses `*`.
 - Rerank also needs `bedrock:InvokeModel` on the reranker model in eu-central-1. The s3-vectors grant `arn:aws:bedrock:*::foundation-model/*` already covers it, so no new grant. A new test in `tests/fitness/env-contract.fitness.test.ts` pins it; it fails if the grant shrinks to eu-west-1.
 - Source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, sections 2.1 and 2.4.
+
+### 2026-11-18 - doc review B
+- Status and decision log agree: D-100 is merged, so `done` stays. Mismatch noted: `Blocked by: 13` is not done (ticket 13 is `needs-info`). Only the golden-set A/B needs it, and that work moved to ticket 21 (D-100 "Not done here"). D-100 is 🟡 for that reason. The blocker is kept as a record.

@@ -215,6 +215,7 @@ Docs-only; no code, test or file move. Each diagram caption now reads "as of 202
 - `docs/overview.html`: an 8-stage Query pipeline stepper, a one-lane table, current ports, ingestion and grounding prose, and a two-stack figure with a legacy lane.
 - `presentation/rag-system-overview.html`: the map's Jira node is replaced by audit and alarms, 9 walkthrough beats, the ingestion slide ends in commit or release, the lanes slide is the 5-step pipeline, the 28-hour card is replaced by pause, cap and index age; `presentation/README.md` prose follows.
 Open: the code comment in `infra/ingestion-stack.ts` above `SyncWorkflowConstruct` still describes the "28-hour fail-closed admission" (code, not a diagram).
+**Status 2026-11-18 (doc review B).** Closed: `infra/ingestion-stack.ts` no longer contains "28-hour" or "28 h".
 
 <a id="d-80"></a>
 ### D-80 🟢 Historical docs move to `docs/archive/`; the current docs follow D-45 to D-79 *(2026-11-18, docs archive sweep)*
@@ -222,6 +223,7 @@ Docs-only. 28 files moved with `mv`, names kept, each with a banner that says it
 Tests that skip the folder: `HISTORICAL` in `tests/support/live-docs.ts` (`docs/archive/`) and the `history` exclude list in `tests/toolchain-pnpm.test.ts` (`docs/archive`). `tests/doc-drift.test.ts` read `docs/NEXT_AGENT_HANDOFF.md` to check that it names every `stage: validate` job; it now reads `docs/RUNBOOK.md`, which has that list under "Verify (smoke test)". No assertion was weakened.
 The progress board `docs/PROJECT-PLAN.md` is archived: `AGENTS.md` now says progress lives in the ticket `Status:` lines and this log. Current docs were corrected in place for the IP allowlist (D-48), Jira (D-47), attachments and BDA (D-71), the exact lane (D-53), the in-call guardrail (D-49), npm (D-46), the 28-hour refusal (D-75), `RetrievalPort` (D-68), the models (D-45, D-52), root dependency versions (D-66), the dev account id and live URLs, and `CLAUDE.md` as a fact source (D-64).
 Open: the diagram pages (`docs/system/diagrams.md`, `docs/02_architecture_diagrams.md`, `docs/*.html`) and `ingestion/README.md` (ticket 18) are untouched. `docs/plans/architecture-review-2026-11-plan.md` L32 and `IMPLEMENTATION_HANDOFF.md` still cite the board as live.
+**Status 2026-11-18 (doc review B).** The diagram pages are done ([D-81](#d-81)) and `ingestion/README.md` is corrected ([D-82](#d-82)). Still open: step 5 of "How to execute a row" in the plan still names `docs/PROJECT-PLAN.md`, and `IMPLEMENTATION_HANDOFF.md` still says "see the board" in its quoted history.
 
 <a id="d-79"></a>
 ### D-79 🟢 The requirements docs follow the merged decisions; a removed requirement keeps its ID *(2026-11-18, ticket 46)*
@@ -240,6 +242,7 @@ Open: [VERIFY at the first live run] that `compare_timeout` is set when compare 
 ### D-76 🟢 Observability: audit-record metrics, one dashboard, throttle and Refusal-rate alarms, X-Ray, access logs, retrieval trace *(2026-11-18, ticket 22)*
 Each `/query` audit record now carries `retrievalTrace` (from the Draft through `QueryOutcome`, D-68, D-69: keys, `score` where the generation path has one, `cited`) and `latencyMs`. The public response does not carry the trace. On the RetrieveAndGenerate path the trace lists cited references only, without scores; the Converse path adds scores (ticket 16). No second Retrieve call is added. `ObservabilityConstruct` (`infra/constructs/observability-construct.ts`, RetrievalStack only) derives metrics in `RagSystem/Query` from the audit log by metric filters: `Latency`, `Answered`, `Refused`, `Errors`, `ContextUsagePercent`, `QueriesByTier`. It builds one dashboard and 3 alarms to the ops topic: Bedrock `InvocationThrottles` without the `ModelId` dimension (AWS says a dimensioned query undercounts), Refusal rate at or above 50% over 1 hour with at least 5 queries, and `AuditDeliveryFailed`. That last metric counts the `audit-delivery-failed` line the edge logs when a best-effort rejected-request audit write fails (ADR-0019); the response stays unchanged. `QueryApiConstruct` gains `tracingAndAccessLogs`: X-Ray on the query Lambda and the API stage, and JSON access logs to a bounded-retention group. It sets `cloudWatchRole: true`, which writes the Region's account-level API Gateway CloudWatch role. `tests/fitness/observability.fitness.test.ts` pins all of it.
 Open: [VERIFY] at the first dev deploy that throttled RetrieveAndGenerate generations appear in `AWS/Bedrock` `InvocationThrottles`; the docs list only the runtime operations. The throttle metric is Region-wide, so other projects in a shared account count too. Ask the deployer whether the target account already sets an API Gateway CloudWatch role. The index-age metric comes with ticket 09.
+**Status 2026-11-18 (doc review B).** Ticket 09 ([D-75](#d-75)) added no separate index-age metric. The per-source `SourceFreshnessAlarm-<source>` (`infra/constructs/sync-workflow-construct.ts`) still pages before the index turns stale. The `InvocationThrottles` `[VERIFY]` is still open.
 
 <a id="d-75"></a>
 ### D-75 🟢 A stale index answers and warns; only the operator pause blocks *(2026-11-18, ticket 09; amends ADR-0002, supersedes the 28-hour refusal of D-26/D-27)*
@@ -258,6 +261,7 @@ Docs-only. `docs/system/architecture.md` cited the old `CLAUDE.md` about 20 time
 `docs/deploy-to-a-new-aws-account.md` is rewritten for a deployer agent: 15 steps, each with a command or a named human action and a "Worked when" check. The deployer edits no repository file; its settings are `expectedAccountId`, `opsAlertEmail`, `MODEL_ARN` (the tagged application inference profile, D-56), `MODEL_PROFILE_ID` (left at the default, Claude Sonnet 4.5), `dailyCap` and `AWS_PROFILE`. Human-only steps are marked: model access and the Anthropic use case, the security-change approval, the alert-email confirmation, the cost-tag activation. Deployer-side answers (conventions, alert destination, CI) are `DEPLOYER-FILL` placeholders.
 **The "502 vs well-formed refusal" contradiction is resolved against the code.** With no `gitlabProjects` and no `confluenceSpaces`, `freshnessSources` is empty, `createProductionApp` throws at cold start (`src/compose.ts`, D-35, tested in `src/compose.test.ts`), and API Gateway returns 502 on every `POST`. The console Lambda is separate: `GET /` returns 200. The one expected smoke result is therefore 1 PASS, 6 FAIL, 1 SKIP and `SMOKE FAILED (6 check(s))`. `tests/deploy-guide.test.ts` runs `scripts/smoke.mjs` against a stub with that behaviour and compares its output with the block in the guide. The same test checks that every step has a "Worked when" line, that the guide names the flags and variables `deploy-dev.sh` reads, and that README, DEPLOY.md, the guide and docs/17 carry no dev account id, live URL or old console path.
 Open: AGENTS.md still needs the builder and deployer roles in its first section (the guide states them); `docs/00_README.md`, `docs/index.md`, `docs/RUNBOOK.md` and the history docs still carry the dev account id and URLs.
+**Status 2026-11-18 (doc review B).** Both open items are closed: `AGENTS.md` now opens with "Two roles", and a search for the dev account id finds none in `docs/00_README.md`, `docs/index.md` or `docs/RUNBOOK.md`. The `MODEL_PROFILE_ID` default is now the `eu.` Haiku 4.5 profile, not Sonnet 4.5 (`scripts/deploy-dev.sh`, [D-45](#d-45) amendment).
 
 <a id="d-71"></a>
 ### D-71 🟢 Attachment capture and BDA extraction are deleted *(owner, 2026-11-18, ticket 38)*
@@ -1392,22 +1396,23 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 
 | ADR | Title | Log |
 |---|---|---|
-| 0001 | Early eval is the risk control, not a self-managed fallback | [[D-19]] |
-| 0002 | Defer eval harness; keep week-one smoke test | [[D-19]] |
+| 0001 | Early eval is the risk control, not a self-managed fallback (amended 2026-11-18: port renamed, engine) | [[D-19]] [[D-68]] [[D-83]] |
+| 0002 | Defer eval harness; keep week-one smoke test (amended 2026-11-18: a stale index answers and warns; evaluation only through `/query`) | [[D-19]] [[D-75]] [[D-83]] |
+| 0003 | Flat-pricing claim retracted (superseded by 0006) | - |
 | 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration) | [[D-03]] [[D-45]] [[D-53]] |
 | 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
 | 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded) | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
-| 0007 | Cost control = query-count cap | [[D-14]] |
-| 0008 | Grounding: graceful refusal, provisional threshold | [[D-08]] |
+| 0007 | Cost control = query-count cap (amended 2026-11-18: the monthly budget owns the automatic stop) | [[D-14]] [[D-84]] |
+| 0008 | Grounding: graceful refusal, provisional threshold (amended 2026-11-18: guardrail tier, input-output guardrail) | [[D-08]] [[D-24]] [[D-99]] [[D-106]] |
 | 0009 | No SSO; IP allowlist for `/query` (superseded by 0019) | [[D-15]] |
 | 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [[D-16]] [[D-48]] [[D-95]] |
-| 0011 | AWS claims require implementation verification | [[D-06]] |
-| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file) | [[D-04]] [[D-50]] [[D-88]] |
+| 0011 | AWS claims require implementation verification (amended 2026-11-18: CloudFormation covers the Managed KB) | [[D-06]] [[D-52]] |
+| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file, `AnswerGenerationPort`) | [[D-04]] [[D-50]] [[D-68]] [[D-88]] |
 | 0013 | Allow AWS-free skeleton before bake-off gate | - |
-| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval) | [[D-17]] [[D-46]] [[D-66]] |
-| 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
-| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync) | [[D-02]] [[D-13]] [[D-48]] [[D-77]] |
-| 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |
-| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) | [[D-14]] [[D-21]] |
-| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009) | [[D-48]] |
+| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval, Converse experiment) | [[D-17]] [[D-46]] [[D-66]] [[D-100]] |
+| 0015 | Challenger: classic KB + S3 Vectors (amended 2026-11-18: hybrid-search stores, connectors, eu-central-1 rerank) | [[D-01]] [[D-09]] [[D-10]] [[D-52]] [[D-100]] |
+| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync, legacy stack opt-in) | [[D-02]] [[D-13]] [[D-48]] [[D-77]] [[D-105]] |
+| 0017 | Owner selects S3 Vectors two-stack target (amended 2026-11-18: AWS facts, no allowlist, rerank experiment) | [[D-01]] [[D-03]] [[D-52]] [[D-100]] [[D-105]] |
+| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) (amended 2026-11-18: monthly budget, anomaly monitor) | [[D-14]] [[D-21]] [[D-84]] |
+| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009; amended by 0020; no Jira) | [[D-47]] [[D-48]] [[D-95]] |
 | 0020 | API protection modes: none and secret-header | [[D-95]] |
