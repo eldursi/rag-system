@@ -50,7 +50,9 @@ class _Cancelled(Exception):
 class FakeControlTable:
     """The control table, one item per ``pk``. Conditions are evaluated by ``FakeTable``, which
     parses the real expression. ``transact_write_items`` is all-or-nothing and, like DynamoDB,
-    refuses two actions on one item."""
+    refuses two actions on one item. ``meta.client`` takes plain Python values because it stands
+    in for a boto3 RESOURCE's client, which serialises AttributeValues itself (see lease.commit);
+    ``TestWorkflowEntryPoints`` fakes only ``session.resource``, so a switch to a bare client fails there."""
 
     name = "control"
 
@@ -216,6 +218,19 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
         before = dict(table.items)
         lease.commit("gitlab", "exec-1", export, "job-1", now=LATER)
         self.assertEqual(table.items, before)
+
+    def test_a_delayed_retry_after_another_run_took_the_lease_is_refused(self):
+        # Review 2026-11-18: the old run's commit landed, a new run took the lease, then the old
+        # run's retry arrives. Its own job id is on the watermark, but it no longer owns the source.
+        table = FakeControlTable()
+        export = _export(FakeAdapter({"x/a.md": "A"}), Store())
+        _leased(table, "old").commit("gitlab", "old", export, "job-old", now=LATER)
+        _leased(table, "new")
+        before = dict(table.items)
+        with self.assertRaises(LeaseLost):
+            DynamoSourceLease(table, lease_seconds=14400).commit("gitlab", "old", export, "job-old", now=LATER)
+        self.assertEqual(table.items, before)
+        self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "new")
 
     def test_a_cancellation_for_another_reason_is_not_read_as_a_lost_lease(self):
         table = FakeControlTable()
