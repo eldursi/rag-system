@@ -38,7 +38,7 @@ class TestRunSync(unittest.TestCase):
         store.put_calls.clear()
         result, _s, _e, kb = sync([doc("a.md", body="hello")], store=store)
         self.assertEqual(store.put_calls, [])  # nothing rewritten, not even the manifest (I1)
-        self.assertEqual(result.unchanged, 1)
+        self.assertEqual(result.unchanged, 0)  # not even fetched: the HEAD SHA is unchanged (D-77)
         self.assertEqual(result.written, 0)
         self.assertTrue(result.ingest_triggered)
         self.assertEqual(kb.ingest_count, 1)

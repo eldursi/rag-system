@@ -7,7 +7,7 @@ import unittest
 
 from confluence_export import content
 from confluence_export.adapter import ConfluenceAdapter
-from confluence_export.models import ConfluencePage
+from confluence_export.models import ConfluencePage, PageSummary
 
 PAGE_URL = "https://x.atlassian.net/wiki/spaces/ENG/pages/1/Runbook"
 
@@ -208,9 +208,16 @@ class Determinism(unittest.TestCase):
         )
 
     def test_unchanged_page_is_byte_identical_through_the_adapter(self):
-        adapter = ConfluenceAdapter(source=None)  # fetch of a page never touches the source
-        first = adapter.fetch(page(self.STORAGE))
-        second = adapter.fetch(page(self.STORAGE))
+        stored = page(self.STORAGE)
+
+        class OnePage:  # the source returns the same stored page every time
+            def read_page(self, _summary):
+                return stored
+
+        adapter = ConfluenceAdapter(source=OnePage())
+        listed = PageSummary(stored.space, stored.page_id, stored.version, stored.parent_id, stored.title)
+        first = adapter.fetch(listed)
+        second = adapter.fetch(listed)
         self.assertEqual(first.body.encode("utf-8"), second.body.encode("utf-8"))
         self.assertEqual(first.sidecar, second.sidecar)
 

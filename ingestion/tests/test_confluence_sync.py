@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 
 from confluence_export import content
-from confluence_export.models import ConfluencePage, PageListing
+from confluence_export.models import ConfluencePage, PageSummary, SpaceUnreadable
 from confluence_export.sync import run_sync
 
 
@@ -22,14 +22,25 @@ def page(page_id="1", title="Runbook", body="<p>Restart the pod.</p>", version=1
 
 
 class FakeSource:
+    """One space (ENG). ``pages`` are its current pages; the listing reports them without bodies
+    and ``read_page`` returns the full page (REST v2, D-77)."""
+
+    spaces = ("ENG",)
+
     def __init__(self, pages=None, fail_listing=False):
         self.pages = pages or []
         self.fail_listing = fail_listing
 
-    def list_pages(self):
+    def space_id(self, space):
+        return "1"
+
+    def list_space(self, space, space_id):
         if self.fail_listing:
-            raise RuntimeError("Confluence API 500")
-        return PageListing(self.pages)
+            raise SpaceUnreadable("Confluence API 500")
+        return [PageSummary(p.space, p.page_id, p.version, p.parent_id, p.title) for p in self.pages]
+
+    def read_page(self, summary):
+        return next(p for p in self.pages if p.page_id == summary.page_id)
 
 class FakeStore:
     def __init__(self):
@@ -76,7 +87,7 @@ class TestConfluenceSync(unittest.TestCase):
         store.put_calls.clear()
         result = run_sync(source=source, store=store, kb=kb)
         self.assertEqual(result.written, 0)
-        self.assertEqual(result.unchanged, 1)
+        self.assertEqual(result.unchanged, 0)  # not even fetched: the version is unchanged (D-77)
         self.assertEqual(store.put_calls, [])  # I1: no rewrite, not even the manifest
         self.assertEqual(kb.calls, 2)  # trigger stays unconditional
 
@@ -149,9 +160,9 @@ if __name__ == "__main__":
 class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
     """Codex High: a page LABELLED deprecated with no body edit must still rewrite the sidecar."""
 
-    def _page(self, deprecated):
+    def _page(self, deprecated, version=1):
         return ConfluencePage(
-            space="ENG", page_id="1", title="Runbook", version=1,
+            space="ENG", page_id="1", title="Runbook", version=version,
             url="https://x/wiki/1", body_html="<p>Restart the pod.</p>",
             updated_at="2024-01-01T00:00:00Z", deprecated=deprecated,
         )
@@ -160,8 +171,9 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
         store, kb = FakeStore(), FakeKb()
         run_sync(source=FakeSource(pages=[self._page(False)]), store=store, kb=kb)
         store.put_calls.clear()
-        # Same body, now deprecated (label added, no body edit).
-        result = run_sync(source=FakeSource(pages=[self._page(True)]), store=store, kb=kb)
+        # Same body, now deprecated (label added, no body edit). Since D-77 a page is fetched only
+        # when its version, parent or title changes, so the label is read with the next version.
+        result = run_sync(source=FakeSource(pages=[self._page(True, version=2)]), store=store, kb=kb)
         body_key = "confluence/ENG/1.md"
         sidecar_key = body_key + ".metadata.json"
         self.assertNotIn(body_key, store.put_calls)  # body unchanged → not rewritten (no re-embed)

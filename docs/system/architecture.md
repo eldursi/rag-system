@@ -131,7 +131,7 @@ Four packages, three of them exporters with an identical internal shape —
 `content.py` (deterministic, AWS-free), `sync.py` (the orchestrator), `handler.py` (the Lambda
 composition root), `aws_adapters.py` (boto3):
 
-- `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars, manifest, exact-index
+- `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars, sync state, exact-index
   rows, tombstones. `GitLabHttpSource` is `urllib`-only (`infra/constructs/ingestion-construct.ts`).
 - `confluence_export/` — Confluence storage-format XHTML → clean text via the stdlib `HTMLParser`,
   pages to `confluence/` (`ingestion/confluence_export/content.py`).
@@ -235,8 +235,13 @@ Four invariants are encoded in the engine:
   `dataDeletionPolicy: 'DELETE'` so the vectors follow
   (`infra/constructs/s3-vectors-kb-construct.ts`).
 - **Fail closed.** A listing error aborts before any tombstoning, so an API hiccup can never
-  mass-delete the corpus (`ingestion/common/engine.py`). A corrupt manifest also aborts
+  mass-delete the corpus (`ingestion/common/engine.py`). A corrupt sync state also aborts
   (each adapter's `decode_state`).
+- **Change-only listing ([D-77](../decision-log.md#d-77)).** GitLab compares each project's
+  default branch and HEAD SHA with the sync state and fetches only the paths
+  `repository/compare?straight=true` reports, walking the tree when it must
+  (`ingestion/gitlab_export/adapter.py`). Confluence lists pages without bodies (REST v2) and
+  fetches only changed versions, parents or titles (`ingestion/confluence_export/adapter.py`).
 - **Unconditional sync trigger.** `kb.start_ingest()` runs every time, so an asynchronously failed
   ingestion job self-heals on the next run rather than leaving the index permanently stale
   (`ingestion/common/engine.py`).
@@ -260,7 +265,7 @@ front-matter `identifiers:` declarations (the GitLab adapter supplies them, the 
 |---|---|---|
 | `gitlab/` | Exported Markdown + sidecars | Yes |
 | `confluence/` | Converted pages | Yes |
-| `ingestion-state/` | Per-source manifests (e.g. `ingestion-state/gitlab/manifest.json`) | **No** |
+| `ingestion-state/` | Per-source sync states (e.g. `ingestion-state/gitlab/manifest.json`) | **No** |
 
 ### Stage 2 — Chunking (managed, configured by us)
 

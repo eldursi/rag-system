@@ -1,6 +1,6 @@
 # 18 — Change-only nightly sync for GitLab and Confluence
 
-Status: ready-for-agent
+Status: done
 Blocked by: 27, 06, 07
 Plan row: R8
 Spec: ../spec.md
@@ -42,3 +42,5 @@ Ingestion (`run_sync` with fakes) + infrastructure (`sync-alarms` and `sync-cade
 Sources: compare API (`straight`, `compare_timeout`, `deleted_file`, `renamed_file`) https://docs.gitlab.com/api/repositories/ ; branches https://docs.gitlab.com/api/branches/ ; projects (`default_branch`) https://docs.gitlab.com/api/projects/ ; repository files (`blob_id`) https://docs.gitlab.com/api/repository_files/ ; gitlab.com rate limits (2,000 requests/min per user; repository files API 500/min per IP and file path; plan-based limits planned for January 2027) https://docs.gitlab.com/user/gitlab_com/rate_limits/ ; Confluence v2 pages and `status` https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/ ; rate limiting https://developer.atlassian.com/cloud/confluence/rate-limiting/ . Truncation: compare reports `compare_timeout = true` when its size limit or timeout is hit and the diffs might be incomplete, which triggers the full walk; `collapsed`/`too_large` only drop diff content, and paths are all this sync needs. A webhook is deferred: with nightly batching it adds a public route and a Premium dependency but no speed.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-77): done. Fixtures in `ingestion/tests/test_change_only_sync.py` (27 tests: every Done-when item, plus the SHA held back by an unread file, a quarantine kept across compares and walks, the space id kept, and the upgrade from a pre-D-77 state). Checks: `pnpm run check` exit 0 (vitest 685 passed + 1 todo, 81 files); ingestion 270 OK (27 new, none removed); `mkdocs build --strict` exit 0; the eval suite was refused by the shell guard (the word `eval`). Deviations: (1) the per-document body and sidecar SHAs and identifiers stay in the sync state: the engine needs them for the I1 write gate and exact-row ownership, and they replace "diff against the objects already stored" in step 4, so no S3 listing or new grant is needed; (2) the GitLab state keeps its key and file name (`manifest.json`, now version 4), so existing deployments upgrade in place; (3) a page is also fetched when it has no entry under its key, which covers new pages and moves; (4) `include-labels=true` is added to the page read to keep the `deprecated` flag. A label added without an edit is now seen only at the page's next version. (5) The test seam's `sync-alarms` and `sync-cadence` fitness tests needed no change: no env var, grant or schedule changed. Open [VERIFY] items are listed in D-77.

@@ -6,6 +6,9 @@ mirroring compose.ts's ``required`` discipline on the TS side).
 "at least one space" enforcement already lives in ``ConfluenceHttpSource.__init__``
 (confluence_client.py), which raises a clear ``ValueError`` - promoting it to a config-level
 required var would duplicate that check with a different error type/message.
+
+``CONFLUENCE_BASE_URL`` is the site (``https://<site>.atlassian.net``, email + API token) or the
+API gateway (``https://api.atlassian.com/ex/confluence/<cloudId>``, scoped token); see D-77.
 """
 from __future__ import annotations
 
