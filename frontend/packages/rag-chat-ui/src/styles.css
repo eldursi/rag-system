@@ -403,3 +403,26 @@ a.rag-chat__citation-title {
   font-size: 0.8rem;
   color: var(--rag-chat-error-fg);
 }
+
+.rag-chat__index {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.rag-chat__index-age {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--rag-chat-muted);
+}
+
+.rag-chat__index-warning {
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--rag-chat-refusal-fg);
+  background: var(--rag-chat-refusal-bg);
+  border: 1px solid var(--rag-chat-refusal-border);
+  border-radius: var(--rag-chat-radius);
+}

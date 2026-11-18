@@ -9,6 +9,7 @@ import type {
   RagErrorKind,
   RagLane,
   RagCitation,
+  RagIndexStatus,
   RagError,
   RagFeedbackInput,
   RagFeedbackResult,
@@ -214,6 +215,7 @@ function toRagAnswer(body: unknown): RagAnswer | null {
   return {
     answer: body.answer,
     citations: toRagCitations(body.citations),
+    index: toRagIndex(body.index),
     refused: typeof body.refused === 'boolean' ? body.refused : false,
     degraded: typeof body.degraded === 'boolean' ? body.degraded : false,
     contextUsagePercent:
@@ -233,6 +235,20 @@ function toRagLane(value: unknown): RagLane {
   return typeof value === 'string' && (RAG_LANES as readonly string[]).includes(value)
     ? (value as RagLane)
     : 'unknown';
+}
+
+/**
+ * `index` (D-75) is all-or-nothing: an object missing any of its three fields, or with a wrong
+ * type, is dropped, so the UI never shows an age or a warning built from a half-read value. A
+ * backend from before D-75 sends none; that reads as "no index line", not as an error.
+ */
+function toRagIndex(value: unknown): RagIndexStatus | undefined {
+  if (!isRecord(value)) return undefined;
+  const { updatedAt, stale, partial } = value;
+  if ((typeof updatedAt !== 'string' && updatedAt !== null) || typeof stale !== 'boolean' || typeof partial !== 'boolean') {
+    return undefined;
+  }
+  return { updatedAt, stale, partial };
 }
 
 /** Citations are evidence: a malformed entry is dropped rather than rendered as a broken card. */
@@ -271,6 +287,7 @@ function toRagError(body: unknown, status: number): RagError {
       lane: typeof body.lane === 'string' ? toRagLane(body.lane) : undefined,
       latencyMs: typeof body.latencyMs === 'number' ? body.latencyMs : undefined,
       traceId: typeof body.traceId === 'string' ? body.traceId : undefined,
+      index: toRagIndex(body.index),
     };
   }
   // Reached only when the response carried no `{error}` to relay.

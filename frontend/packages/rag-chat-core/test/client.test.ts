@@ -364,3 +364,33 @@ describe('a 403 from the IP allowlist tells the reader what to do about it', () 
     if (!result.ok) expect(result.error.kind).not.toBe('not_allowed');
   });
 });
+
+describe('RagClient.query: index (D-75)', () => {
+  const index = { updatedAt: '2026-11-18T09:00:00Z', stale: false, partial: true };
+  const run = async (body: unknown, status = 200) => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse(status, body));
+    return new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('q');
+  };
+
+  it('parses index on an answer', async () => {
+    const result = await run({ ...sampleAnswer, index });
+    expect(result.ok && result.answer.index).toEqual(index);
+  });
+
+  it('parses a null updatedAt (a source never synced)', async () => {
+    const result = await run({ ...sampleAnswer, index: { ...index, updatedAt: null } });
+    expect(result.ok && result.answer.index).toEqual({ ...index, updatedAt: null });
+  });
+
+  it('drops an index with a missing or mistyped field, rather than guessing', async () => {
+    for (const bad of [{ updatedAt: index.updatedAt, stale: false }, { ...index, stale: 'no' }, 'x']) {
+      const result = await run({ ...sampleAnswer, index: bad });
+      expect(result.ok && result.answer.index).toBeUndefined();
+    }
+  });
+
+  it('parses index on an error body', async () => {
+    const result = await run({ error: 'Answering is paused.', kind: 'freshness/paused', index }, 503);
+    expect(!result.ok && result.error.index).toEqual(index);
+  });
+});

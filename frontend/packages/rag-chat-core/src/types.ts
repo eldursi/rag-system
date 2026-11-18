@@ -41,7 +41,7 @@ export interface RagAnswer {
   citations: RagCitation[];
   /** Optional: a backend from before D-53 does not send it, and the client does not parse it yet. */
   related?: RagRelatedLink[];
-  /** Optional: a backend from before D-75 does not send it. Rendering it is ticket 10. */
+  /** Optional: a backend from before D-75 does not send it. `toAnswerView` turns it into the index line and warnings. */
   index?: RagIndexStatus;
   refused: boolean;
   degraded: boolean;
@@ -229,6 +229,8 @@ export interface RagError {
   lane?: RagLane;
   latencyMs?: number;
   traceId?: string;
+  /** Present when the backend's freshness gate read the index (D-75), e.g. on `freshness/paused`. */
+  index?: RagIndexStatus;
 }
 
 /** Discriminated result of a `RagClient.query()` call. Never thrown — always returned. */

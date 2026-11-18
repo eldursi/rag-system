@@ -1,6 +1,6 @@
 # 10 — Show the index age in the chat UI and plugin
 
-Status: ready-for-agent
+Status: done
 Blocked by: 09, 50
 Plan row: R5 (UI)
 Spec: ../spec.md
@@ -18,3 +18,5 @@ Spec: ../spec.md
 Frontend (`RagClient`, `RagChat`, plugin tests).
 
 ## Comments
+
+2026-11-18 (implementer): done, D-78. Frontend: chat-core 81 tests, chat-ui 26 (16 RagChat + 10 useRagQuery), plugin 11; lint, typecheck, build and `backstage:check` green. `pnpm run check`, Python suites and `mkdocs build --strict` left to the chief of staff checkpoint. Deviations: a missing or malformed `index` is dropped by the client (no index line) rather than failing the response, so an older backend still answers; the contract test already pins `RAG_INDEX_FIELDS` to the contract, and the new client test pins the all-or-nothing parse. The view-model `index` key is absent, not null, when there is none (keeps existing `toEqual` tests unchanged). Index also renders under error bodies (`freshness/paused`) and Refusals, not only answers.

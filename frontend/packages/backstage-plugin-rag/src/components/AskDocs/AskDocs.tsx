@@ -5,7 +5,7 @@ import { toErrorView } from '@rag/chat-core';
 import type { ErrorView, RagErrorTone } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { useRagClient } from '../../hooks/useRagClient.js';
-import { AnswerView } from './AnswerView.js';
+import { AnswerView, IndexNotice } from './AnswerView.js';
 
 const useStyles = makeStyles((theme) => ({
   form: {
@@ -55,6 +55,7 @@ function ErrorAlert({ error }: { error: ErrorView }): React.JSX.Element {
     <Alert severity={severityFor(error.tone)} role="alert">
       <AlertTitle>{error.title}</AlertTitle>
       <Typography variant="body2">{error.message}</Typography>
+      <IndexNotice index={error.index} />
     </Alert>
   );
 }
