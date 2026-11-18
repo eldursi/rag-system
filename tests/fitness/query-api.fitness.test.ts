@@ -5,15 +5,17 @@ import { App } from 'aws-cdk-lib';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { RagStack } from '../../infra/app.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { API_PROTECTION_MODES } from '../../infra/api-protection.js';
 
+// RagRetrievalStack is the only stack with a /query API since the legacy RagStack was deleted (D-109).
+function retrievalStack(app: App) {
+  return buildRetrievalStack(app, buildIngestionStack(app, false), false);
+}
+
 function synth(context: Record<string, unknown> = {}): Template {
-  const app = new App({ context });
-  const stack = new RagStack(app, 'TestStack', { env: { region: 'eu-west-1' } });
-  return Template.fromStack(stack);
+  return Template.fromStack(retrievalStack(new App({ context })));
 }
 
 describe('fitness: /query REST API edge (ADR-0019)', () => {
@@ -50,14 +52,10 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
   // ADR-0019: the API is public by owner decision. This pins that decision: no resource policy,
   // no IP condition, so a restored allowlist (or a half-removed one) fails here and must come with
   // a new ADR. ADR-0020's modes keep this: `secret-header` is checked in the Lambda, not in a policy.
-  it('synthesizes the REST API with no resource policy, in both stacks', () => {
-    const app = new App();
-    const retrieval = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-    for (const template of [synth(), retrieval]) {
-      const apis = Object.values(template.findResources('AWS::ApiGateway::RestApi')) as any[];
-      expect(apis).toHaveLength(1);
-      expect(apis[0].Properties).not.toHaveProperty('Policy');
-    }
+  it('synthesizes the REST API with no resource policy', () => {
+    const apis = Object.values(synth().findResources('AWS::ApiGateway::RestApi')) as any[];
+    expect(apis).toHaveLength(1);
+    expect(apis[0].Properties).not.toHaveProperty('Policy');
   });
 
   // ADR-0020 (D-95): API protection has exactly two modes. `none` (the default) deploys no proxy
@@ -100,23 +98,15 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
 
   it('rejects wildcard or path-bearing browser origins before synthesis', () => {
     const wildcard = new App({ context: { allowedOrigins: 'https://*.example.test' } });
-    expect(() => new RagStack(wildcard, 'WildcardOriginStack', { env: { region: 'eu-west-1' } })).toThrow(/allowedOrigins/);
+    expect(() => retrievalStack(wildcard)).toThrow(/allowedOrigins/);
     const path = new App({ context: { allowedOrigins: 'https://backstage.example.test/rag' } });
-    expect(() => new RagStack(path, 'PathOriginStack', { env: { region: 'eu-west-1' } })).toThrow(/allowedOrigins/);
+    expect(() => retrievalStack(path)).toThrow(/allowedOrigins/);
   });
 
   // Bad context should fail at synth time, not produce a Lambda with a nonsensical cap.
   it('rejects an invalid dailyCap context value', () => {
     const app = new App({ context: { dailyCap: 'abc' } });
-    expect(() => new RagStack(app, 'BadStack', { env: { region: 'eu-west-1' } })).toThrow(/dailyCap/);
-  });
-
-  // Direct props must not bypass validation.
-  it('validates direct dailyCap props too', () => {
-    const app = new App();
-    expect(
-      () => new RagStack(app, 'BadPropsStack', { env: { region: 'eu-west-1' }, dailyCap: 0 }),
-    ).toThrow(/dailyCap/);
+    expect(() => retrievalStack(app)).toThrow(/dailyCap/);
   });
 
   // The IP allowlist is gone (ADR-0019). `allowedCidrs` must not survive anywhere live: a context

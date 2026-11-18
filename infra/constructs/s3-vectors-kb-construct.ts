@@ -1,6 +1,6 @@
 // S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
-// Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda,
-// unlike ManagedKbConstruct). One data source per indexed prefix.
+// Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda; the
+// legacy custom-resource KB was deleted, D-109). One data source per indexed prefix.
 // One-way doors (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
 // changing any replaces the data source or index. Metadata budget: a KB on S3 Vectors caps custom
 // metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).

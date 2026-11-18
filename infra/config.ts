@@ -1,5 +1,5 @@
-// Shared infra configuration parsing + constants, used by RagStack (legacy single stack) and the
-// ADR-0017 IngestionStack/RetrievalStack pair. Extracted from app.ts so both stack files validate
+// Shared infra configuration parsing + constants, used by the ADR-0017 IngestionStack/RetrievalStack
+// pair (the legacy RagStack was deleted, D-109). Extracted from app.ts so both stack files validate
 // context the same way - an origin or cap accepted by one stack must never be rejected by another.
 // Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
 

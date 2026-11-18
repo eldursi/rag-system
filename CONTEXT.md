@@ -7,7 +7,7 @@ This system answers employees' questions from internal documents in GitLab and C
 ### Architecture model
 
 **Legacy stack**:
-The single `RagStack` in `infra/app.ts`. It uses the Bedrock Managed Knowledge Base path. It is built only when a deploy passes `--context legacyStack=true` (D-105). Ticket 25 deletes it. Do not build new work on it. (A stack is one group of AWS resources that is deployed together.)
+The single `RagStack` that `infra/app.ts` used to build. It used the Bedrock Managed Knowledge Base path through a custom resource. It was deleted on 2026-11-18 (D-109). (A stack is one group of AWS resources that is deployed together.)
 _Avoid_: current deployed proof, final architecture
 
 **Target stacks**:

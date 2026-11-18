@@ -51,7 +51,7 @@ export interface CostControlConstructProps {
   readonly anomalyMonitorArn?: string;
   // Ops-alerts topic (design Part 4), SEPARATE from the internal Budgets topic. When provided, a
   // circuit-breaker-errors alarm publishes here: if the breaker Lambda is erroring, the money
-  // backstop may not be tripping when it should. Omitted by the legacy RagStack.
+  // backstop may not be tripping when it should. RetrievalStack always passes it.
   readonly opsTopic?: ITopic;
   // Budget cost filter in AWS Budgets tag grammar (`user:<TagKey>$<TagValue>`). Defaults to this
   // project's cost-allocation tag so the budget measures ONLY this project's spend. Pass a
@@ -213,8 +213,8 @@ export class CostControlConstruct extends Construct {
       ],
     });
 
-    // Alert-only daily budget (D-84): it never reaches the breaker topic. The legacy RagStack has no
-    // ops topic, so there its daily budget notifies nobody.
+    // Alert-only daily budget (D-84): it never reaches the breaker topic. Without an ops topic it
+    // notifies nobody.
     new CfnBudget(this, 'DailyBudget', {
       budget: {
         budgetType: 'COST',

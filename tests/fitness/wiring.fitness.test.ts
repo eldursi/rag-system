@@ -1,85 +1,94 @@
-// Fitness test: locks the end-to-end wiring (corpus bucket → KB data source → ingestion → cost
-// control) so a refactor can't quietly drop a piece and still synth. Synth-level only (no AWS).
-import { describe, it } from 'vitest';
-import { App, RemovalPolicy } from 'aws-cdk-lib';
+// Fitness test: locks the end-to-end wiring of the 2 target stacks (corpus bucket → KB data
+// sources → ingestion → cost control) so a refactor can't quietly drop a piece and still synth.
+// Synth-level only (no AWS). Until D-109 this file built the legacy RagStack; it now builds
+// RagIngestionStack + RagRetrievalStack, the only stacks the app synthesizes.
+import { describe, it, expect } from 'vitest';
+import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { RagStack } from '../../infra/app.js';
+import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
-function template(props: { removalPolicy?: RemovalPolicy; seedSampleCorpus?: boolean } = {}): Template {
-  const app = new App();
-  return Template.fromStack(new RagStack(app, 'WiringStack', { env: { region: 'eu-west-1' }, ...props }));
+function templates(context: Record<string, unknown> = {}): { ingestion: Template; retrieval: Template } {
+  const app = new App({ context });
+  const ingestion = buildIngestionStack(app, false);
+  const retrieval = buildRetrievalStack(app, ingestion, false);
+  return { ingestion: Template.fromStack(ingestion), retrieval: Template.fromStack(retrieval) };
 }
+
+const dev = templates();
+const configured = templates({ gitlabProjects: 'team/repo-a' });
 
 describe('fitness: corpus → KB data source → ingestion → cost control wiring', () => {
   it('creates a private, encrypted corpus bucket', () => {
-    const t = template();
-    t.resourceCountIs('AWS::S3::Bucket', 1);
-    t.hasResourceProperties('AWS::S3::Bucket', {
+    dev.ingestion.resourceCountIs('AWS::S3::Bucket', 1);
+    dev.ingestion.hasResourceProperties('AWS::S3::Bucket', {
       PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicPolicy: true, RestrictPublicBuckets: true }),
     });
   });
 
-  it('provisions BOTH the KB and its S3 data source custom resources', () => {
-    // KB + data source = two Lambda-backed custom resources (AGENTS.md rule 12 - KB only via the construct).
-    template().resourceCountIs('AWS::CloudFormation::CustomResource', 2);
+  // AGENTS.md rule 12 (D-109): the KB and its data sources are native CloudFormation resources.
+  // No stack holds a Lambda-backed custom resource for Bedrock any more.
+  it('provisions the KB and one data source per indexed prefix natively, with no custom resource', () => {
+    dev.ingestion.resourceCountIs('AWS::Bedrock::KnowledgeBase', 1);
+    dev.ingestion.resourceCountIs('AWS::Bedrock::DataSource', 2); // gitlab/ + confluence/
+    for (const t of [dev.ingestion, dev.retrieval]) t.resourceCountIs('AWS::CloudFormation::CustomResource', 0);
   });
 
-  it('seeds the sample corpus into the bucket in dev (DESTROY) and not when disabled', () => {
-    template().resourceCountIs('Custom::CDKBucketDeployment', 1);
-    const noSeed = template({ seedSampleCorpus: false });
-    noSeed.resourceCountIs('Custom::CDKBucketDeployment', 0);
+  it('seeds the sample corpus in dev only while no GitLab projects are configured', () => {
+    dev.ingestion.resourceCountIs('Custom::CDKBucketDeployment', 1);
+    configured.ingestion.resourceCountIs('Custom::CDKBucketDeployment', 0);
   });
 
   it('wires the text exporters with DLQs', () => {
-    const t = template();
-    t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.14',
-      Handler: 'gitlab_export.handler.lambda_handler',
-      DeadLetterConfig: Match.anyValue(),
-    });
-    // Confluence: its own exporter, schedule, and DLQ.
-    t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.14',
-      Handler: 'confluence_export.handler.lambda_handler',
-      DeadLetterConfig: Match.anyValue(),
-    });
-    t.resourceCountIs('AWS::Events::Rule', 2); // 03:00 gitlab, 03:30 Confluence text
-    t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
+    for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
+      dev.ingestion.hasResourceProperties('AWS::Lambda::Function', {
+        Runtime: 'python3.14',
+        Handler: handler,
+        DeadLetterConfig: Match.anyValue(),
+      });
+    }
+    dev.ingestion.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
   });
 
-  it('disables the exporter schedule with no GitLab projects, enables it with them', () => {
-    // No projects (dev seed path) → rule exists but DISABLED, so no guaranteed-failing nightly run.
-    template().hasResourceProperties('AWS::Events::Rule', { State: 'DISABLED' });
-    // With real projects configured → ENABLED.
-    const app = new App({ context: { gitlabProjects: 'team/repo-a' } });
-    Template.fromStack(new RagStack(app, 'EnabledStack', { env: { region: 'eu-west-1' } })).hasResourceProperties(
-      'AWS::Events::Rule',
-      { State: 'ENABLED' },
-    );
+  it('runs no scheduled sync with no GitLab projects, and an ENABLED sync schedule with them', () => {
+    // No projects (dev seed path) → no enabled rule, so no guaranteed-failing scheduled run.
+    const enabled = (t: Template) => Object.values(t.findResources('AWS::Events::Rule', { Properties: { State: 'ENABLED' } }));
+    expect(enabled(dev.ingestion)).toHaveLength(0);
+    expect(enabled(configured.ingestion).length).toBeGreaterThan(0);
   });
 
-  it('wires the legacy RagStack backstop: its daily budget → SNS → circuit-breaker (the target stacks stop on the monthly budget, D-84)', () => {
-    const t = template();
-    t.hasResourceProperties('AWS::Budgets::Budget', {
-      Budget: Match.objectLike({ BudgetType: 'COST', TimeUnit: 'DAILY' }),
+  // D-84: the monthly budget owns the automatic stop. ACTUAL 100 % publishes to the breaker topic,
+  // and the circuit-breaker Lambda subscribes to that topic.
+  it('wires the monthly budget → SNS → circuit-breaker (D-84)', () => {
+    const subs = Object.values(dev.retrieval.findResources('AWS::SNS::Subscription', { Properties: { Protocol: 'lambda' } }));
+    expect(subs, 'exactly one Lambda subscription: the circuit breaker').toHaveLength(1);
+    const breakerTopic = (subs[0].Properties as { TopicArn: unknown }).TopicArn;
+    dev.retrieval.hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: Match.objectLike({ BudgetType: 'COST', TimeUnit: 'MONTHLY' }),
+      NotificationsWithSubscribers: Match.arrayWith([
+        Match.objectLike({
+          Notification: Match.objectLike({ NotificationType: 'ACTUAL', Threshold: 100 }),
+          Subscribers: [{ SubscriptionType: 'SNS', Address: breakerTopic }],
+        }),
+      ]),
     });
-    t.resourceCountIs('AWS::SNS::Topic', 1);
-    t.resourceCountIs('AWS::SNS::Subscription', 1);
   });
 
-  // The budget MUST stay scoped to this project's cost-allocation tag. project-agent shares this
+  // The budgets MUST stay scoped to this project's cost-allocation tag. project-agent shares this
   // AWS account (D-21); an unfiltered COST budget measures the whole account, so its spend would
   // trip OUR kill-switch and stop /query answering. Dropping the filter is silent - the budget
   // still synthesizes and still fires, just on the wrong money - so it is asserted here.
-  it('scopes the daily budget to this project, so a co-tenant project cannot trip our kill-switch', () => {
-    template().hasResourceProperties('AWS::Budgets::Budget', {
-      Budget: Match.objectLike({
-        CostFilters: { TagKeyValue: ['user:project$rag-system'] },
-      }),
-    });
+  it('scopes every budget to this project, so a co-tenant project cannot trip our kill-switch', () => {
+    const budgets = Object.values(dev.retrieval.findResources('AWS::Budgets::Budget'));
+    expect(budgets).toHaveLength(2);
+    for (const b of budgets) {
+      expect((b.Properties as { Budget: { CostFilters: unknown } }).Budget.CostFilters).toEqual({
+        TagKeyValue: ['user:project$rag-system'],
+      });
+    }
   });
 
   it('creates the GitLab and Confluence credential secrets for ingestion', () => {
-    template().resourceCountIs('AWS::SecretsManager::Secret', 2);
+    dev.ingestion.resourceCountIs('AWS::SecretsManager::Secret', 2);
   });
 });

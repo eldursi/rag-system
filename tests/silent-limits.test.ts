@@ -22,7 +22,6 @@ import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
-import { RagStack } from '../infra/app.js';
 import { parseOptionalUnitInterval, parseOptionalPositiveInteger, parseGenerationTemperature, parseGenerationMaxTokens } from '../infra/config.js';
 
 function templates() {
@@ -61,21 +60,13 @@ describe('deployed-shape limits', () => {
 });
 
 describe('a grounding threshold of zero is refused, not merely discouraged', () => {
-  // Both stacks that read the knob: the legacy `RagStack` still serves until ADR-0017's cutover,
-  // so guarding only the new one would leave the live one open.
+  // RagRetrievalStack is the only stack that reads the knob since the legacy RagStack was deleted (D-109).
   it('refuses a disabling threshold through RagRetrievalStack, not just through the parser', () => {
     expect(() => {
       const app = new App({
         context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', groundingThreshold: '0' },
       });
       buildRetrievalStack(app, buildIngestionStack(app, false), false);
-    }).toThrow(/0, 1/);
-  });
-
-  it('refuses a disabling threshold through the legacy RagStack too', () => {
-    expect(() => {
-      const app = new App({ context: { groundingThreshold: '0' } });
-      new RagStack(app, 'ZeroThresholdLegacyStack', { env: { region: 'eu-west-1' } });
     }).toThrow(/0, 1/);
   });
 
@@ -242,6 +233,8 @@ describe('the ingestion stack fetches from the host it was told to', () => {
 // the production one, each with its own props. So that test cannot cover the production bucket, and
 // deleting both `encryption` and `blockPublicAccess` from it left all 44 tests across the four most
 // plausibly-relevant files green. Only `enforceSSL` was covered (above).
+// (D-109: the legacy stack is deleted and `wiring.fitness.test.ts` now builds the ingestion stack,
+// but this file keeps its own per-property assertions.)
 //
 // Proportionate about the risk: S3 has blocked public access and encrypted new objects by default
 // since 2023, so losing these props would not actually publish the corpus or store it in plaintext.

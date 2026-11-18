@@ -1,8 +1,7 @@
 // IngestionStack (ADR-0016/0017), synthesized as `RagIngestionStack` (D-21): owns the evidence -
 // corpus bucket, GitLab export, exact-lookup table, the S3 Vectors Knowledge Base + data source,
 // and the Standard Step Functions sync workflow (export -> StartIngestionJob -> poll). Fresh
-// resources by design (ADR-0016): nothing is migrated out of the legacy RagStack, which keeps
-// serving until cutover.
+// resources by design (ADR-0016): nothing was migrated out of the legacy RagStack (deleted, D-109).
 //
 // Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
 // freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
@@ -105,7 +104,7 @@ export class IngestionStack extends Stack {
     this.confluenceDataSourceId = kb.dataSourceIds[CONFLUENCE_PREFIX];
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
-    // Same rules as RagStack: dev only, and only while no real projects are configured.
+    // Dev only, and only while no real projects are configured.
     if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
       new BucketDeployment(this, 'SeedCorpus', {
         sources: [Source.asset(SAMPLE_CORPUS_DIR)],
@@ -117,7 +116,7 @@ export class IngestionStack extends Stack {
     }
 
     // GitLab token for ingestion - new secret owned by THIS stack (ADR-0016): populated
-    // manually by the owner, manual rotation. The RagStack secret is not shared or migrated.
+    // manually by the owner, manual rotation.
     const gitlabToken = new Secret(this, 'GitlabToken', {
       description: 'GitLab personal access token (read_api) for the export Lambda (IngestionStack)',
       // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,

@@ -26,7 +26,7 @@ Rules: see the root AGENTS.md.
 - Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
 
 ## Seams
-- `AnswerGenerationPort` is the only real seam. `RETRIEVAL_BACKEND` selects the engine: s3-vectors (target, ADR-0017) or `BedrockRetrieval` (legacy, ticket 25).
+- `AnswerGenerationPort` is the only real seam. `RETRIEVAL_BACKEND` selects the engine: s3-vectors (target, ADR-0017) or `BedrockRetrieval` (legacy; no stack deploys it since D-109, removal is a follow-up).
   On s3-vectors, `GENERATION_PATH` selects `S3VectorsRetrieval` (RetrieveAndGenerate, the default) or `ConverseGeneration` (D-100).
 - Both S3 Vectors adapters share `adapters/bedrock/knowledge-base-retrieval.ts`: search settings and the one result-to-Passage mapping (D-68).
 - Every other port has one production adapter and one fake.

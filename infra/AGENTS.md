@@ -4,12 +4,12 @@ Rules: see the root AGENTS.md.
 
 ## What lives here
 - `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
-  `RagStack` (legacy, deleted at cutover) needs `--context legacyStack=true` (D-105). `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
+  `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51). The legacy `RagStack` was deleted (D-109).
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`, D-99), cost guard, audit log, dashboard.
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
-  (`eval-runner`, context `evalSchedule`, D-83) and the legacy managed-KB handler.
+  (`eval-runner`, context `evalSchedule`, D-83). There is no custom-resource handler: every KB is native CloudFormation (rule 12, D-109).
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
 - `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`
   (a `ProxySecret` secret and the `x-rag-proxy-secret` check, ADR-0020, D-95). An unknown mode fails synth.
@@ -33,7 +33,7 @@ Rules: see the root AGENTS.md.
 
 ## Tests that pin the rules
 - `../tests/fitness/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
-  `sync-alarms`, `sync-cadence`, `source-record`, `observability`, `cost-controls` (`*.fitness.test.ts`).
+  `sync-alarms`, `sync-cadence`, `source-record`, `observability`, `cost-controls`, `wiring` (`*.fitness.test.ts`).
 - `../tests/static-stacks.test.ts`, `../tests/deployment-config.test.ts`, `../tests/stack-namespace.test.ts`.
 
 ## Gotchas

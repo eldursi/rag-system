@@ -92,8 +92,8 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    // Immutable audit sink (ADR-0009 no-SSO substitute). Name differs from the legacy stack's
-    // /rag/audit so both stacks can coexist until cutover deletes RagStack.
+    // Immutable audit sink (ADR-0009 no-SSO substitute). The name differs from the deleted legacy
+    // stack's /rag/audit (D-109); renaming it would replace the log group.
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
       logGroupName: '/rag/audit-retrieval',
       retention: RetentionDays.ONE_MONTH,

@@ -61,14 +61,23 @@ describe('the optional docs stack needs an explicit context flag (D-51)', () => 
   });
 });
 
-// Review M6 (D-105): the legacy RagStack has weaker controls, so a plain `cdk synth` or `--all`
-// must not build it. It synthesizes only under `--context legacyStack=true` until ticket 25.
-describe('the legacy RagStack needs an explicit context flag (D-105)', () => {
+// Ticket 25 (D-109): the legacy RagStack is deleted. The app builds the 2 target stacks, plus
+// RagDocsStack with `--context docsStack=true`. The old `legacyStack` flag adds nothing.
+describe('only the target stacks synthesize (D-109)', () => {
   it('a plain synth has only the 2 target stacks', () => {
     expect(names()).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
   });
 
-  it('legacyStack=true adds RagStack', () => {
-    expect(names({ legacyStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack', 'RagStack']);
+  it('docsStack=true adds exactly RagDocsStack', () => {
+    fakeBuild(DOCS_SITE_PATH);
+    expect(names({ docsStack: 'true' })).toEqual(['RagDocsStack', 'RagIngestionStack', 'RagRetrievalStack']);
+  });
+
+  it('the removed legacyStack flag no longer adds RagStack', () => {
+    expect(names({ legacyStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
+  });
+
+  it('infra/app.ts no longer exports RagStack', async () => {
+    expect(Object.keys(await import('../infra/app.js'))).not.toContain('RagStack');
   });
 });

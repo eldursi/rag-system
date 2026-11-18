@@ -82,8 +82,8 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     }),
   );
 
-  // The exporter's own schedule - created always, ENABLED only when the caller says so (legacy
-  // RagStack). The ID stays 'NightlySchedule' so the logical ID does not move.
+  // The exporter's own schedule - created always, ENABLED only when the caller says so (only the
+  // deleted legacy RagStack did, D-109). The ID stays 'NightlySchedule' so the logical ID does not move.
   new Rule(scope, 'NightlySchedule', {
     schedule: props.schedule,
     enabled: props.scheduleEnabled,

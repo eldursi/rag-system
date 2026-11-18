@@ -13,7 +13,6 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
-import { buildApp } from '../../infra/app.js';
 import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
 import {
   handleBudgetEvent,
@@ -235,14 +234,6 @@ describe('fitness: cost controls - engaging the kill-switch is not silent (#14)'
     expect(alarms, 'the unrecognised-message metric has no alarm').toHaveLength(1);
     const actions = (alarms[0].Properties as { AlarmActions?: unknown[] }).AlarmActions;
     expect(actions && actions.length > 0, 'the unrecognised-message alarm notifies nobody').toBe(true);
-  });
-
-  // GUARD 3c. The ops topic stays OPTIONAL: the legacy RagStack does not have one, and must still
-  // synthesize. (A required prop here would break `cdk synth` for the legacy stack entirely.)
-  it('the legacy RagStack still synthesizes without an ops topic', () => {
-    expect(() => Template.fromStack(
-      buildApp({ legacyStack: 'true' }).node.findChild('RagStack') as never, // opt-in since D-105
-    )).not.toThrow();
   });
 });
 

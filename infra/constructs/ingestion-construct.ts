@@ -1,7 +1,8 @@
 // IngestionConstruct: the GitLab export Lambda (the `ingestion/` package, GitLab adapter on the
 // shared engine, D-50). It exports employee-readable Markdown (ADR-0010) to the corpus bucket with
 // SHA-gated writes, tombstones removals and writes exact-lookup rows. Two modes:
-// - legacy RagStack: its own schedule, and it starts the managed KB's ingestion job itself;
+// - self-triggering (the deleted legacy RagStack's mode, D-109; no stack uses it now): its own
+//   schedule, and it starts the KB's ingestion job itself;
 // - RagIngestionStack: `triggerIngestion: false`, schedule off; the sync workflow invokes it and
 //   starts the job (D-28), and the engine commits or releases the source record (D-70).
 // No bundling step: the Lambda is stdlib-only plus the runtime's boto3, so `Code.fromAsset` zips
@@ -40,7 +41,7 @@ export interface IngestionConstructProps {
   // validates an EXACT context-key list (`assertExactKeys` in deployment-config.ts) that does not
   // include it, so narrowing by path means editing this stack, not passing --context.
   readonly allowedPathPrefixes?: readonly string[];
-  // The exporter's own schedule, used only by legacy RagStack. Default once a day at 03:00 UTC.
+  // The exporter's own schedule. Only the deleted legacy RagStack enabled it (D-109). Default 03:00 UTC.
   readonly schedule?: Schedule;
   // Whether the exporter's own schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
   // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
@@ -50,7 +51,7 @@ export interface IngestionConstructProps {
   // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
   readonly triggerIngestion?: boolean;
   // Ops-alerts topic (D-76). When provided, the export `Errors`, quarantine and stale-project
-  // alarms publish here. Omitted by the legacy RagStack, so no alarm is created there.
+  // alarms publish here. Without it, no alarm is created.
   readonly opsTopic?: ITopic;
   // The control table holding the source-ownership lease (D-28). The exporter takes the lease as
   // its FIRST action, before any S3/exact/sync-state write, so two overlapping executions can
