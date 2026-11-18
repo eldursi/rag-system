@@ -1314,19 +1314,20 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 |---|---|---|
 | 0001 | Early eval is the risk control, not a self-managed fallback | [[D-19]] |
 | 0002 | Defer eval harness; keep week-one smoke test | [[D-19]] |
-| 0004 | FM chosen by measured accuracy/cost comparison | [[D-03]] |
+| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration) | [[D-03]] [[D-45]] [[D-53]] |
 | 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
-| 0006 | Pricing: MANAGED flat / CUSTOM token-metered | [[D-14]] [[D-18]] |
+| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded) | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
 | 0007 | Cost control = query-count cap | [[D-14]] |
 | 0008 | Grounding: graceful refusal, provisional threshold | [[D-08]] |
 | 0009 | No SSO; IP allowlist for `/query` (superseded by 0019) | [[D-15]] |
-| 0010 | Index only employee-readable corpus | [[D-16]] |
+| 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [[D-16]] [[D-48]] [[D-95]] |
 | 0011 | AWS claims require implementation verification | [[D-06]] |
-| 0012 | Split adapter rule: boundary vs real seam | [[D-04]] |
+| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file) | [[D-04]] [[D-50]] [[D-88]] |
 | 0013 | Allow AWS-free skeleton before bake-off gate | - |
-| 0014 | Library strategy: hand-roll only the `Result` core | [[D-17]] |
+| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval) | [[D-17]] [[D-46]] [[D-66]] |
 | 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
-| 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |
+| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync) | [[D-02]] [[D-13]] [[D-48]] [[D-77]] |
 | 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |
 | 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) | [[D-14]] [[D-21]] |
 | 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009) | [[D-48]] |
+| 0020 | API protection modes: none and secret-header | [[D-95]] |

@@ -20,3 +20,10 @@ Docs build.
 Needs: retention periods, deletion SLAs, access roles and recertification cadence from the owner.
 
 ## Comments
+
+- 2026-11-18: Wrote the draft `docs/system/data-flow-inventory.md` (nav: System Reference). It covers the 6
+  named classes plus vectors, exact rows, sync state, audit records, cost items, model prompts, logs, DLQs and
+  secrets, from `infra/` and `src/`. Status stays `needs-info`. 3 placeholders remain, each marked `OWNER:` in
+  the doc: (1) deletion SLA, (2) access role for humans, (3) source-owner recertification period.
+  Also open: `[VERIFY]` whether account-level Bedrock invocation logging is on. The reranker row depends on
+  ticket 16 landing.

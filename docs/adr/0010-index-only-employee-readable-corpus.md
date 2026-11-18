@@ -18,3 +18,22 @@ The RAG system does not mirror source permissions, does not use `userContext` fo
 - The Confluence and GitLab ingestion slices must include source eligibility checks before sync.
 - The accepted risk in ADR-0009 remains bounded: no per-user identity is acceptable only because the corpus itself has no per-user access distinctions.
 - If a source owner cannot approve org-wide retrieval, that source is out of MVP scope.
+
+## Amendment - 2026-11-18 - the API is public, so the premise changed
+
+The decision stands and the text above stays as written. Its premise, "employee-readable by all
+employees who can reach the `/query` endpoint", no longer limits the audience. ADR-0009 is
+superseded by [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) (D-48), and nothing
+checks who calls the API.
+
+- **Read "employee-readable" as a corpus rule, not a network rule.** A source passes the gate when its
+  owner attests that every employee may read it. In `apiProtection` mode `none` the corpus is
+  effectively readable by anyone who learns the URL (ADR-0019, accepted risk).
+- **The shared secret header narrows the audience, not the corpus.** Mode `secret-header`
+  ([ADR-0020](0020-api-protection-modes-none-and-secret-header.md), D-95) keeps out callers who know
+  only the URL. It is a shared secret, not per-user access, so the corpus rule above still applies.
+- **The live data tier is gone.** Reading Jira through the unauthenticated API would have bypassed this
+  ADR, so the tier was deleted (D-47). Jira stays out of scope until a new ADR re-admits it.
+- **The attestation gate stays and needs a period.** The attestation is the only control on what
+  enters the corpus. Its recertification period is an open owner decision (see
+  `docs/system/data-flow-inventory.md`, ticket 33).

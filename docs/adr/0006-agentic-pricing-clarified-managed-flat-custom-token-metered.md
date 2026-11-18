@@ -34,3 +34,29 @@ So the original docs' "flat per-query, ~2 underlying retrieves" claim was **corr
 5. **Cost Guard / kill-switch stays** as prudent protection (guards a runaway loop, a `CUSTOM` misconfig, abuse) but is no longer defusing a headline cost risk on the `MANAGED` path.
 
 Caveats still open: the eu-Ireland **Haiku/Nova per-token rates** weren't captured on the fetched pricing page (only Claude 3.5 Sonnet $6/$30 per 1M); the **`eu.` inference-profile** requirement for `CUSTOM` overrides and the **exact eu-west-1 managed model identities** are console-only - confirm before relying.
+
+## Amendment - 2026-11-18 - prices and caveats superseded
+
+The decision and the text above stay as written. The prices, the budget figures and the open caveats
+no longer describe the system. Facts are from [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md)
+(amended 2026-11-18), D-45, D-52, D-53 and D-84 in the decision log.
+
+- **The production path is not agentic.** The owner selected S3 Vectors (ADR-0017). It calls
+  `RetrieveAndGenerate`, which is single pass and takes one model, so the `MANAGED` and `CUSTOM`
+  agentic modes priced above do not apply to it. The Managed Knowledge Base path stays only as the
+  legacy engine until the cutover soak ends.
+- **Per-query cost is the model's token price.** The cost is the generation model's token rates plus
+  the retrieval price of the Knowledge Base. The "$66 / $748 / $121 per month" estimates above came
+  from agentic call counts and Sonnet 4.5. They are not a budget basis any more.
+- **Sonnet 4.5 is Legacy.** It became Legacy on 2026-10-08 and Bedrock refuses it for this account
+  (D-45 amendment). The model is configuration (`modelArn`, `answerabilityModelArn`); the dev default is
+  the `eu.` Haiku 4.5 profile. Production picks a model by measurement.
+- **Managed components are priced at 0 USD.** AWS pricing lists the managed parser, embeddings and
+  reranker at 0 USD (checked 2026-11-18, see the ADR-0017 amendment). The "included at no extra
+  charge" line above is current for the Managed Knowledge Base only.
+- **The caveats are closed or moved.** The `eu.` inference-profile rule is now enforced at synth
+  (`assertEuModelArn`, D-45) and the deploy check resolves each model's destination regions (D-56).
+  The Haiku per-token rates are read from the AWS pricing page when a budget is set, not from this ADR.
+- **The cost limits changed.** The tag-scoped monthly budget owns the automatic stop
+  (`monthlyBudgetUsd`, default 50 USD); the daily budget (default 20 USD) only alerts (D-84,
+  ADR-0018).

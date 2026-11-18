@@ -20,3 +20,17 @@ Applied to the skeleton:
 Re-examined against the primary functional requirements with two retrieval candidates (ADR-0015): every requirement resolves to a **single SDK call** (Managed Knowledge Base path: one `AgenticRetrieveStream`; S3 Vectors challenger: one `RetrieveAndGenerate`; exact lookup: one DynamoDB query; Jira: one time-boxed fetch) or a **deterministic workflow** (ingestion sync - owned by Step Functions, ADR-0016). Nothing needs an agent loop in our code, so a framework still fails this ADR's test today.
 - **LangChain / LangGraph: still banned** - duplicates both the managed runtime and Strands; heaviest dependency surface for zero current orchestration need.
 - **Strands Agents: pre-sanctioned** as the one approved framework **if and when** a future slice introduces a genuine multi-tool agent loop (e.g. giving the S3 Vectors challenger multi-hop retrieval in a phase 2). Recording this now so the choice is decided, not re-litigated under delivery pressure. Until such a slice exists, the serving path stays framework-free.
+
+## Amendment - 2026-11-18 - single-pass retrieval, same ruling
+
+The ruling stands. The text above stays as written. Its examples name the Managed Knowledge Base
+agentic runtime, which is no longer the target.
+
+- **The target calls one SDK operation.** The production engine is S3 Vectors with
+  `RetrieveAndGenerate` (ADR-0017), and the legacy `AgenticRetrieveStream` path stays only until the
+  cutover soak ends. Every requirement still resolves to one SDK call or a deterministic workflow, so
+  no agent framework earns its place.
+- **LangChain and LangGraph stay banned. Strands stays pre-sanctioned** for a future multi-tool loop
+  (ADR-0017 accepted risk 3). That slice needs its own ADR.
+- **The toolchain moved.** The skeleton list names npm-era tooling. The repo now uses pnpm 12 (D-46)
+  and current majors, with TypeScript 6 (D-66). The "spikes/" folder note is historical.

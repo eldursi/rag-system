@@ -75,6 +75,7 @@ nav:
       - Dependencies: system/dependencies.md
       - Services: system/services.md
       - Failure Modes: system/failure-modes.md
+      - Data-Flow Inventory (draft): system/data-flow-inventory.md
   - Planning & Status:
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
