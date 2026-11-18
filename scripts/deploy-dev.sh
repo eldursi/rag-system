@@ -9,8 +9,10 @@
 # Bedrock (never typed), then diffs+deploys.
 #
 # Usage:
-#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--preflight|--deploy] [extra cdk context flags...]
+#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--preflight|--deploy [--yes]] [extra cdk context flags...]
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
+# --yes skips the interactive IAM-change confirmation (needed when no terminal is attached, for
+# example a coding agent); the diff you must read is the preview run you did before.
 # --preflight runs read-only account checks (identity, region, bootstrap, models, alert email) and
 # prints a fix per failure; --deploy runs the same checks first and stops on a failure.
 # Override auto-detection with env vars if you need to:
@@ -217,14 +219,15 @@ if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then
 fi
 
 MODE="diff"
+APPROVAL="any-change"
 EXTRA=()
 for arg in "$@"; do
-  if [[ "$arg" == "--deploy" ]]; then MODE="deploy"; else EXTRA+=("$arg"); fi
+  if [[ "$arg" == "--deploy" ]]; then MODE="deploy"; elif [[ "$arg" == "--yes" ]]; then APPROVAL="never"; else EXTRA+=("$arg"); fi
 done
 
 if [[ "$MODE" == "deploy" ]]; then
   echo ">> cdk deploy $STACKS (with the required context)"
-  pnpm exec cdk deploy $STACKS --require-approval any-change "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
+  pnpm exec cdk deploy $STACKS --require-approval "$APPROVAL" "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
   echo
   echo ">> Smoke test the deployed endpoint:"
   # Match the output by PREFIX, not the full auto-generated key: CDK appends a path-derived hash
