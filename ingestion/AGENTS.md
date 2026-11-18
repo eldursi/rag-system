@@ -4,9 +4,13 @@ Rules: see the root AGENTS.md.
 
 ## What lives here
 - `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
+  `run_sync` saves the state after each scope (project or space) and starts no new scope with less than
+  `BUDGET_RESERVE_MS` (90 s) left; the next run resumes from the saved scopes (D-96).
 - `common/handler.py` - `run_export`, the one Lambda body: lease, then engine, then summary; also commit and release.
 - `common/lease.py` - the only writer of the source record: lease and Source Watermark (D-70).
 - `common/retry.py` - transient-error retries for every source request (D-61).
+- `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS` (D-88).
+- `common/config.py` - `required` and `csv`, the shared environment readers (D-88).
 - `common/aws_adapters.py` - the S3 store and the KB trigger.
 - `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
@@ -29,7 +33,8 @@ Rules: see the root AGENTS.md.
 ## Tests that pin the rules
 - `tests/test_engine.py` (seam, package isolation), `tests/test_error_policy.py` (D-61),
   `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
-  `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44).
+  `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44),
+  `tests/test_run_budget.py` (D-96).
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 
 ## Gotchas
@@ -37,4 +42,4 @@ Rules: see the root AGENTS.md.
   F4 = lease before the first write; F5 = the exact-row rewrite window.
 - The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
 - With the sync workflow on, `TRIGGER_INGESTION=false`: the workflow starts the KB ingestion job.
-- `README.md` predates D-50 and D-75; trust this file and the engine docstring first.
+- A `RAG_INGEST_BUDGET_STOP` log line means the run ran out of time; repeated stops mean the corpus is too large for 1 run (ticket 35).

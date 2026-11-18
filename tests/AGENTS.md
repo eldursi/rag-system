@@ -21,11 +21,14 @@ Rules: see the root AGENTS.md.
 - Layering (rule 3): `fitness/no-aws-in-core`, `fitness/adapters`, `port-fake-coverage.test.ts`.
 - EU only (rule 1): `fitness/region`; model residency: `model-residency.test.ts`.
 - Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version`.
-- Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`.
+- Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
+  `api-protection.test.ts` (modes `none` and `secret-header`, ADR-0020).
 - Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`.
 - Toolchain: `toolchain-pnpm.test.ts`, `toolchain-version.test.ts`, `doctor-script.test.ts`.
+- Deployer docs: `deploy-guide.test.ts`, `doc-drift.test.ts`, `doc-unsafe-commands.test.ts`; the Bruno
+  collection under `../bruno/`: `bruno-collection.test.ts`.
 
 ## Gotchas
 - A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.
-- `runtime-upgrade.fitness.test.ts` sits in `tests/`, not in `fitness/`; it still runs.
+- `fitness/wiring` tests the legacy `RagStack` only (deleted at cutover, ticket 25).
 - A live Markdown file is checked by the doc tests. Write `pnpm`, never the old package manager command (D-46).

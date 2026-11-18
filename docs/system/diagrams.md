@@ -2,7 +2,7 @@
 
 Six views of the same system, each drawn from the code cited in
 [`architecture.md`](architecture.md). They show the system **as of 2026-11-18, D-80** (refreshed
-by D-81): the ADR-0017 target engine, `RagIngestionStack` plus `RagRetrievalStack`. The legacy
+by D-81, then for the backend plugin, `secret-header`, the new alarms and per-scope checkpoints, D-90 to D-97): the ADR-0017 target engine, `RagIngestionStack` plus `RagRetrievalStack`. The legacy
 single `RagStack` still synthesizes until ticket 25 deletes it; it appears only where a diagram
 needs it, and it is always labelled legacy.
 
@@ -26,8 +26,9 @@ needs it, and it is always labelled legacy.
 
 *As of 2026-11-18, D-80.* Who and what the system talks to. The only inbound path is the public
 `/query` and `/feedback` API: no IP allowlist, no resource policy, no authentication
-(ADR-0019, `apiProtection` mode `none`, D-63). Backstage is the intended route, not an enforced
-boundary.
+(ADR-0019, `apiProtection` mode `none`, the default, D-63). The optional mode `secret-header`
+(ADR-0020, D-95) admits only callers that send the `x-rag-proxy-secret` header, in practice the
+Backstage backend plugin. Backstage is the intended route; it is enforced only in `secret-header` mode.
 
 ```mermaid
 graph TD
@@ -37,7 +38,7 @@ graph TD
     end
 
     subgraph rag["RAG System - this repository"]
-        API["/query and /feedback REST API - public, apiProtection none"]
+        API["/query and /feedback REST API - public, apiProtection none or secret-header"]
         ING["Scheduled sync - one engine, 2 adapters"]
     end
 
@@ -50,11 +51,17 @@ graph TD
         BR["Amazon Bedrock - Knowledge Base, Titan V2 embeddings, Guardrail, eu. model profile"]
         S3V["Amazon S3 Vectors - the vector index"]
         CW["CloudWatch - audit log, metrics, dashboard, alarms"]
-        BUD["AWS Budgets - daily cost ceiling, tag-scoped"]
+        BUD["AWS Budgets - monthly budget trips, daily alerts, tag-scoped"]
     end
 
-    EMP -->|"question, gets a cited answer or a Refusal, plus index age"| API
-    EMP -->|"up or down verdict"| API
+    subgraph bs["Backstage host"]
+        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret"]
+    end
+
+    EMP -->|"question, gets a cited answer or a Refusal, plus index age"| BSB
+    EMP -->|"up or down verdict"| BSB
+    BSB -->|"POST /query and /feedback"| API
+    EMP -.->|"dev only - SPA and console, mode none"| API
     API -->|"RetrieveAndGenerate, ApplyGuardrail"| BR
     BR -->|"vector search"| S3V
     API -->|"one audit record per request, with retrieval trace"| CW
@@ -81,7 +88,7 @@ return a Draft (text, Evidence, retrieval trace). The Converse adapter is planne
 graph LR
     subgraph edge["Edge - src/adapters/serving"]
         ENTRY["entry.ts - Lambda handler"]
-        LH["lambda-handler.ts - validate, auditRejected"]
+        LH["lambda-handler.ts - proxy secret, origin, validate, auditRejected"]
     end
 
     subgraph compose["Composition root"]
@@ -117,6 +124,7 @@ graph LR
         A6["bedrock/bedrock-answerability.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
         A9["dynamo/dynamo-feedback.ts"]
+        ASEC["secrets/extension-secret.ts - secret-header mode only"]
         AF["fake/ - test doubles"]
     end
 
@@ -137,6 +145,7 @@ graph LR
     CMP --> A6
     CMP --> A8
     CMP --> A9
+    CMP --> ASEC
     SRV --> RTR
     SRV --> PAU
     RTR --> CLS
@@ -183,25 +192,26 @@ graph TD
         FRESH["DynamoDB control table - lock and source items, pause"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix"]
-        LGL["Lambda - GitLab exporter, engine plus GitLab adapter"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence adapter"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min"]
         SFN["Step Functions Standard - 03:00 and 15:00 UTC, 4 hour timeout"]
         DLQ["3 SQS dead letter queues - 2 exporters, 1 schedule target"]
         OPS["SNS OpsAlerts"]
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, apiProtection none, throttle 20 per s, X-Ray, access logs"]
+        APIGW["API Gateway REST - public, throttle 20 per s, X-Ray, access logs"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
+        SEC["Secrets Manager ProxySecret - secret-header mode only"]
         UIFN["Lambda UiFn - query console on GET /, dev only"]
         GR["Bedrock Guardrail - contextual grounding only, used by ApplyGuardrail"]
         MOD["eu. application inference profile - modelArn context, tagged project"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
-        OBS["ObservabilityConstruct - metric filters, dashboard, 3 alarms"]
-        BRK["Lambda circuit breaker"]
-        BUDG["AWS Budgets daily alarm - tag-scoped"]
+        OBS["ObservabilityConstruct - metric filters, dashboard, 5 alarms incl. CapReached, PermanentRetrievalErrors"]
+        BRK["Lambda circuit breaker - BreakerUnrecognised alarm"]
+        BUDG["AWS Budgets monthly - 100 percent trips the breaker, tag-scoped"]
     end
 
     subgraph legacy["RagStack - legacy, ticket 25 deletes it"]
@@ -222,7 +232,7 @@ graph TD
     SFN -->|"StartIngestionJob and poll"| KB
     KB --> VB
     KB --> BUCK
-    LGL -.->|"quarantine, stale project"| OPS
+    LGL -.->|"quarantine, stale project, budget stop"| OPS
     LCF -.-> OPS
     SFN -.->|"failed, no heartbeat"| OPS
     DLQ -.-> OPS
@@ -237,10 +247,12 @@ graph TD
     QFN -->|"read pause and watermarks"| FRESH
     QFN -->|"verdicts"| FB
     QFN -->|"audit record"| AUD
+    QFN -.->|"read once per cold start"| SEC
     AUD -->|"metric filters"| OBS
-    OBS -.->|"3 alarms"| OPS
+    OBS -.->|"5 alarms"| OPS
     BUDG --> BRK
     BRK -->|"engage kill switch item"| COST
+    BRK -.->|"unrecognised message alarm"| OPS
 
 ```
 
@@ -252,7 +264,8 @@ graph TD
 The exporter Lambda runs the one engine (`ingestion/common/engine.py`) with its source adapter.
 The engine is the only writer of the source record (D-70): it takes the lease before its first
 write, and the workflow invokes the same Lambda again with `action: commit` or
-`action: release`. The workflow writes no DynamoDB item.
+`action: release`. The workflow writes no DynamoDB item. The engine saves the sync state after
+each scope and stops before the 15-minute timeout (D-96), so a large first sync resumes on the next run.
 
 ```mermaid
 sequenceDiagram
@@ -280,18 +293,24 @@ sequenceDiagram
             SF->>EX: ReleaseLockOnFailure - action release
         else listing succeeds
             Note over EX: one scope that fails is stale - kept, logged RAG_INGEST_PROJECT_STALE
-            loop each changed document
-                EX->>SRC: fetch
-                alt not UTF-8 or over 1 MiB
-                    EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
-                else readable
-                    EX->>S3: put body and sidecar only if SHA changed
+            loop each scope - project or space
+                alt less than 90 seconds of Lambda time left
+                    EX->>EX: log RAG_INGEST_BUDGET_STOP, scopes not reached
+                else time left
+                    loop each changed document of the scope
+                        EX->>SRC: fetch
+                        alt not UTF-8, over 1 MiB, or sidecar over the KB metadata cap
+                            EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
+                        else readable
+                            EX->>S3: put body and sidecar only if SHA changed
+                        end
+                    end
+                    EX->>S3: delete body and sidecar of removed documents - Tombstone
+                    EX->>DDB: put and delete exact rows
+                    EX->>S3: save sync state for this scope - checkpoint
                 end
             end
-            EX->>S3: delete body and sidecar of removed documents - Tombstone
-            EX->>DDB: put and delete exact rows
-            EX->>S3: write sync state only if its bytes changed
-            EX-->>SF: summary - exportComplete, quarantined, stale
+            EX-->>SF: summary - exportComplete, incompleteReason, quarantined, stale
             SF->>KB: StartIngestionJob - ClientToken from the execution name
             loop until terminal
                 SF->>SF: wait 60 seconds
@@ -339,8 +358,12 @@ sequenceDiagram
 
     U->>GW: POST /query with text and x-idempotency-key
     GW->>L: proxy event
+    L->>L: secret-header mode only - check x-rag-proxy-secret
     L->>L: decode, validate origin, body, text and key
-    alt invalid request
+    alt missing or wrong proxy secret
+        L->>A: auditRejected - best effort
+        L-->>U: 403 request/forbidden
+    else invalid request
         L->>A: auditRejected - best effort
         L-->>U: 400
     else valid
@@ -415,6 +438,7 @@ flowchart LR
     HEAD --> CMPR --> SRC --> READ
     READ -->|"permanent failure"| QUAR
     READ -->|"readable"| NORM --> SHA --> GATE
+    SHA -->|"sidecar over 921 bytes or 30 keys"| QUAR
     GATE -->|"unchanged"| SKIP
     GATE -->|"changed"| BODY
     GATE -->|"changed"| SIDE

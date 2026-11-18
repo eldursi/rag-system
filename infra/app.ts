@@ -144,7 +144,7 @@ export class RagStack extends Stack {
 
     // GitLab token for ingestion (placeholder secret; [VERIFY] populate the real PAT before deploy).
     const gitlabToken = new Secret(this, 'GitlabToken', {
-      description: 'GitLab personal access token (read_repository) for the export Lambda',
+      description: 'GitLab personal access token (read_api) for the export Lambda',
     });
 
     new IngestionConstruct(this, 'Ingestion', {

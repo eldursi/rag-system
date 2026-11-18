@@ -7,8 +7,12 @@ Rules: see the root AGENTS.md.
   `RagIngestionStack` and `RagRetrievalStack`. `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, Guardrail, cost guard, audit log, dashboard.
-- `constructs/` - one construct per concern. `lambdas/` - the circuit breaker and the legacy managed-KB handler.
+- `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
+  (`eval-runner`, context `evalSchedule`, D-83) and the legacy managed-KB handler.
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
+- `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`
+  (a `ProxySecret` secret and the `x-rag-proxy-secret` check, ADR-0020, D-95). An unknown mode fails synth.
+- `region.ts` - `assertEuWest1`, the one region check for every stack (D-87).
 - `model-residency.ts` - the deploy-time model region check (D-56). Synth makes no AWS call.
 - `../scripts/` - `deploy-dev.sh` (dev only), `deploy-production.ts` (GitLab CI only), `smoke.mjs`, `doctor.sh`.
 - `../deployment/production.json` - the reviewed production context. It holds no secrets.
@@ -33,5 +37,11 @@ Rules: see the root AGENTS.md.
 - KB chunking, index dimension, metric and non-filterable keys are one-way doors (D-22).
 - `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` (`constructs/sync-workflow-construct.ts`). Keep one lease number.
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
+- OpsAlerts alarms added on 2026-11-18: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
+  (`constructs/observability-construct.ts`, D-94), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`, D-97),
+  `BudgetStopAlarm` per exporter (metric `BudgetStops-<source>`, `addBudgetStopAlarm`
+  in `constructs/python-export-lambda.ts`, D-96). Each fires on the first event.
+- `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT`, 15 min, the Lambda maximum (D-96).
+  The lease (4 h) must stay at least 10 times that timeout.
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

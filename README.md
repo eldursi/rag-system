@@ -1,12 +1,12 @@
 # RAG System
 
-Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
+Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions in Backstage (a chat widget plus a backend plugin) and get grounded answers with citations, or a refusal. A Bedrock Knowledge Base on S3 Vectors answers; a twice-daily sync exports changed Markdown and page text, and resumes a large first sync across runs. An org-wide daily question cap, monthly budget kill-switch and OpsAlerts alarms limit cost and failure. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
 > **Status:** read [`docs/decision-log.md`](docs/decision-log.md) and the ticket `Status:` lines under `.scratch/`. This file does not hold status.
 
 ## Dev endpoints
 
-`/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to a new AWS account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
 The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
@@ -14,7 +14,10 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 - **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
 - **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68), alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
-- **Access:** `/query` is a public API Gateway REST API with no authentication (ADR-0019; the IP allowlist was removed). Backstage is the intended route, not an enforced boundary. No per-user SSO.
+- **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin.
+- **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, then forward to the API) (D-90 to D-93).
+- **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), state saved per project or space and a 15-minute exporter with a time budget (D-96).
+- **Cost and alerts:** org-wide daily question cap, monthly tag-scoped budget that trips the kill-switch, alert-only daily budget (D-84), and OpsAlerts alarms including `CapReached`, `PermanentRetrievalErrors`, `BreakerUnrecognised` and per-exporter budget stops (D-94, D-96, D-97).
 - **Corpus rule:** index only content approved for org-wide employee retrieval.
 
 ## Repository layout
@@ -24,12 +27,15 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `infra/` | AWS CDK app - the stacks (`infra/app.ts`) + constructs |
 | `src/` | Application layer (core / modules / adapters), TypeScript |
 | `ingestion/` | Python exporters (GitLab, Confluence) |
-| `eval/` | Eval harness scaffold (golden set, scoring) |
-| `frontend/` | Headless chat core + Backstage plugin + standalone app (local dev harness only) |
+| `eval/` | Answer and refusal regression harness through `/query` (D-83) |
+| `frontend/` | Headless chat core + chat UI + Backstage frontend and backend plugins + standalone app (local dev harness only) |
+| `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
+| `contracts/` | The wire contract and the source-record contract, shared by code and tests |
+| `deployment/` | The reviewed production context (`production.json`, no secrets) |
 | `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
 | `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
-| `scripts/` | `deploy-dev.sh`, `smoke.mjs`, seed sidecar gen |
+| `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
 
 ## Quick start
 
@@ -53,10 +59,14 @@ the count with the last green checkpoint, not with a number written here.
 
 ## Deploy
 
+- **New AWS account (start here):** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+- **What the first dev deploy proved:** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
 - **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
-- **Fresh production account:** [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
+- **Production:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) and [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
+- **Backstage install (both plugins):** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+- **What can fail and what catches it:** [`docs/system/failure-modes.md`](docs/system/failure-modes.md).
 - **Try the API by hand:** Bruno collection in `bruno/rag-system/` (see `bruno/README.md`).
 
 > Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` on every deploy; the default is safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.

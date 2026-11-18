@@ -1,7 +1,8 @@
 # RAG System - Architecture Diagrams & Data Flows
 
 > Visual companion to `01_architecture.md`. Every diagram on this page shows the system **as of
-> 2026-11-18, D-80** (refreshed by D-81): the ADR-0017 **S3 Vectors engine**, split into
+> 2026-11-18, D-80** (refreshed by D-81, then for D-90 to D-97: the Backstage backend plugin, the
+> `secret-header` mode, per-scope checkpoints and the new alarms): the ADR-0017 **S3 Vectors engine**, split into
 > `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) still synthesizes
 > until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
 > planned. These diagrams describe repository architecture, not deployed AWS state. The
@@ -26,7 +27,7 @@
 - **Plane 1 - Source sync:** read only what changed in approved GitLab Markdown and Confluence page text (D-77).
 - **Plane 2 - Processing and indexing:** one shared engine writes S3 evidence, sidecars, exact identifiers and Tombstones, then the Knowledge Base on S3 Vectors indexes it (D-50).
 - **Plane 3 - Query pipeline:** freshness gate, cost guard, exact lookup, generate, Answer policy, one outcome (D-69).
-- **Plane 4 - Serving:** the public `/query` API for the Backstage plugin (the local chat SPA and the console are dev only, ticket 20); every response carries `index` (D-75).
+- **Plane 4 - Serving:** the public `/query` API, reached through the Backstage backend plugin `@internal/plugin-rag-backend` (the local chat SPA and the console are dev only, ticket 20); every response carries `index` (D-75). The optional `apiProtection` mode `secret-header` admits only callers with the proxy secret (ADR-0020, D-95).
 
 Key terms:
 - **Metadata** means facts about a document, such as source URL, modified date and deprecation status.
@@ -112,7 +113,9 @@ to hash it. The per-document SHA is still the write gate (invariant I1).
 ## 3. Current - Plane 2, processing and indexing
 
 *As of 2026-11-18, D-80.* One run of the shared engine, `ingestion/common/engine.py` (D-50,
-D-61, D-74). Attachment capture and BDA are deleted (D-71).
+D-61, D-74). Attachment capture and BDA are deleted (D-71). The engine works 1 scope (project or
+space) at a time and saves the sync state after each; with less than 90 s of the 15-minute Lambda
+time left it starts no new scope, and the summary reports `incompleteReason: time budget` (D-96).
 
 ```mermaid
 flowchart TB
@@ -126,8 +129,9 @@ flowchart TB
     PUT[(S3 body + .metadata.json sidecar)]
     EXACT[(DynamoDB exact rows)]
     TOMB[Tombstone removed documents]
-    STATE[(Sync state - written only if bytes changed)]
-    SUM[Run summary - exportComplete, quarantined, stale]
+    CAPCHK{Sidecar within 921 bytes and 30 keys?}
+    STATE[(Sync state - saved after each scope, only if bytes changed)]
+    SUM[Run summary - exportComplete, incompleteReason, quarantined, stale]
     SF[Step Functions - StartIngestionJob, poll]
     KBB[(Knowledge Base on S3 Vectors)]
     COMMIT[CommitSource - source item with partial flag]
@@ -137,7 +141,9 @@ flowchart TB
     FETCH -->|not UTF-8 or over 1 MiB| QUAR
     FETCH -->|readable| TEXT --> GATE
     GATE -->|no| SKIP
-    GATE -->|yes| PUT
+    GATE -->|yes| CAPCHK
+    CAPCHK -->|yes| PUT
+    CAPCHK -->|no - KB metadata cap| QUAR
     TEXT -->|declared identifiers| EXACT
     TOMB --> PUT
     PUT --> STATE --> SUM --> SF --> KBB
@@ -192,8 +198,9 @@ one view-model for both frontends (D-60, D-78).
 ```mermaid
 flowchart LR
     U[Employee]
-    UI[Chat SPA or Backstage plugin]
-    API[API Gateway REST /query<br/>public · apiProtection none]
+    UI[Backstage plugin - or chat SPA in dev]
+    BE[plugin-rag-backend<br/>sign-in · hashed x-rag-user · optional proxy secret]
+    API[API Gateway REST /query<br/>public · apiProtection none or secret-header]
     L[QueryFn - handleQuery]
     PIPE[Query pipeline]
     AUD[toAuditRecord<br/>retrievalTrace · latencyMs · citedUris]
@@ -201,10 +208,10 @@ flowchart LR
     RESP[toResponse<br/>answer · citations · related · index]
     VM[rag-chat-core toAnswerView<br/>index age + stale or partial warning]
 
-    U --> UI --> API --> L --> PIPE
+    U --> UI --> BE --> API --> L --> PIPE
     PIPE -->|QueryOutcome| AUD --> LOG
     AUD -->|written - else 502, fail closed| RESP
-    RESP --> API --> UI
+    RESP --> API --> BE --> UI
     UI --> VM --> U
 ```
 
@@ -221,7 +228,8 @@ response (D-76). Both frontends draw the same view-model.
 ```mermaid
 flowchart TB
     C[Colleague - org-wide]
-    PUB{{REST API public - apiProtection none, ADR-0019}}
+    PUB{{REST API public - apiProtection none or secret-header, ADR-0019, ADR-0020}}
+    BS[Backstage backend plugin]
     subgraph Sources
         GL[GitLab Markdown - allowlisted projects]
         CF[Confluence page text - allowlisted spaces]
@@ -241,14 +249,15 @@ flowchart TB
     CF --> ING
     WF --> ING
     WF --> KB2
-    C -->|question| PUB --> SERVE
+    C -->|question| BS --> PUB --> SERVE
     SERVE --> KB2
     KB1 -.until cutover.-> C
 ```
 
 **Justification.** GitLab and Confluence flow through the S3 evidence spine, so the corpus can be
 replayed. **The API is public:** anyone with the URL can read the approved corpus through answers
-and Citations. Backstage is the intended route, not an enforced boundary. The substitute controls
+and Citations. Backstage is the intended route; only the optional `secret-header` mode enforces it
+(ADR-0020, D-95). The substitute controls
 are the audit record, the throttle, reserved concurrency and the daily cap, bounded by ADR-0010:
 only employee-readable content is indexed.
 
@@ -444,16 +453,21 @@ flowchart TB
     GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
     GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
     PROF[eu. application inference profile<br/>tagged project=rag-system] -.model spend.-> BUD
-    BUD[Budgets daily - user:project rag-system filter] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    BUD[Budgets monthly - 100 percent - user:project rag-system filter] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    DAY[Budgets daily and anomaly monitor - alert only] -.-> OPS
+    CB -.BreakerUnrecognised alarm.-> OPS
     CB -.sets engaged=true.-> KS
     KS -.KillSwitchEngaged alarm.-> OPS[OpsAlerts]
+    BLOCK -.CapReached alarm when over cap.-> OPS
 ```
 
 **Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005).** The kill switch is a
 DynamoDB item checked in the same atomic transaction as the counter increment, so "switch off
 AND under cap THEN increment" is race-free (ADR-0007). Model spend reaches the tag-scoped budget
 because each model is called through an application inference profile tagged
-`project=rag-system` (D-56, ADR-0018).
+`project=rag-system` (D-56, ADR-0018). The monthly budget trips the kill switch; the daily budget
+and the anomaly monitor only alert (D-84). `CapReachedAlarm` pages on the first over-cap
+question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a message it cannot read (D-97).
 
 ---
 
@@ -464,7 +478,7 @@ EU residency rule is checked (D-45, D-56, D-67).
 
 ```mermaid
 flowchart TD
-    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none, indexWarnAfterHours] --> SYN{cdk synth}
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header, indexWarnAfterHours] --> SYN{cdk synth}
     SYN -->|assertEuModelArn - eu. only| STACKS[3 stacks: RagIngestionStack,<br/>RagRetrievalStack, RagStack legacy]
     SYN -->|unknown apiProtection mode| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
