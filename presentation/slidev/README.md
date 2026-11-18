@@ -24,7 +24,7 @@ pnpm run dev
 
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
-projector. The timer counts down from 27 minutes (`duration` and `timer` at the top of
+projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
 `slides.md`). The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
@@ -66,14 +66,40 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   between 2 `---` lines (for example `clicks: 3`).
 - The speaker note of a slide is the HTML comment (`<!-- ... -->`) at the end of that slide. Keep
   the time mark (`[min 12.5]`) at its start, and name the page each number comes from.
-- The architecture diagram is 1 component, `components/ArchDiagram.vue`, used by slides 6 to 12.
-  Each slide passes a scene name and its click count. The table `scenes` in that file says, per
-  click, which arrow and box light up and which callout (at most 8 words) appears. Change a step
-  there, and every slide that uses it stays consistent.
+- The architecture diagram is 1 component, `components/ArchDiagram.vue`, used by slides 6 to 11
+  and 14. Each slide passes a scene name and its click count. The table `scenes` in that file says,
+  per click, which arrows, boxes and badges are in focus and which callout (at most 8 words)
+  appears. Change a step there, and every slide that uses it stays consistent.
+- Spotlight rule (owner, 2026-11-18): the diagram stays at the same size and place on every slide
+  (slides 6 to 10 fade into the next one). Only the focus is in colour, with a soft glow;
+  everything else is greyed out. Slide 12 does the same for the sync state machine with
+  `components/StateSpotlight.vue` over `public/sync-state-machine.svg` (7 clicks, 1 per phase).
 - The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-18.svg`
   (AWS Architecture Icons, package 07312026). The full diagram is in `public/` too.
 - Type sizes live in `style.css`. Do not go below 17 px for any text on the 980 px canvas: that
   is 24 pt when projected at 1920 px.
+
+## The slides
+
+| # | Slide | Ends at |
+|---|---|---|
+| 1 | Cover | min 1 |
+| 2 | Six requirements | min 2 |
+| 3 | The 6 keys in `deployment/production.json` | min 3 |
+| 4 | The env contract (skip if behind) | min 3.5 |
+| 5 | The 2 guardrails (code) | min 4.5 |
+| 6-11 | The architecture diagram: overview, ask (3 slides), sync (2 slides) | min 10.5 |
+| 12 | The sync state machine, 7 phases | min 13.5 |
+| 13 | TypeScript and Python, and the libraries | min 14.5 |
+| 14 | Operate and pay (diagram) | min 15.5 |
+| 15 | Resilience patterns for Bedrock | min 16.5 |
+| 16-20 | What we considered: the KB, the vector store, the call and the model, the guardrails, the cost | min 21.5 |
+| 21 | The 2 cron rules (skip if behind) | min 22 |
+| 22 | Our own exporters, twice a day | min 23 |
+| 23 | The evidence: 4 numbers | min 24 |
+| 24 | The chat UI | min 25 |
+| 25 | What remains: soon | min 26.5 |
+| 26 | What remains: later | min 28 |
 
 ## Design rules this deck follows
 

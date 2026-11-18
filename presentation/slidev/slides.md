@@ -3,12 +3,12 @@ theme: seriph
 title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
-  A 27-minute talk for principal, senior and platform engineers. Facts as of 2026-11-18.
+  A 28-minute talk for principal, senior and platform engineers. Facts as of 2026-11-18.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
 transition: slide-left
-duration: 27min
+duration: 28min
 timer: countdown
 routerMode: hash
 background: ''
@@ -34,7 +34,7 @@ Retrieval-augmented generation on Amazon Bedrock, S3 Vectors, eu-west-1
 [min 1] Good morning. This is a retrieval-augmented generation service, RAG for short: the model answers only from passages we retrieve from our own GitLab and Confluence pages, it cites them, and it says "no" when they do not support an answer.
 RAG is not training: the model learns nothing from our pages, and a deleted page stops being cited after the next sync.
 You leave with 3 things: how a question travels, how the corpus stays fresh, and what we traded away to keep it cheap and in the EU.
-Interrupt me on any trade-off; slides 14 to 18 exist for that.
+Interrupt me on any trade-off; slides 16 to 22 tell how we chose.
 Expected question: "Why not fine-tune?" Answer: fine-tuning cannot cite, cannot forget a withdrawn page, and costs a training run per change (qa-prep.md, question 6).
 -->
 
@@ -52,7 +52,7 @@ Expected question: "Why not fine-tune?" Answer: fine-tuning cannot cite, cannot 
 </div>
 
 <!--
-[min 2.5] These 6 come from docs/requirements.md, and each one has a test and, where it exists, a live proof row.
+[min 2] These 6 come from docs/requirements.md, and each one has a test and, where it exists, a live proof row.
 Cited answers is FR-1; refusing is FR-2, and a refusal is a normal HTTP 200 with refused set to true.
 EU only is NFR-1: every stack in eu-west-1 and every model call on an "eu." inference profile; the deploy refuses anything else.
 The spend ceiling is FR-16 and NFR-3: a daily question cap, default 10, and a 50 USD monthly budget that stops all answers.
@@ -79,12 +79,12 @@ Expected question: "Who decided these?" The owner, recorded as ADRs and decision
 <p class="small">deployment/production.json (excerpt). The deployer changes this file, never the code.</p>
 
 <!--
-[min 4] This is deployment/production.json, the only file a deployer edits; GitLab CI reviews its diff before a production deploy.
+[min 3] This is deployment/production.json, the only file a deployer edits; GitLab CI reviews its diff before a production deploy.
 Click 1: modelArn must be an "eu." inference profile; assertEuModelArn refuses global or US profiles at synth (AGENTS.md rule 1, D-45).
 Click 2: dailyCap 10 is the default org-wide question cap; monthlyBudgetUsd 50 is the default monthly stop (D-84). The live dev deploy runs a cap of 40 (verification check 1).
 Click 3: apiProtection is "none" by default, an owner-accepted risk (ADR-0019); "secret-header" is built (ADR-0020).
 Click 4: the corpus is an allow-list: only the projects and spaces named here are read. The two budget and protection keys are shown with their defaults; the shipped file leaves them out.
-Expected question: "Can a team add its own repo?" Today by a reviewed change to this list; slide 22 shows the proposal.
+Expected question: "Can a team add its own repo?" Today by a reviewed change to this list; slide 26 names the proposal.
 -->
 
 ---
@@ -103,10 +103,10 @@ Expected question: "Can a team add its own repo?" Today by a reviewed change to 
 <p class="small">1 list, 2 readers: CDK writes it, the Lambda reads it.</p>
 
 <!--
-[min 5] SKIP IF BEHIND: say "every setting is configuration, read through one contract" and move on.
+[min 3.5] SKIP IF BEHIND: say "every setting is configuration, read through one contract" and move on.
 The CDK construct writes the Lambda environment by iterating this list, and src/compose.ts reads only through it (D-104).
 A missing required variable fails at cold start and names itself, so a half-configured deploy never answers.
-GENERATION_PATH is the switch for the Converse experiment on slide 16; production stays on retrieve-and-generate.
+GENERATION_PATH is the switch for the Converse experiment on slide 18; production stays on retrieve-and-generate.
 A fitness test, tests/fitness/env-contract.fitness.test.ts, pins that the synthesised key set equals this list.
 Expected question: "Why not just environment variables?" They are environment variables; the contract stops the two sides drifting apart.
 -->
@@ -131,7 +131,7 @@ piiEntitiesConfig: OUTPUT_PII_ENTITIES.map((type) =>
 <p class="small">infra/constructs/query-api-construct.ts (excerpt)</p>
 
 <!--
-[min 6.5] Two Bedrock guardrails, each with one job (D-49, D-99).
+[min 4.5] Two Bedrock guardrails, each with one job (D-49, D-99).
 Click 1: the grounding guardrail has a single GROUNDING filter at threshold 0.7, BLOCK. The Answer policy calls it with all 3 inputs: the sources, the question and the answer. Below 0.7 the user gets a polite refusal.
 Click 2: the input-output guardrail blocks prompt attacks and 5 kinds of harmful content in the question, and masks 10 types of personal data in the answer. It has no grounding filter, so grounding runs exactly once.
 Both were READY in the live check: input-output version 1, grounding version 2, tier classic (verification, deploy 9 addendum, check 3).
@@ -139,6 +139,7 @@ Expected question: "Is 0.7 right?" Honest answer: it is provisional and uncalibr
 -->
 
 ---
+transition: fade
 clicks: 2
 ---
 
@@ -147,7 +148,7 @@ clicks: 2
 <ArchDiagram scene="overview" :step="$clicks" />
 
 <!--
-[min 8] Here is the whole system: 9 boxes, the official AWS icons, 2 CDK stacks in eu-west-1 (RagIngestionStack and RagRetrievalStack).
+[min 5.5] 2 clicks. The diagram stays in this exact place for the next 5 slides; only the spotlight moves, and the rest greys out. Here is the whole system: 9 boxes, the official AWS icons, 2 CDK stacks in eu-west-1 (RagIngestionStack and RagRetrievalStack).
 Click 1: the top lane answers a question in seconds; solid arrows mean request time.
 Click 2: the bottom lane keeps the corpus fresh twice a day; dashed arrows mean scheduled work.
 The two lanes meet only in DynamoDB (cap, pause, leases, watermarks) and in the Bedrock Knowledge Base.
@@ -156,6 +157,7 @@ Expected question: "Where is the full picture?" docs/diagrams/aws-architecture-2
 -->
 
 ---
+transition: fade
 clicks: 3
 ---
 
@@ -164,7 +166,7 @@ clicks: 3
 <ArchDiagram scene="ask1" :step="$clicks" />
 
 <!--
-[min 9.5] An employee asks in Backstage; the backend plugin checks sign-in and sends only a SHA-256 hash of the user (D-93).
+[min 6.5] 3 clicks. Opens on focus 1, the front door (Backstage and API Gateway); clicks 2 and 3 are focus 2, the gates. An employee asks in Backstage; the backend plugin checks sign-in and sends only a SHA-256 hash of the user (D-93).
 Click 1, step 1: POST /query with an idempotency key. Bad JSON, empty text, over 4000 characters or no key gets a 400 before any paid work (FR-22).
 Click 2, step 2: one Lambda, one lane for every question (D-53).
 Click 3, step 3: the freshness gate checks the operator pause, then the cost guard does the kill-switch check and the counter increment in one DynamoDB transaction, so two questions at the cap cannot both pass.
@@ -172,6 +174,7 @@ Expected question: "What if DynamoDB is down?" It fails closed: no answer and no
 -->
 
 ---
+transition: fade
 clicks: 2
 ---
 
@@ -180,7 +183,7 @@ clicks: 2
 <ArchDiagram scene="ask2" :step="$clicks" />
 
 <!--
-[min 11] Only now does the request cost money.
+[min 7.5] 2 clicks. Opens on focus 3, retrieval and generation: Bedrock, S3 Vectors, the model and the input-output guardrail. Only now does the request cost money.
 Click 1, step 4: RetrieveAndGenerate, one Bedrock call, with the input-output guardrail inside it; a prompt attack is refused here in about 1 second (latencyMs 990 in the deploy 9 addendum).
 Click 2, step 5: vector search over S3 Vectors returns the top 12 chunks, and a "deprecated" metadata filter drops withdrawn pages. Claude Haiku 4.5 then writes a draft with citations.
 Retrieval is semantic only: no keyword arm and no reranker, because eu-west-1 has no Bedrock reranker (ADR-0017).
@@ -188,6 +191,7 @@ Expected question: "Why Haiku?" It is the Active model this account can call; So
 -->
 
 ---
+transition: fade
 clicks: 3
 ---
 
@@ -196,7 +200,7 @@ clicks: 3
 <ArchDiagram scene="ask3" :step="$clicks" />
 
 <!--
-[min 12.5] This is the single answer gate, AnswerPolicy.finalise (AGENTS.md rule 5, D-49).
+[min 8.5] 3 clicks. Opens on focus 4: the grounding guardrail, the audit log and the reply to Backstage. This is the single answer gate, AnswerPolicy.finalise (AGENTS.md rule 5, D-49).
 Click 1, step 6: it drops broken citations, refuses an empty answer, then calls ApplyGuardrail with source, question and answer; below 0.7 the user sees "I couldn't find a grounded answer in the docs."
 Click 2, step 7: one audit record per request with outcome, status, errorKind, retrievalTrace and citedUris; if that write fails, the user gets an error, not the answer (NFR-5).
 Click 3, step 8: the answer returns with citations, the index age and a traceId. Live: the grounded question returned 1 citation, the France question was refused (verification 2.2 and 2.3).
@@ -204,6 +208,7 @@ Expected question: "Does this stop hallucination?" It reduces it; nothing guaran
 -->
 
 ---
+transition: fade
 clicks: 3
 ---
 
@@ -212,7 +217,7 @@ clicks: 3
 <ArchDiagram scene="fresh1" :step="$clicks" />
 
 <!--
-[min 14] Two EventBridge rules start the Step Functions sync at 03:00 and 15:00 UTC.
+[min 9.5] 3 clicks. Opens on focus 5, the sync lane: schedule, Step Functions, exporters, S3 corpus. Two EventBridge rules start the Step Functions sync at 03:00 and 15:00 UTC.
 Click 1, step 1: the workflow leases each source, so only one sync writes a source at a time (FR-15), then invokes that source's exporter.
 Click 2, step 2: GitLab compares HEAD SHAs and fetches only changed Markdown; Confluence compares page versions (D-77).
 Click 3, step 3: writes are SHA-gated, so unchanged bytes are never re-embedded; a deleted page is tombstoned. A listing error aborts before any tombstone, so an API hiccup cannot wipe the corpus.
@@ -228,7 +233,7 @@ clicks: 3
 <ArchDiagram scene="fresh2" :step="$clicks" />
 
 <!--
-[min 15] Click 1, step 4: the Knowledge Base ingestion job chunks at 512 tokens with 20% overlap and embeds with Titan Text Embeddings V2, 1024 dimensions. Both are one-way doors: changing them rebuilds the index.
+[min 10.5] 3 clicks. Opens on the second half of focus 5: corpus, KB ingestion, S3 Vectors, commit. Click 1, step 4: the Knowledge Base ingestion job chunks at 512 tokens with 20% overlap and embeds with Titan Text Embeddings V2, 1024 dimensions. Both are one-way doors: changing them rebuilds the index.
 Click 2, step 5: vectors land in the S3 Vectors index; live, the seed corpus indexed 11 of 11 documents (live proof).
 Click 3, step 6: only a complete, error-free run commits the watermark, then releases the lease; live, a second owner got LeaseLost.
 Every answer shows the index age and warns after 48 hours, so a stale index is visible, not hidden (D-75).
@@ -236,7 +241,46 @@ Expected question: "How does withdrawn content disappear?" Tombstone on delete, 
 -->
 
 ---
-clicks: 3
+clicks: 7
+---
+
+# Every sync run walks these states, and every failure has a named exit
+
+<StateSpotlight :step="$clicks" />
+
+<!--
+[min 13.5] 7 clicks: 1 spotlight per phase; the rest of the graph greys out. The console graph of the sync workflow: 1 Standard Step Functions workflow, 1 branch per source, run one after another. 18 states for GitLab; Confluence adds the same 15 with a -confluence suffix (33 in all). Source: the synthesized RagIngestionStack template; the state table is in presentation/slidev/sync-states-notes.md. 3 minutes, about 25 s per click.
+Click 1, take the lease (0:00-0:25). EventBridge starts this Standard workflow at 03:00 and 15:00 UTC. Each source has its own branch, and the first thing the exporter does is lease that source for 4 hours, the same length as the execution timeout. If another run already holds the lease, SourceOwned skips the source and ops gets a conflict notice.
+Click 2, change-only export (0:25-0:50). The exporter compares each file's SHA with the saved sync state and writes only changed content to S3. It saves its progress per scope and stops before its 15-minute limit, so a large first sync carries on next run. We never retry this step, because a retry could write twice; a loud failure is better than a silent skip.
+Click 3, start the Knowledge Base job and poll (0:50-1:15). The workflow starts a Bedrock ingestion job with a token tied to this execution, so a retry cannot start a second paid job. Then it waits 60 seconds, reads the job status, and loops. Only a COMPLETE job with 0 failed documents goes on.
+Click 4, commit the source record (1:15-1:40). If the exporter read every file, the exporter Lambda commits: it writes the watermark and deletes the lease in 1 DynamoDB transaction. The workflow itself writes no DynamoDB item. If this run lost its lease, the commit is refused and the branch fails.
+Click 5, publish the watermark (1:40-2:00). After the commit, the workflow publishes a CloudWatch metric. An alarm cannot read DynamoDB, so the alarm watches for this metric's silence. A failed, timed-out or incomplete run publishes nothing, and ops is paged before users see a stale index.
+Click 6, release the lease (2:00-2:20). On the success path, the commit already deleted the lease. When the export was incomplete, the branch alerts, keeps the old watermark, and releases the lease here. The release deletes the lease only if this execution still owns it.
+Click 7, failure paths (2:20-3:00). Every error lands in the same 3 steps: notify ops, release the lease, mark the source failed. Then the run hands on to the next source, so a GitLab outage does not stop the Confluence refresh. At the end, AnyBranchFailed fails the whole execution if any source failed, so the alarm still fires.
+-->
+---
+
+# Two languages, each where it costs least: TypeScript for the API, Python for the exporters
+
+<div class="langs">
+  <div class="lang"><h3>TypeScript</h3><p>Query Lambda, CDK, Backstage plugins</p><p>Types and fitness tests hold the contracts</p></div>
+  <div class="lang"><h3>Python</h3><p>2 exporter Lambdas</p><p>Standard library and the bundled boto3: no bundling</p></div>
+</div>
+
+<p class="small">No framework, no LangChain (AGENTS.md rule 11).</p>
+
+<!--
+[min 14.5] Why TypeScript for the API: the query Lambda, the 2 CDK stacks and the 2 Backstage plugins share contracts: the response contract, the env contract (D-104) and the layering rules (AGENTS.md rule 3). The type system and the fitness tests enforce them in 1 language, and CDK is TypeScript-first.
+Why Python for the exporters: they are I/O scripts: list, fetch, hash, write. ingestion/requirements.txt says the Lambda needs no third-party package: urllib, json and hashlib from the standard library, plus the boto3 that the Lambda runtime already bundles. So the deploy asset has no bundling step and no Docker. The bake-off spike was Python with boto3 (ADR-0014), and the exporters keep that pin; a rewrite would buy nothing.
+Libraries, from package.json: the runtime dependencies are only AWS SDK v3 clients: client-bedrock-agent-runtime, client-bedrock-runtime, client-dynamodb with lib-dynamodb, and client-cloudwatch-logs. client-bedrock-agent has no importer since D-109; its removal waits for the owner (ticket 61). Dev: aws-cdk-lib, constructs, esbuild, vitest, eslint, typescript, tsx.
+Frontend: React 18, Material UI v4 to match the Backstage theme, Vite, Vitest. Python tests use unittest only. Docs: MkDocs.
+The rule: a library only when it removes more code than it adds (AGENTS.md rule 11, ADR-0014).
+The honest cost: 2 toolchains to keep green. ./scripts/doctor.sh checks Node, pnpm and Python on every new machine, and CI runs both test suites. We accepted it because each language does the job where it needs the least code.
+Expected question: "Why not Python everywhere?" CDK and the Backstage plugins are TypeScript-native, and the API contracts are shared with the React UI.
+-->
+
+---
+clicks: 4
 ---
 
 # Three automatic stops keep it safe and cheap
@@ -244,11 +288,154 @@ clicks: 3
 <ArchDiagram scene="operate" :step="$clicks" />
 
 <!--
-[min 16.5] Click 1: 26 CloudWatch alarms publish to one SNS topic, OpsAlerts (verification check 7a); the runbook gives each one a first action.
+[min 15.5] 4 clicks. Same diagram, same place. Opens on focus 6, operate and pay: alarms, cap and budget. Click 1: 26 CloudWatch alarms publish to one SNS topic, OpsAlerts (verification check 7a); the runbook gives each one a first action.
 Click 2: the daily cap, default 10 questions for the whole organisation, then HTTP 429 cost/over-cap until 00:00 UTC; live, it blocked past 10 (live proof).
 Click 3: a 50 USD monthly budget, scoped to the project cost tag, trips a kill switch in DynamoDB. A 20 USD daily budget and a 10 USD anomaly monitor only alert (D-84).
 Cost per question is not measured yet: tagged spend is not proven (verification check 11). Say that plainly.
-Expected question: "Can one person use up the cap?" Yes, in mode none; secret-header mode is the control (D-95), see slide 17.
+Click 4, focus 7: everything lit again, the summary of the system: two lanes, two meeting points.
+Expected question: "Can one person use up the cap?" Yes, in mode none; secret-header mode is the control (D-95), see slide 25.
+-->
+
+---
+
+# Resilience patterns for Bedrock, and which ones we use today
+
+<div class="res">
+  <div class="ri yes"><i>✓</i>Cross-Region profile</div>
+  <div class="ri yes"><i>✓</i>Timeouts and deadlines</div>
+  <div class="ri part"><i>◐</i>Retries with jitter</div>
+  <div class="ri yes"><i>✓</i>Circuit breaker</div>
+  <div class="ri yes"><i>✓</i>Graceful degradation</div>
+  <div class="ri yes"><i>✓</i>Alarms on failures</div>
+  <div class="ri no"><i>✗</i>Provisioned throughput</div>
+  <div class="ri no"><i>✗</i>Prompt caching</div>
+  <div class="ri no"><i>✗</i>Invocation logging</div>
+</div>
+
+<p class="small legend">✓ in use · ◐ in part · ✗ not yet</p>
+
+<!--
+[min 16.5] AWS describes these patterns for Bedrock in 3 places, all checked on 2026-11-18:
+the AWS Machine Learning Blog post "Implementing resilience patterns with Amazon Bedrock and LLM gateway" (2026-06-30, https://aws.amazon.com/blogs/machine-learning/implementing-resilience-patterns-with-amazon-bedrock-and-llm-gateway/);
+the AWS Public Sector Blog post "Planning for failure: How to make generative AI workloads more resilient" (2025-06-23, https://aws.amazon.com/blogs/publicsector/planning-for-failure-how-to-make-generative-ai-workloads-more-resilient);
+the Bedrock guide "Scaling and throughput best practices" (https://docs.aws.amazon.com/bedrock/latest/userguide/scaling-throughput-best-practices.html) and the Well-Architected Generative AI Lens, Reliability (https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/reliability.html).
+Cross-Region: the eu. profile spreads Haiku 4.5 over 6 EU Regions (managed-services review, live). AWS calls this capacity, not failover.
+Timeouts: the Lambda stops at 25 s and keeps 4 s for the audit write (D-33); deadlineAwareClient cancels every SDK call at the request deadline (src/adapters/request-deadline.ts).
+Retries, in part: the exporters retry 4 times with full-jitter backoff (ingestion/common/retry.py, D-61). The query path makes 1 SDK attempt on purpose (MAX_ATTEMPTS_PER_APPLICATION_EXECUTION = 1, ADR-0007): a retry is a new, counted request with an idempotency key, so a hidden retry cannot spend unseen money.
+Circuit breaker: the monthly budget trips the kill switch (D-84). Degradation: a stale index answers and warns (D-75), and the exact lookup fails soft (D-98). The audit write fails closed on purpose (NFR-5).
+Alarms: 27, pinned by tests/fitness/alarm-names.fitness.test.ts, including BedrockThrottlesAlarm.
+Not yet, say it plainly: no provisioned throughput (10 questions a day do not need it), no prompt caching, and Bedrock invocation logging is off; it waits for the owner's deletion rule (managed-services review, item 4).
+-->
+---
+clicks: 4
+---
+
+# June: should AWS run the whole knowledge base for us?
+
+<div class="opts tight">
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/kb.svg" /> Managed KB</b><span>Store not ours</span><em>Jun</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/s3vectors.svg" /> Our KB</b><span>EU, cheap, on S3 Vectors</span><em>Jul</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>No KB</b><span>Most code to own</span><em>never</em></div>
+</div>
+
+<p v-click class="verdict"><b>Kept:</b> our own KB, so the store stays ours.</p>
+
+<!--
+[min 17.5] This is the start of the story: 5 steps, in the order we met them. Each title is the question we faced.
+Click 1, June: the first iteration was a Bedrock Managed Knowledge Base. AWS runs the vector store and offers native connectors. It was fast to start: live on 2026-06-23, 10 of 10 documents indexed (ADR-0011 update). What we learned: the store is not ours and we cannot choose it; Bedrock has no GitLab connector; the Confluence connector could not do our change-only sync or drop a page with the deprecated label (managed-services review, item 6).
+Click 2, July: the rethink of 2026-07-12 (ADR-0015) put a challenger beside it: a classic Knowledge Base that we own, on S3 Vectors. On 2026-07-14 the owner chose it for the lowest running cost and full control (ADR-0017). It bought EU storage, cost in cents a month at our size, and control. It cost us our own exporters (slide 22).
+Click 3: the third option was no Knowledge Base at all: our own pipeline from Step Functions to S3 Vectors. ADR-0015 rejected it: the most code we own, and it reopens solved problems.
+Click 4: on 2026-11-18 the owner reconfirmed S3 Vectors for cost (D-52), and the legacy Managed KB code was deleted (D-109).
+-->
+
+---
+clicks: 4
+---
+
+# July: which store should hold the vectors?
+
+<div class="opts tight">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/s3vectors.svg" /> S3 Vectors</b><span>Managed, EU, cheapest</span><em>¢/mo</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>OpenSearch Serverless</b><span>Hourly minimum, always on</span><em>$/h</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Aurora pgvector</b><span>Cost floor, a database to run</span><em>ops</em></div>
+</div>
+
+<p v-click class="verdict"><b>Kept:</b> S3 Vectors; we accept semantic-only search.</p>
+
+<!--
+[min 18.5] Once the Knowledge Base was ours, we had to pick its vector store.
+Click 1: S3 Vectors: AWS runs it, it is in eu-west-1, and at about 100 users it costs cents to a few dollars a month (ADR-0017). Live: KB type VECTOR, storage S3_VECTORS, index mode ENHANCED (managed-services review). The price: 1 KB and 35 keys of metadata per vector (D-25, D-44).
+Click 2: OpenSearch Serverless gives hybrid keyword and vector search, but it bills by the hour even when idle, and it is a cluster to size. It was excluded on standing cost (architecture.md section 6, decision 1).
+Click 3: Aurora with pgvector: a cost floor and an operations burden, for search that is still semantic only (ADR-0015, rejected candidates, 2026-07-12).
+Click 4: the accepted risk is semantic-only retrieval: no keyword arm, and no reranker in eu-west-1 (D-09). The exact-lookup table covers identifiers. Deployed and verified in dev on 2026-07-28 (D-02).
+Expected question: "Did you measure quality?" Not yet: the gate was a 30-question spot check, not a bake-off (D-03).
+-->
+
+---
+clicks: 4
+---
+
+# First deploy: which call and which model should write the answer?
+
+<div class="opts tight">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>RetrieveAndGenerate</b><span>1 call, citations built in</span><em>default</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Retrieve + Converse</b><span>Own citation parser</span><em>switch</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Haiku 4.5, eu.</b><span>Sonnet 4.5 refused: Legacy</span><em>Active</em></div>
+</div>
+
+<p v-click class="verdict"><b>Kept:</b> RetrieveAndGenerate on Haiku 4.5.</p>
+
+<!--
+[min 19.5] Click 1: RetrieveAndGenerate searches the KB and writes the answer with citations in 1 managed call. It is the live default (GENERATION_PATH retrieve-and-generate). It was not possible on the Managed KB (ADR-0011), one more reason the switch in July paid off.
+Click 2: the Converse path: Retrieve, an optional Rerank in eu-central-1 (the only EU Region with Rerank), then Converse with our own citation-marker parser. It is built and off behind generationPath (D-100). Ticket 21 decides it with an A/B on the golden set; if it shows no gain, we delete it.
+Click 3: the first dev deploy on 2026-11-18 called Sonnet 4.5 and got "This Model is marked by provider as Legacy" (D-45 amendment, D-86). We moved to Claude Haiku 4.5, Active, through an EU application inference profile. CDK creates that profile with the project tag, so model spend reaches the budget (D-56, D-107). The profile routes to 6 EU Regions.
+Click 4: production still picks its model by measurement (ticket 14). Models are configuration: no model ID in code (AGENTS.md rule 2).
+-->
+
+---
+clicks: 3
+---
+
+# Where should the safety checks run, and how many times?
+
+<div class="steps">
+  <div v-click class="step"><em>June · D-08</em><b>Grounding twice: in the call and in the policy</b></div>
+  <div class="arrow">→</div>
+  <div v-click class="step"><em>Nov · D-49</em><b>1 grounding gate, in the Answer policy</b></div>
+  <div class="arrow">→</div>
+  <div v-click class="step now"><em>Nov · D-99</em><b>+ input-output guardrail in the call</b></div>
+</div>
+
+<p class="verdict"><b>Now:</b> 1 guardrail per job, 1 grounding charge per answer.</p>
+
+<!--
+[min 20.5] The guardrails changed 3 times, and each change came from something we saw.
+Click 1, June, D-08: the first design attached the grounding guardrail inside the generation call and ran it again in the Answer policy. Live on 2026-06-23 we learned that the in-call agentic guardrail works only on CUSTOM mode (ADR-0008 update), so the Answer policy became the real gate.
+Click 2, D-49 (2026-11-18): the in-call copy decided nothing the policy did not decide again, and it cost a second guardrail charge per answer. We removed it. Grounding now runs once, in AnswerPolicy.finalise, with all 3 inputs: source, question and answer.
+Click 3, D-99 (2026-11-18): a second guardrail with a different job rides inside RetrieveAndGenerate: it blocks prompt attacks and 5 harmful-content types on the question and masks 10 personal-data types in the answer. It holds no grounding filter, so grounding still runs once. D-108 later taught the audit trace to tell an input block from an answer-side mask.
+The code is on slide 5. Open: the 0.7 threshold is uncalibrated until the golden set exists (ADR-0008).
+-->
+
+---
+clicks: 4
+---
+
+# What will it cost, and what stops a runaway bill?
+
+<div class="opts tight">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Ours, Haiku 4.5</b><span>9,000 questions a month</span><em>$77</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Managed KB</b><span>Out: no S3 Vectors</span><em>$59</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>3 brakes</b><span>Daily cap, $50 stop, alert</span><em>3</em></div>
+</div>
+
+<p v-click class="verdict"><b>Missed at first:</b> an inactive cost tag hides the spend.</p>
+
+<!--
+[min 21.5] Every number here is an estimate, from the Map's tab 6 cost table (.claude/reports/rag-system-map.html), priced on 2026-11-18; docs/system/alternatives-and-cost.md was not written yet when this deck was made.
+Click 1: 9,000 questions a month is 100 users asking 3 a day. On Haiku 4.5 at list price, 1 USD in and 5 USD out per million tokens, with 6,000 input and 500 output tokens per question, generation is about 77 USD a month. The Bedrock EU price is still [VERIFY].
+Click 2: the Managed KB line is about 59 USD a month: 4 USD per 1,000 agentic calls, 2 retrievals at 1 USD per 1,000, and 5 USD storage. So at Haiku 4.5 prices we pay more than a Managed KB would. We accept it, because the Managed KB cannot use S3 Vectors (owner rule, D-52).
+Click 3: the 3 brakes: the daily cap of 10 questions (429 until 00:00 UTC), a 50 USD monthly budget that trips the kill switch, and a 10 USD anomaly alert; a 20 USD daily budget only alerts (D-84).
+Click 4, the lesson: the budgets filter on the project cost tag (ADR-0018, 2026-09-11). Model calls carry that tag only through the application profile (D-56). And the tag must be activated in Billing: live on 2026-11-18 it was not, so both budgets read ActualSpend 0.0 (ticket 63). Until it is active, the 50 USD stop cannot fire.
 -->
 
 ---
@@ -269,7 +456,7 @@ for (const hour of SYNC_SCHEDULE_HOURS_UTC) {
 <p class="small">infra/constructs/sync-workflow-construct.ts (excerpt)</p>
 
 <!--
-[min 17] SKIP IF BEHIND: say "two cron rules, 12 hours apart" and go to the trade-off.
+[min 22] SKIP IF BEHIND: say "two cron rules, 12 hours apart" and go to the trade-off.
 SYNC_SCHEDULE_HOURS_UTC is one constant; the freshness alarm window is derived from it, not written down (D-40).
 Each rule has a dead-letter queue, so a failed start alarms instead of vanishing (failure mode D1.1).
 tests/fitness/sync-cadence.fitness.test.ts pins that exactly this schedule deploys.
@@ -280,97 +467,23 @@ Expected question: "Why 2 rules and not 1 cron expression?" One rule per hour ke
 clicks: 4
 ---
 
-# We sync twice a day because webhooks buy minutes we do not need
+# The price of our own KB: our own exporters, run twice a day
 
-<div class="opts">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Batch, 2 a day</b><span>Chosen: one missed run stays fresh</span><em>2/day</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Batch, 1 a day</b><span>Meets the bar, no slack</span><em>1/day</em></div>
+<div class="opts tight">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/lambda.svg" /> Own exporters</b><span>1 engine, 2 adapters</span><em>2/day</em></div>
   <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Webhooks</b><span>Public route, GitLab Premium</span><em>+1 route</em></div>
+  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Native connectors</b><span>Managed KB only; no GitLab</span><em>0</em></div>
 </div>
 
-<!--
-[min 18] The owner's bar is one batch update a day (plan decision OD8, requirements "Not required").
-Click 1: twice a day means one missed run still leaves a 24-hour gap, inside the 48-hour stale warning (D-39).
-Click 2: once a day meets the bar, but a single failed night would make answers stale.
-Click 3: webhooks add a public route into the system and a GitLab Premium dependency, to save hours nobody asked for.
-Click 4: the decision. Expected question: "What about urgent removals?" The operator pause blocks every answer within one request (FR-17); freshness is not the safety tool.
--->
-
----
-clicks: 4
----
-
-# We chose S3 Vectors: the store stays ours, in the EU, at low cost
-
-<div class="opts">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/s3vectors.svg" /> KB on S3 Vectors</b><span>Chosen: ours, EU, cheap at rest</span><em>1 KB cap</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/kb.svg" /> Managed KB</b><span>Hybrid and reranker; Bedrock owns store</span><em>store lost</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>OpenSearch</b><span>Hybrid search, standing cost</span><em>always on</em></div>
-</div>
+<p v-click class="verdict"><b>Kept:</b> batch twice a day; one missed run stays fresh.</p>
 
 <!--
-[min 19.5] Click 1: the chosen engine, a classic Knowledge Base on S3 Vectors in eu-west-1; live, KB type VECTOR with storage S3_VECTORS, index mode ENHANCED (managed-services review). The number is the price: 1 KB and 35 keys of metadata per vector, and an over-cap vector fails the whole ingestion job (D-25, D-44).
-Click 2: a Managed KB has native connectors, hybrid search and a reranker, but Bedrock runs its store, so our S3 Vectors bucket is gone (D-52).
-Click 3: OpenSearch gives hybrid search but was excluded on standing cost (architecture.md section 6, decision 1).
-Click 4: the owner reconfirmed S3 Vectors for cost on 2026-11-18. The accepted risk: semantic-only retrieval.
-Expected question: "Did you measure quality?" Not yet: the gate was a 30-question spot check, not a measured bake-off (ADR-0017).
--->
-
----
-clicks: 3
----
-
-# We generate with RetrieveAndGenerate and keep Converse as a measured experiment
-
-<div class="opts">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>Chosen: managed, citations built in</span><em>1 call</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 3 }"><b>Retrieve + Rerank + Converse</b><span>Own citation parser; rerank in Frankfurt</span><em>3 calls</em></div>
-</div>
-
-<!--
-[min 20.5] Click 1: RetrieveAndGenerate is one managed call that searches and writes the answer with citations; it is the live default (GENERATION_PATH retrieve-and-generate, verification check 1).
-Click 2: the Converse path is Retrieve, an optional Rerank, then Converse. Rerank exists in the EU only in eu-central-1, and the path needs our own citation-marker parser (D-100, D-111).
-Click 3: it stays off behind generationPath until ticket 21's A/B on the golden set shows a gain; if it shows none, we delete it (managed-services review, item 5).
-Expected question: "Isn't a reranker obviously better?" Maybe; that is exactly what the A/B must show, and it costs a cross-region call per question.
--->
-
----
-clicks: 4
----
-
-# The API is public behind Backstage today, and a secret header is the next lock
-
-<div class="opts">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Public, mode none</b><span>Chosen for the pilot: accepted risk</span><em>0 auth</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>secret-header</b><span>Built; not yet deployed</span><em>1 header</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Per-user auth</b><span>Waits for the target account's pattern</span><em>SigV4?</em></div>
-</div>
-
-<!--
-[min 21.5] Click 1: today the API is public and unauthenticated (ADR-0019, D-48). Anyone with the URL can read the approved corpus and use the daily cap; that is the owner-accepted risk, and the reason only employee-readable pages are indexed.
-Click 2: secret-header mode is built: the Backstage backend adds x-rag-proxy-secret, and the Lambda refuses anything else with 403 before the cost guard (ADR-0020, D-95). Not yet proven in a deployed account.
-Click 3: per-user auth, for example IAM SigV4 from Backstage, is named in the plugin's seam but not built (D-92).
-Click 4: the IP allowlist was removed (D-48). Expected question: "Why no document-level ACL?" The corpus rule: index only pages every employee may read (ADR-0010).
--->
-
----
-clicks: 4
----
-
-# We kept Python exporters because no native connector can feed S3 Vectors
-
-<div class="opts">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b><img src="/icons/lambda.svg" /> Python exporters</b><span>Chosen: 1 engine, 2 small adapters</span><em>2</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Confluence connector</b><span>Needs a Managed KB: no S3 Vectors</span><em>8-12 d</em></div>
-  <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>GitLab connector</b><span>Does not exist in Bedrock</span><em>0</em></div>
-</div>
-
-<!--
-[min 22.5] Click 1: GitLab and Confluence share one engine, ingestion/common/engine.py; each source is an adapter with 2 operations, list changes and fetch (D-50).
-Click 2: on our customer-managed KB the Confluence connector works only with OpenSearch Serverless, and since 2026-09-30 no new one can be created; a Managed KB has it, but then the vectors leave S3 Vectors. Estimated 8 to 12 days (managed-services review, item 6).
-Click 3: Bedrock has no GitLab connector at all.
+[min 23] The last step of the story: choosing our own KB meant feeding it ourselves.
+Click 1: GitLab and Confluence share 1 engine, ingestion/common/engine.py; each source is an adapter with 2 operations, list changes and fetch (D-50). Twice a day means 1 missed run still leaves a 24-hour gap, inside the 48-hour stale warning (D-39). The owner's bar is 1 update a day.
+Click 2: webhooks add a public route into the system and a GitLab Premium dependency, to save hours nobody asked for.
+Click 3: on our KB type the Confluence connector works only with OpenSearch Serverless, and since 2026-09-30 no new one can be created. A Managed KB has it, but then the vectors leave S3 Vectors; estimated 8 to 12 days. Bedrock has no GitLab connector at all (managed-services review, item 6).
 Click 4: our engine also does what connectors do not document: fail closed on a listing error, keep an unreadable space, honour the deprecated label (D-74, D-101).
-Expected question: "Isn't that a lot of code to own?" It is stdlib Python with no bundling; the alternative breaks the owner's first rule.
+Expected question: "What about urgent removals?" The operator pause blocks every answer within 1 request (FR-17); freshness is not the safety tool.
 -->
 
 ---
@@ -385,7 +498,7 @@ Expected question: "Isn't that a lot of code to own?" It is stdlib Python with n
 </div>
 
 <!--
-[min 23.5] Click 1: pnpm run check, "Tests 835 passed | 1 todo" (verification check 10a).
+[min 24] Click 1: pnpm run check, "Tests 835 passed | 1 todo" (verification check 10a).
 Click 2: docs/system/failure-modes.md lists 111 failure rows (counted 2026-11-18), each with blast radius, detection and a probe; 2 adversarial reviews fed it (D-98, D-105).
 Click 3: the live verification of deploy 8: 10 PASS, 0 FAIL, 4 NOT PROVEN; the deploy 9 addendum then passed 5 of 5.
 Click 4: the default daily cap, proven live at HTTP 429 past 10 (live proof).
@@ -404,7 +517,7 @@ Not proven yet: a real GitLab or Confluence sync with a real token, a real Backs
 </div>
 
 <!--
-[min 24.5] This is the shared chat UI, the same components the Backstage widget renders (D-60, D-90).
+[min 25] This is the shared chat UI, the same components the Backstage widget renders (D-60, D-90).
 Click 1: the citation names the Incident Response Runbook, the page the answer came from.
 Click 2: "Index updated 3 hours ago": every answer carries the index age, and a stale or partial index shows a warning (D-78).
 Click 3: the traceId; a user reports a bad answer with it, and the audit record has the same id (FR-4).
@@ -413,42 +526,41 @@ RECORDING SLOT: if you recorded the 45-second live run, play it here instead and
 
 ---
 
-# Four known limits, each with its next step
+# Soon: lock the endpoint, run the first real sync, read the first real bill
 
-<div class="rows">
-  <div v-click class="row"><div class="from">Public URL</div><div class="arrow">→</div><div class="to">secret-header mode</div></div>
-  <div v-click class="row"><div class="from">No reranker in eu-west-1</div><div class="arrow">→</div><div class="to">Converse A/B</div></div>
-  <div v-click class="row"><div class="from">Kill switch is our Lambda</div><div class="arrow">→</div><div class="to">Budgets action</div></div>
-  <div v-click class="row"><div class="from">Text only</div><div class="arrow">→</div><div class="to">Images, by decision</div></div>
+<div class="road">
+  <div v-click class="ritem"><span class="n">1</span><span>Secure the endpoint</span><span class="tag">built, off</span></div>
+  <div v-click class="ritem"><span class="n">2</span><span>First sync of company GitLab and Confluence</span><span class="tag">needs tokens</span></div>
+  <div v-click class="ritem"><span class="n">3</span><span>Cost tag on, first month of real cost</span><span class="tag">human step</span></div>
 </div>
 
 <!--
-[min 26] Name the weakest part first: the URL is public in mode none; secret-header is built and waits for the target account (ADR-0020).
-Click 2: semantic-only retrieval with no reranker in the region; the Converse A/B (ticket 21) measures whether a Frankfurt reranker helps.
-Click 3: the money stop is a circuit-breaker Lambda; a Budgets action with an IAM deny is the more managed option, at the price of a 502 instead of a clean 429 (managed-services review, item 3).
-Click 4: attachments and images were deleted (D-71); adding them starts with a new decision. Also: the 0.7 threshold is uncalibrated until the golden set exists.
-How it was built: numbered tickets, a decision log of 112 entries, architecture rules as fitness tests, and coding agents with a human owner reviewing every merge.
+[min 26.5] What remains, part 1: the next weeks, all in the company deploy.
+Click 1, secure the endpoint. Today the API runs in mode none: public, no authentication, an owner-accepted risk (ADR-0019, D-48). Anyone with the URL can read the approved corpus and use the daily cap. The secret-header mode is built (D-95, ADR-0020): the Backstage backend adds x-rag-proxy-secret, and the Lambda refuses any other request with 403 before the cost guard. The company deploy turns it on with apiProtection in deployment/production.json and rag.proxySecret in Backstage. Not yet proven in a deployed account. Per-user access, for example SigV4 from Backstage (the D-92 seam), would need a new design and an ADR.
+Click 2, the first real sync. Dev ran on a seed corpus with a placeholder token; a real GitLab project and Confluence space have never synced (verification, "Not proven and why"). The GitLab CI pipeline has not run either (D-103).
+Click 3, the cost tag. Live on 2026-11-18 the project tag was not active, so both budgets read 0 (ticket 63). Someone in the billing account activates it; then ticket 02 checks that model spend appears under it. The first month of real cost then checks the 77 USD estimate (D-18, still open).
 -->
 
 ---
 
-# Next: a team opts in with 1 line in its catalog file
+# Later: images, more sources, and teams that opt themselves in
 
-```yaml {all|6}
-# catalog-info.yaml, repository root, default branch
-apiVersion: backstage.io/v1alpha1
-kind: Component
-metadata:
-  annotations:
-    rag.internal/rag-index: "true"   # the string, not a boolean
-```
+<div class="road">
+  <div v-click class="ritem"><span class="n">1</span><span>Images and architecture diagrams</span><span class="tag">spike first</span></div>
+  <div v-click class="ritem"><span class="n">2</span><span>Lucid diagrams as a source</span><span class="tag">not researched</span></div>
+  <div v-click class="ritem"><span class="n">3</span><span>Jira and other sources</span><span class="tag">needs per-user access</span></div>
+  <div v-click class="ritem"><span class="n">4</span><span>Team opt-in by catalog file</span><span class="tag">proposal</span></div>
+  <div v-click class="ritem"><span class="n">5</span><span>Converse A/B</span><span class="tag">measure first</span></div>
+</div>
 
-<p><span class="tag">Proposal, not built</span> &nbsp; <span class="small">Docs: docs/index.md · Which trade-off would you challenge?</span></p>
+<p class="small">Docs: docs/index.md · Which trade-off would you challenge?</p>
 
 <!--
-[min 27] Today a team gets its docs in by a reviewed change to gitlabProjects or confluenceSpaces in deployment/production.json, and only employee-readable pages qualify (ADR-0010). Changes appear after the next sync at 03:00 or 15:00 UTC.
-The next phase is design 57 v3, a draft for owner review: the config lists GitLab groups by id, and a project joins when this annotation holds the string "true".
-Its rule: discovery adds, never removes on its own; a project leaves only on a readable "not true", an archived flag, or a human exclusion list. It is blocked on the GitLab plan question (Q1).
-Links: docs/index.md, docs/decision-log.md, docs/system/failure-modes.md, docs/diagrams/aws-architecture-2026-11-18.png, presentation/qa-prep.md.
-Close with the open question: "Which trade-off would you challenge?" Then take questions.
+[min 28] What remains, part 2: the future, in the owner's order.
+Click 1, multimodal. Today the corpus is text only by decision: attachment capture was deleted (D-71). The owner said "images will be the next phase" (ticket 62). A research spike comes first: is image parsing and a multimodal embedding model available in eu-west-1; how good are the descriptions on 10 real diagrams; the cost; and the one-way door, because a new embedding model rebuilds the index (D-22). Today, a diagram written as Mermaid in Markdown is already searchable.
+Click 2, Lucid. The owner wants Lucid diagrams as a source. We have not researched it yet: no ticket, no API study. It would be a new adapter on the shared engine (D-50), and it likely needs the image work first.
+Click 3, Jira and other sources. Jira was removed on 2026-11-18 (D-47): reading it through a public, unauthenticated API would bypass the rule that we index only pages every employee may read (ADR-0010). It comes back only with per-user access. Any other source is an adapter plus its own construct (AGENTS.md, "Ingestion").
+Click 4, team opt-in. Design 57 v3, a proposal: the config lists GitLab groups, and a repo joins when its catalog-info.yaml holds the annotation rag.internal/rag-index: "true". Discovery adds and never removes on its own. It waits for the owner (ticket 57).
+Click 5, the Converse A/B (ticket 21, D-100): measure it on the golden set, then keep it or delete it.
+Close with the open question: "Which trade-off would you challenge?" Then take questions. Links: docs/index.md, docs/decision-log.md, presentation/qa-prep.md.
 -->
