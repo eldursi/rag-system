@@ -9,7 +9,7 @@ default. The legacy single `RagStack` is shown only where it is still load-beari
 > The current source configuration is text-only; attachment capture is absent unless explicitly
 > enabled. See [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md) for acceptance still required.
 
-> These diagrams are checked by `npm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
+> These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
 > one stray semicolon silently blanks that diagram *and* every diagram after it.
 >

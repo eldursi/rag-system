@@ -27,7 +27,7 @@ export default [
       '**/dist/**',
       '**/build/**',
       'packages/backstage-plugin-rag/dist/**',
-      // Its own isolated install (`npm ci --no-workspaces`) puts a second tree here.
+      // Its own isolated install (`pnpm run backstage:install`) puts a second tree here.
       'packages/backstage-plugin-rag/node_modules/**',
       'eslint.config.mjs',
     ],

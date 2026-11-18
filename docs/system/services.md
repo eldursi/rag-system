@@ -227,7 +227,7 @@ conditioned on `iam:PassedToService = bedrock.amazonaws.com`, and S3 grants are 
 (`gitlab/*`, `confluence/*`, `confluence-attachments/*`, `ingestion-state/*`, `bda-output/*`).
 
 ### 20. AWS CloudFormation / CDK
-`cdk.json` runs `npx tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
+`cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
 bootstrap S3 bucket/ECR repo/SSM version parameter in the account — `DEPLOY.md` §2). `custom-resources.Provider`
 is used for the managed-KB lifecycle. Production safety is `--context env=prod` →
 `RemovalPolicy.RETAIN` + stack `terminationProtection`.
@@ -274,15 +274,15 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
 ## CI/CD and docs hosting
 
 - **CI: GitLab CI** (`.gitlab-ci.yml`) — image `node:24`, single `validate` stage, job `check`:
-  `npm ci` then `npm run check` (`tsc --noEmit` → `eslint .` → `lint:mermaid` → `vitest run` →
+  `pnpm install --frozen-lockfile` then `pnpm run check` (`tsc --noEmit` → `eslint .` → `lint:mermaid` → `vitest run` →
   `cdk synth`). Node modules cached on the lockfile hash; `cdk.out/` uploaded as a 1-day artifact on
   failure. The pipeline is **AWS-credential-free** by design. Deploy stages exist only as a commented
   sketch (laptop → dev; prod → GitLab CI behind manual approval). No GitHub Actions workflows exist.
 - **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, auto-detects the
   caller CIDR, diffs by default, deploys with `--deploy`) and `scripts/deploy-web.sh` (reads the live
   `/query` endpoint, bakes it into the Vite bundle, asserts it landed, then deploys `RagWebStack`).
-- **Smoke / eval**: `scripts/smoke.mjs` (`npm run smoke`, needs `RAG_BASE_URL` from an allowlisted IP)
-  and `eval/run_live_eval.mjs` (`npm run eval:live`).
+- **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL` from an allowlisted IP)
+  and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.

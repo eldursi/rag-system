@@ -3,7 +3,7 @@
 //
 // The plugin consumes the shared runtime `@rag/chat-core`, which lives in this repository and is
 // not published to any registry. Depending on it through `file:../rag-chat-core` meant the tarball
-// advertised a dependency that exists only here: `npm pack --dry-run` and a local typecheck both
+// advertised a dependency that exists only here: `pnpm pack --dry-run` and a local typecheck both
 // passed, while a host installing the tarball alone got emitted JavaScript importing a package npm
 // could not resolve.
 //
@@ -31,7 +31,7 @@ const vendorDir = join(dist, 'vendor', 'chat-core');
 if (!existsSync(coreDist)) {
   console.error(
     `@rag/chat-core is not built (${coreDist} missing).\n` +
-      'Build it first: npm run build -w @rag/chat-core',
+      'Build it first: pnpm --filter @rag/chat-core run build',
   );
   process.exit(1);
 }

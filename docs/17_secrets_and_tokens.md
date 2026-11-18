@@ -24,7 +24,7 @@ populate after the first deploy. Companion to `12_production_deployment.md` (the
 | What | How | Notes |
 |---|---|---|
 | AWS credentials for the account | `aws sso login` / `aws configure`, region **eu-west-1** | The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB, Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets, CloudFront). Admin for dev; a least-privilege deploy policy is a pre-launch item. |
-| CDK bootstrap | `npx cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1` | One-time per account+region. |
+| CDK bootstrap | `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1` | One-time per account+region. |
 
 > **Gotcha (found live):** CDK's SDK may not resolve an SSO token that `aws` CLI resolves. If
 > `cdk deploy` says *"Unable to resolve AWS account"*, run

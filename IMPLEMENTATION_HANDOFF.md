@@ -62,11 +62,11 @@ Establish P0b's executing GitLab validation next, then follow the plan's solo-en
 
 ## Validation and environment limits
 
-For application changes: narrow relevant tests first, then `npm run check` at the repository root and `python3 -m unittest discover -s tests -t .` from `ingestion/`. For affected frontend work, follow the package-specific build/typecheck/test scripts; Backstage has a separate install and a local dependency on the built shared chat package. A real destination Backstage host is still required for integration proof.
+For application changes: narrow relevant tests first, then `pnpm run check` at the repository root and `python3 -m unittest discover -s tests -t .` from `ingestion/`. For affected frontend work, follow the package-specific build/typecheck/test scripts; Backstage has a separate install and a local dependency on the built shared chat package. A real destination Backstage host is still required for integration proof.
 
 For documentation changes, use the declared `requirements-docs.txt` and run `mkdocs build --clean --strict`.
 
-**Do not read that split as a choice.** Most slices touch both, and a slice that edits any document is a documentation change however it started: `npm run check` runs no docs build, and the docs build is the only thing that checks a documentation LINK. On 2026-09-27 a board row citing an ADR filename that did not exist passed `npm run check` and both Python suites and left CI red for nine commits, because nothing local looks at links. CLAUDE.md's green checkpoint therefore names **four** gates unconditionally - `npm run check`, both Python suites, and `mkdocs build --strict` - and that is the definition to use here. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
+**Do not read that split as a choice.** Most slices touch both, and a slice that edits any document is a documentation change however it started: `pnpm run check` runs no docs build, and the docs build is the only thing that checks a documentation LINK. On 2026-09-27 a board row citing an ADR filename that did not exist passed `pnpm run check` and both Python suites and left CI red for nine commits, because nothing local looks at links. CLAUDE.md's green checkpoint therefore names **four** gates unconditionally - `pnpm run check`, both Python suites, and `mkdocs build --strict` - and that is the definition to use here. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
 
 ```sh
 python3 -m venv /tmp/rag-handoff-docs-venv

@@ -156,7 +156,7 @@ so `Code.fromAsset` zips the source directly with no Docker step
 `boto3` is imported lazily inside the handler so unit tests stay boto3-free
 (`ingestion/gitlab_export/handler.py`).
 
-### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `npx tsx infra/app.ts`)
+### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `pnpm exec tsx infra/app.ts`)
 
 `infra/app.ts` `buildApp()` synthesizes **up to five** stacks — the two-stack application
 split of §2d, the legacy stack it is replacing, and two optional static-site stacks (see the
@@ -429,7 +429,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Daily 50 USD ACTUAL-cost budget, **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile — Sonnet 4.5 deployed, Haiku 4.5 intended (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
-| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `npm run check`, `eval/run_eval.py`, `eval/run_live_eval.mjs` | `package.json` |
+| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_eval.py`, `eval/run_live_eval.mjs` | `package.json` |
 
 Deployment rule: laptop deploys **dev only**; production goes through CI behind a manual-approval
 gate showing `cdk diff` (`CLAUDE.md`).
@@ -624,10 +624,10 @@ Do not use this historical list to override the current sections.
 
 1. ~~**`frontend/` source is missing from the working tree.** 30 files tracked in `HEAD` are shown
    as deleted by `git status` — every `src/` file under `packages/rag-chat-core`, `rag-chat-ui`,
-   `backstage-plugin-rag`, and `apps/standalone`. Right now `npm run build` in `frontend/` cannot
+   `backstage-plugin-rag`, and `apps/standalone`. Right now `pnpm run build` in `frontend/` cannot
    succeed.~~ **— resolved, confirmed 2026-09-28.** All **28** tracked files under
    `frontend/**/src/` are present, `git status frontend/` is clean, and the whole gate runs green
-   from a fresh `npm ci`: build, lint, typecheck and test, 4+2 test files. It was an iCloud sync
+   from a fresh `pnpm install --frozen-lockfile`: build, lint, typecheck and test, 4+2 test files. It was an iCloud sync
    eviction, exactly as this item guessed - the same failure mode that emptied
    `node_modules/vite/dist/client/` twice in two days (see `NEXT_AGENT_HANDOFF.md`). The disclaimer
    above already said "frontend sources are now present"; this item had not been struck to match,

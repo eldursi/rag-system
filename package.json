@@ -17,7 +17,7 @@
     "eval:live": "node eval/run_live_eval.mjs",
     "eval:gate:test": "node --test eval/tests/general-use-gate.test.mjs",
     "eval:gate:validate": "node eval/validate-general-use-gate.mjs",
-    "check": "npm run typecheck && npm run lint && npm run lint:mermaid && npm run test && npm run eval:gate:test && npm run synth",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:mermaid && pnpm run test && pnpm run eval:gate:test && pnpm run synth",
     "diff": "cdk diff",
     "deploy": "cdk deploy --require-approval any-change",
     "deploy:validate": "tsx scripts/deploy-production.ts validate",
@@ -30,6 +30,7 @@
     "aws-cdk": "^2.160.0",
     "aws-cdk-lib": "^2.260.0",
     "constructs": "^10.3.0",
+    "esbuild": "^0.28.1",
     "eslint": "^9.13.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
@@ -43,5 +44,6 @@
     "@aws-sdk/client-cloudwatch-logs": "^3.1073.0",
     "@aws-sdk/client-dynamodb": "^3.1073.0",
     "@aws-sdk/lib-dynamodb": "^3.1073.0"
-  }
+  },
+  "packageManager": "pnpm@12.11.2"
 }

@@ -66,7 +66,7 @@ export function assertReviewed(artifact: ReviewArtifact, configSha256: string, c
 function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
   const args = ['cdk', command, ...config.targetStacks, ...contextArguments(config)];
   if (command === 'deploy') args.push('--require-approval', 'never'); // GitLab's protected manual job is the approval gate.
-  execFileSync('npx', args, { stdio: 'inherit' });
+  execFileSync('pnpm', ['exec', ...args], { stdio: 'inherit' });
 }
 
 export function main(args: string[]): void {
@@ -110,7 +110,7 @@ export function main(args: string[]): void {
 // execute a deploy command. That is why none of the refusals below had a test - not because they
 // were judged low risk, but because there was no way to reach them.
 //
-// `npm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
+// `pnpm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
 // every existing invocation working; a test importing the module matches nothing and runs nothing.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

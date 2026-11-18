@@ -90,7 +90,7 @@ checked beforehand. Do it the morning of, not five minutes before:
 
 ```bash
 RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" \
-  RAG_SMOKE_GROUNDED_Q="<a question the indexed corpus answers>" npm run smoke
+  RAG_SMOKE_GROUNDED_Q="<a question the indexed corpus answers>" pnpm run smoke
 ```
 
 The grounded question **must match the corpus that is actually indexed**. The default asks about

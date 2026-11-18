@@ -7,10 +7,10 @@
 //     changes without showing them, on the page people follow under incident pressure;
 //   - six places across four files passed a live token as `--secret-string '{"token":"..."}'`,
 //     which writes it to shell history permanently and exposes it in `ps`;
-//   - deployment/README.md showed `GITLAB_CI=true npm run deploy:production`, defeating the only
+//   - deployment/README.md showed `GITLAB_CI=true pnpm run deploy:production`, defeating the only
 //     approval gate, three paragraphs above its own sentence saying deploy is blocked outside CI;
 //   - the Backstage README told a host to install `"@internal/plugin-rag": "^0.1.0"` from a
-//     registry the package is not published to, which gives npm E404.
+//     registry the package is not published to, which gives a registry E404.
 //
 // These are pattern checks, not constant checks, and that is why they are no longer in
 // `doc-drift.test.ts` — that file reads live values out of the source and asserts documents match
@@ -113,7 +113,7 @@ describe('no document shows the production gate being defeated', () => {
       for (const line of readDoc(doc).split('\n')) {
         if (!/GITLAB_CI\s*=\s*["']?true/.test(line)) continue;
         if (line.trimStart().startsWith('>')) continue; // a warning quoting the pattern
-        if (!/\b(npm run deploy|deploy:production|cdk deploy|tsx scripts\/deploy)/.test(line)) continue;
+        if (!/\b(pnpm run deploy|deploy:production|cdk deploy|tsx scripts\/deploy)/.test(line)) continue;
         offenders.push(`${doc}: ${line.trim().slice(0, 100)}`);
       }
     }
@@ -127,9 +127,9 @@ describe('no document shows the production gate being defeated', () => {
 
 describe('no document tells a host to install the plugin from a registry', () => {
   // @internal/plugin-rag is `"private": true` and published nowhere. Writing a version RANGE into
-  // packages/app/package.json and running npm install gives, verbatim:
+  // packages/app/package.json and installing it gives, verbatim (npm, the package manager of the day):
   //   npm error 404  The requested resource '@internal/plugin-rag@^0.1.0' could not be found
-  // The install path is the packed tarball, and `npm install <tgz>` writes the dependency itself as
+  // The install path is the packed tarball, and installing the tarball writes the dependency itself as
   // "file:internal-plugin-rag-0.1.0.tgz" — confirmed by running both, not by reading the docs.
   //
   // D-30's write-up records these instructions being corrected once already, because they
@@ -156,25 +156,25 @@ describe('no document tells a host to install the plugin from a registry', () =>
     }
     expect(
       offenders,
-      `${pkg.name} is private and published nowhere; a version range gives npm E404. Install the ` +
+      `${pkg.name} is private and published nowhere; a version range gives a registry E404. Install the ` +
         'packed tarball, which writes "file:…" itself.',
     ).toEqual([]);
   });
 });
 
-// The same hazard, one file over: `package.json` is a document people read with `npm run`.
+// The same hazard, one file over: `package.json` is a document people read with `pnpm run`.
 //
 // It shipped `"destroy": "cdk destroy"` — no stack names — while every document that tells anyone
-// to tear down writes `npx cdk destroy RagIngestionStack RagRetrievalStack --context env=dev`.
+// to tear down writes `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev`.
 // A bare `cdk destroy` considers every stack the app synthesises, which here is five, including the
-// legacy `RagStack` that still serves and the production pair. `npm run destroy` is also the
+// legacy `RagStack` that still serves and the production pair. `pnpm run destroy` is also the
 // shortest and most guessable spelling in the repo, which is precisely the wrong property for the
 // one irreversible command. `"bootstrap": "cdk bootstrap"` had the same shape: every document pins
 // `aws://<ACCOUNT_ID>/eu-west-1`, while the alias acts on whatever credentials happen to be active.
 //
 // Both were referenced by no document, no CI job and no other script, so removing them costs a
 // reader nothing and sends them to the documented form.
-describe('no npm script offers a destructive CDK command without an explicit target', () => {
+describe('no package script offers a destructive CDK command without an explicit target', () => {
   it('never runs cdk destroy or bootstrap without naming what it acts on', () => {
     const scripts: Record<string, string> = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
     const offenders = Object.entries(scripts)

@@ -30,17 +30,17 @@ does the server-side proxying, no custom backend plugin needed).
 ### 1. Add the dependency
 
 The package is **not published to any registry** (`"private": true`), so do not write a version
-range into `packages/app/package.json` and run `npm install` — `@internal/plugin-rag@^0.1.0` does
-not exist publicly, and npm fails with `E404 … could not be found or you do not have permission`.
+range into `packages/app/package.json` and run `pnpm install` — `@internal/plugin-rag@^0.1.0` does
+not exist publicly, and the package manager fails with `E404 … could not be found or you do not have permission`.
 Install the packed tarball instead:
 
 ```bash
 # in this repo
-cd frontend && npm run backstage:install && npm run backstage:check
-cd packages/backstage-plugin-rag && npm pack      # -> internal-plugin-rag-0.1.0.tgz
+cd frontend && pnpm run backstage:install && pnpm run backstage:check
+cd packages/backstage-plugin-rag && pnpm pack      # -> internal-plugin-rag-0.1.0.tgz
 
 # in the Backstage app
-npm install --legacy-peer-deps /path/to/internal-plugin-rag-0.1.0.tgz -w packages/app
+pnpm add /path/to/internal-plugin-rag-0.1.0.tgz --filter app
 ```
 
 That command writes the dependency itself, as a path rather than a range — you do not hand-edit it:
@@ -56,7 +56,7 @@ That command writes the dependency itself, as a path rather than a range — you
 
 The tarball is **self-contained**: the shared runtime `@rag/chat-core` is compiled into
 `dist/vendor/chat-core/` at build time, so the host does not need this repository or any
-registry entry for it. `npm run backstage:portability` proves that by packing the real tarball,
+registry entry for it. `pnpm run backstage:portability` proves that by packing the real tarball,
 unpacking it outside the repository, and failing if anything it ships imports something it does
 not carry. Its only external requirements are the peer dependencies a Backstage app already has
 (`react`, `react-dom`, `react-router-dom`) and the `@backstage/*` and `@material-ui/*` packages
@@ -153,7 +153,7 @@ After the reviewed deployment and host configuration are in place, capture comma
 operator/date for all of the following. These are destination proofs, not claims made by this
 repository:
 
-1. Build the exact plugin tarball (`npm run backstage:install && npm run backstage:check` from
+1. Build the exact plugin tarball (`pnpm run backstage:install && pnpm run backstage:check` from
    `frontend/`), install that tarball or an approved internal-registry equivalent into the actual
    `packages/app`, and prove the `/rag` route and sidebar link render in the target Backstage
    version.
@@ -232,31 +232,31 @@ only the rendering differs (MUI here vs. the shadcn/AI-Elements styling in `@rag
 `@material-ui/core@4` (Backstage's own MUI version — `@backstage/core-components` declares MUI v4
 and no `@mui/*` at all) only
 declares a `react@"^16.8.0 || ^17.0.0"` peer, while the rest of this `frontend/` workspace runs
-`react@^18.3.1`. A strict `npm install` at the workspace root rejects that combination
+`react@^18.3.1`. A strict peer-dependency check at the workspace root rejects that combination
 (`ERESOLVE`). Rather than loosen peer-dependency strictness for the whole workspace (which would
 mask real conflicts for `@rag/chat-core`/`@rag/chat-ui`/`standalone`), this package is:
 
-- **excluded from the root `workspaces` array** in `frontend/package.json` (only
-  `packages/rag-chat-core`, `packages/rag-chat-ui`, and `apps/*` are npm workspace members now), and
-- **installed on its own**, with its own `node_modules` and `package-lock.json`, via
-  `npm install --legacy-peer-deps --no-workspaces` run from inside `packages/backstage-plugin-rag/`.
+- **excluded from the workspace list** in `frontend/pnpm-workspace.yaml` (only
+  `packages/rag-chat-core`, `packages/rag-chat-ui`, and `apps/*` are pnpm workspace members now), and
+- **installed on its own**, with its own `node_modules` and `pnpm-lock.yaml`, via
+  `pnpm install --frozen-lockfile` run from inside `packages/backstage-plugin-rag/`.
   `@rag/chat-core` is pulled in as `"file:../rag-chat-core"` (a local relative dependency, resolved
   as a symlink into the sibling package's already-built `dist/`), so it stays the single source of
   truth for the API contract without needing workspace hoisting.
 
 **It is a `devDependency`, not a runtime one.** That distinction is the fix for a real defect: while
 it sat in `dependencies`, the packed tarball advertised `file:../rag-chat-core` — a path that
-exists only in this repository. Local typecheck and `npm pack --dry-run` both passed because the
+exists only in this repository. Local typecheck and `pnpm pack --dry-run` both passed because the
 sibling was always there, so nothing caught that a host installing the tarball alone would get
 emitted JavaScript importing a package npm could not resolve. The build now compiles chat-core into
 `dist/vendor/chat-core/` and rewrites the emitted specifiers to relative paths
 (`scripts/vendor-chat-core.mjs`); source imports are untouched, so this changes packaging only.
-`npm run backstage:portability` in the frontend workspace is the regression, and it runs in CI.
+`pnpm run backstage:portability` in the frontend workspace is the regression, and it runs in CI.
 
 `@material-ui/core`/`@material-ui/icons`/`@material-ui/lab` v4 are widely run against React 18 in
 practice despite the stale peer range (no React-18-specific API is used here), so
-`--legacy-peer-deps` is a reasonable escape hatch scoped to *this package's own* install — it never
-touches the root lockfile, so it cannot affect what `@rag/chat-core`, `@rag/chat-ui`, or `standalone`
+pnpm's default, which warns about the stale peer range instead of failing, is reasonable for *this package's own* install — it never
+touches the frontend lockfile, so it cannot affect what `@rag/chat-core`, `@rag/chat-ui`, or `standalone`
 resolve to.
 
 **One consequence to know about:** because this package has `"type": "module"` and is type-checked
@@ -283,7 +283,7 @@ this repo's task report (see the PR/session notes). In short:
 - **Not verified here (needs a real Backstage app):** that `RagPage` actually renders inside a live
   `<ApiProvider>`/`<AppRouter>`/theme tree, that the proxy config forwards requests correctly, that
   the sidebar route resolves, and that the MUI theme matches the rest of the app visually. To verify:
-  1. Scaffold or reuse a Backstage app (`npx @backstage/create-app`).
+  1. Scaffold or reuse a Backstage app (`pnpm dlx @backstage/create-app`).
   2. Add this package as a dependency of `packages/app` (path or registry, per your setup).
   3. Apply steps 2–4 above (route, sidebar item, proxy + config).
   4. `yarn start` (or your app's dev command) and open `/rag` — submit a query and confirm an

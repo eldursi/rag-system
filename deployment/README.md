@@ -20,11 +20,11 @@ what that job's script contains - not something to paste into a terminal:
 
 ```bash
 # locally, or in CI:
-npm run deploy:validate -- --config deployment/production.json
-npm run deploy:review -- --config deployment/production.json --review-output deployment-review.json
+pnpm run deploy:validate --config deployment/production.json
+pnpm run deploy:review --config deployment/production.json --review-output deployment-review.json
 
 # inside the protected manual GitLab job ONLY. The runner sets GITLAB_CI itself; you never do.
-npm run deploy:production -- --config deployment/production.json --review-input deployment-review.json
+pnpm run deploy:production --config deployment/production.json --review-input deployment-review.json
 ```
 
 > ⚠️ **Do not set `GITLAB_CI=true` yourself to run the third command locally.** This page used to
