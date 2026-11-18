@@ -24,7 +24,7 @@ pnpm run dev
 
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
-projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
+projector. The timer counts down from 29 minutes (`duration` and `timer` at the top of
 `slides.md`). The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
@@ -100,6 +100,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 24 | The chat UI | min 25 |
 | 25 | What remains: soon | min 26.5 |
 | 26 | What remains: later | min 28 |
+| 27 | What agentic RAG opens up: today, next, then | min 29 |
 
 ## Design rules this deck follows
 

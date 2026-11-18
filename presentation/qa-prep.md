@@ -98,6 +98,17 @@ Read the page before the talk; quote its numbers, not these.
     and we revisit if the golden set shows identifier questions failing.
     Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
 
+14. **Is this agentic RAG?**
+    No: it is retrieval with a grounding gate, 1 search and 1 answer per question, and every answer
+    passes `AnswerPolicy.finalise` or becomes an honest refusal. Agentic RAG, where the model plans
+    several steps and calls tools, is the next experiment, behind a switch like the Converse path.
+    It would add questions that need several sources at once, a retry with a rewritten query before
+    a refusal, and draft fixes a human approves, but each step is another paid model call and
+    another way to fail, inside the same daily cap.
+    Backing: deck slide 27; Amazon Bedrock Agents user guide, "Augment response generation for your
+    agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
+    (what-is-bedrock-agentcore.html), both checked 2026-11-18.
+
 ## Rehearsal plan
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then

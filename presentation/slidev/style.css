@@ -117,6 +117,12 @@ html.dark {
 .ritem .n { width: 2.1rem; height: 2.1rem; border-radius: 999px; background: var(--deck-accent); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
 html.dark .ritem .n { color: #0d1117; }
 
+/* Ladder: the same rows, each 1 step further right, with an AWS icon in place of the number */
+.road.ladder { margin-top: 2.6rem; }
+.road.ladder .ritem:nth-child(2) { margin-left: 3.5rem; }
+.road.ladder .ritem:nth-child(3) { margin-left: 7rem; }
+.road.ladder .ritem img { width: 40px; height: 40px; }
+
 @media (prefers-reduced-motion: reduce) {
   .opt { transition: none; }
 }

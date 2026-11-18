@@ -3,12 +3,12 @@ theme: seriph
 title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
-  A 28-minute talk for principal, senior and platform engineers. Facts as of 2026-11-18.
+  A 29-minute talk for principal, senior and platform engineers. Facts as of 2026-11-18.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
 transition: slide-left
-duration: 28min
+duration: 29min
 timer: countdown
 routerMode: hash
 background: ''
@@ -562,5 +562,25 @@ Click 2, Lucid. The owner wants Lucid diagrams as a source. We have not research
 Click 3, Jira and other sources. Jira was removed on 2026-11-18 (D-47): reading it through a public, unauthenticated API would bypass the rule that we index only pages every employee may read (ADR-0010). It comes back only with per-user access. Any other source is an adapter plus its own construct (AGENTS.md, "Ingestion").
 Click 4, team opt-in. Design 57 v3, a proposal: the config lists GitLab groups, and a repo joins when its catalog-info.yaml holds the annotation rag.internal/rag-index: "true". Discovery adds and never removes on its own. It waits for the owner (ticket 57).
 Click 5, the Converse A/B (ticket 21, D-100): measure it on the golden set, then keep it or delete it.
-Close with the open question: "Which trade-off would you challenge?" Then take questions. Links: docs/index.md, docs/decision-log.md, presentation/qa-prep.md.
+Do not close yet: the next slide is the last one, and the open question comes after it.
+-->
+
+---
+
+# Today it answers; next it can act: what agentic RAG opens up
+
+<div class="road ladder">
+  <div v-click class="ritem"><img src="/icons/kb.svg" alt="" /><span><b>Today:</b> retrieve, answer, cite</span><span class="tag">live</span></div>
+  <div v-click class="ritem"><img src="/icons/stepfunctions.svg" alt="" /><span><b>Next:</b> plan, search several sources, check itself</span><span class="tag">experiment</span></div>
+  <div v-click class="ritem"><img src="/icons/lambda.svg" alt="" /><span><b>Then:</b> act, open a ticket or a merge request</span><span class="tag">human approves</span></div>
+</div>
+
+<!--
+[min 29] 3 clicks. Click 1: today we run plain RAG, 1 retrieval, 1 answer with citations, 1 grounding gate; it does not plan and it does not act.
+Click 2: "agentic" means the model plans several steps and calls tools: in Bedrock Agents (now "Agents Classic", closed to new sign-ups) a knowledge base attaches to the agent as a source it decides when to query and action groups call Lambda functions, and the new home, Amazon Bedrock AgentCore, turns Lambda functions into tools (Gateway), keeps memory and traces every step (Observability); sources checked 2026-11-18: docs.aws.amazon.com/bedrock/latest/userguide/agents-kb-add.html and docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html.
+For us, that is a question that needs a GitLab page, a Confluence page and a ticket at once, a clarifying question back to the user, or a self-check loop that rewrites the query and retrieves again before it refuses.
+Click 3: a "fix the doc" action opens a merge request with the corrected paragraph, and a human approves it before anything changes.
+What stays true: only the approved corpus, EU only in eu-west-1, the daily cap and the 50 USD stop, 1 grounding gate (AnswerPolicy.finalise) on every answer, every step in the audit log, and a human approving any write.
+The caveat: every extra step is another paid model call and another way to fail, so it starts as an experiment behind a switch, like the Converse path (ticket 21), and AgentCore in eu-west-1 is [VERIFY] before any ticket.
+Close with the open question from the last slide, "Which trade-off would you challenge?", then take questions; links: docs/index.md, docs/decision-log.md, presentation/qa-prep.md.
 -->
