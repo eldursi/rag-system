@@ -377,6 +377,13 @@ describe('fitness: cost controls - Cost Anomaly Detection (D-84)', () => {
     expect((ops[0][1] as Resource).Properties?.KmsMasterKeyId).toBeUndefined();
   });
 
+  it('anomalyMonitorArn subscribes OpsAlerts to an existing monitor and creates none (D-84 amendment)', () => {
+    const arn = 'arn:aws:ce::123456789012:anomalymonitor/existing';
+    const { retrieval } = synth({ anomalyMonitorArn: arn });
+    retrieval.resourceCountIs('AWS::CE::AnomalyMonitor', 0);
+    retrieval.hasResourceProperties('AWS::CE::AnomalySubscription', { MonitorArnList: [arn] });
+  });
+
   it('organizationManagementAccount accepts only true or false', () => {
     expect(() => synth({ organizationManagementAccount: 'yes' })).toThrow(/true or false/);
   });

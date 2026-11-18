@@ -145,6 +145,7 @@ export class RetrievalStack extends Stack {
       dailyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('dailyBudgetUsd'), 'dailyBudgetUsd'),
       monthlyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('monthlyBudgetUsd'), 'monthlyBudgetUsd'),
       organizationManagementAccount: parseBoolean(this.node.tryGetContext('organizationManagementAccount'), false),
+      anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
 
     // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.

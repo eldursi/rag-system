@@ -39,6 +39,10 @@ export interface CostControlConstructProps {
   // Context `organizationManagementAccount`. AWS allows a cost-allocation-tag anomaly monitor only
   // in the management account; a member account gets the AWS-services monitor instead (default).
   readonly organizationManagementAccount?: boolean;
+  // Context `anomalyMonitorArn`: an account holds at most 1 AWS-services anomaly monitor, so a deploy
+  // into an account that already has one subscribes OpsAlerts to that monitor instead of creating a
+  // second (D-84 amendment, found at the first dev deploy).
+  readonly anomalyMonitorArn?: string;
   // Ops-alerts topic (design Part 4), SEPARATE from the internal Budgets topic. When provided, a
   // circuit-breaker-errors alarm publishes here: if the breaker Lambda is erroring, the money
   // backstop may not be tripping when it should. Omitted by the legacy RagStack.
@@ -226,7 +230,7 @@ export class CostControlConstruct extends Construct {
     // Cost Anomaly Detection. "Cost monitors for ... cost allocation tags ... can only be created in
     // the management account" (AWS), so a member account watches AWS services. An account holds at
     // most 1 AWS-services monitor: a deploy fails if the account already has one.
-    const monitor = props.organizationManagementAccount
+    const monitorArn = props.anomalyMonitorArn ?? (props.organizationManagementAccount
       ? new CfnAnomalyMonitor(this, 'AnomalyMonitor', {
           monitorName: `${COST_TAG_KEY}-${COST_TAG_VALUE}`,
           monitorType: 'CUSTOM',
@@ -236,10 +240,10 @@ export class CostControlConstruct extends Construct {
           monitorName: `${COST_TAG_VALUE}-aws-services`,
           monitorType: 'DIMENSIONAL',
           monitorDimension: 'SERVICE',
-        });
+        })).attrMonitorArn;
     new CfnAnomalySubscription(this, 'AnomalySubscription', {
       subscriptionName: `${COST_TAG_VALUE}-anomalies`,
-      monitorArnList: [monitor.attrMonitorArn],
+      monitorArnList: [monitorArn],
       frequency: 'IMMEDIATE', // the only frequency that delivers to SNS
       // `Threshold` is deprecated; GREATER_THAN_OR_EQUAL is the only match option AWS accepts.
       thresholdExpression: JSON.stringify({
