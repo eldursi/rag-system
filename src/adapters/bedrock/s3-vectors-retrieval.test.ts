@@ -1,6 +1,6 @@
 // Unit tests for S3VectorsRetrieval - injected mock client, ZERO live AWS calls. Covers the
 // RetrieveAndGenerate request and its mapping to a Draft: citations, the two refusal-eligible
-// empty Drafts (D5) and the shared error mapping. The result-to-Passage mapping and plain Retrieve
+// empty Drafts (D-37) and the shared error mapping. The result-to-Passage mapping and plain Retrieve
 // are tested once, in knowledge-base-retrieval.test.ts; the behaviour every generation adapter
 // shares is in answer-generation-seam.test.ts (ticket 47).
 import { describe, it, expect } from 'vitest';
@@ -144,7 +144,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration?.inferenceConfig).toBeUndefined();
   });
 
-  it('guardrail intervention → refusal-eligible EMPTY evidence with both layers logged (D5)', async () => {
+  it('guardrail intervention → refusal-eligible EMPTY evidence with both layers logged (D-37; unreachable until ticket 15)', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: 'blocked' }, guardrailAction: 'INTERVENED' }),
       CONFIG,
@@ -177,7 +177,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   });
 });
 
-describe('S3VectorsRetrieval - shared error mapping (invariant #4)', () => {
+describe('S3VectorsRetrieval - shared error mapping (AGENTS.md rule 4)', () => {
   const cases = [
     ['ValidationException', 'retrieval/invalid-query'],
     ['AccessDeniedException', 'retrieval/permanent'],

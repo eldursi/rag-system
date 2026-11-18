@@ -25,7 +25,7 @@ export interface KnowledgeBaseSettings {
 // A Retrieve result or a RetrieveAndGenerate retrieved reference: same fields, score only on the first.
 export type KnowledgeBaseResult = Partial<Pick<KnowledgeBaseRetrievalResult, 'content' | 'location' | 'metadata' | 'score'>>;
 
-const DEFAULT_NUMBER_OF_RESULTS = 12;
+const DEFAULT_NUMBER_OF_RESULTS = 12; // top-k 12 (D-43)
 
 // One builder, so Retrieve and RetrieveAndGenerate filter identically.
 export function vectorSearchConfiguration(
@@ -42,7 +42,7 @@ export function objectKey(uri: string): string {
   return match ? match[1]! : uri;
 }
 
-// Location-first (Codex review): `location` is the API-guaranteed source; sidecar metadata keys
+// Location-first: `location` is the API-guaranteed source; sidecar metadata keys
 // are the fallback for the URI and the only source for title and modified date.
 export function toPassage(result: KnowledgeBaseResult): Passage {
   const meta = (result.metadata ?? {}) as Record<string, unknown>;

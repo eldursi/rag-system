@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { BedrockRetrieval, type RuntimeClient } from './bedrock-retrieval.js';
 
 // Records sent commands and returns a scripted response, so tests can both assert the REQUEST
-// shape (invariants #5/#7) and drive the RESPONSE mapping.
+// shape (AGENTS.md rule 5; ADR-0004/0006) and drive the RESPONSE mapping.
 function mockClient(handler: (input: any) => unknown): RuntimeClient & { inputs: any[] } {
   const inputs: any[] = [];
   return {
@@ -102,9 +102,9 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     ]);
   });
 
-  // Invariants #5 + #7: every agentic request carries a bounded maxAgentIteration and defaults
+  // AGENTS.md rule 5 and ADR-0004/0006: every agentic request carries a bounded maxAgentIteration and defaults
   // to foundationModelType=MANAGED with no model config.
-  it('always sets a bounded maxAgentIteration and defaults to MANAGED (#5/#7)', async () => {
+  it('always sets a bounded maxAgentIteration and defaults to MANAGED (AGENTS.md rule 5; ADR-0004/0006)', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const adapter = new BedrockRetrieval(client, { knowledgeBaseId: KB });
     await adapter.generate({ text: 'q' });
@@ -137,7 +137,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     expect(custom.inputs[0].policyConfiguration).toBeUndefined();
   });
 
-  // CUSTOM pins the modelArn through the verified nested shape (#7).
+  // CUSTOM pins the modelArn through the verified nested shape (ADR-0004/0006).
   it('passes a CUSTOM modelArn through the nested foundationModelConfiguration', async () => {
     const client = mockClient(() => ({ stream: streamOf({ result: { results: [] } }) }));
     const arn = 'arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku';
@@ -153,8 +153,8 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     expect(cfg.foundationModelConfiguration.bedrockFoundationModelConfiguration.modelConfiguration.modelArn).toBe(arn);
   });
 
-  // Error mapping (invariant #4): no throwing across the boundary; each SDK failure becomes a
-  // typed RetrievalError, and invalid-query is distinguished from transient failures (Findings 2/3).
+  // Error mapping (AGENTS.md rule 4): no throwing across the boundary; each SDK failure becomes a
+  // typed RetrievalError, and invalid-query is distinguished from transient failures.
   it('maps SDK exceptions to typed RetrievalErrors without throwing', async () => {
     const cases: Array<[unknown, string]> = [
       [Object.assign(new Error('bad'), { name: 'ValidationException' }), 'retrieval/invalid-query'],
@@ -174,8 +174,8 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     }
   });
 
-  // ServiceQuotaExceeded is PERMANENT (persistent under load) → retrieval/permanent so the exact
-  // tier surfaces it instead of fail-softing over it (Codex full review).
+  // ServiceQuotaExceeded is PERMANENT (persistent under load) → retrieval/permanent, so the
+  // operator sees a config failure, not a transient one.
   it('maps ServiceQuotaExceededException to retrieval/permanent', async () => {
     const client: RuntimeClient = {
       async send() {
@@ -218,7 +218,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
   });
 
   // AccessDenied / ResourceNotFound are permanent config/permission failures → retrieval/permanent
-  // (so the Router surfaces them instead of degrading) - Codex M9.
+  // (so the operator sees a config failure, not a transient one).
   it('maps AccessDenied / ResourceNotFound to retrieval/permanent', async () => {
     for (const name of ['AccessDeniedException', 'ResourceNotFoundException']) {
       const client: RuntimeClient = {

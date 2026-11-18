@@ -7,7 +7,7 @@ Trace the path that matters - colleague asks a question, gets an answer - and na
 
 ## The query-to-answer chain
 ```
-Query → QueryClassification → (RetrievalMode) → Evidence → Answer (+ Citations)
+Query → QueryClassification → Draft (text + Evidence) → Answer (+ Citations)
 ```
 Note the shift from the self-managed model: there is no longer a custom `Chunk`/`RetrievedChunk`/merge in *our* domain for managed sources - the KB owns chunking and ranking. Our domain concepts are now about **routing, evidence handling, and answer policy**.
 
@@ -16,7 +16,7 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 |---|---|---|
 | **Query** | Raw request: text + source network metadata + filters; no per-user identity in MVP (ADR-0009/0019 accepted risk) | ours |
 | **QueryClassification** | Identifier detection; every question takes the one agentic lane (D-53) | ours (classifier) |
-| **RetrievalMode** | `answer` is the only mode any route sends (D-68): `AgenticRetrieveStream` on the legacy Managed KB, `RetrieveAndGenerate` on S3 Vectors. `simple` stays in the type only | ours (router) → managed call |
+| ~~**RetrievalMode**~~ | Removed (D-86): every question is generated (D-68), so the classification carries no mode. | - |
 | **Evidence** | Retrieved passages backing an answer; for agentic (with `generateResponse=true`) also carries the managed synthesised answer (`generatedAnswer`) + trace | managed result, wrapped by us |
 | **Sufficiency** | Judgement that evidence is enough to answer | **managed** (agentic loop evaluates + stops); we no longer compute it for agentic |
 | **TraceEvent** | Per-step record of the agentic loop (sub-query, retrieve, status, warnings) | managed, surfaced by us for diagnosis |

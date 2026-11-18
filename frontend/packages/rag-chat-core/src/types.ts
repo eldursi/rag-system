@@ -79,8 +79,8 @@ export type RagLane = (typeof RAG_LANES)[number] | 'unknown';
  */
 export function laneLabel(lane: RagLane): string | null {
   switch (lane) {
-    // 'simple' and 'live' are DECLARED but not reachable: the backend classifier only ever returns
-    // 'exact' or 'agentic' (contracts/query-response.contract.json `reachableLanes`). Both arms are
+    // 'simple', 'exact' and 'live' are DECLARED but not reachable: since D-53 the backend returns
+    // only 'agentic' (contracts/query-response.contract.json `reachableLanes`). The arms are
     // kept deliberately - the union is closed, the switch must stay exhaustive, and the labels are
     // ready if a lane is wired - but no production answer renders them today.
     case 'simple':
@@ -111,7 +111,6 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'retrieval/timeout',
   'retrieval/invalid-query',
   'retrieval/permanent',
-  'lookup/not-found',
   'lookup/backend-unavailable',
   'cost/over-cap',
   'cost/kill-switch',
@@ -119,8 +118,6 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'freshness/paused',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
-  'ingestion/source-unavailable',
-  'ingestion/write-failed',
   'audit/backend-unavailable',
   'serving/unexpected',
   'request/disallowed-origin',
@@ -162,7 +159,6 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
       return 'paused';
     // The request itself could not be answered as asked - rephrasing or a different question is
     // the next move, which is not the same advice as "try again later".
-    case 'lookup/not-found':
     case 'retrieval/invalid-query':
     // Rejected at the EDGE, before the Router: a malformed body or an unsupported content type is
     // this client's own bug, and a disallowed origin is a deployment that has not been told about
@@ -187,8 +183,6 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
-    case 'ingestion/source-unavailable':
-    case 'ingestion/write-failed':
     case 'audit/backend-unavailable':
     case 'serving/unexpected':
     case 'network_error':

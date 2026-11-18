@@ -81,7 +81,7 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     expect(results.map((result) => result.ok && result.value.decision).sort()).toEqual(['allowed', 'blocked']);
   });
 
-  // dailyCap <= 0 blocks BEFORE any write, closing the missing-counter off-by-one (Codex H2).
+  // dailyCap <= 0 blocks BEFORE any write, closing the missing-counter off-by-one.
   it('blocks immediately for a non-positive cap without calling DynamoDB', async () => {
     const client = okClient();
     const res = await new DynamoCostGuard(client, { ...CFG, dailyCap: 0 }).authorizeAgenticCall();

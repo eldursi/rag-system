@@ -58,7 +58,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
   });
 
   // CreateLogStream race: a concurrent writer already created the stream => treat as success and
-  // still retry the put (Codex M3).
+  // still retry the put.
   it('treats ResourceAlreadyExistsException on create as success and retries the put', async () => {
     let putCalls = 0;
     const client = mockClient({
@@ -74,7 +74,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
     expect(client.calls).toEqual(['PutLogEventsCommand', 'CreateLogStreamCommand', 'PutLogEventsCommand']);
   });
 
-  // Fail closed when PutLogEvents accepts the request but REJECTS our single event (Codex M4).
+  // Fail closed when PutLogEvents accepts the request but REJECTS our single event (ADR-0019).
   it('fails closed when the log event is rejected', async () => {
     const client = mockClient({ put: () => ({ rejectedLogEventsInfo: { tooOldLogEventEndIndex: 0 } }) });
     const res = await new CloudWatchAuditLog(client, CFG).recordQuery(EVENT);

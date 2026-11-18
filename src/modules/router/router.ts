@@ -1,6 +1,7 @@
 // Router module: the Query pipeline. One run takes one query to one outcome (`QueryOutcome`,
-// D-69); the serving module projects that outcome into the response and the audit record. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
-// lookup -> generate -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
+// D-69); the serving module projects that outcome into the response and the audit record. Every
+// question takes one answer lane (D-53): freshness gate -> cost guard -> exact lookup -> generate
+// -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
 import type { Answer, ExactMatch, Query, QueryClassification, RetrievalTraceEntry, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
@@ -98,12 +99,12 @@ export class Router {
     if (freshness.value.decision === 'blocked') {
       return { tier, index, result: err({ kind: 'freshness/paused', reason: freshness.value.reason }) };
     }
-    // Cost guard BEFORE any lookup or model call (invariant B1 / ADR-0007). Every fresh execution
+    // Cost guard BEFORE any lookup or model call (ADR-0007). Every fresh execution
     // consumes a new allowance, even when the caller repeats its request key.
     const auth = await this.deps.costGuard.authorizeAgenticCall();
     if (!auth.ok) return { tier, index, result: auth };
     if (auth.value.decision === 'blocked') {
-      // Distinguish the two block causes so the audit log records the right kind (Codex L5).
+      // Distinguish the two block causes so the audit log records the right kind.
       const kind = auth.value.cause === 'kill-switch' ? 'cost/kill-switch' : 'cost/over-cap';
       return { tier, index, result: err({ kind, reason: auth.value.reason }) };
     }

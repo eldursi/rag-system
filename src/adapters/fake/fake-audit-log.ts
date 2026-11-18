@@ -1,5 +1,5 @@
 // FakeAuditLog adapter: captures ADR-0009 query audit events in memory for serving tests.
-// It verifies the handler logs the required fields before a real CloudWatch adapter exists.
+// It lets serving tests check that the handler logs the required fields.
 import { err, ok, type Result } from '../../core/result/result.js';
 import type { AuditLogError } from '../../core/errors/errors.js';
 import type { AuditLogPort, QueryAuditEvent } from '../../modules/ports/audit-log-port.js';

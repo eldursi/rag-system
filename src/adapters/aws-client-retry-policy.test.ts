@@ -1,4 +1,5 @@
-// P2: a guarded application execution must not fan out into implicit SDK retry attempts. The
+// ADR-0007 (2026-09-22 amendment): a guarded application execution must not fan out into implicit
+// SDK retry attempts. The
 // factories remain AWS-free to construct; these assertions inspect their configured providers.
 import { describe, expect, it } from 'vitest';
 import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from './bedrock/client.js';

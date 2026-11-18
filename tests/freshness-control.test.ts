@@ -1,5 +1,7 @@
+// Tests the operator CLI `scripts/freshness-control.ts`: the pause and resume commands it builds
+// for the freshness control item (D-75).
 import { describe, expect, it } from 'vitest';
-import { controlCommand, parseFreshnessControl } from '../../../scripts/freshness-control.js';
+import { controlCommand, parseFreshnessControl } from '../scripts/freshness-control.js';
 
 describe('freshness operator control', () => {
   it('latches pause with an operator and reason', () => {

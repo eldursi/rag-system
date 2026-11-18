@@ -1,5 +1,5 @@
-// Serving handler tests: prove transport-agnostic /query behavior, including ADR-0009 audit
-// logging, before the API Gateway/Lambda adapter exists.
+// Serving handler tests: prove transport-agnostic /query behavior, including the audit logging
+// and its failure policy (ADR-0019).
 import { describe, it, expect, vi } from 'vitest';
 import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
 import { classify } from '../router/classifier.js';
@@ -70,7 +70,7 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(false);
   });
 
-  // Response v2 (docs/10): every answered response carries the routed lane, a context-usage
+  // Response v2: every answered response carries the routed lane, a context-usage
   // percentage, a degraded flag, a server-measured latency, and the echoed correlation id.
   it('returns the v2 diagnostics on an answered response', async () => {
     const audit = new FakeAuditLog();

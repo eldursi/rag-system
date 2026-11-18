@@ -117,7 +117,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(kindOf(second)).toBe('cost/over-cap');
   });
 
-  it('blocks Exact Match before lookup when an urgent pause is latched', async () => {
+  it('blocks before the exact lookup while the operator pause is on', async () => {
     let lookupCalls = 0;
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('paused'), exactLookup }));
@@ -127,7 +127,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 
   // The dependency-OUTAGE paths. Every "the dependency SAID NO" path (over-cap, kill-switch,
-  // paused, stale, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
+  // paused, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
   it('surfaces a typed error when the exact-lookup backend is down, rather than answering', async () => {
@@ -180,7 +180,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 
   // A kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit log
-  // records the right cause (Codex L5).
+  // records the right cause.
   it('maps a kill-switch block to cost/kill-switch', async () => {
     const res = await ask(new Router(deps({ costGuard: new FakeCostGuard(2000, true) })), 'how does billing work end to end?');
     expect(res.status).toBe(429);

@@ -1,3 +1,5 @@
+// DynamoFreshnessGate tests against a mock client (zero AWS calls): the operator pause blocks, a
+// failed control read fails closed, and a stale index answers with its age (D-75).
 import { describe, expect, it } from 'vitest';
 import { DynamoFreshnessGate, type DocClient } from './dynamo-freshness-gate.js';
 

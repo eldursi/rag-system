@@ -114,7 +114,7 @@ describe('the reviewed production config matches the contract the harness scores
   //
   // That gap is not hypothetical. On 2026-09-24 deployment/production.json was changed to
   // numberOfResults 20 / suppressDeprecated false and committed by accident (a subagent's mutation
-  // test swept into `git add -A` from a concurrent session). All 238 tests stayed green, while the
+  // test swept into `git add -A` from a concurrent session). The whole suite stayed green, while the
   // harness went on scoring 12-with-filter. `suppressDeprecated: false` disables the
   // deprecated-document filter - an ADR-0010 control - in production.
   //
