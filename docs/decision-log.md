@@ -61,6 +61,18 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 ### D-66 🟡 Root tooling on current majors, except TypeScript 6 not 7 *(2026-11-18, ticket 29)*
 Root workspace only, no code or config change; `frontend/` is left to a follow-up. Before to after: `@types/node` 22.20.0 to 24.19.2 (`^24`, pinned to the Node 24 Lambda and CI runtime, not the latest 26), `eslint` 9.39.4 to 10.15.0, `vitest` 2.1.9 to 5.1.1, `typescript` 5.9.3 to 6.0.3, `typescript-eslint` 8.61.1 to 8.73.0, `esbuild` 0.28.1 to 0.28.2, `tsx` 4.22.4 to 4.23.15. No `allowBuilds` change. **TypeScript 7 is blocked:** `tsc` 7.0.2 typechecks the repo clean, but `typescript-eslint` 8.73.0 declares `typescript >=4.8.4 <6.1.0` and `eslint .` fails with `Error: typescript-eslint does not support TS 7.0.`. **Reverses if:** a `typescript-eslint` release supports TypeScript 7; then move to 7.
 
+<a id="d-65"></a>
+### D-65 🟡 Shared agent settings deny every deploy entry point except `scripts/deploy-dev.sh` *(2026-11-18, ticket 00b)*
+`.claude/settings.json` is committed: allow list for the green checkpoint, `scripts/doctor.sh`, read-only
+git and `./scripts/deploy-dev.sh`; ask for `./scripts/deploy-dev.sh *--deploy*`; deny `cdk deploy`,
+`run deploy`, `deploy:production`, `deploy-production.ts deploy` and the secret files (`.env*`, `gl.json`,
+`cf.json`). A PreToolUse Bash hook, `scripts/block-non-dev-deploy.sh` (tested in
+`tests/block-non-dev-deploy-hook.test.ts`), blocks the same commands plus `GITLAB_CI=` and `env=prod`.
+`.claude/settings.local.json` is machine-local and ignored. The hook and deny rules see only the typed
+command, not what a package script expands to, so they are a convenience; production protection stays in CI
+and IAM. No Codex project config is added (Codex reads `AGENTS.md`; no repo-level rule format was
+adopted). **Pending:** the owner's approval of the rule set (status stays 🟡 until recorded here).
+
 <a id="d-59"></a>
 ### D-59 🟢 AWS dependencies moved to current minors; majors left to ticket 29 *(2026-11-18, ticket 28)*
 Minor and patch upgrades only, one pnpm install, no code change. Before to after: `aws-cdk-lib` 2.260.0 to 2.277.0, `aws-cdk` 2.1128.0 to 2.1148.1, `constructs` 10.6.0 to 10.8.1, all six `@aws-sdk/*` clients 3.1073.0 to 3.1170.0, and the local-only `ingestion/requirements.txt` boto3 pin 1.43.34 to 1.44.5 (the Lambda uses its runtime's boto3; the pin is for local parity). No `allowBuilds` change. Left behind: `@types/node` 22 to 26, `eslint` 9 to 10, `typescript` 5 to 7 and `vitest` 2 to 5 are majors (ticket 29); `esbuild` 0.28.1, `tsx` and `typescript-eslint` are not AWS packages and stay out of scope. `cdk synth` diff (before vs after) is asset hashes only, plus 3 real changes: the CDK `BucketDeployment` Lambda gains `Architectures: arm64` and `MemorySize: 1024` (new library defaults; replaces that function on deploy), and the daily `AWS::Budgets::Budget` gains `ResourceTags: project=rag-system` (CDK now tags the budget itself; the `user:project$rag-system` cost filter is unchanged). No `cdk.json` flag was needed. A new warning lists 84 unset feature flags (was 80).

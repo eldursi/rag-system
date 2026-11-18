@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(pnpm run check)",
+      "Bash(pnpm run test*)",
+      "Bash(pnpm run lint*)",
+      "Bash(pnpm run typecheck*)",
+      "Bash(pnpm run synth*)",
+      "Bash(pnpm run deploy:validate*)",
+      "Bash(pnpm run deploy:review*)",
+      "Bash(pnpm exec vitest *)",
+      "Bash(pnpm exec cdk synth*)",
+      "Bash(pnpm exec cdk diff*)",
+      "Bash(pnpm install --frozen-lockfile)",
+      "Bash(python3 -m unittest *)",
+      "Bash(cd ingestion && python3 -m unittest *)",
+      "Bash(cd eval && python3 -m unittest *)",
+      "Bash(mkdocs build --strict)",
+      "Bash(./scripts/doctor.sh)",
+      "Bash(./scripts/deploy-dev.sh)",
+      "Bash(./scripts/deploy-dev.sh *)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch --list*)"
+    ],
+    "ask": [
+      "Bash(./scripts/deploy-dev.sh *--deploy*)"
+    ],
+    "deny": [
+      "Bash(*cdk deploy*)",
+      "Bash(*run deploy)",
+      "Bash(*run deploy *)",
+      "Bash(*deploy:production*)",
+      "Bash(*deploy-production.ts deploy*)",
+      "Read(./.env)",
+      "Read(./.env*)",
+      "Read(./gl.json)",
+      "Read(./cf.json)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/block-non-dev-deploy.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

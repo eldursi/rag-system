@@ -1,6 +1,6 @@
 # 00b — Shared agent settings and guardrails
 
-Status: ready-for-agent
+Status: done
 Blocked by: 00c
 Plan row: R27 (agent ready)
 Spec: ../spec.md
@@ -21,3 +21,5 @@ Hook script test + review.
 Claude Code settings and hooks: https://code.claude.com/docs/en/settings , https://code.claude.com/docs/en/hooks . Research: `../reports/agent-ready-repo.md` (2026-11-18).
 
 ## Comments
+
+- 2026-11-18 (implementer): added `.claude/settings.json`, `scripts/block-non-dev-deploy.sh`, `tests/block-non-dev-deploy-hook.test.ts` (23 tests), `.gitignore` entry, D-65. `git rm --cached .claude/settings.local.json` is left to the chief of staff (subagents run no git). Owner approval of the rules is pending (D-65 is 🟡). No Codex config added. The repo has no `env=dev` context; the hook does not exempt it.
