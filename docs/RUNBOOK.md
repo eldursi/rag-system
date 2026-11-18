@@ -103,9 +103,9 @@ Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is 
 > ```
 >
 > Stopping a run mid-flight leaves its source lease behind until the lease expires, and advances no
-> watermark — so answering closes by itself at the 28-hour gate. That is the intended failure
-> direction, but it means **re-enable the rules before that deadline** or you have traded a cost
-> incident for an availability one. Re-enable with `aws events enable-rule --name "<rule-name>"`.
+> watermark — so the index turns stale after 48 hours and every answer carries `index.stale: true`
+> (D-75). Answering keeps working. **Re-enable the rules soon**, or you serve an ageing index to every user
+> and trade a cost incident for a freshness one. Re-enable with `aws events enable-rule --name "<rule-name>"`.
 
 > **Engage it by hand rather than waiting for the automatic path.** The command above always works —
 > it is a conditional write this stack owns. The Budgets auto-engage does not, until the `project`
@@ -117,17 +117,17 @@ Budgets alarm auto-engages it via the circuit-breaker Lambda; a manual reset is 
 > readiness step 3 below is what proves the automatic path is live; **until that drill has passed,
 > treat the automatic breaker as absent and stop spend with the command above.**
 
-## Urgent withdrawal / stale-source pause (blocks every answer lane)
+## Urgent withdrawal pause (blocks every answer)
 
-This is separate from the cost kill-switch: it blocks Exact Match as well as generated answers when
-an urgent removal is pending, a configured source is missing a verified watermark, or that
-watermark is over 28 hours old.
+This is separate from the cost kill-switch. It blocks every answer while an urgent removal is pending.
+Only this operator pause blocks answering. A missing, partial or old watermark does not block: the
+answer carries `index: { updatedAt, stale, partial }` and the UI warns (D-75).
 
 **"Verified" has a precise meaning (D-27):** a branch records a source watermark only when the
 ingestion job it started reached `COMPLETE` with zero document failures **and** the exporter
 reported a complete export. A run that could not read a listed file indexes what it could read,
-alerts, and leaves the watermark alone - so unreadable content ages past 28 hours and closes
-answering by itself rather than looking permanently fresh. It does not retract delivered answers or promise cancellation of
+alerts, and leaves the watermark alone - so unreadable content ages past `indexWarnAfterHours`
+(default 48) and the index reports `stale: true` rather than looking permanently fresh. It does not retract delivered answers or promise cancellation of
 an already-running request. The command is an operator action, not an HTTP endpoint.
 
 ```bash
@@ -161,8 +161,7 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
 ```
 
 **Confirm it took effect.** While paused, `/query` returns **HTTP 503 `freshness/paused`** on every
-lane (an ageing watermark gives 503 `freshness/stale-or-unknown` instead — same gate, different
-cause). Deliberately not the cap's 429: a browser client renders 503 as "Answering is paused" and
+request (an ageing watermark gives no error: it answers with `index.stale: true`, D-75). Deliberately not the cap's 429: a browser client renders 503 as "Answering is paused" and
 429 as "Daily limit reached", so an operator checking for the wrong code mid-incident would
 conclude a working control had failed.
 
@@ -190,8 +189,8 @@ reviewing measured token cost and fairness. Exact-match requests do not consume 
   one alarm whose subject IS silence, so it sets `treatMissingData: BREACHING`: before the first
   successful sync there is no watermark to see, and it goes to ALARM after ~18h
   (`FRESHNESS_ALARM_WINDOW_HOURS` - derived from the schedule gap + run timeout + margin, D-40, not
-  a written-down number). That is deliberate: answering closes at 28h ([D-26](decision-log.md#d-26)),
-  so ~18h leaves roughly 10h of lead time. It clears itself on the first completed sync, and since
+  a written-down number). That is deliberate: answers start carrying `index.stale: true` at 48h
+  (`indexWarnAfterHours`, [D-75](decision-log.md#d-75)), so ~18h leaves roughly 30h of lead time. It clears itself on the first completed sync, and since
   `opsAlarm` wires `addOkAction` too, the recovery mail arrives in the same channel. Investigating it
   before any sync has completed is investigating the alarm working correctly.
 - Every `/query` (incl. edge-rejected) is audited to CloudWatch log group **`/rag/audit-retrieval`**,
@@ -251,8 +250,8 @@ rejects the checked-in `replace-me@example.invalid` recipient before review or d
 ## Concurrent-sync safety - read before any manual ingestion
 
 Each source is leased for the duration of a sync (`lock#<source>` on the freshness/control table,
-D-28). The exporter takes the lease before its first write and the workflow holds it through
-indexing, so a manual run that overlaps a scheduled sync **exports nothing for that source**, publishes
+D-28). The exporter takes the lease before its first write and keeps it until the workflow calls the
+exporter again with `commit` or `release` (D-70), so a manual run that overlaps a scheduled sync **exports nothing for that source**, publishes
 a `RAG ingestion skipped (<source>) - source already owned by a running sync` alert, and moves on.
 That is the intended outcome, not a failure to retry around.
 
@@ -347,7 +346,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 - **Corpus / ingestion state:** there is no one-step rollback for evidence. S3 objects, the exact
   index and the manifest are reconciled forward by the next sync, so recovery is "fix the source,
   then re-run the sync workflow", not "redeploy the previous revision". If corpus integrity is in
-  doubt, engage the urgent-withdrawal pause first (it blocks every answer lane, above), then
+  doubt, engage the urgent-withdrawal pause first (it blocks every answer, above), then
   investigate - answering stays closed until you explicitly resume. `RETAIN` on a table is not a
   backup; demonstrate the snapshot/rebuild procedure you actually intend to rely on.
 - **What each table's recovery actually is** (the answer to the line above, traced to the code, so
@@ -382,7 +381,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   and AWS is explicit: *"If the metadata exceeds these limits, the ingestion job will throw an
   exception."* So the symptom is the `KbDocumentIngestionFailures` alarm and a failed job; the cause
   can be a single page or file whose **URL and title** are long. Because a failed job records no
-  watermark, answering then closes by itself at the 28-hour gate - the failure is fail-closed, but
+  watermark, the index then turns stale after 48 hours and answers carry `index.stale: true` (D-75), but
   the diagnosis is not obvious from the alarm. Current measured headroom, pinned in
   `ingestion/tests/test_sidecar_size_budget.py`: GitLab envelope **491** bytes and a realistic
   document **717**; Confluence envelope **419** and a realistic page **653**. **Fix it upstream** -

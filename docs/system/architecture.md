@@ -88,8 +88,9 @@ true once scoped, so read them as three different questions:
 | **Three** | The core set a bare `cdk synth` produces: those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover | ADR-0016, ADR-0017, `infra/app.ts` |
 | **Five** | The full synthesizable set: the three above **plus** `RagDocsStack` and `RagWebStack`, appended only by `--context docsStack=true` / `webStack=true` (D-51), and each flag needs its built assets | §3.3, `infra/app.ts` |
 
-The freshness/control table is intentionally a cross-stack input: query admission must fail closed
-when a configured source is paused, lacks a verified watermark, or is over 28 hours old.
+The freshness/control table is intentionally a cross-stack input: query admission reads it to
+block on the operator pause and to report the index age. A missing, stale or partial watermark answers and
+warns through `index` ([D-75](../decision-log.md#d-75)); the 28-hour refusal is removed.
 
 Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth time
 (`infra/app.ts`, `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`,
@@ -174,7 +175,7 @@ resource and the Budgets circuit breaker) and the static query console in `infra
 ingestion, isProd)`, `buildDocsStack`, `buildWebStack` — all exported so fitness tests can build
 stacks cheaply without a full synth.
 
-### 3.4 `frontend/` — three delivery surfaces (separate npm workspace)
+### 3.4 `frontend/` — three delivery surfaces (separate pnpm workspace)
 
 `frontend/package.json` is its own workspace root, independent of the CDK workspace at repo root.
 
@@ -330,7 +331,7 @@ native `QUERY_DECOMPOSITION` orchestration is available but **off by default**
 (`src/adapters/bedrock/s3-vectors-retrieval.ts`).
 
 The Router runs one lane for every question ([D-53](../decision-log.md#d-53), `src/modules/router/router.ts`
-`routeWithMetadata`): freshness gate, cost guard, exact lookup (only when the classifier detects
+`Router.steps`): freshness gate, cost guard, exact lookup (only when the classifier detects
 identifiers), retrieve and generate, Answer policy. An exact-lookup *backend* failure stops the
 request with `lookup/backend-unavailable`; there is no fail-soft path, so `degraded` is always
 `false`. An exact hit the answer does not cite is returned in `related` as `{ title, url }`, never as
@@ -650,7 +651,8 @@ Do not use this historical list to override the current sections.
 4. ~~**`src/adapters/jira/jira-live-data.ts` says the live tier "is not yet wired into the
    Router"**~~ **— fixed 2026-09-24.** `src/modules/router/router.ts` calls `liveOverlay()` on
    every classified query. The comment now states the real condition: wired, but active only when
-   the Jira env vars are set, degrading to doc-only answers otherwise.
+   the Jira env vars are set, degrading to doc-only answers otherwise. *(Superseded: the Jira live tier and
+   `liveOverlay()` are deleted, [D-47](../decision-log.md#d-47).)*
 5. ~~**`src/modules/ports/retrieval-port.ts` describes the seam's two adapters as "`Retrieve`
    (simple/hybrid) and the verified agentic runtime operation."**~~ **— fixed 2026-09-24.** The
    correction had been *appended* below the imports while the original file header was left in

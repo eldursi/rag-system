@@ -1,6 +1,6 @@
 # RAG System
 
-Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
+Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
 > **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) and [`docs/00_README.md`](docs/00_README.md).
 

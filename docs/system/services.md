@@ -53,7 +53,7 @@ no customer storage configuration, so no customer-visible vector store). Provisi
 Lambda-backed custom resources because the repo's standing rule is to keep provisioning this legacy
 path through `ManagedKbConstruct` — the live-proven Lambda-backed custom resource — until
 target-account proof shows native CDK/CloudFormation covers the full managed-KB workflow
-(invariant #9, `CLAUDE.md`). That is a provisioning rule, not evidence that no native type
+(`AGENTS.md` rule 12). That is a provisioning rule, not evidence that no native type
 exists: the same invariant explicitly records the old blanket "no CFN support" claim as **too
 broad**, since current AWS docs expose managed data-source pieces and S3 Vectors storage.
 Declared in `infra/constructs/managed-kb-construct.ts` + `infra/lambdas/managed-kb/index.ts`:
@@ -101,7 +101,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 |---|---|---|
 | `CostTable` | `RagStack`, `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts` |
 | `ExactIndexTable` | `RagStack`, `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
-| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lease. Query admission batch-reads it strongly consistently and blocks every answer lane when paused, missing or older than 28 hours. |
+| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lease. Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set |
 
 ### 8. AWS Lambda
@@ -238,7 +238,7 @@ on unresolvable credentials. Not a runtime dependency.
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB. `EMBEDDING_MODEL_ID` constant; ARN built as `arn:aws:bedrock:<region>::foundation-model/amazon.titan-embed-text-v2:0`; output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
-| `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` | **Generation** — the inference-profile *ID* the dev deploy helper resolves to an ARN and passes as `--context modelArn`. Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy, D-52). The helper resolves it to an ARN and passes as `--context modelArn`. Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 | *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `DEPLOY.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `DEPLOY.md` §Prerequisites step 5, `docs/17_secrets_and_tokens.md` §2 |
 | *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation. AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
 
@@ -258,7 +258,7 @@ accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata fil
 |---|---|---|
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
-| **Atlassian Jira Cloud** | Optional "live tier": current issue status fetched at query time (read-only, time-boxed 2 s, fail-soft). `src/adapters/jira/{client,jira-live-data}.ts` | Basic auth built from env `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` on the query Lambda. If any is missing, `NoopLiveData` is wired instead. `src/compose.ts` carries a follow-up note to move the token into Secrets Manager |
+| **Atlassian Jira Cloud** | Removed (D-47). The live tier, its adapter and the `JIRA_*` variables are deleted. A `jira-key` front-matter identifier still resolves through the exact index. | None |
 | **Backstage** | Hosts `@internal/plugin-rag` ("Ask the docs" page). Calls the RAG API through the Backstage **proxy**, and Backstage SSO gates users of the plugin (the API itself does not enforce that route) | Host-side `app-config.yaml`: a `proxy` endpoint with `reviveConsumedRequestBodies: true`; `rag.apiBaseUrl` optional, since the plugin resolves the proxy via `discoveryApi` (`docs/17_secrets_and_tokens.md` §6) |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
