@@ -95,6 +95,7 @@ nav:
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md
       - Operations Runbook: RUNBOOK.md
+      - AWS Best Practices Check (2026-11-18): aws-best-practices-2026-11-18.md
   - ADRs:
       - ADR 0001: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
       - ADR 0002: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md

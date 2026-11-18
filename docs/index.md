@@ -35,7 +35,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
 | **Install it in Backstage** | `frontend/packages/backstage-plugin-rag/README.md` (in the repo, both plugins) |
 | **Call the API by hand** | The Bruno collection, `bruno/README.md` (in the repo) |
 | **Understand the architecture** | [Core architecture](01_architecture.md) · [AWS architecture diagram](aws-architecture.html) |
-| **See how it maps to AWS best practices** | [AWS architecture review](archive/16_aws_architecture_review.md) |
+| **See how it maps to AWS best practices** | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) (live evidence, 5 next improvements) · [older review (archived)](archive/16_aws_architecture_review.md) |
 | **Learn the domain language** | [Glossary](CONTEXT.md) |
 | **Know why each decision was made** | [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) |
 | **Check what's built vs. still open** | [Production readiness](archive/15_production_readiness.md) · [status tables below](#live-today-vs-target-architecture) |
