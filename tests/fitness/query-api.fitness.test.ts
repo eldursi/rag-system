@@ -1,5 +1,5 @@
-// Fitness test file: protects the /query edge shape (ADR-0019, superseding ADR-0009) so the
-// deliberately public REST API and the query Lambda config cannot drift silently.
+// Fitness test file: protects the /query edge shape (ADR-0019, superseding ADR-0009; ADR-0020 adds
+// the API protection modes) so the REST API and the query Lambda config cannot drift silently.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { RagStack } from '../../infra/app.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { API_PROTECTION_MODES } from '../../infra/api-protection.js';
 
 function synth(context: Record<string, unknown> = {}): Template {
   const app = new App({ context });
@@ -48,7 +49,7 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
 
   // ADR-0019: the API is public by owner decision. This pins that decision: no resource policy,
   // no IP condition, so a restored allowlist (or a half-removed one) fails here and must come with
-  // a new ADR. Ticket 52's apiProtection switch will change this test together with its own ADR.
+  // a new ADR. ADR-0020's modes keep this: `secret-header` is checked in the Lambda, not in a policy.
   it('synthesizes the REST API with no resource policy, in both stacks', () => {
     const app = new App();
     const retrieval = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
@@ -57,6 +58,33 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
       expect(apis).toHaveLength(1);
       expect(apis[0].Properties).not.toHaveProperty('Policy');
     }
+  });
+
+  // ADR-0020 (D-95): API protection has exactly two modes. `none` (the default) deploys no proxy
+  // secret and no protection env, so the API stays as ADR-0019 describes it. `secret-header`
+  // deploys one secret, tells the query Lambda to require it, and grants the read. A third mode,
+  // or a secret-header mode that forgot the env or the grant, fails here and needs a new ADR.
+  it('has exactly the none and secret-header API protection modes (ADR-0020)', () => {
+    expect(API_PROTECTION_MODES).toEqual(['none', 'secret-header']);
+    const retrieval = (context: Record<string, unknown>) => {
+      const app = new App({ context });
+      return Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    };
+    const queryVars = (t: Template) => (Object.values(t.findResources('AWS::Lambda::Function')).find(
+      (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
+    ) as any).Properties.Environment.Variables;
+
+    const open = retrieval({});
+    open.resourceCountIs('AWS::SecretsManager::Secret', 0);
+    expect(queryVars(open)).not.toHaveProperty('API_PROTECTION');
+
+    const guarded = retrieval({ apiProtection: 'secret-header' });
+    const [secretId, ...more] = Object.keys(guarded.findResources('AWS::SecretsManager::Secret'));
+    expect(more).toEqual([]);
+    expect(queryVars(guarded)).toMatchObject({ API_PROTECTION: 'secret-header', API_PROTECTION_SECRET_ARN: { Ref: secretId } });
+    guarded.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Resource: { Ref: secretId } })]) },
+    });
   });
 
   // Verifies deploy-time knobs flow into the synthesized API/Lambda shape.

@@ -45,6 +45,7 @@ describe('production deployment configuration', () => {
   it('validates apiProtection and emits it only when present (D-63)', () => {
     const withMode = (m: unknown) => ({ ...valid, context: { ...valid.context, apiProtection: m } });
     expect(contextArguments(parseDeploymentConfig(withMode('none')))).toContain('apiProtection=none');
+    expect(contextArguments(parseDeploymentConfig(withMode('secret-header')))).toContain('apiProtection=secret-header');
     expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('apiProtection');
     expect(() => parseDeploymentConfig(withMode('iam'))).toThrow(/apiProtection.*allowed: none/);
     expect(() => parseDeploymentConfig(withMode(''))).toThrow(/apiProtection/);

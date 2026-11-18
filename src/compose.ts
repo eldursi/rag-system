@@ -26,6 +26,7 @@ import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
 import { deadlineAwareClient } from './adapters/request-deadline.js';
+import { extensionSecret } from './adapters/secrets/extension-secret.js';
 
 export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
@@ -54,6 +55,9 @@ export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;
   readonly feedback: FeedbackPort; // the /feedback endpoint's store (eval-harvesting, ADR-0002)
+  // secret-header mode only (ADR-0020, D-95): the expected x-rag-proxy-secret value, read once per
+  // cold start. Undefined in mode `none`, where the edge checks no header.
+  readonly proxySecret?: () => Promise<string>;
 }
 
 // The answerability judge is a narrow yes/no call, so it may run on a cheaper model than
@@ -207,5 +211,14 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     logStreamName: required('AUDIT_LOG_STREAM'),
   });
 
-  return { router, auditLog, feedback };
+  // API protection mode (ADR-0020, D-95). Unset is `none`, so the legacy stack, which never sets
+  // it, keeps the public API. An unknown value fails here, at cold start, not open.
+  const apiProtection = env.API_PROTECTION || 'none';
+  if (apiProtection !== 'none' && apiProtection !== 'secret-header') {
+    throw new Error(`API_PROTECTION must be 'none' or 'secret-header' (got ${JSON.stringify(apiProtection)})`);
+  }
+  const proxySecret =
+    apiProtection === 'secret-header' ? extensionSecret(required('API_PROTECTION_SECRET_ARN'), env) : undefined;
+
+  return { router, auditLog, feedback, ...(proxySecret ? { proxySecret } : {}) };
 }

@@ -14,9 +14,18 @@ threshold, retrieval breadth, deprecation filter, generation-template mode, and 
 mode so a redeploy cannot silently reset those runtime choices.
 
 `context.apiProtection` is an optional deployer-editable setting (D-63). It selects how the `/query`
-API is protected. Unset means `none`, which is the public API of ADR-0019, and `none` is the only
-allowed value today. Any other value fails validation and synth with the list of allowed modes. A
-second mode, with its own inputs, is a follow-up ticket after the target account's pattern is known.
+API is protected. 2 values are allowed (ADR-0020, D-95):
+
+- `none` (also when unset): the public API of ADR-0019.
+- `secret-header`: the query Lambda accepts a request only with the header `x-rag-proxy-secret`
+  equal to the `ProxySecret` secret that `RagRetrievalStack` creates. Anonymous callers get 403
+  `request/forbidden` before the cost guard, so they cannot use up the daily cap. After the
+  deploy, set the secret value in AWS and the same value as `rag.proxySecret` in the Backstage
+  host (the plugin README at `frontend/packages/backstage-plugin-rag/README.md` has the 2 steps).
+  The value never goes in this directory.
+
+Any other value fails validation and synth with the list of allowed modes. The target account's own
+pattern (for example IAM or a private API) may still need a third mode (ticket 52).
 
 Cost controls take 4 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
 stack defaults:

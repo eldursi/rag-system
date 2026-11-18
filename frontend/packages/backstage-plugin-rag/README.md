@@ -86,10 +86,30 @@ rag:
   # Optional. Only `none` exists. Any other value stops the backend at start.
   # apiProtection:
   #   mode: none
+  # Only when the API runs in secret-header mode (see below). A Backstage secret.
+  # proxySecret: ${RAG_PROXY_SECRET}
 ```
 
 The backend reads `rag.apiBaseUrl`. It never reaches the browser.
-Production secrets: none today. The API has no key or token to store.
+
+### The API's secret-header mode (optional)
+
+When the RAG API is deployed with `apiProtection: secret-header` (ADR-0020, D-95), it refuses a
+request without the header `x-rag-proxy-secret` (403 `request/forbidden`). Do these 2 steps:
+
+1. In AWS, set the secret. `RagRetrievalStack` creates it; its logical ID contains `ProxySecret`.
+   Keep the random value CDK generated, or set your own through a file, never as a command
+   argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
+   The file holds the bare value with no trailing newline; delete it afterwards.
+2. In Backstage, give the backend the same value as `rag.proxySecret`, from the environment
+   (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
+   sends the header on every call. Never commit the value.
+
+The query Lambda reads the secret once per cold start, so a warm Lambda keeps the old value after a
+rotation. Expect 403s until both sides hold the same value. AWS states no maximum life for a warm Lambda
+[VERIFY], so plan a rotation as a short outage of the chat.
+
+With mode `none` there are no production secrets: the API has no key or token to store.
 Keep `backend.auth.dangerouslyDisableDefaultAuthPolicy` at `false`.
 The file `app-config.rag.example.yaml` in the frontend tarball shows the same keys.
 
@@ -99,6 +119,7 @@ Use this only if you cannot add the backend plugin.
 Set `rag.transport: proxy` in `app-config.yaml`. The widget then calls `/api/proxy/rag`.
 Add the proxy block from `app-config.rag.example.yaml`: an endpoint `/rag` with
 `credentials: require`, `allowedMethods: [POST]` and `proxy.reviveConsumedRequestBodies: true`.
+With the API's secret-header mode, also give that endpoint `headers: { x-rag-proxy-secret: ${RAG_PROXY_SECRET} }`.
 
 ## 5. Smoke test
 
@@ -122,3 +143,4 @@ That result still proves the route works: sign-in, backend plugin and API all an
 | 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next day, or ask the RAG owner. |
 | 503, "Answering is paused" | The kill switch is on. | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
+| 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |

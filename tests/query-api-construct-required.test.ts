@@ -33,7 +33,7 @@ describe('QueryApiConstruct required props (ticket 24)', () => {
   });
 });
 
-// Ticket 52 (D-63): API protection is a switch with one mode today, `none`.
+// Ticket 52 (D-63): API protection is a switch; modes `none` and `secret-header` (ADR-0020, D-95).
 describe('QueryApiConstruct apiProtection (ticket 52)', () => {
   it('defaults to none and accepts none explicitly', () => {
     expect(() => build({})).not.toThrow();

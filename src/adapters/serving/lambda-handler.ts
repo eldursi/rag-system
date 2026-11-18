@@ -1,10 +1,12 @@
 // API Gateway REST → handler adapter. Maps the proxy event to the transport-agnostic QueryRequest
 // (handler.ts owns the actual logic, D-69), and the QueryResponse back to a proxy result.
 //
-// ACCESS (ADR-0019): the API is public and unauthenticated; there is no IP allowlist. Do not add
-// IP filtering here. Backstage is the intended route, not an enforced boundary. This adapter only
+// ACCESS (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated; there is no IP
+// allowlist. Do not add IP filtering here. In mode `secret-header` the edge accepts a request only
+// when `x-rag-proxy-secret` equals the deployed secret (D-95). Otherwise this adapter only
 // shapes request/response. AWS Lambda/event types are kept as a minimal local
 // interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { auditRejected, handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
 import type { Router } from '../../modules/router/router.js';
@@ -52,7 +54,22 @@ export const REQUEST_ERROR_KINDS = [
   'request/disallowed-origin',
   'request/unsupported-media-type',
   'request/malformed',
+  'request/forbidden',
 ] as const;
+
+// secret-header mode (ADR-0020, D-95): the header the trusted proxy (the Backstage backend plugin)
+// injects, and the source of the expected value (read once per cold start by the composition root).
+export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
+export type ProxySecret = () => Promise<string>;
+
+// Constant-time comparison. Hashing first gives both sides the same length, so neither the
+// comparison nor an early length check leaks how much of the secret a guess got right.
+async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySecret): Promise<boolean> {
+  const given = header(event, PROXY_SECRET_HEADER);
+  if (!given) return false;
+  const digest = (v: string) => createHash('sha256').update(v, 'utf8').digest();
+  return timingSafeEqual(digest(given), digest(await proxySecret()));
+}
 
 // The hard Lambda timeout is 25s (D-33). Keep four seconds for serialisation and the required audit
 // write after cancellation rather than letting the runtime terminate the process mid-request (D-86).
@@ -103,6 +120,7 @@ export function makeApiGatewayHandler(
   router: Router,
   auditLog: AuditLogPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
+  proxySecret?: ProxySecret, // set only in secret-header mode (ADR-0020)
 ): (event: ApiGatewayProxyEvent, context?: LambdaInvocationContext) => Promise<ApiGatewayProxyResult> {
   return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
@@ -121,6 +139,11 @@ export function makeApiGatewayHandler(
       return json(status, { error, kind }, origin, browserPolicy);
     };
 
+    // First check: an anonymous caller is turned away before any other work, and long before the
+    // Router's cost guard, so it cannot spend the org-wide cap (ADR-0020, D-95).
+    if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
+      return reject(403, 'forbidden', 'missing or wrong proxy secret', '', '', 'request/forbidden');
+    }
     // CORS only prevents an untrusted page from READING a response; it does not reliably prevent
     // that page from initiating paid work. Reject a browser Origin before parsing or routing. A
     // request without Origin is intentionally retained for the Backstage server-side proxy and
@@ -176,10 +199,14 @@ export function makeApiGatewayHandler(
 export function makeFeedbackHandler(
   feedback: FeedbackPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
+  proxySecret?: ProxySecret, // set only in secret-header mode (ADR-0020)
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
+    if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
+      return json(403, { error: 'forbidden', kind: 'request/forbidden' }, origin, browserPolicy);
+    }
     if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
       return json(403, { error: 'browser origin is not allowed', kind: 'request/disallowed-origin' }, origin, browserPolicy);
     }

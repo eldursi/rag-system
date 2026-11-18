@@ -50,6 +50,7 @@
     "serving/unexpected",
     "request/disallowed-origin",
     "request/unsupported-media-type",
-    "request/malformed"
+    "request/malformed",
+    "request/forbidden"
   ]
 }

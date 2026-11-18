@@ -5,6 +5,7 @@ import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent }
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../fake/fake-audit-log.js';
 import { FakeFeedback } from '../fake/fake-feedback.js';
+import { FakeCostGuard } from '../fake/fake-cost-guard.js';
 
 function handlerWith(grounded = true, trustedOrigins: readonly string[] = []) {
   return makeApiGatewayHandler(createFakeRouter({ grounded }), new FakeAuditLog(), { trustedOrigins });
@@ -192,5 +193,59 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     }));
     expect(res.statusCode).toBe(403);
     expect(feedback.recorded).toHaveLength(0);
+  });
+});
+
+// secret-header mode (ADR-0020, D-95): the API accepts a request only when x-rag-proxy-secret equals
+// the deployed secret. A missing or wrong header is a 403 BEFORE the cost guard, so an anonymous
+// caller cannot spend the org-wide cap, and it is audited best effort like other edge rejects.
+describe('secret-header API protection (ADR-0020)', () => {
+  const SECRET = 's3cret-value-from-secrets-manager';
+  const proxySecret = async () => SECRET;
+  const question = JSON.stringify({ text: 'how do services depend on each other?' });
+
+  function guarded(audit = new FakeAuditLog()) {
+    return makeApiGatewayHandler(createFakeRouter({}), audit, { trustedOrigins: [] }, proxySecret);
+  }
+
+  it.each([
+    ['without the header', {}],
+    ['with a wrong header', { 'x-rag-proxy-secret': 'guess' }],
+    ['with an empty header', { 'x-rag-proxy-secret': '' }],
+  ])('rejects a query %s with 403 request/forbidden, audited, before the cost guard', async (_name, headers) => {
+    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAgenticCall');
+    try {
+      const audit = new FakeAuditLog();
+      const res = await guarded(audit)(event(question, { 'x-idempotency-key': 'k1', ...headers }));
+      expect(res.statusCode).toBe(403);
+      expect(JSON.parse(res.body).kind).toBe('request/forbidden');
+      expect(spent).not.toHaveBeenCalled();
+      expect(audit.events).toHaveLength(1);
+      expect(audit.events[0]).toMatchObject({ outcome: 'rejected', note: 'missing or wrong proxy secret' });
+    } finally {
+      spent.mockRestore();
+    }
+  });
+
+  it('answers a query that carries the right header (any case)', async () => {
+    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAgenticCall');
+    try {
+      const res = await guarded()(event(question, { 'x-idempotency-key': 'k1', 'X-Rag-Proxy-Secret': SECRET }));
+      expect(res.statusCode).toBe(200);
+      expect(spent).toHaveBeenCalled();
+    } finally {
+      spent.mockRestore();
+    }
+  });
+
+  it('rejects feedback without the right header and writes nothing', async () => {
+    const feedback = new FakeFeedback();
+    const handler = makeFeedbackHandler(feedback, { trustedOrigins: [] }, proxySecret);
+    const body = JSON.stringify({ traceId: 'trace-1', verdict: 'up' });
+    const res = await handler(event(body, { 'x-rag-proxy-secret': 'guess' }));
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).kind).toBe('request/forbidden');
+    expect(feedback.recorded).toHaveLength(0);
+    expect((await handler(event(body, { 'x-rag-proxy-secret': SECRET }))).statusCode).toBe(200);
   });
 });

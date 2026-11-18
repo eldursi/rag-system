@@ -9,8 +9,9 @@ import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent, 
 const app = createProductionApp();
 // Browser origins allowed to call the API directly (browser-origin policy, D-86).
 const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
-const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy);
-const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy);
+// secret-header mode (ADR-0020, D-95): both routes require the proxy's header; `none` passes undefined.
+const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy, app.proxySecret);
+const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy, app.proxySecret);
 
 export const handler = (event: ApiGatewayProxyEvent, context: LambdaInvocationContext) =>
   event.resource === '/feedback' ? feedbackHandler(event) : queryHandler(event, context);

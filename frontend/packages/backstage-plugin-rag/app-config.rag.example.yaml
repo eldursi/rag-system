@@ -13,6 +13,9 @@ rag:
   # Read by the backend plugin only; it never reaches the browser. QueryApiEndpoint from the
   # reviewed RagRetrievalStack deployment, with the /prod stage.
   apiBaseUrl: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
+  # Only when the API is deployed with apiProtection secret-header (ADR-0020): the value of its
+  # ProxySecret, from the environment. Never commit the value.
+  # proxySecret: ${RAG_PROXY_SECRET}
   # Frontend: how the browser reaches Ask the docs. `backend` (the default) or `proxy`.
   # transport: backend
 
@@ -28,3 +31,6 @@ rag:
 #       target: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
 #       credentials: require
 #       allowedMethods: [POST]
+#       # Only with apiProtection secret-header (ADR-0020):
+#       # headers:
+#       #   x-rag-proxy-secret: ${RAG_PROXY_SECRET}

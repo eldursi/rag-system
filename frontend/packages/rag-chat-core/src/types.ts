@@ -122,6 +122,7 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'request/disallowed-origin',
   'request/unsupported-media-type',
   'request/malformed',
+  'request/forbidden',
 ] as const;
 
 /**
@@ -174,6 +175,9 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     // (D-89). Its own category because the next move - sign in again or ask the proxy's admins - is
     // not "try again later" and not "rephrase".
     case 'not_allowed':
+    // The API's own 403 in secret-header mode (ADR-0020): the caller did not come through the
+    // proxy that holds the secret, or the proxy holds a stale one. Same next move as above.
+    case 'request/forbidden':
       return 'blocked';
     // Everything else is ours to fix, and the user can only be told that it is being seen.
     case 'retrieval/backend-unavailable':

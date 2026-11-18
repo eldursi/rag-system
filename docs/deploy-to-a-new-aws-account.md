@@ -39,8 +39,9 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `apiProtection`, `env=prod`, or any other context
-value. Sources need owner approval, `apiProtection` stays at its default `none`, and production
-deploys run only in GitLab CI.
+value. Sources need owner approval, `apiProtection` stays at its default `none` for this guide (the
+smoke test sends no secret header), and production deploys run only in GitLab CI. The optional
+secret-header mode is under "After this guide".
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
 permissions boundary for this account. The CDK bootstrap qualifier. Answers pending from the
@@ -421,6 +422,15 @@ against anything that holds real data.
 - **Backstage.** Install the 2 Backstage plugins with
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
   `QueryApiEndpoint` output.
+- **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. It
+  stops anonymous callers from using up the daily cap.
+  1. Redeploy with `--context apiProtection=secret-header`. `RagRetrievalStack` creates a secret
+     whose logical ID contains `ProxySecret`.
+  2. In AWS, keep that secret's generated value or set a new one with `put-secret-value`, through a
+     file, as for the source tokens.
+  3. In the Backstage host, set the same value as `rag.proxySecret` (see the plugin README).
+  4. Expect 403 `request/forbidden` from `scripts/smoke.mjs` and the query console from now on:
+     they send no secret header. Ask a question through Backstage instead.
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
