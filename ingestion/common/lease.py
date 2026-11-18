@@ -2,7 +2,7 @@
 
 Overlap protection used to start at StartIngestionJob, which is far too late: by then the
 exporter has already written S3 objects, exact-index rows and the manifest. Two executions -
-typically a manual run overlapping the nightly - could both export, and whichever finished LAST
+typically a manual run overlapping a scheduled run - could both export, and whichever finished LAST
 won, so an older snapshot could overwrite newer evidence. Bedrock's ConflictException cannot undo
 writes that already landed, and once the first job finishes the second start can succeed too.
 

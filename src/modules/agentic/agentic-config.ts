@@ -1,4 +1,4 @@
-// Enforces hard invariant #5 (CLAUDE.md): an agentic call ALWAYS sets maxAgentIteration -
+// Enforces AGENTS.md rule 5: an agentic call ALWAYS sets maxAgentIteration -
 // min 2, never unbounded. Centralised here as a pure builder so the (future) AWS adapter
 // physically cannot construct an agentic runtime request without a bounded iteration
 // count. AWS-free by design (ADR-0013): this is the invariant, not the API call.

@@ -14,7 +14,7 @@ describe('classifier', () => {
     expect(c.identifiers.some((i) => i.kind === 'jira-key' && i.value === 'PROJ-1234')).toBe(true);
   });
 
-  // Verifies the other MVP identifier patterns are detected, because the exact tier depends on
+  // Verifies the other MVP identifier patterns are detected, because the exact lookup depends on
   // deterministic extraction before retrieval.
   it('detects a feature flag and a route', () => {
     expect(detectIdentifiers('toggle new_checkout_flag').some((i) => i.kind === 'feature-flag')).toBe(true);

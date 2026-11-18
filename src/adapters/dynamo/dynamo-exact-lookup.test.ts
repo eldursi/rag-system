@@ -70,8 +70,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     }
   });
 
-  // A MISS (identifier not in the index) is OMITTED, not an error - the Router's supplementary
-  // Retrieve + grounding handle it (exact tier = ExactLookup + Retrieve).
+  // A MISS (identifier not in the index) is OMITTED, not an error - the Router's answer
+  // generation and the Answer policy handle it (the lookup only adds `related` links, D-53).
   it('omits identifiers that are not in the index (miss is not an error)', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA, FLAG]);

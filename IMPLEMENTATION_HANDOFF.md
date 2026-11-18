@@ -2,24 +2,18 @@
 
 **Owner:** Hiba Eldursi. **Planning status:** final and explicitly confirmed on 22 September 2026.
 
-**Implementation status (updated 2026-09-23): substantially implemented, locally proven only.** The
-slices are on branch `fix/final-review-findings`; `docs/archive/PROJECT-PLAN.md` is the detailed live board.
-Read [the current next-agent handoff](docs/archive/NEXT_AGENT_HANDOFF.md) first for the authoritative
-end-of-session state, latest commits, validation, remaining work and non-deployment boundary. In
-short: the seven findings of the 2026-09-23 final review (F1-F7) are fixed, as are defects found in
-those fixes, the post-review controls, durable freshness-heartbeat ordering, and the typed query
-deadline. Decisions are recorded as D-27 to D-35.
-
-**Nothing has been deployed.** No AWS call has been made. Every claim below is local-test evidence,
-and two gates were themselves repaired during this work (see D-35), so evidence recorded before that
-is weaker than it reads. The destination drills remain the acceptance gate.
+**Implementation status (corrected 2026-11-18, D-82):** this file is the 2026-09-22 planning handoff,
+kept for provenance. Current state lives in the ticket `Status:` lines under `.scratch/` and in
+`docs/decision-log.md` (D-80 archived the old board). The dev account is deployed (`DEPLOY.md`); the
+destination-account drills remain the acceptance gate. Read the sections below as the plan of that
+date, not as today's state.
 
 Baseline originally reviewed: `73a4189`. This file and the repository evidence bundle make the handoff independent of the chat, `/tmp` and the original workstation.
 
 ## Read in this order
 
 1. [Current next-agent handoff](docs/archive/NEXT_AGENT_HANDOFF.md): exact current state, validation and remaining work.
-2. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md): repository invariants, one-slice-per-session workflow and validation requirements.
+2. [AGENTS.md](AGENTS.md) (`CLAUDE.md` only imports it): repository rules, one-slice-per-session workflow and validation requirements.
 3. [Final improvements plan](docs/archive/plans/final-improvements-plan.md): authoritative scope, evidence E1–E11, AWS/data-flow and dependency diagrams, destination-account checklist, slices P0–P9, acceptance and rollback.
 4. [ADR-0002](docs/adr/0002-defer-eval-harness-keep-week-one-smoke-test.md) and [ADR-0007](docs/adr/0007-cost-control-mechanism-query-count-cap.md): read the **2026-09-22 amendments**. Older prose about a small-only pilot or retry idempotency does not override them. Read other ADRs referenced by the slice before changing that boundary.
 5. [Decision log D-26](docs/decision-log.md#d-26), [project board](docs/archive/PROJECT-PLAN.md) and [glossary](CONTEXT.md).
@@ -28,11 +22,11 @@ Baseline originally reviewed: `73a4189`. This file and the repository evidence b
 ## Confirmed decisions — do not repeat the owner interview
 
 - Optional **all-employee experimental trial**, through **Backstage from launch**; employee-readable, source-owner-approved corpus only.
-- **GitLab Markdown and Confluence page text first.** Attachment capture/BDA and live Jira are deferred. Disabling BDA alone currently leaves attachment downloads active; implement the explicit text-only control.
+- **GitLab Markdown and Confluence page text first.** Attachment capture and BDA were deleted (D-71) and the live Jira tier was deleted (D-47); ingestion is text-only.
 - **GitLab CI** remains the production deployment venue, with reviewed diff and manual approval. Fresh account uses the two target stacks; do not deploy legacy/optional stacks accidentally.
 - Hiba is the sole engineer/operator, with **no deadline, SLA, promised recovery time or out-of-hours response**. Alerts go to Hiba; recovery is tested manual restore/rebuild when available.
 - Every fresh guarded generation attempt counts, including retries. Preserve required audit fail-closed behavior. **No durable replay/coalescing subsystem** in this plan.
-- **28-hour freshness target. Pause every answering path** when stale/unknown or during urgent withdrawal. The existing generation kill switch is insufficient. Operator withdrawal pause remains latched until verified removal and explicit resume.
+- **A stale index answers and warns (D-75, which replaced the 28-hour refusal); only the operator pause blocks every answering path**, for example during urgent withdrawal. Operator withdrawal pause remains latched until verified removal and explicit resume.
 - **One month each for audit logs, operational logs and feedback.** Feedback expiry/cleanup must be implemented and verified.
 - Calibrated evaluation gates later endorsement for general use, **not experimental trial access**. ADR-0017 legacy cutover remains separate.
 - Preserve ports/adapters, typed Results and the AWS-free application core. Fix behavior before structural refactoring. No generic ingestion framework, presenter port, new retrieval engine, SSO/document-ACL subsystem or per-team budget logic.
@@ -47,7 +41,7 @@ Baseline originally reviewed: `73a4189`. This file and the repository evidence b
 
 Inspect current `git status` and revision before editing. This handoff was prepared in a dirty worktree containing the planning documents and a pre-existing untracked `.claude/` directory. Preserve them. Planning changes were saved but not committed or pushed by this task; check the current state rather than assuming a clean checkout.
 
-Read the relevant production code, rerun the packaged offline reproductions and map each finding to its production-level regression scenario. E1 (duplicate uncounted work), E3 (corrupt GitLab manifest) and E4 (exact evidence/deprecation) matter to the text trial. E2 (attachment no-text cleanup) remains deferred until attachments are enabled. Add cross-language fixtures for E4 when that slice is implemented; the package contains its review evidence, not a complete automated E4 acceptance test.
+Read the relevant production code, rerun the packaged offline reproductions and map each finding to its production-level regression scenario. E1 (duplicate uncounted work), E3 (corrupt GitLab manifest) and E4 (exact evidence/deprecation) matter to the text trial. E2 (attachment no-text cleanup) is moot: attachments were deleted (D-71). Add cross-language fixtures for E4 when that slice is implemented; the package contains its review evidence, not a complete automated E4 acceptance test.
 
 Run these from the repository root after installing its declared dependencies:
 
@@ -66,7 +60,7 @@ For application changes: narrow relevant tests first, then `pnpm run check` at t
 
 For documentation changes, use the declared `requirements-docs.txt` and run `mkdocs build --clean --strict`.
 
-**Do not read that split as a choice.** Most slices touch both, and a slice that edits any document is a documentation change however it started: `pnpm run check` runs no docs build, and the docs build is the only thing that checks a documentation LINK. On 2026-09-27 a board row citing an ADR filename that did not exist passed `pnpm run check` and both Python suites and left CI red for nine commits, because nothing local looks at links. CLAUDE.md's green checkpoint therefore names **four** gates unconditionally - `pnpm run check`, both Python suites, and `mkdocs build --strict` - and that is the definition to use here. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
+**Do not read that split as a choice.** Most slices touch both, and a slice that edits any document is a documentation change however it started: `pnpm run check` runs no docs build, and the docs build is the only thing that checks a documentation LINK. On 2026-09-27 a board row citing an ADR filename that did not exist passed `pnpm run check` and both Python suites and left CI red for nine commits, because nothing local looks at links. `AGENTS.md`'s green checkpoint therefore names **four** gates unconditionally - `pnpm run check`, both Python suites, and `mkdocs build --strict` - and that is the definition to use here. The copied `.venv-docs` was broken; recreate an environment rather than relying on its old interpreter path. Example:
 
 ```sh
 python3 -m venv /tmp/rag-handoff-docs-venv

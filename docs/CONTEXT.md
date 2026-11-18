@@ -32,11 +32,11 @@ This is the MkDocs-visible glossary summary for the RAG system. The root `CONTEX
 
 **AnswerGenerationPort** (was **RetrievalPort** until D-68)**:** the application interface that hides answer-generation backends from core logic; it returns a Draft (generated text, Evidence, retrieval trace). **A real seam (2026-07-16):** two production adapters - `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine) - both sit behind it, selected by `RETRIEVAL_BACKEND`, which is **required** - it has no default, because defaulting chose the weaker adapter and silently dropped the deprecated-document filter and the answerability judge ([[D-33]]).
 
-**Simple retrieval:** a single-pass retrieval path for straightforward factual questions.
+**Simple retrieval:** a single-pass retrieval path for straightforward factual questions. No route selects it since D-68.
 
-**Agentic retrieval:** multi-step retrieval that can decompose a query, retrieve multiple times, and judge sufficiency. The live Bedrock runtime operation is `AgenticRetrieveStream`.
+**Agentic retrieval:** multi-step retrieval that can decompose a query, retrieve multiple times, and judge sufficiency. The Bedrock runtime operation is `AgenticRetrieveStream`, used by the legacy Managed KB engine only (D-68).
 
-**Exact lookup:** deterministic lookup for identifiers such as Jira keys, error codes, service names, routes, and feature flags.
+**Exact lookup:** deterministic lookup for author-declared identifiers (`jira-key`, `feature-flag`, `route`, `service-repo` front-matter kinds). A hit becomes a `related` link, never the answer (D-53). There is no Jira source (D-47).
 
 **Reranking:** a second ordering step after retrieval. It should account for freshness, deprecation, source quality, and citation quality.
 

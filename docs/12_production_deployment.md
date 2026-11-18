@@ -103,7 +103,7 @@ aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string f
 rm -P cf.json
 ```
 Use a **service account** for both (not a person's PAT) so ingestion survives staff changes. See
-`docs/13_connecting_data_sources.md` for scopes, adding repos/spaces, and the GitLab webhook.
+`docs/13_connecting_data_sources.md` for scopes, and adding repos/spaces (the GitLab webhook there is design only, D-77).
 
 ## 4. First-run ingestion + verify
 With `gitlabProjects`/`confluenceSpaces` set, the **Standard Step Functions sync** owns ingestion and
@@ -128,7 +128,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 |---|---|
 | Data survives replacement | `--context env=prod` → `RETAIN` |
 | Accidental stack delete blocked | `--context env=prod` → termination protection |
-| Only approved content indexed | `gitlabProjects`/`confluenceSpaces` allowlists (ADR-0010) |
+| Only approved content indexed | `gitlabProjects`/`confluenceSpaces` source allowlists (ADR-0010) |
 | Spend bounded | `dailyCap` + Budgets alarm → circuit-breaker → kill-switch (ADR-0007) |
 | Access | public, unauthenticated API (ADR-0019) - cost bounded, confidentiality not |
 | No cross-project collision | rag-system stacks are `Rag*`-namespaced (D-21) |

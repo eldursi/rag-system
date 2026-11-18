@@ -65,7 +65,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 - Current state: the single-stack Bedrock proof works against the live API.
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports.
-- Evidence spine: raw S3, normalized S3, metadata sidecars, manifests, tombstones, and exact-index records.
+- Evidence spine: raw S3, normalized S3, metadata sidecars, sync state, tombstones, and exact-index records.
 - Retrieval target (chosen, ADR-0017): the S3 Vectors engine, built in code and deployed to dev (2026-07-28, live-verified); cutover to prod is the remaining gate.
 - Legacy retrieval: Managed Knowledge Base - still live, deleted once the cutover spot check passes.
 - Access model: `/query` is a public API Gateway REST API (ADR-0019; the IP allowlist was removed). No per-user SSO.
@@ -88,7 +88,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 11. **`docs/archive/10_next_phase_vertical_slices.md`** - the active build plan (2026-07-14, ADR-0017): the S3 Vectors engine as production target, built as `IngestionStack` + `RetrievalStack`, with slice-0 live proofs first and a side-by-side cutover check before the Managed KB path is deleted.
 12. **`docs/archive/11_s3_vectors_build_design.md`** - the detailed per-part engineering design for that build (stacks, sync state machine, adapter contract, cutover procedure, cost estimate, `[VERIFY]` register).
 13. **`12_production_deployment.md`** - deploy the S3 Vectors engine to a **separate production account** (bootstrap, model access, `env=prod` RETAIN + termination protection, secrets, prod safeguards).
-14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token/webhook) and **Confluence** (spaces/creds).
+14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token; the push webhook is design only, D-77) and **Confluence** (spaces/creds).
 15. **`14_rag_quality_roadmap.md`** - prioritized retrieval/answer-quality improvements (R1–R9) for the managed KB; R1 (deterministic refusal) is DONE.
 16. **`docs/archive/15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **It predates D-26 (2026-09-22) and carries its own warning saying so - for "what's left" TODAY, start at the [decision log](decision-log.md); this page is archived.** This page is still the right read for the phasing and the definition of done.
 17. **`docs/archive/16_aws_architecture_review.md`** - scorecard vs AWS's canonical RAG best practices (Well-Architected GenAI Lens, Bedrock KB, SRA); where we're on-pattern vs the two real gaps.
@@ -132,7 +132,7 @@ These facts are either proven locally/live in the current proof, or confirmed by
 - AWS Bedrock Knowledge Bases documents S3 and Confluence connectors. The same connector list does not include GitLab, so GitLab content must go through custom export into S3 unless AWS adds a connector later.
 - AWS documentation says multimodal content is supported only with S3 and custom data sources for *classic* (customer-managed) knowledge bases; the classic Confluence connector is preview, Cloud-only, and documented as requiring OpenSearch Serverless. The *Managed Knowledge Base* now documents 7 native connectors including Confluence with a built-in multimodal parser (2026-07-13) - its multimodal behavior still needs target-account proof.
 - S3 Vectors is GA in eu-west-1 (2026-07-13 fact-check), with native CloudFormation/CDK shapes (`S3_VECTORS` storage type + `AWS::S3Vectors` L1s in aws-cdk-lib ≥ 2.260.0). Bedrock KB on S3 Vectors is semantic-only, caps custom metadata at **1 KB total custom metadata / 35 keys per vector** when used via Bedrock Knowledge Bases (the looser raw-service limits - 2 KB filterable / 40 KB total / 50 keys - do not apply here; D-25 amendment 2026-09-24), and Bedrock reranking models are not available in eu-west-1 - see `01_architecture.md` Fact-Check Status and the ADR-0015 amendment.
-- Runtime APIs used by the current proof are `Retrieve`, `StartIngestionJob`, and `AgenticRetrieveStream`.
+- Runtime APIs used: `StartIngestionJob` (both engines), `RetrieveAndGenerate` (the S3 Vectors engine, D-68) and `AgenticRetrieveStream` (the legacy Managed KB engine only; plain `Retrieve` mode was removed, D-68).
 - `MANAGED` agentic retrieval does not require customer model access.
 - AWS APIs expose retrieval-time user context for access-aware retrieval, but the MVP does not rely on document-level ACL filtering because the indexed corpus must be employee-readable and `/query` has no per-user identity.
 

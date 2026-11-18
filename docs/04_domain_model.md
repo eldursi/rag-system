@@ -1,6 +1,6 @@
 # RAG System - Domain Model (v3.1)
 
-> The ubiquitous language and invariants. Updated for Managed KB + agentic retrieval (`AgenticRetrieveStream`; **live-verified 2026-06-23**): several concepts that were *ours* (chunking, merge, sufficiency) are now *managed* - so the domain model shrinks on the retrieval side and sharpens on the application side.
+> The ubiquitous language and invariants. Written for Managed KB + agentic retrieval (`AgenticRetrieveStream`, the legacy engine; **live-verified 2026-06-23**; the S3 Vectors engine is the target, ADR-0017): several concepts that were *ours* (chunking, merge, sufficiency) are now *managed* - so the domain model shrinks on the retrieval side and sharpens on the application side.
 
 ## Method
 Trace the path that matters - colleague asks a question, gets an answer - and name concepts as they appear.
@@ -16,7 +16,7 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 |---|---|---|
 | **Query** | Raw request: text + source network metadata + filters; no per-user identity in MVP (ADR-0009/0019 accepted risk) | ours |
 | **QueryClassification** | Identifier detection; every question takes the one agentic lane (D-53) | ours (classifier) |
-| **RetrievalMode** | `simple` (`Retrieve`) or `answer` (`AgenticRetrieveStream` on the Managed KB / `RetrieveAndGenerate` on S3 Vectors) | ours (router) → managed call |
+| **RetrievalMode** | `answer` is the only mode any route sends (D-68): `AgenticRetrieveStream` on the legacy Managed KB, `RetrieveAndGenerate` on S3 Vectors. `simple` stays in the type only | ours (router) → managed call |
 | **Evidence** | Retrieved passages backing an answer; for agentic (with `generateResponse=true`) also carries the managed synthesised answer (`generatedAnswer`) + trace | managed result, wrapped by us |
 | **Sufficiency** | Judgement that evidence is enough to answer | **managed** (agentic loop evaluates + stops); we no longer compute it for agentic |
 | **TraceEvent** | Per-step record of the agentic loop (sub-query, retrieve, status, warnings) | managed, surfaced by us for diagnosis |

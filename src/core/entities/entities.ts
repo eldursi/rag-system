@@ -16,7 +16,8 @@ export type Tier = (typeof TIERS)[number];
 // name, unaffected by this rename).
 export type RetrievalMode = 'simple' | 'answer';
 
-// Identifiers the exact-lookup tier resolves deterministically (semantic search is weak here).
+// Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
+// becomes a `related` link on the answer (D-53).
 export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';
 export interface Identifier {
   readonly kind: IdentifierKind;

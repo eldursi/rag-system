@@ -23,6 +23,6 @@ export function toRetrievalError(e: unknown): RetrievalError {
   }
   if (/timeout/i.test(name)) return { kind: 'retrieval/timeout', message };
   // ThrottlingException, InternalServerException, DependencyFailedException, BadGatewayException,
-  // network errors, … → transient (safe to fail soft on the exact tier).
+  // network errors, … → transient (a retry may succeed).
   return { kind: 'retrieval/backend-unavailable', message };
 }

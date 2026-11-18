@@ -417,7 +417,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   ones: identifier writes are diffed against the manifest, so a document nobody edited kept its old
   row, and `start-ingestion-job` never touches DynamoDB. The manifest version is the signal - state
   at version 2 makes the next sync rewrite every eligible identifier once (bodies stay SHA-gated, so
-  nothing is re-embedded) and persist the manifest at version 3.
+  nothing is re-embedded) and persist the sync state at the current version (GitLab: 4, D-77).
   **Procedure for an upgrade:** deploy, run one full sync (see "Re-ingest / refresh the corpus" -
   the *workflow*, not `start-ingestion-job`), **check that run reported a complete export** (no
   `RAG ingestion export incomplete` alert), then confirm an identifier query returns an Exact Match

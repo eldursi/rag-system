@@ -8,14 +8,13 @@ import type { ExactLookupPort } from '../../modules/ports/exact-lookup-port.js';
 // In-memory fake of the DynamoDB exact-lookup index (test double - ADR-0012).
 export class FakeExactLookup implements ExactLookupPort {
   // Accepts preset matches so tests can pin exact evidence, while default behavior keeps the
-  // exact tier usable in broad router tests.
+  // lookup usable in broad router tests.
   constructor(private readonly preset: ExactMatch[] = []) {}
 
-  // Resolves identifiers to fake exact matches so the exact path can return cited evidence
-  // without invoking semantic retrieval or agentic cost controls.
+  // Resolves identifiers to fake exact matches so tests can check the `related` links (D-53).
   async lookup(identifiers: readonly Identifier[]): Promise<Result<ExactMatch[], LookupError>> {
     if (this.preset.length > 0) return ok(this.preset);
-    // Default: synthesise a match per identifier so the exact path is exercisable on fakes.
+    // Default: synthesise a match per identifier so the lookup is exercisable on fakes.
     return ok(
       identifiers.map((id) => ({
         identifier: id,

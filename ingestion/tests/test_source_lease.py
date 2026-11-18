@@ -1,7 +1,7 @@
 """F4 regression: exclusive source ownership, taken BEFORE any export mutation.
 
 Overlap protection used to begin at StartIngestionJob - after the exporter had already written
-S3 objects, exact rows and the manifest. A manual run overlapping the nightly could therefore let
+S3 objects, exact rows and the manifest. A manual run overlapping a scheduled run could therefore let
 an OLDER export finish last and win: its stale body, its exact row and its manifest overwrote the
 newer ones. A later Bedrock ConflictException cannot undo writes that already landed, and if the
 first job had finished, the second start could succeed too.

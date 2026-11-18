@@ -1,7 +1,6 @@
 # Connecting data sources
 
-How to point the RAG system at real content: **GitLab** repos (with an optional push webhook),
-and **Confluence** spaces (page text). There is no Jira source (D-47). All source
+How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (page text). There is no Jira source (D-47). All source
 config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
 redeploy, not a code change.
 
@@ -23,7 +22,8 @@ Each source has an **exporter Lambda** that pulls content, writes clean Markdown
 `.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`), and the
 **Standard Step Functions sync** runs `StartIngestionJob` on the S3 Vectors KB and polls to terminal,
 alerting `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
-removals are **tombstoned**. Default cadence is **twice daily, 03:00 and 15:00 UTC**.
+removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
+versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
 
 ---
 
@@ -56,9 +56,10 @@ rm -P gl.json
 ```
 Scope: **`read_api`** only (`read_repository` cannot call `/projects` or `/repository/tree`). Rotating the token = another `put-secret-value` (no redeploy).
 
-### GitLab webhook (push-triggered sync) - setup guide
-**Current behaviour:** ingestion runs on the **twice-daily schedule** - a code push is picked up at the
-next 03:00 UTC run. This is the deliberate MVP cadence and is fine for launch.
+### GitLab webhook (push-triggered sync) - design only, not built
+**Current behaviour:** there is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a
+code push is picked up at the next 03:00 or 15:00 UTC run. This is the deliberate MVP cadence and is
+fine for launch.
 
 **To trigger a sync on every push** instead of waiting for the timer, set up a webhook. This needs a
 small **receiver** on the AWS side (an API Gateway route + Lambda that validates the webhook secret and
@@ -82,8 +83,9 @@ the exporter, before `StartIngestionJob`.) Keep it least-privilege (only `StartE
 one state machine) and
 rate-limited. Until it exists, the twice-daily schedule remains the sync trigger.
 
-To change the **cadence** without a webhook, adjust the sync `Schedule` (currently `cron(0 3 * * ? *)`
-in `sync-workflow-construct.ts`).
+To change the **cadence** without a webhook, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, one
+EventBridge rule per hour) in `infra/constructs/sync-workflow-construct.ts`. A fitness test bounds the
+gap against the machine timeout and the stale-index threshold.
 
 ---
 
@@ -124,5 +126,5 @@ account** with read access to exactly the approved spaces.
 ## Quick reference
 | Source | Turn on with | Secret | Cadence |
 |---|---|---|---|
-| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (webhook = documented next step) |
+| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (no webhook, D-77) |
 | Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
