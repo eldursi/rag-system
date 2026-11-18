@@ -19,19 +19,17 @@
 > protected production path, includes a copyable checklist, and records the principal-engineer
 > review. Read it before using CDK in a new AWS account.
 
-`infra/` synthesizes **two** stacks by default (`cdk list`). Two more are opt-in by a context flag:
-the legacy `RagStack` (`--context legacyStack=true`, D-105) and the docs site `RagDocsStack`
-(`--context docsStack=true`, D-51).
+`infra/` synthesizes **two** stacks by default (`cdk list`). One more stack is opt-in by a context flag:
+the docs site `RagDocsStack` (`--context docsStack=true`, D-51). The old single `RagStack` was deleted
+on 2026-11-18 (D-109).
 
 | Stack | Role | Status |
 |---|---|---|
-| **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). Built only with `--context legacyStack=true` (D-105). | First deployed and proved on 2026-06-23. It does **not** exist in the dev account today (checked 2026-11-18, [managed-services review](research/managed-services-review-2026-11-18.md)). Ticket 25 deletes its code (ADR-0017). |
 | **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **Deployed in the dev account.** First proved on 2026-07-28; last redeployed and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public in mode `none`, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console (dev only, ticket 20). One-way dependency on `RagIngestionStack`. | **Deployed in the dev account**, same dates: a grounded question gets a cited answer and an out-of-corpus question is refused. The dev default model is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused; `modelArn` is configuration (D-45, D-52). |
 
 > **The target you deploy is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
-> `RagStack` is the legacy path. It is not deployed, and ticket 25 deletes it together with
-> `ManagedKbConstruct`. Because there are 2 stacks,
+> Because there are 2 stacks,
 > a **bare `cdk deploy` / `pnpm run deploy` does not work** - you must name the stack(s) or pass `--all`.
 
 ---
@@ -95,8 +93,8 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    ([deploy-to-a-new-aws-account.md](deploy-to-a-new-aws-account.md), Steps 6 and 7) has the check
    commands. `modelArn` stays the source `eu.` profile; CDK creates the tagged application inference
    profile (D-107).
-   > The legacy `RagStack` needs no customer model access. The S3 Vectors engine does: without
-   > Titan V2 and a Claude model, KB creation and `RetrieveAndGenerate` fail.
+   > The S3 Vectors engine needs this access: without Titan V2 and a Claude model, KB creation and
+   > `RetrieveAndGenerate` fail.
 
 5. **Preflight.** `./scripts/deploy-dev.sh --preflight` is read-only and checks the account, region,
    bootstrap, models, use case and alert email. It needs `expectedAccountId` and `opsAlertEmail`
@@ -218,14 +216,6 @@ indexed. The script now says so itself when the endpoint answers and refuses - *
 likely cannot answer this question"* - rather than leaving it to look like a broken deployment.
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com).
 
-## Deploy - the legacy `RagStack` (not deployed; only for the cutover comparison)
-`RagStack` is not deployed and is normally left alone. It exists in code only for the cutover
-comparison. To build it, pass the opt-in flag and target it by name:
-```bash
-pnpm run diff RagStack --context legacyStack=true
-pnpm run deploy RagStack --context legacyStack=true [--context gitlabProjects=...]
-```
-
 ## Context flags
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
@@ -238,7 +228,7 @@ pnpm run deploy RagStack --context legacyStack=true [--context gitlabProjects=..
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override. Range is **(0, 1]** — 0 is refused, because contextual grounding blocks what scores BELOW the threshold, so 0 blocks nothing while the guardrail still reports `BLOCK`/enabled. Default 0.7, provisional until calibration (ADR-0008). |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
-| `legacyStack` / `docsStack` | app | `false` | Add the legacy `RagStack` (D-105) or the docs site `RagDocsStack` (D-51) to the synth |
+| `docsStack` | app | `false` | Add the docs site `RagDocsStack` (D-51) to the synth |
 
 This table lists the common flags only. The query Lambda's flags, with the variable each one sets, are
 in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
@@ -249,17 +239,15 @@ in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
 - Tear down dev with `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack` (dev buckets auto-empty; prod uses RETAIN).
 
 ## Cutover (ADR-0017)
-After the S3 Vectors engine is deployed and the ~30-question side-by-side cutover spot check passes
-(both `/query`s, identical frozen corpus, owner go/no-go): flip clients to the `RagRetrievalStack` endpoint,
-then delete `RagStack` and `ManagedKbConstruct`. This - not a measured accuracy/cost bake-off - decides the
-architecture.
+The ~30-question side-by-side cutover spot check compared the old Managed KB engine with the S3 Vectors
+engine. The old `RagStack` and `ManagedKbConstruct` were deleted on 2026-11-18 (D-109), so the S3 Vectors
+engine (`RagIngestionStack` + `RagRetrievalStack`) is the only deployable engine. The owner chose it
+(ADR-0017); a measured accuracy/cost bake-off did not decide it.
 
-## What the first (legacy) deploy taught us (the `[VERIFY]` items, now resolved live)
-The 2026-06-23 proof provisions the Managed KB through `ManagedKbConstruct` with Lambda-backed custom
-resources. That path remains valid, but the old broad statement "no native CloudFormation support" is now
-too coarse: current AWS docs expose managed data-source pieces and S3 Vectors storage, while full native
-managed-KB create/update/delete coverage still needs target-account proof. The first deploy gave the exact
-live shapes:
+## What the first (legacy) deploy taught us (history, 2026-06-23)
+The first deploy provisioned the Managed KB through `ManagedKbConstruct` with Lambda-backed custom
+resources. That code is deleted (D-109). A future Managed KB uses native CloudFormation instead (see
+ADR-0011, amendment). The first deploy gave these exact live shapes:
 - ✅ **`CreateKnowledgeBase` (MANAGED)** - accepted as built (`type: MANAGED`,
   `embeddingModelType: MANAGED`, no storage config). KB reached **ACTIVE**.
 - ✅ **Data source `connectorParameters`** - corrected to `{ type:'S3', version:'1',

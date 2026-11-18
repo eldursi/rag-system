@@ -14,9 +14,9 @@ in.
 | `Planned` | Documented intent only (plan/roadmap/ADR); no implementing code found. |
 | `Unverified` | Code exists but no test or live evidence was found for it in this repo. |
 
-**Scope note.** The system currently runs **two** engines side by side: the legacy single-stack
-Managed Knowledge Base (`RagStack`, live since 2026-06-23) and the ADR-0017 target S3 Vectors engine
-(`RagIngestionStack` + `RagRetrievalStack`, deployed and live-verified in dev 2026-07-28). Unless a
+**Scope note.** The system deploys **one** engine: the ADR-0017 S3 Vectors engine
+(`RagIngestionStack` + `RagRetrievalStack`, deployed and live-verified in dev 2026-07-28). The legacy single-stack
+Managed Knowledge Base (`RagStack`, live from 2026-06-23) was deleted on 2026-11-18 (D-109); its adapter is code only. Unless a
 requirement says otherwise, statuses below describe the **target S3 Vectors engine**.
 Sources: `AGENTS.md`, `README.md`, `docs/decision-log.md` (D-45 to D-76), `docs/archive/15_production_readiness.md`, `docs/archive/PROJECT-PLAN.md`.
 

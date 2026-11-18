@@ -5,8 +5,7 @@ account it was proven in. This is the production path; `DEPLOY.md` is the day-to
 `docs/RUNBOOK.md` is the operations runbook. Region is **eu-west-1** everywhere (hard invariant #1).
 
 > **What you deploy to prod:** only the S3 Vectors engine - **`RagIngestionStack` + `RagRetrievalStack`**.
-> The legacy `RagStack` (Managed KB) is a dev-only side-by-side cutover artifact (ADR-0017); a fresh
-> prod account does **not** need it. Do not deploy `RagStack` to production.
+> The old `RagStack` (Managed KB) was deleted on 2026-11-18 (D-109). Nothing else is deployable.
 
 ## 0. Before you touch the account - decide these
 | Decision | Value you need |

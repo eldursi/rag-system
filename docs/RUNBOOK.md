@@ -13,7 +13,7 @@ export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 ```
 
 > **Account-sharing rule (D-21):** rag-system and project-agent are 2 separate projects that share
-> ONE AWS account. Deploy or destroy only the **`Rag*`** stacks (`RagStack`, `RagIngestionStack`,
+> ONE AWS account. Deploy or destroy only the **`Rag*`** stacks (`RagIngestionStack`,
 > `RagRetrievalStack`). Never touch `IngestionStack`, `AgentStack`, `AuthStack`, `WebStack` or `DocsStack`.
 
 ## What's deployed
@@ -23,7 +23,6 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
 | `RagRetrievalStack` | `/query` REST API (public), cost guard + kill-switch, Guardrail, audit, UI | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
-| `RagStack` (legacy) | the old Managed-KB engine, kept in code until cutover; synthesizes only with `--context legacyStack=true` (D-105); not deployed in the dev account | - |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
@@ -526,8 +525,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 - **Cutover rollback (future):** a cutover moves users from the old endpoint to the new one. You can
   reverse the switch in one step (ADR-0017). But the switch is **not in this repo**. It is the
   setting `rag.apiBaseUrl` in the `app-config.yaml` file of the Backstage host. The backend plugin
-  `@internal/plugin-rag-backend` reads it (D-90). Set it to the stage of the legacy `RagStack` or to
-  the stage of `RagRetrievalStack`. That is the switch. To roll back, set it to the old value. Then
+  `@internal/plugin-rag-backend` reads it (D-90). Set it to the stage of `RagRetrievalStack` or to the
+  old endpoint it replaces. That is the switch. To roll back, set it to the old value. Then
   restart the Backstage backend. For install and configuration steps, see
   `frontend/packages/backstage-plugin-rag/README.md`.
 - **Before you conclude that the switch did nothing, check `rag.transport`.** With

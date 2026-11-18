@@ -146,6 +146,7 @@ nav:
       - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
       - Confluence labels and the cost allocation tag (2026-11-18): research/confluence-labels-and-cost-tag-2026-11-18.md
       - Managed-services review (2026-11-18): research/managed-services-review-2026-11-18.md
+      - Presentation diagram with AWS icons (2026-11-18): diagrams/README.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

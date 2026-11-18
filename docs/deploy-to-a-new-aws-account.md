@@ -59,8 +59,7 @@ Optional settings for after this guide, each set only when the human asks:
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   (D-104). Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
-- `legacyStack=true`: also builds the legacy `RagStack` (D-105). Never set it in a new account.
-  Without it, `cdk synth` and `cdk deploy --all` build only the 2 target stacks.
+- The old `legacyStack` flag was deleted (D-109). `cdk synth` and `cdk deploy --all` build only the 2 target stacks.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
 owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
