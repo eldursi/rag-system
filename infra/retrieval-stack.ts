@@ -11,6 +11,7 @@ import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct } from './constructs/observability-construct.js';
+import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { DEFAULT_DAILY_CAP, parseBoolean, parseOrigins,parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -145,6 +146,16 @@ export class RetrievalStack extends Stack {
       monthlyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('monthlyBudgetUsd'), 'monthlyBudgetUsd'),
       organizationManagementAccount: parseBoolean(this.node.tryGetContext('organizationManagementAccount'), false),
     });
+
+    // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.
+    const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
+    if (evalSchedule !== undefined) {
+      new EvaluationScheduleConstruct(this, 'EvaluationSchedule', {
+        scheduleExpression: String(evalSchedule),
+        api: queryApi.api,
+        auditLogGroup,
+      });
+    }
   }
 }
 

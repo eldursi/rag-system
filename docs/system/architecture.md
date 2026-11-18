@@ -198,19 +198,15 @@ and logged-out integration proof.
 ### 3.5 `eval/` — the quality gate (Python + Node, no framework)
 
 - `golden_set.json` — categorized cases (`factual`, `exact-identifier`, `multi-hop`, `refusal`).
-- `bars.json` — per-category minimum accuracy, self-labelled `PLACEHOLDER`.
-- `scoring.py` — pure, AWS-free scoring, unit-tested in `eval/tests/`.
-- `run_eval.py` — the boto3 runner: `Retrieve` for retrieval cases, a direct query-Lambda `invoke`
-  for refusal cases. Exits non-zero when a category is under its bar. It sends the **serving
-  path's own** `retrievalConfiguration` — top-k plus the `deprecated != true` filter — read from
-  `contracts/retrieval-parameters.contract.json`, with `--backend` required and no default because
-  the legacy `MANAGED` KB rejects that block. Until 2026-09-24 it sent none, so it measured
-  unfiltered, default-breadth retrieval and could score a **deprecated** document as a hit.
-- `run_live_eval.mjs` — the *end-to-end* runner: Node stdlib `fetch` against a deployed `/query`
-  base URL, scoring retrieval, refusal and a keyword hook. Runs against any reachable API base URL.
-
-Deliberately **not** present: the LLM-judge answer-quality layer, which ADR-0002 defers
-(`eval/README.md`).
+- `bars.json` — per-category minimum pass rate, self-labelled `PLACEHOLDER`.
+- `live-runner.mjs` (`runLiveEval`, `cloudWatchAuditReader`) — the only runner (D-83): each case
+  goes to a deployed `/query`; it scores Citation recall and Refusal correctness per category and
+  reads each audit record by `traceId` from CloudWatch Logs. CLI: `run_live_eval.mjs`. Scheduled:
+  `infra/lambdas/eval-runner` via `EvaluationScheduleConstruct`, opt-in with `--context evalSchedule`.
+- `score.py` / `scoring.py` (`score_run`) — the offline gate over a run's observations document,
+  AWS-free; the CI `eval-gate` job runs it.
+- `judge.py` (`judge_answer`, `bedrock_judge_model`) — the LLM judge for faithfulness and
+  relevance, on a configured `eu.` inference profile.
 
 ## 4. The RAG pipeline, stage by stage
 
@@ -432,7 +428,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Daily 50 USD ACTUAL-cost budget, **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, Guardrail + version, Titan V2 embeddings, `eu.` Claude inference profile set by `modelArn` (§4 stage 7) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
-| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_eval.py`, `eval/run_live_eval.mjs` | `package.json` |
+| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py` | `package.json` |
 
 Deployment rule: laptop deploys **dev only**; production goes through CI behind a manual-approval
 gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-65)).

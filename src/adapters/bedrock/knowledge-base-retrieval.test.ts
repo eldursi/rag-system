@@ -2,6 +2,7 @@
 // Passages, plus the Retrieve call the Converse adapter (ticket 16) builds on. Mock client, zero
 // live AWS calls.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { objectKey, retrieve, toPassage, vectorSearchConfiguration } from './knowledge-base-retrieval.js';
 
@@ -79,6 +80,26 @@ describe('vectorSearchConfiguration', () => {
   });
 });
 
+// Moved from retrieval-parameters.contract.test.ts (D-83). The adapter defaults are never reached in
+// production: `numberOfResults` and `suppressDeprecated` are required fields of the reviewed config
+// and flow through CDK context into the query Lambda. On 2026-09-24 that file was committed by
+// accident with numberOfResults 20 / suppressDeprecated false, and every test stayed green.
+// `suppressDeprecated: false` turns off the ADR-0010 deprecation filter in production, so a change
+// here must be deliberate.
+describe('the reviewed production config', () => {
+  const production = JSON.parse(
+    readFileSync(new URL('../../../deployment/production.json', import.meta.url), 'utf8'),
+  ) as { context: { numberOfResults: number; suppressDeprecated: boolean } };
+
+  it('deploys with deprecation suppression ON', () => {
+    expect(production.context.suppressDeprecated).toBe(true);
+  });
+
+  it('deploys the reviewed breadth of 12', () => {
+    expect(production.context.numberOfResults).toBe(12);
+  });
+});
+
 describe('retrieve (plain Retrieve, the base of the Converse path)', () => {
   it('sends RetrieveCommand with the vector search configuration and maps every result', async () => {
     const sent: unknown[] = [];
@@ -108,6 +129,17 @@ describe('retrieve (plain Retrieve, the base of the Converse path)', () => {
     expect(cmd.input.retrievalQuery?.text).toBe('q');
     expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration).toEqual({
       numberOfResults: 30,
+      filter: { notEquals: { key: 'deprecated', value: true } },
+    });
+  });
+
+  // Moved from retrieval-parameters.contract.test.ts (D-83): the request that leaves the process
+  // with no overrides carries the ADR-0010 deprecation filter, not only the helper's return value.
+  it('sends top-12 with the deprecation filter when nothing overrides the defaults', async () => {
+    const sent: unknown[] = [];
+    await retrieve(clientReturning({ retrievalResults: [] }, sent), SETTINGS, { text: 'q' });
+    expect((sent[0] as RetrieveCommand).input.retrievalConfiguration?.vectorSearchConfiguration).toEqual({
+      numberOfResults: 12,
       filter: { notEquals: { key: 'deprecated', value: true } },
     });
   });

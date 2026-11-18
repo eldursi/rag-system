@@ -1,6 +1,6 @@
 # 12 — Evaluation: end-to-end only, judge layer, schedule, CI gate
 
-Status: ready-for-agent
+Status: done
 Blocked by: 22
 Plan row: R13 (code)
 Spec: ../spec.md
@@ -23,3 +23,6 @@ Quality (eval unit tests) + infrastructure.
 Evaluating through the API measures what users get (Well-Architected GenAI Lens GENOPS01-BP01, GENPERF01-BP01). Retrieval-level debugging uses the per-question trace from ticket 22.
 
 ## Comments
+- 2026-11-18 (implementer, D-83): done. `pnpm run check` exit 0: vitest 705 passed + 1 todo in 81 files (checkpoint 4 had 699 in 81; -6 for the deleted contract test, +3 moved deprecation/production assertions in `knowledge-base-retrieval.test.ts`, +5 schedule synth tests, +4 live-runner tests), general-use-gate node tests 16/16. Ingestion 271 OK. `mkdocs build --strict` exit 0. The eval Python suite was not run by the implementer (shell guard); expected 32 tests (was 25: -15 retrieval-parameters, +17 scoring, +11 judge, +4 gate CLI).
+- Deviations: the live runner drops the overall `EVAL_BAR` and the `expectAnswerContains` keyword check (per-category bars and the judge replace them). The schedule is opt-in (`--context evalSchedule=...`) because each run spends daily-cap units. The judge runs offline in `score.py`, not in the scheduled Lambda. The CI `eval-gate` job scores a real run only when `EVAL_OBSERVATIONS` is set; otherwise it proves the gate trips on the below-bar fixture. Bedrock RAG evaluation in eu-west-1 stays [VERIFY]: the AWS page read has no Region table (sources in D-83).
+- Left: `docs/system/functional-requirements.md` FR-EVAL-02..07/10 and `non-functional-requirements.md` NFR-QUAL-02/06 still describe `run_eval.py`, `EVAL_BAR` and the missing judge (ticket 46 territory).

@@ -1,0 +1,70 @@
+// EvaluationScheduleConstruct (D-83): a scheduled evaluation run against the deployed /query API.
+// EventBridge rule → runner Lambda (`infra/lambdas/eval-runner`) → /query, plus a read of each
+// request's audit record by traceId. Opt-in with `--context evalSchedule=<rate or cron expression>`
+// (dev): every run spends daily-cap units, one per golden case.
+//
+// No retries: a retried run spends the cap again and a partial run is already reported as
+// INCONCLUSIVE by the runner. The Lambda timeout (15 minutes, the Lambda maximum) bounds the golden
+// set at roughly 25 cases at the runner's 35-second per-request ceiling; a larger set needs a
+// different runner (ticket 13 decides the set's size).
+import { Duration } from 'aws-cdk-lib';
+import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
+import type { RestApi } from 'aws-cdk-lib/aws-apigateway';
+import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
+import { Construct } from 'constructs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { opsLogGroup } from './log-retention.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ENTRY = join(HERE, '..', 'lambdas', 'eval-runner', 'index.ts');
+const GOLDEN_DIR = join(HERE, '..', '..', 'eval');
+
+export interface EvaluationScheduleConstructProps {
+  // A `rate(...)` or `cron(...)` EventBridge schedule expression.
+  readonly scheduleExpression: string;
+  readonly api: RestApi;
+  readonly auditLogGroup: ILogGroup;
+}
+
+export class EvaluationScheduleConstruct extends Construct {
+  constructor(scope: Construct, id: string, props: EvaluationScheduleConstructProps) {
+    super(scope, id);
+    if (!/^(rate|cron)\(.+\)$/.test(props.scheduleExpression)) {
+      throw new Error(`evalSchedule must be a rate(...) or cron(...) expression (got ${JSON.stringify(props.scheduleExpression)})`);
+    }
+
+    const runner = new NodejsFunction(this, 'Runner', {
+      runtime: Runtime.NODEJS_24_X,
+      entry: ENTRY,
+      handler: 'handler',
+      timeout: Duration.minutes(15),
+      logGroup: opsLogGroup(this, 'RunnerLogs'),
+      bundling: {
+        externalModules: [], // bundle the pinned CloudWatch Logs SDK
+        commandHooks: {
+          beforeBundling: () => [],
+          beforeInstall: () => [],
+          // The golden set and bars are owner inputs (ticket 13): shipped as data, read at run time.
+          afterBundling: (_inputDir: string, outputDir: string) => [
+            `cp "${join(GOLDEN_DIR, 'golden_set.json')}" "${join(GOLDEN_DIR, 'bars.json')}" "${outputDir}/"`,
+          ],
+        },
+      },
+      environment: {
+        RAG_BASE_URL: props.api.url,
+        AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
+      },
+    });
+    props.auditLogGroup.grant(runner, 'logs:FilterLogEvents');
+
+    new Rule(this, 'Schedule', {
+      description: 'Scheduled evaluation run through /query (D-83)',
+      schedule: Schedule.expression(props.scheduleExpression),
+      targets: [new LambdaFunction(runner, { retryAttempts: 0 })],
+    });
+  }
+}
