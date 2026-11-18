@@ -270,6 +270,17 @@
     return '<div class="cites-title">Citations (' + cites.length + ")</div>" + items;
   }
 
+  // The index status every answer and Refusal carries (D-75, D-78): a warning badge when the index
+  // is stale or partial, else its age. Review L8, D-105.
+  function indexHtml(index) {
+    if (!index) return "";
+    var when = index.updatedAt ? escapeHtml(index.updatedAt) : "never";
+    var badges = "";
+    if (index.stale) badges += '<span class="badge warn" title="Index last updated ' + when + '"><span class="badge-dot"></span>stale index</span>';
+    if (index.partial) badges += '<span class="badge warn" title="A source could not update some content"><span class="badge-dot"></span>partial index</span>';
+    return badges || '<span class="badge" title="Index last updated ' + when + '">index ' + when + "</span>";
+  }
+
   function diagHtml(d) {
     function row(k, v) { return "<dt>" + k + "</dt><dd>" + escapeHtml(v) + "</dd>"; }
     return '<details class="diag"><summary>Details</summary><dl class="diag-grid">' +
@@ -285,7 +296,7 @@
     if (body.refused) {
       result.innerHTML =
         '<div class="card"><div class="notice refuse">' +
-          '<span class="badge refuse"><span class="badge-dot"></span>refused</span>' +
+          '<span class="badge refuse"><span class="badge-dot"></span>refused</span>' + indexHtml(body.index) +
           '<div class="body"><p>' + escapeHtml(body.answer) + "</p>" +
           '<p class="sub">No passage in the corpus grounded this question, so the console refused rather than guess.</p></div>' +
         "</div>" + diagHtml(body) + "</div>";
@@ -296,7 +307,7 @@
       : "";
     result.innerHTML =
       '<div class="card">' +
-        '<div class="answer-head"><h2>Answer</h2>' + degradedBadge + meterHtml(body.contextUsagePercent) + "</div>" +
+        '<div class="answer-head"><h2>Answer</h2>' + degradedBadge + indexHtml(body.index) + meterHtml(body.contextUsagePercent) + "</div>" +
         '<div class="answer-text">' + escapeHtml(body.answer) + "</div>" +
         citationsHtml(body.citations) +
         diagHtml(body) +

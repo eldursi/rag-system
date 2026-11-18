@@ -241,7 +241,7 @@ describe('fitness: cost controls - engaging the kill-switch is not silent (#14)'
   // synthesize. (A required prop here would break `cdk synth` for the legacy stack entirely.)
   it('the legacy RagStack still synthesizes without an ops topic', () => {
     expect(() => Template.fromStack(
-      buildApp().node.findChild('RagStack') as never,
+      buildApp({ legacyStack: 'true' }).node.findChild('RagStack') as never, // opt-in since D-105
     )).not.toThrow();
   });
 });

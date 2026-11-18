@@ -168,6 +168,20 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     }
   });
 
+  // Review M10: the fail-closed path (an answered query whose audit write fails) must log the same
+  // marker, or the audit-failure alarm misses the case that withholds answers.
+  it('logs audit-delivery-failed when the audit write of an answered query fails (fail closed)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
+      const res = await handler(event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'x-idempotency-key': 'k1' }));
+      expect(res.statusCode).toBeGreaterThanOrEqual(500);
+      expect(logged.mock.calls.some((call) => String(call[0]).includes('audit-delivery-failed'))).toBe(true);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it('logs no audit-delivery failure when the rejected-request audit is written', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

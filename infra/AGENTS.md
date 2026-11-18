@@ -3,8 +3,8 @@
 Rules: see the root AGENTS.md.
 
 ## What lives here
-- `app.ts` - the CDK entry point. `buildApp(context)` builds `RagStack` (legacy, deleted at cutover),
-  `RagIngestionStack` and `RagRetrievalStack`. `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
+- `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
+  `RagStack` (legacy, deleted at cutover) needs `--context legacyStack=true` (D-105). `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, Guardrail, cost guard, audit log, dashboard.
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run

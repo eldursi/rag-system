@@ -85,3 +85,18 @@ describe('production retains its data; dev stays disposable', () => {
     expect(stacks.every((s) => s.terminationProtection !== true)).toBe(true);
   });
 });
+
+// Review L2 (D-105): the sync manifest under ingestion-state/ is the only record of what the
+// corpus holds; a lost or overwritten manifest leaves orphans that are never tombstoned. Bucket
+// versioning keeps the previous manifest. Old versions expire, so rewrites do not grow cost forever.
+describe('the corpus bucket keeps prior versions of the sync state (L2)', () => {
+  it('versions the corpus bucket and expires noncurrent versions', () => {
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
+    const template = Template.fromStack(buildIngestionStack(app, false));
+    const buckets = Object.values(template.findResources('AWS::S3::Bucket')) as { Properties?: Record<string, any> }[];
+    const versioned = buckets.filter((b) => b.Properties?.VersioningConfiguration?.Status === 'Enabled');
+    expect(versioned).toHaveLength(1);
+    const rules = versioned[0]!.Properties!.LifecycleConfiguration?.Rules ?? [];
+    expect(rules.some((r: any) => r.Status === 'Enabled' && r.NoncurrentVersionExpiration?.NoncurrentDays > 0)).toBe(true);
+  });
+});

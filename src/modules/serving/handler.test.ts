@@ -11,6 +11,7 @@ import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
+import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT } from '../answering/answer-policy.js';
 import { S3VectorsRetrieval } from '../../adapters/bedrock/s3-vectors-retrieval.js';
@@ -650,3 +651,25 @@ describe('one outcome, two projections', () => {
     expect(errorBody(res).kind).toBe('audit/backend-unavailable');
   });
 });
+
+// Review L4 (D-105): an answer shipped while the answerability judge was down is logged. The
+// audit record of the ANSWERED query keeps the `answerability/backend-unavailable` trace event.
+describe('answerability fail-open is audited (L4)', () => {
+  it('records the judge outage in the audit trace of an answered query', async () => {
+    const router = new Router({
+      freshnessGate: new FakeFreshnessGate(),
+      generation: new FakeAnswerGeneration(),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], true)),
+    });
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(router, audit, { text: 'how long are logs kept?', idempotencyKey: 'l4' });
+    expect(res.status).toBe(200);
+    expect(audit.events[0]).toMatchObject({
+      outcome: 'answered',
+      trace: [{ type: 'answerability/backend-unavailable' }],
+    });
+  });
+});
+

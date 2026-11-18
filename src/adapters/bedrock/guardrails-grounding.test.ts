@@ -3,6 +3,7 @@
 // Live guardrail provisioning + threshold calibration are gate/eval-blocked and not tested here.
 import { describe, it, expect } from 'vitest';
 import { GuardrailsGrounding, type GuardrailClient } from './guardrails-grounding.js';
+import { AnswerPolicy, REFUSAL_TEXT } from '../../modules/answering/answer-policy.js';
 
 function mockClient(handler: (input: any) => unknown): GuardrailClient & { inputs: any[] } {
   const inputs: any[] = [];
@@ -231,6 +232,33 @@ describe('contextual-grounding input limits', () => {
     const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
+    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
+  });
+
+  // Review M2: the guardrail saw only the first 5,000 characters of the answer, so the rest was
+  // never checked. A partly checked answer must not ship: it refuses, and the refusal keeps the
+  // input-truncated trace for the audit record.
+  it('refuses an answer longer than the checked 5,000 characters even when the checked part is grounded', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q', 'a'.repeat(5001), 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.grounded).toBe(false);
+    const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+    expect(truncation?.detail).toContain('guard_content');
+  });
+
+  it('AnswerPolicy refuses guard content over 5,000 characters and keeps the truncation trace', async () => {
+    const policy = new AnswerPolicy(new GuardrailsGrounding(mockClient(okResponse), CFG));
+    const evidence = {
+      passages: [{ text: 'evidence', sourceUri: 's3://b/doc.md' }],
+      citations: [{ passageRef: 0 }],
+    };
+    const res = await policy.finalise('q', 'a'.repeat(6000), evidence as any);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.refused).toBe(true);
+    expect(res.value.text).toBe(REFUSAL_TEXT);
     expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
   });
 });

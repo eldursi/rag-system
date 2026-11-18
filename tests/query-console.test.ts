@@ -6,7 +6,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { buildApp } from '../infra/app.js';
 
 function templates(context: Record<string, unknown>): Template[] {
-  return buildApp(context)
+  return buildApp({ ...context, legacyStack: 'true' }) // RagStack is opt-in (D-105)
     .node.children.filter((c): c is Stack => Stack.isStack(c))
     .filter((s) => s.stackName === 'RagStack' || s.stackName === 'RagRetrievalStack')
     .map((s) => Template.fromStack(s));

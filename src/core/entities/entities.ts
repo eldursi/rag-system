@@ -105,7 +105,8 @@ export interface Answer {
   readonly citations: readonly ResponseCitation[];
   // Graceful refusal when evidence is insufficient/ungrounded (AGENTS.md rule 5, ADR-0008).
   readonly refused: boolean;
-  // Internal diagnostic trace for refusals; not returned to callers, but logged for tuning.
+  // Internal diagnostic trace for refusals (and a fail-open judge outage, D-105); not returned to
+  // callers, but logged for tuning.
   readonly trace?: readonly TraceEvent[];
 }
 

@@ -37,3 +37,18 @@ checks who calls the API.
 - **The attestation gate stays and needs a period.** The attestation is the only control on what
   enters the corpus. Its recertification period is an open owner decision (see
   `docs/system/data-flow-inventory.md`, ticket 33).
+
+## Amendment - 2026-11-18 - service accounts and corpus authors (D-105)
+
+The decision stands. Two notes from the adversarial review of 2026-11-18 (M9 and L7):
+
+- **Each source's service account has an ordinary employee's read rights, no more.** An exporter
+  indexes every page or file its account can read in the configured scope. An account with admin or
+  restricted-space rights would index content that ordinary employees cannot read. Before a source
+  is enabled, its owner confirms the account's rights as part of the attestation above. The code
+  check of GitLab project `visibility` is open work (review M9, ticket 54).
+- **Corpus authors can steer answers.** A person who can edit an indexed page can plant text, such as
+  instructions or a phishing link, that the system then repeats with a citation. The grounding check
+  passes it, because the answer is faithful to that text. Grounding checks faithfulness to the
+  corpus, not the truth of the corpus. The attestation gate and each source's own edit controls are
+  the only controls. Related: the in-call input-output guardrail (ticket 15, D-99).

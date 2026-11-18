@@ -91,6 +91,11 @@ export class AnswerPolicy {
       if (judged.ok && !judged.value.answerable) {
         return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: judged.value.trace });
       }
+      // Fail open, but not silently (review L4, D-105): the audit record keeps the outage.
+      if (!judged.ok) {
+        const trace = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
+        return ok({ text: answerText, citations, refused: false, trace });
+      }
     }
     return ok({ text: answerText, citations, refused: false });
   }
