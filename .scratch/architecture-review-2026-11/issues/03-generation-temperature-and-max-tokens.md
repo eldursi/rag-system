@@ -1,6 +1,6 @@
 # 03 — Generation temperature and max output tokens
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R3
 Spec: ../spec.md
@@ -21,3 +21,5 @@ Query behaviour (adapter request assertion, like `retrieval-parameters.contract.
 Claude's documented default temperature is 1; whether `RetrieveAndGenerate` applies its own default is unverified.
 
 ## Comments
+
+- 2026-11-18 (implementer): done, D-57. Adapter sends `textInferenceConfig` (no topP). Stack always writes GENERATION_TEMPERATURE/GENERATION_MAX_TOKENS (defaults 0.2/800); parsers `parseGenerationTemperature`/`parseGenerationMaxTokens` in `infra/config.ts`. Deviation: `deployment-config.ts` carries optional `generationMaxOutput` (not `generationMaxTokens`) because `assertNoSecretKeys` rejects keys containing "token"; it is emitted as the `generationMaxTokens` context. `deploy-dev.sh` untouched (stack defaults apply). Counts: see report.

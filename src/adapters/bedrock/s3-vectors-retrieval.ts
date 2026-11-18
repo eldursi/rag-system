@@ -58,6 +58,9 @@ export interface S3VectorsRetrievalConfig {
   // Default OFF (env `QUERY_DECOMPOSITION=on`) - it helps compound questions but adds latency and
   // isn't always a win, so the capability ships without changing behaviour until enabled + measured (R5).
   readonly queryDecomposition?: boolean;
+  // D-57: sent as textInferenceConfig (temperature without topP). Unset -> Bedrock defaults.
+  readonly generationTemperature?: number;
+  readonly generationMaxTokens?: number;
 }
 
 const DEFAULT_NUMBER_OF_RESULTS = 12;
@@ -99,12 +102,27 @@ export class S3VectorsRetrieval implements RetrievalPort {
     return { numberOfResults, filter: { notEquals: { key: 'deprecated', value: true } } };
   }
 
-  // RetrieveAndGenerate generationConfiguration: the slice-6 generation prompt only. undefined when
-  // unset (Bedrock defaults apply). No in-call guardrail (D-49): contextual grounding runs once per
+  // RetrieveAndGenerate generationConfiguration: the slice-6 generation prompt and the D-57
+  // textInferenceConfig (temperature without topP, max tokens). undefined when nothing is set
+  // (Bedrock defaults apply). No in-call guardrail (D-49): contextual grounding runs once per
   // answer, in AnswerPolicy's ApplyGuardrail check.
-  private generationConfiguration(): { promptTemplate: { textPromptTemplate: string } } | undefined {
-    if (!this.config.generationPromptTemplate) return undefined;
-    return { promptTemplate: { textPromptTemplate: this.config.generationPromptTemplate } };
+  private generationConfiguration():
+    | {
+        promptTemplate?: { textPromptTemplate: string };
+        inferenceConfig?: { textInferenceConfig: { temperature?: number; maxTokens?: number } };
+      }
+    | undefined {
+    const { generationPromptTemplate, generationTemperature, generationMaxTokens } = this.config;
+    const text = {
+      ...(generationTemperature !== undefined ? { temperature: generationTemperature } : {}),
+      ...(generationMaxTokens !== undefined ? { maxTokens: generationMaxTokens } : {}),
+    };
+    const hasText = Object.keys(text).length > 0;
+    if (!generationPromptTemplate && !hasText) return undefined;
+    return {
+      ...(generationPromptTemplate ? { promptTemplate: { textPromptTemplate: generationPromptTemplate } } : {}),
+      ...(hasText ? { inferenceConfig: { textInferenceConfig: text } } : {}),
+    };
   }
 
   // Exact/simple tier: plain Retrieve, no generation (D3). Same pointer-citation shape as the

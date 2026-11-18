@@ -88,6 +88,16 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     const v = env[name];
     return v === undefined || v === '' ? undefined : requiredPositiveInt(name);
   };
+  // Temperature may be 0, so this is not a positive-int read (D-57).
+  const optionalTemperature = (name: string): number | undefined => {
+    const v = env[name]?.trim();
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 1) {
+      throw new Error(`env var ${name} must be a number from 0 to 1 (got ${JSON.stringify(v)})`);
+    }
+    return n;
+  };
 
   const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
   // MANAGED unless a modelArn is pinned (invariant #7) - ADR-0004/0006's open measured FM
@@ -149,6 +159,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
           suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
           queryDecomposition: env.QUERY_DECOMPOSITION === 'on', // R2, default OFF
+          generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
+          generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
           // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
           // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
           // a custom value is validated (must contain $search_results$) - see resolveGenerationPromptTemplate.

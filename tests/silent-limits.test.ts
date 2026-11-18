@@ -23,7 +23,7 @@ import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 import { RagStack } from '../infra/app.js';
-import { parseOptionalUnitInterval, parseOptionalPositiveInteger } from '../infra/config.js';
+import { parseOptionalUnitInterval, parseOptionalPositiveInteger, parseGenerationTemperature, parseGenerationMaxTokens } from '../infra/config.js';
 
 function templates() {
   const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
@@ -158,6 +158,38 @@ describe('the query-decomposition switch is connected to the thing it switches',
     const app = retrievalWith({ queryDecomposition: 'true' });
     expect(() => buildRetrievalStack(app, buildIngestionStack(app, false), false))
       .toThrow(/queryDecomposition/);
+  });
+});
+
+// D-57: generation settings are CDK context written to the query Lambda; bad values fail at synth.
+describe('generation settings context (D-57)', () => {
+  const env = (context: Record<string, string>): Record<string, unknown> => {
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const fns = Object.values(template.findResources('AWS::Lambda::Function', {
+      Properties: { Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: Match.anyValue() }) } },
+    })) as { Properties: { Environment: { Variables: Record<string, unknown> } } }[];
+    return fns[0]!.Properties.Environment.Variables;
+  };
+
+  it('defaults to temperature 0.2 and 800 max tokens', () => {
+    const v = env({});
+    expect(v.GENERATION_TEMPERATURE).toBe('0.2');
+    expect(v.GENERATION_MAX_TOKENS).toBe('800');
+  });
+
+  it('writes configured values, and accepts temperature 0 and 1', () => {
+    expect(env({ generationTemperature: '0', generationMaxTokens: '64' })).toMatchObject({ GENERATION_TEMPERATURE: '0', GENERATION_MAX_TOKENS: '64' });
+    expect(env({ generationTemperature: '1', generationMaxTokens: '4096' })).toMatchObject({ GENERATION_TEMPERATURE: '1', GENERATION_MAX_TOKENS: '4096' });
+  });
+
+  it('rejects out-of-range values with a clear message', () => {
+    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => parseGenerationTemperature(bad)).toThrow(/generationTemperature/);
+    for (const bad of [63, 4097, 1.5, 'abc']) expect(() => parseGenerationMaxTokens(bad)).toThrow(/generationMaxTokens/);
+    expect(parseGenerationTemperature(undefined)).toBe(0.2);
+    expect(parseGenerationMaxTokens(undefined)).toBe(800);
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', generationTemperature: '1.5' } });
+    expect(() => buildRetrievalStack(app, buildIngestionStack(app, false), false)).toThrow(/generationTemperature/);
   });
 });
 

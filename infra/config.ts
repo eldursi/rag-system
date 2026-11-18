@@ -84,6 +84,29 @@ export function parseOptionalPositiveInteger(value: unknown, name: string): numb
   return n;
 }
 
+// D-57 generation settings. Temperature accepts 0 (deterministic) through 1 inclusive, so this is
+// NOT parseOptionalUnitInterval (which rejects 0 on purpose). Unset -> the documented default.
+export const DEFAULT_GENERATION_TEMPERATURE = 0.2;
+export const DEFAULT_GENERATION_MAX_TOKENS = 800;
+
+export function parseGenerationTemperature(value: unknown): number {
+  if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_TEMPERATURE;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(`generationTemperature must be a number from 0 to 1 inclusive (got ${JSON.stringify(value)})`);
+  }
+  return n;
+}
+
+export function parseGenerationMaxTokens(value: unknown): number {
+  if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_MAX_TOKENS;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isInteger(n) || n < 64 || n > 4096) {
+    throw new Error(`generationMaxTokens must be an integer from 64 to 4096 (got ${JSON.stringify(value)})`);
+  }
+  return n;
+}
+
 export function parseCsv(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   const parts = Array.isArray(value) ? value : String(value).split(',');

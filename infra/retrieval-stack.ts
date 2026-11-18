@@ -10,7 +10,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, assertEuModelArn } from './config.js';
+import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -63,6 +63,8 @@ export class RetrievalStack extends Stack {
           ? false
           : (() => { throw new Error('suppressDeprecated context must be true or false'); })();
     const generationPromptTemplate = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
+    const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature')); // D-57
+    const generationMaxTokens = parseGenerationMaxTokens(this.node.tryGetContext('generationMaxTokens'));
 
     // Org-wide cost counter + kill-switch (DynamoCostGuard). The cap now meters
     // RetrieveAndGenerate calls - same port, widened trigger (docs/11 D4).
@@ -108,6 +110,8 @@ export class RetrievalStack extends Stack {
       numberOfResults,
       suppressDeprecated,
       generationPromptTemplate,
+      generationTemperature,
+      generationMaxTokens,
       queryDecomposition: this.node.tryGetContext('queryDecomposition') === undefined
         ? undefined
         : this.node.tryGetContext('queryDecomposition') === 'on'
