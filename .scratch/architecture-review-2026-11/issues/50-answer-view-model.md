@@ -1,6 +1,6 @@
 # 50 — One answer view-model in rag-chat-core
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R11 (shape)
 Spec: ../spec.md
@@ -21,3 +21,5 @@ Frontend (`rag-chat-core` view-model tests + surface render tests).
 From the 2026-11-18 architecture review, candidate 4 (worth exploring), adopted so tickets 10 and 43 are built once.
 
 ## Comments
+
+2026-11-18 (implementer): view-model in `frontend/packages/rag-chat-core/src/answer-view.ts` (D-60), 11 new tests in `test/answer-view.test.ts` (answer, citations, lane badge, degraded, Refusal, cap, pause, abort, blocked, broken). Both surfaces render from it. Frontend counts: chat-core 68, chat-ui 21, plugin 9; lint, typecheck, build and backstage:check green. Deviations: stale index, partial index and related-links states are not modelled because the response contract has no such fields yet (tickets 10 and 43 add them in `toAnswerView`). Existing render tests were left as they were (they still pass and act as wiring checks); no root file touched, so root `pnpm run check`, Python suites and mkdocs were not run.

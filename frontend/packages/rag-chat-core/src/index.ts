@@ -1,4 +1,13 @@
-export { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
+export { toAnswerView, toCitationView, toErrorView } from './answer-view.js';
+export type {
+  AnswerViewModel,
+  BadgeView,
+  CitationView,
+  ErrorView,
+  GroundedAnswerView,
+  RefusalView,
+} from './answer-view.js';
+export { formatFreshness,isHttpUrl, previewSnippet } from './citation-view.js';
 export { RagClient } from './client.js';
 export type { RagClientOptions, RagQueryOptions, RagRequestOptions } from './client.js';
 export {

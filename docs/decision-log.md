@@ -72,6 +72,19 @@ Lambda. In `deployment/*.json` the keys are optional: `generationTemperature` an
 `generationMaxOutput` (renamed because the secret-key scan rejects any key containing "token").
 Unverified: whether `RetrieveAndGenerate` applies its own default when the config is absent.
 
+<a id="d-60"></a>
+### D-60 🟢 `rag-chat-core` owns one answer view-model; each surface only renders it *(2026-11-18, ticket 50)*
+The standalone chat UI and the Backstage plugin each decided for themselves what a Refusal says,
+which badges show, how a citation reads and how a cap, pause or blocked network is worded.
+`packages/rag-chat-core/src/answer-view.ts` now holds those decisions: `toAnswerView(answer)`
+returns a refusal view or an answer view (body, numbered `CitationView` list, `BadgeView` list),
+and `toErrorView(error)` returns tone, title and message. Both surfaces draw the result; they keep
+only their own styling (CSS classes, Material UI components, the severity colour for a tone).
+A new display field (index age, `related` links) is added in `toAnswerView` once. The module is in
+the base `@rag/chat-core` entry point, so the plugin's vendoring is unchanged. This ticket adds no
+field to the response contract, so the stale-index, partial-index and related-links states are
+not modelled yet; tickets 10 and 43 add them.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
