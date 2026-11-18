@@ -24,6 +24,16 @@ stages:
     - curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION="$(node -p "require('./package.json').packageManager.split('@')[1]")" sh -
     - export PNPM_HOME="$HOME/.local/share/pnpm" && export PATH="$PNPM_HOME:$PATH"
 
+# AWS CLI v2 from the official installer. Debian's `awscli` package is v1 or too old: it lacks the
+# `bedrock` and `s3vectors` commands that scripts/doctor.sh and the model residency check need (D-97).
+.awscli-v2-setup:
+  script:
+    - apt-get update && apt-get install --yes --no-install-recommends unzip curl ca-certificates
+    - curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscliv2.zip
+    - unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install
+    - aws --version
+    - aws bedrock help >/dev/null && aws s3vectors help >/dev/null
+
 # Backend includes the architecture fitness tests and an AWS-free CDK synthesis.
 backend:
   stage: validate
@@ -125,7 +135,7 @@ backstage-plugin:
 # Production deployment stays inert until the destination GitLab project has protected variables,
 # a short-lived AWS identity, and deployment/production.json has reviewed non-placeholder facts.
 # The intended project URL remains the non-routable placeholder above; this is configuration, not
-# evidence of an executing pipeline. Node 24 is also the Lambda build runtime. awscli is installed
+# evidence of an executing pipeline. Node 24 is also the Lambda build runtime. AWS CLI v2 is installed
 # only in these manually-triggered jobs, after the normal validation pipeline is already green.
 deployment:review:
   stage: review
@@ -136,8 +146,7 @@ deployment:review:
       allow_failure: false
     - when: never
   script:
-    - apt-get update
-    - apt-get install --yes --no-install-recommends awscli
+    - !reference [.awscli-v2-setup, script]
     - !reference [.pnpm-setup, script]
     - pnpm install --frozen-lockfile
     - pnpm run deploy:review --config deployment/production.json --review-output deployment-review.json
@@ -162,8 +171,7 @@ deployment:production:
   environment:
     name: production
   script:
-    - apt-get update
-    - apt-get install --yes --no-install-recommends awscli
+    - !reference [.awscli-v2-setup, script]
     - !reference [.pnpm-setup, script]
     - pnpm install --frozen-lockfile
     - pnpm run deploy:production --config deployment/production.json --review-input deployment-review.json

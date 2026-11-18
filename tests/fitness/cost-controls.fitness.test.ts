@@ -14,7 +14,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { buildApp } from '../../infra/app.js';
-import { DEFAULT_DAILY_CAP, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
+import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
 import {
   handleBudgetEvent,
   identifyBudgetNotification,
@@ -219,6 +219,22 @@ describe('fitness: cost controls - engaging the kill-switch is not silent (#14)'
     expect(engageAlarms, 'the engage metric has no alarm').toHaveLength(1);
     const actions = (engageAlarms[0][1].Properties as { AlarmActions?: unknown[] }).AlarmActions;
     expect(actions && actions.length > 0, 'the engage alarm notifies nobody').toBe(true);
+  });
+
+  // GUARD 3d (D-97). A message the breaker cannot parse returns success, so the errors alarm stays
+  // OK and the kill-switch silently never trips. It logs BREAKER_UNRECOGNISED_LOG_EVENT, and a
+  // metric filter plus an alarm to OpsAlerts must watch for it.
+  it('an unrecognised Budgets message raises an ops alarm wired to SNS', () => {
+    const filters = Object.values(retrievalT.findResources('AWS::Logs::MetricFilter')).filter((f) =>
+      JSON.stringify((f.Properties as { FilterPattern?: unknown }).FilterPattern).includes(BREAKER_UNRECOGNISED_LOG_EVENT));
+    expect(filters, 'no metric filter watches for an unrecognised Budgets message').toHaveLength(1);
+    const metricName = (filters[0].Properties as { MetricTransformations: { MetricName: string }[] })
+      .MetricTransformations[0].MetricName;
+    const alarms = Object.values(retrievalT.findResources('AWS::CloudWatch::Alarm')).filter((a) =>
+      (a.Properties as { MetricName?: string }).MetricName === metricName);
+    expect(alarms, 'the unrecognised-message metric has no alarm').toHaveLength(1);
+    const actions = (alarms[0].Properties as { AlarmActions?: unknown[] }).AlarmActions;
+    expect(actions && actions.length > 0, 'the unrecognised-message alarm notifies nobody').toBe(true);
   });
 
   // GUARD 3c. The ops topic stays OPTIONAL: the legacy RagStack does not have one, and must still

@@ -1,7 +1,8 @@
 // Unit test for the budget circuit-breaker (infra/lambdas/circuit-breaker). Exercises the
 // client-injected core (engageKillSwitch) with a fake doc client - zero live AWS (ADR-0013).
-import { describe, it, expect } from 'vitest';
-import { engageKillSwitch, type DocClient } from '../infra/lambdas/circuit-breaker/index.js';
+import { describe, it, expect, vi } from 'vitest';
+import { engageKillSwitch, handleBudgetEvent, type DocClient } from '../infra/lambdas/circuit-breaker/index.js';
+import { BREAKER_UNRECOGNISED_LOG_EVENT } from '../infra/config.js';
 
 function fakeDoc(): DocClient & { puts: Record<string, unknown>[] } {
   const puts: Record<string, unknown>[] = [];
@@ -36,5 +37,29 @@ describe('circuit-breaker engageKillSwitch', () => {
     const doc = fakeDoc();
     await engageKillSwitch(doc, { tableName: 't', partitionKeyName: 'id', killSwitchKey: 'KILL', nowIso: 'x' });
     expect((doc.puts[0] as { Item: Record<string, unknown> }).Item).toMatchObject({ id: 'KILL', engaged: true });
+  });
+});
+
+describe('circuit-breaker handleBudgetEvent with an unrecognised message', () => {
+  const config = {
+    killSwitch: { tableName: 't', partitionKeyName: 'pk', killSwitchKey: 'killswitch', nowIso: '2026-11-18T00:00:00.000Z' },
+    expected: { topicArn: 'arn:aws:sns:eu-west-1:123456789012:budget-topic', accountId: '123456789012' },
+  };
+  const event = {
+    Records: [
+      { EventSource: 'aws:sns', Sns: { TopicArn: config.expected.topicArn, Message: 'Budgets changed its wording' } },
+    ],
+  };
+
+  it('does not engage, and logs one RAG_BREAKER_UNRECOGNISED line with the reason', async () => {
+    const doc = fakeDoc();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outcome = await handleBudgetEvent(doc, config, event);
+    const logged = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(BREAKER_UNRECOGNISED_LOG_EVENT));
+    warn.mockRestore();
+    expect(outcome.engaged).toBe(false);
+    expect(doc.puts).toHaveLength(0);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('not an AWS Budgets notification');
   });
 });

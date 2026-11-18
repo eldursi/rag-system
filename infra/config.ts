@@ -28,6 +28,11 @@ export const DEFAULT_DAILY_CAP = 10;
 // sides are compile-time coupled - a rename cannot silently unhook the alert from the event.
 export const KILL_SWITCH_ENGAGED_LOG_EVENT = 'RAG_KILL_SWITCH_ENGAGED';
 
+// Logged by the circuit-breaker when a delivery is not a recognisable Budgets notification, so the
+// kill-switch did not engage and nothing errored (D-97). A metric filter in CostControlConstruct
+// alarms on it; both sides import this constant.
+export const BREAKER_UNRECOGNISED_LOG_EVENT = 'RAG_BREAKER_UNRECOGNISED';
+
 // Cost-allocation tag stamped on every resource in this app (see buildApp) and used to SCOPE the
 // daily Budget to this project's own spend. project-agent shares this AWS account (decision-log
 // D-21); an UNFILTERED cost budget counts its spend too, so project-agent could trip THIS project's
