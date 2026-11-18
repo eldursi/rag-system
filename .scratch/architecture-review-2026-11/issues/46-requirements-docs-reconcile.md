@@ -1,6 +1,6 @@
 # 46 — Reconcile the requirements docs with the owner decisions
 
-Status: ready-for-agent
+Status: done
 Blocked by: 09, 11, 37, 38
 Plan row: R24
 Spec: ../spec.md
@@ -18,3 +18,5 @@ Spec: ../spec.md
 Docs build.
 
 ## Comments
+
+2026-11-18 (D-79): FR and NFR docs reconciled to D-45..D-76; FR-EVAL-10 added (names the eval/bars.json bars; bars stay placeholders, open, owner: calibrate on the golden set). Also fixed 28-hour, Jira, routeExact and CLAUDE.md claims in architecture.md, services.md, RUNBOOK.md and README.md. Checks: mkdocs build --strict green; vitest doc-drift + deploy-guide + toolchain-pnpm 3 files / 42 tests passed. Full pnpm check and Python suites not run (docs-only ticket).

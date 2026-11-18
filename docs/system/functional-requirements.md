@@ -18,7 +18,11 @@ in.
 Managed Knowledge Base (`RagStack`, live since 2026-06-23) and the ADR-0017 target S3 Vectors engine
 (`RagIngestionStack` + `RagRetrievalStack`, deployed and live-verified in dev 2026-07-28). Unless a
 requirement says otherwise, statuses below describe the **target S3 Vectors engine**.
-Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJECT-PLAN.md`.
+Sources: `AGENTS.md`, `README.md`, `docs/decision-log.md` (D-45 to D-76), `docs/15_production_readiness.md`, `docs/PROJECT-PLAN.md`.
+
+**Reconciled 2026-11-18 (ticket 46, D-79).** A requirement that a decision removed keeps its ID and reads
+"Removed (D-nn)", so numbering holds. Where `docs/15_production_readiness.md` and this page differ, this page
+follows the code and the decision log.
 
 ---
 
@@ -55,15 +59,15 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-RET-01 | Classify each query deterministically into a **Tier** — `exact` when a known identifier pattern matches, otherwise `agentic`. | Implemented | `src/modules/router/classifier.ts`, `src/modules/router/classifier.test.ts` |
-| FR-RET-02 | On the exact tier, perform a **deterministic identifier lookup** and **hard-fail** (never silently fall back to semantic retrieval) if that lookup backend fails. | Implemented | `src/modules/router/router.ts` (`routeExact`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
-| FR-RET-03 | Supplement an exact hit with a simple `Retrieve`, failing soft **only on transient retrieval errors** and recording the degradation (`degraded`, `degradationKind`) so it is never silent. | Implemented | `src/modules/router/router.ts`, `src/modules/router/router.test.ts` |
-| FR-RET-04 | On the agentic tier, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (S3 Vectors engine) or `AgenticRetrieveStream` (legacy engine). | Implemented | `src/modules/router/router.ts` (`routeAgentic`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/bedrock-retrieval.ts` + their `.test.ts` |
+| FR-RET-01 | Classify each query deterministically and attach any **identifiers** it contains (`jira-key`, `feature-flag`, `route`, `service-repo`). Every query takes the one `agentic` lane; the other declared tiers are unreachable (D-53). | Implemented | `src/modules/router/classifier.ts`, `src/modules/router/classifier.test.ts`, `contracts/query-response.contract.json` (`reachableLanes`), `tests/lane-reachability.test.ts` |
+| FR-RET-02 | Run the **exact-identifier lookup** only when the classifier finds identifiers, and **hard-fail** (never silently skip the lookup) with `lookup/backend-unavailable` if that backend fails. | Implemented | `src/modules/router/router.ts` (`steps`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
+| FR-RET-03 | Return an exact hit that the answer does not cite as a `related` link (`{ title, url }`), never as a citation. Removed: the exact lane, the exact-hit answer and the fail-soft supplement (D-53). | Removed (D-53); related links Implemented | `src/modules/router/router.ts` (`relatedLinks`), `src/modules/router/router.test.ts`, `contracts/query-response.contract.json` (`relatedLinkFields`) |
+| FR-RET-04 | On the agentic tier, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (S3 Vectors engine) or `AgenticRetrieveStream` (legacy engine). | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/bedrock-retrieval.ts` + their `.test.ts` |
 | FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`managed-kb`, `s3-vectors`) chosen by `RETRIEVAL_BACKEND`; both pass one seam suite (D-68). | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/fitness/stack-ownership.fitness.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`notEquals {key:'deprecated', value:true}`), `src/adapters/bedrock/s3-vectors-retrieval.test.ts`; live-proven per `docs/15_production_readiness.md` |
 | FR-RET-08 | Decompose compound questions into sub-queries natively (`QUERY_DECOMPOSITION`) when enabled. | Partial | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`queryDecomposition`), `src/compose.ts`; **default OFF and unmeasured** (`docs/14_rag_quality_roadmap.md` R2, `docs/PROJECT-PLAN.md`) |
-| FR-RET-09 | Enrich identifier queries with **live Jira issue status** fetched at query time, merged fail-soft ahead of indexed evidence, with `liveDegraded` audited on a Jira outage. | Partial | `src/adapters/jira/jira-live-data.ts`, `src/adapters/jira/jira-live-data.test.ts`, `src/modules/router/router.ts` (`liveOverlay`); **wired but OFF** — `NoopLiveData` unless `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` are all set (`src/compose.ts`) |
+| FR-RET-09 | Enrich identifier queries with live Jira issue status. | Removed (D-47) | The Jira live tier is deleted: no adapter, `LiveDataPort`, `liveDegraded` field or `JIRA_*` variable remains; `tests/no-live-tier.test.ts` keeps it out. The `jira-key` identifier kind stays, resolved through the exact index. |
 | FR-RET-10 | Bound every agentic-runtime call with an explicit `maxAgentIteration` between 2 and 3 — never unbounded. | Implemented | `src/modules/agentic/agentic-config.ts`, `tests/fitness/max-agent-iteration.fitness.test.ts` |
 | FR-RET-11 | Rerank retrieved passages before generation. | Planned | `docs/14_rag_quality_roadmap.md` R3/gap #1, `docs/PROJECT-PLAN.md` S7 — no Bedrock reranker in eu-west-1; accepted handicap (ADR-0015 amendment) |
 
@@ -73,16 +77,17 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-ANS-01 | Route **every** answer-producing path (exact, simple, agentic, live) through a **single `AnswerPolicy`** so no path can ship ungrounded. | Implemented | `src/modules/answering/answer-policy.ts`, `src/modules/answering/answer-policy.test.ts`, `src/modules/router/router.ts` |
+| FR-ANS-01 | Route **every** answer through the **single `AnswerPolicy.finalise`**, the only grounding check (D-49), so no path can ship ungrounded. | Implemented | `src/modules/answering/answer-policy.ts`, `src/modules/answering/answer-policy.test.ts`, `src/modules/router/router.ts` |
 | FR-ANS-02 | Return a **graceful refusal** — `"I couldn't find a grounded answer in the docs."` as a 200 with `refused: true` — rather than a guess or a block page (invariant R1). | Implemented | `src/modules/answering/answer-policy.ts` (`REFUSAL_TEXT`), `src/modules/serving/handler.ts`, `scripts/smoke.mjs` |
 | FR-ANS-03 | Enforce contextual grounding through a Bedrock Guardrail configured **BLOCK-only**, at a configurable threshold (default `0.7`). | Implemented | `infra/constructs/query-api-construct.ts` (`filtersConfig: [{type:'GROUNDING', threshold: 0.7, action:'BLOCK', enabled:true}]`), `tests/fitness/query-api.fitness.test.ts` ("synthesizes the Guardrail GROUNDING filter with Action BLOCK"), `src/adapters/bedrock/guardrails-grounding.ts` |
-| FR-ANS-04 | Convert a **grounded non-answer** ("I couldn't find this in the docs") into a deterministic refusal via an answerability judge, failing **open** on judge outage and skipping the judge on the LLM-free exact tier. | Implemented | `src/modules/answering/answer-policy.ts`, `src/adapters/bedrock/bedrock-answerability.ts` + `.test.ts`, `docs/adr/0008-…md` (2026-07-28 amendment, live-verified 3/3) |
+| FR-ANS-04 | Convert a **grounded non-answer** ("I couldn't find this in the docs") into a deterministic refusal via an answerability judge, failing **open** on judge outage. The judge runs on every grounded answer, because every answer is generated (D-53). | Implemented | `src/modules/answering/answer-policy.ts`, `src/adapters/bedrock/bedrock-answerability.ts` + `.test.ts`, `docs/adr/0008-…md` (2026-07-28 amendment, live-verified 3/3) |
 | FR-ANS-05 | Return only citations that **resolve to a real retrieved passage**, de-duplicated by content, and refuse when no citation resolves (invariant C1). | Implemented | `src/modules/answering/answer-policy.ts` (`resolveCitations`), `src/modules/answering/answer-policy.test.ts`, `docs/04_domain_model.md` (C1) |
-| FR-ANS-06 | Return a **response v2 envelope** on every `/query` response — `lane`, `latencyMs`, `traceId`, plus `degraded` and `contextUsagePercent` on answers. | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs` (asserts the envelope) |
+| FR-ANS-06 | Return a **response v2 envelope** on every `/query` response — `lane`, `latencyMs`, `traceId`, plus `degraded` (always `false`, D-53), `contextUsagePercent` and `index: { updatedAt, stale, partial }` (D-75) on answers. | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs` (asserts the envelope) |
 | FR-ANS-07 | Map typed domain errors exhaustively to HTTP-style statuses (429 cost, 400 lookup/validation, 502 backend, 504 timeout) and **never throw across a module boundary**. | Implemented | `src/modules/serving/handler.ts` (`statusForError` + `assertNever`), `src/core/result/result.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | FR-ANS-08 | Validate and bound request input at the edge — non-empty `text` ≤ 4000 chars (the grounding check sees at most the first 1 000; D-32), a required client-supplied idempotency key ≤ 256 chars, JSON-object body. | Implemented | `src/adapters/serving/lambda-handler.ts`, `src/adapters/serving/lambda-handler.test.ts` |
 | FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Planned | `docs/plans/multi-turn-chat-plan.md` ("proposal, not yet built"), `docs/PROJECT-PLAN.md` S1 |
 | FR-ANS-10 | Stream generated answers to the client. | Planned | `docs/16_aws_architecture_review.md` gap #8 — precluded by the API Gateway REST requirement (ADR-0009, ADR-0019); no code |
+| FR-ANS-11 | Answer from a stale, never-synced or unreadable index and say so: every answer and Refusal carries `index: { updatedAt, stale, partial }`; only the operator pause blocks (503 `freshness/paused`). `stale` is true when `updatedAt` is `null` or older than `indexWarnAfterHours` (default 48). The 28-hour refusal is removed (D-75). | Implemented (backend); UI rendering is ticket 10 | `src/modules/router/router.ts`, `contracts/query-response.contract.json` (`indexFields`), `tests/fitness/query-response-contract.fitness.test.ts`, D-75 |
 
 ---
 
@@ -99,6 +104,7 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 | FR-EVAL-07 | Run the eval gate as a **blocking CI job** on every change. | Planned | `.gitlab-ci.yml` is validate-only (`pnpm run check`) and GitHub runs no CI (`README.md` "there is no active CI here yet"); `docs/PROJECT-PLAN.md` E4 |
 | FR-EVAL-08 | Capture per-answer **user feedback** (`POST /feedback` with `traceId`, `up`/`down`, optional comment) into a durable store for eval harvesting, never affecting the answer path. | Implemented | `src/modules/serving/feedback-handler.ts` + `.test.ts`, `src/adapters/dynamo/dynamo-feedback.ts`, `infra/retrieval-stack.ts` (`FeedbackTable`), `infra/constructs/query-api-construct.ts` |
 | FR-EVAL-09 | Provide a **deploy smoke test** asserting the live contract: console serves, grounded question → cited un-refused answer with the v2 envelope, out-of-corpus → honest refusal, missing idempotency key → rejected. | Implemented | `scripts/smoke.mjs`, `package.json` (`smoke`) |
+| FR-EVAL-10 | **Answer quality.** A change ships only if every barred golden-set category meets its bar in `eval/bars.json`: `factual` 0.8, `exact-identifier` 0.9, `multi-hop` 0.6, `refusal` 1.0 (the CI regression gate, FR-EVAL-04), and the live eval pass-rate meets `EVAL_BAR` (default 0.8, FR-EVAL-05). The bars are **placeholders**: they must be calibrated against the owner-curated golden set (FR-EVAL-01) before they gate launch. Faithfulness and relevancy scoring stay Planned (FR-EVAL-06). | Partial; **open, owner: the project owner** (golden set and bar calibration) | `eval/bars.json`, `eval/scoring.py` (`aggregate`), `eval/run_live_eval.mjs`, ADR-0002 |
 
 ---
 
@@ -129,11 +135,11 @@ Sources: `CLAUDE.md`, `README.md`, `docs/15_production_readiness.md`, `docs/PROJ
 | FR-OPS-02 | Provide a **kill-switch** that blocks all cost-incurring query paths immediately when engaged, returning `429`. | Implemented | `src/adapters/dynamo/dynamo-cost-guard.ts`, `docs/RUNBOOK.md` §"Emergency stop"; live-proven (`docs/15_production_readiness.md` "Kill-switch 429 proven live") |
 | FR-OPS-03 | Count every fresh guarded retrieval/generation execution, including a repeated client request key; retain that key only as audit correlation. | Implemented in code; live transaction proof pending | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment |
 | FR-OPS-04 | Trip the kill-switch automatically when a **daily AWS Budgets** threshold is breached (Budgets → SNS → circuit-breaker Lambda). | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/circuit-breaker.test.ts`, `tests/fitness/wiring.fitness.test.ts` ("wires the cost backstop: daily budget → SNS → circuit-breaker") |
-| FR-OPS-05 | **Audit every `/query` request** — including ones rejected at the edge — with timestamp, source IP, query text, tier, outcome, status, error kind, `traceId`, and degradation flags, to an immutable log group. | Implemented | `src/modules/serving/handler.ts`, `src/adapters/serving/lambda-handler.ts`, `src/adapters/cloudwatch/cloudwatch-audit-log.ts` + tests; ADR-0009 |
+| FR-OPS-05 | **Audit every `/query` request** — including ones rejected at the edge — with timestamp, source IP, query text, tier, outcome, status, error kind, `traceId`, `latencyMs`, `retrievalTrace` (D-76) and cited URIs, to an immutable log group. Answered requests fail closed on the audit write; rejected requests log best effort (ADR-0019). | Implemented | `src/modules/serving/handler.ts`, `src/adapters/serving/lambda-handler.ts`, `src/adapters/cloudwatch/cloudwatch-audit-log.ts` + tests; ADR-0009 |
 | FR-OPS-06 | Keep `/query` and `/feedback` on a **public REST API with no resource policy** (the IP allowlist was removed, ADR-0019), with throttling, reserved concurrency and the daily cap as the only bounds. | Implemented | `infra/constructs/query-api-construct.ts`, `tests/fitness/query-api.fitness.test.ts` |
 | FR-OPS-07 | Raise **operational alarms** to a shared SNS topic for API 5xx, query-Lambda errors/throttles/p95 duration, ingestion DLQs, sync failures, KB per-document ingestion failures, and circuit-breaker errors. | Implemented | `infra/constructs/ops-alarm.ts`, `infra/constructs/query-api-construct.ts`, `infra/constructs/python-export-lambda.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, `tests/fitness/observability.fitness.test.ts` (the synthesized stack declares **no subscriptions** on the topic, so nothing in this repo routes these alarms to a human — `infra/ingestion-stack.ts`, `docs/15_production_readiness.md`; live subscriber state was not queried) |
 | FR-OPS-08 | Let an operator **force a corpus re-ingest** and **roll back** a deployment via documented procedures. | Implemented | `docs/RUNBOOK.md` §"Re-ingest / refresh the corpus", §"Rollback" |
-| FR-OPS-09 | Deploy production **only through CI** behind a manual-approval gate showing `cdk diff`; laptops deploy dev only. | Planned | `CLAUDE.md` §Deployment, `.gitlab-ci.yml` (validate-only; prod deploy stage commented out — `docs/15_production_readiness.md` "CI/CD 🔴") |
+| FR-OPS-09 | Deploy production **only through CI** behind a manual-approval gate showing `cdk diff`; laptops deploy dev only. | Planned | `AGENTS.md` (Deploying), `docs/manual-cdk-deployment.md`, `.gitlab-ci.yml` (validate-only; prod deploy stage commented out — `docs/15_production_readiness.md` "CI/CD 🔴") |
 
 ---
 
@@ -160,15 +166,15 @@ The 16 requirements whose failure would most directly break the product charter
 - A change to these parameters is caught by the fitness test rather than silently drifting.
 - *Verified by:* `tests/fitness/stack-ownership.fitness.test.ts`.
 
-### FR-RET-01 — Deterministic tier classification
-- A query containing `PROJ-1234`, `*_flag`, `/api/route`, or `group/repo` classifies as `exact` with the matched identifiers attached.
-- Any other query classifies as `agentic` with `mode: 'answer'`.
+### FR-RET-01 — Deterministic classification
+- A query containing `PROJ-1234`, `*_flag`, `/api/route`, or `group/repo` carries the matched identifiers.
+- Every query classifies as `agentic` with `mode: 'answer'` (D-53).
 - Classification never calls AWS.
 - *Verified by:* `src/modules/router/classifier.test.ts`.
 
-### FR-RET-02 — Exact lookup never degrades to semantic
-- An `ExactLookupPort` failure returns the typed error to the caller; no semantic answer is produced in its place.
-- A total exact miss combined with a failed supplementary retrieve surfaces the retrieval error rather than an empty/refusal answer.
+### FR-RET-02 / FR-RET-03 — Exact lookup fails loud; hits become related links
+- An `ExactLookupPort` failure returns the typed error to the caller; no answer is produced in its place.
+- An exact hit the answer does not cite appears in `related` as `{ title, url }`, never as a citation.
 - *Verified by:* `src/modules/router/router.test.ts`.
 
 ### FR-RET-05 — Retrieval is a real seam
@@ -182,7 +188,7 @@ The 16 requirements whose failure would most directly break the product charter
 - *Verified by:* `src/adapters/bedrock/s3-vectors-retrieval.test.ts`, `ingestion/common/metadata.py` + `ingestion/tests/test_common.py`.
 
 ### FR-ANS-01 / FR-ANS-02 — One grounding gate, graceful refusal
-- Every tier's answer passes through `AnswerPolicy.finalise(query, answerText, evidence)` before leaving the Router.
+- Every answer passes through `AnswerPolicy.finalise(query, answerText, evidence)` before leaving the Router.
 - Empty answer text, zero passages, or zero resolvable citations produce the canonical refusal **before** any Guardrails call.
 - A refusal is HTTP 200 with `refused: true` and an empty `citations` array — never a 4xx/5xx and never a block page.
 - *Verified by:* `src/modules/answering/answer-policy.test.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs`.
@@ -208,7 +214,7 @@ The 16 requirements whose failure would most directly break the product charter
 
 ### FR-ANS-06 — Response v2 envelope
 - Every response — answer **and** error — carries `lane`, `latencyMs`, `traceId`.
-- Answers additionally carry `refused`, `degraded`, and `contextUsagePercent` (cited ÷ retrieved passages, 0 when nothing was retrieved or cited).
+- Answers additionally carry `refused`, `degraded` (always `false`), `index` and `contextUsagePercent` (cited ÷ retrieved passages, 0 when nothing was retrieved or cited).
 - `traceId` is the API Gateway request id when present, otherwise a minted UUID, and it matches the `traceId` on the audit record.
 - *Verified by:* `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs`.
 
@@ -246,8 +252,18 @@ The 16 requirements whose failure would most directly break the product charter
 
 ## 9. Status summary
 
-| Area | Implemented | Partial | Planned | Unverified | Total |
-|---|---:|---:|---:|---:|---:|
+| Area | Implemented | Partial | Planned | Removed | Unverified | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| Ingestion (`FR-ING`) | 6 | 5 | 0 | 0 | 0 | 11 |
+| Indexing (`FR-IDX`) | 3 | 0 | 2 | 0 | 0 | 5 |
+| Retrieval (`FR-RET`) | 7 | 1 | 1 | 2 | 0 | 11 |
+| Answering (`FR-ANS`) | 9 | 0 | 2 | 0 | 0 | 11 |
+| Evaluation (`FR-EVAL`) | 6 | 2 | 2 | 0 | 0 | 10 |
+| Frontend (`FR-UX`) | 5 | 1 | 1 | 0 | 0 | 7 |
+| Cost/Access/Ops (`FR-OPS`) | 8 | 0 | 1 | 0 | 0 | 9 |
+| **Total** | **44** | **9** | **9** | **2** | **0** | **64** |
+
+---|---:|---:|---:|---:|---:|
 | Ingestion (`FR-ING`) | 6 | 5 | 0 | 0 | 11 |
 | Indexing (`FR-IDX`) | 3 | 0 | 2 | 0 | 5 |
 | Retrieval (`FR-RET`) | 8 | 2 | 1 | 0 | 11 |
@@ -261,8 +277,8 @@ The 16 requirements whose failure would most directly break the product charter
 
 ## 10. Where requirements are undefined or contradict the code
 
-1. **No answer-quality requirement exists.** `eval/` scores retrieval hit and a binary refusal flag only; faithfulness / relevancy / context-recall are hooks (`expectAnswerContains`) with no scorer (`eval/README.md`, `eval/scoring.py`). A system whose charter is "high-accuracy" has no implemented definition of a *good answer*.
+1. **Answer quality is defined only by placeholder bars (FR-EVAL-10).** `eval/` scores retrieval hit and a binary refusal flag; faithfulness / relevancy / context-recall are hooks (`expectAnswerContains`) with no scorer (`eval/README.md`, `eval/scoring.py`). The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set. Open.
 2. **The golden set does not cover the real corpus.** 9 starter cases over `sample-corpus/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, `docs/PROJECT-PLAN.md` E1). Every quality claim in the docs rests on those 9 cases.
-3. **Docs claim capabilities that are switched off in code.** Confluence export, the Step Functions sync workflow and the Jira live tier are all described as built (`CLAUDE.md`, `AGENTS.md`) but are inert by default: `allowedSpaces`/`allowedProjects` empty, `NoopLiveData` selected (`infra/ingestion-stack.ts`, `src/compose.ts`).
+3. **Capabilities that are switched off by default.** Confluence export and the Step Functions sync workflow are built but inert until `allowedSpaces` / `allowedProjects` are set (`infra/ingestion-stack.ts`). The Jira live tier no longer exists (D-47).
 4. **"Multimodal RAG" is text-only.** Attachment capture and BDA extraction were deleted (D-71).
 5. **No requirement covers per-user identity, per-document authorization, conversation memory, or PII handling.** ADR-0009/0010 deliberately defer identity and ACLs; no document, test, or code path addresses PII in the corpus, in query text (which is written verbatim to the audit log), or in feedback comments.
