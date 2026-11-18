@@ -1,6 +1,6 @@
 # 40 — Query code hygiene
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R19
 Spec: ../spec.md
@@ -17,3 +17,5 @@ Replace the NUL separator in the Answer policy's dedupe key with a visible one. 
 Query behaviour (existing tests stay green).
 
 ## Comments
+
+- 2026-11-18: Replaced 2 NUL bytes (line 30, dedupe contentKey) in answer-policy.ts with U+241F. Added tests/no-nul-bytes.test.ts (red before, green after). answer-policy.test.ts unchanged, 14 pass. Counts: vitest 560 passed + 1 todo in 70 files; ingestion 204; node:test 16; mkdocs strict OK. Eval suite not run (guard).
