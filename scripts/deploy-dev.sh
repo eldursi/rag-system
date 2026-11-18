@@ -7,6 +7,9 @@
 # The default is intentionally fail-fast, which makes it very easy to drop the flag on a redeploy
 # and take the live API down. This script removes that footgun: it reads the model ARN LIVE from
 # Bedrock (never typed), then diffs+deploys.
+# You do not create an application inference profile by hand. CDK copies modelArn (the eu. system
+# profile) into a profile tagged project=rag-system in RagRetrievalStack, and the query Lambda calls
+# that copy (D-107). The tag lets the budget see model spend.
 #
 # Usage:
 #   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--preflight|--deploy [--yes]] [extra cdk context flags...]
@@ -17,8 +20,9 @@
 # confirmed subscription) and
 # prints a fix per failure; --deploy runs the same checks first and stops on a failure.
 # Override auto-detection with env vars if you need to:
-#   MODEL_ARN=<arn>         skip the live Bedrock lookup (e.g. the tagged application inference
-#                           profile, docs/17_secrets_and_tokens.md)
+#   MODEL_ARN=<arn>         skip the live Bedrock lookup: the eu. system profile ARN. An application
+#                           inference profile ARN also works; the stack then uses it as it is and
+#                           makes no profile of its own (D-107)
 #   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the eu. Haiku 4.5 profile)
 #   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
@@ -38,7 +42,7 @@ check_model_residency() {
 
 # Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
-# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
+# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
 # from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (also anomalyMonitorArn / ANOMALY_MONITOR_ARN). Models: MODEL_ARN or MODEL_PROFILE_ID, plus
@@ -151,6 +155,20 @@ preflight_deploy() {
       pf_fail "$name: probe of ${arn:-$ident} refused: $(printf '%s\n' "$out" | awk 'NF{l=$0} END{print l}')" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>; or fix the access the message names (bedrock:InvokeModel on the profile)"
     fi
   done
+
+  # 4c) The tagged application inference profile (D-107). CDK creates it in RagRetrievalStack as a
+  #     copy of modelArn, so nobody makes it by hand. After a deploy, the stack must hold it: without
+  #     it model spend is untagged and the budget cannot see it. WARN only; the next deploy creates it.
+  if [[ "${MODEL_ARN:-}" == *:application-inference-profile/* ]]; then
+    pf_pass "modelArn is an application inference profile; the stack uses it as it is (no stack profile)"
+  elif ! out="$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack --region "$REGION" --output json 2>/dev/null)"; then
+    pf_pass "no RagRetrievalStack yet (first deploy): CDK creates the tagged application inference profile"
+  else
+    local stack_profile
+    stack_profile="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=(JSON.parse(s).StackResources??[]).find(x=>x.ResourceType==="AWS::Bedrock::ApplicationInferenceProfile");if(r)console.log(r.PhysicalResourceId)}catch{}})' <<<"$out")"
+    if [[ -n "$stack_profile" ]]; then pf_pass "RagRetrievalStack holds its tagged application inference profile $stack_profile"
+    else pf_warn "RagRetrievalStack has no application inference profile: model spend is untagged" "deploy again with --deploy; CDK creates the profile from modelArn (D-107)"; fi
+  fi
 
   # 5) Anthropic use case (one-time per account; needed for Anthropic models before Claude Opus 4.7).
   if [[ "$anthropic" == 1 ]]; then

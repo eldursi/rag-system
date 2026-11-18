@@ -3,6 +3,8 @@
 // kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack:
 // knowledgeBaseId, exactTable, freshnessTable, freshnessSources and the shared opsTopic, nothing more.
 import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+import { createHash } from 'node:crypto';
+import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
@@ -12,7 +14,7 @@ import { QueryApiConstruct, parseGenerationPath } from './constructs/query-api-c
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
-import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
+import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE } from './config.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -29,7 +31,8 @@ export interface RetrievalStackProps extends StackProps {
   readonly removalPolicy?: RemovalPolicy;
   readonly dailyCap?: number;
   readonly allowedOrigins?: readonly string[];
-  // The generation inference-profile ARN (context `modelArn`, D-45). Optional at synth so the
+  // The generation source profile ARN (context `modelArn`, D-45): the eu. system profile. The stack
+  // copies it into a tagged application inference profile (D-107). Optional at synth so the
   // local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at cold start
   // ("missing required env var: MODEL_ARN"). AGENTS.md rule 2: no model ID in code.
   readonly modelArn?: string;
@@ -51,6 +54,12 @@ export class RetrievalStack extends Stack {
       props.answerabilityModelArn ?? (this.node.tryGetContext('answerabilityModelArn') as string | undefined);
     if (modelArn) assertEuModelArn(modelArn, 'modelArn');
     if (answerabilityModelArn) assertEuModelArn(answerabilityModelArn, 'answerabilityModelArn');
+    // D-107: the stack copies each source profile into an application inference profile tagged
+    // project=rag-system, so the budget sees model spend. The query Lambda calls the copy.
+    const generationProfile = modelArn ? taggedProfile(this, 'GenerationProfile', 'generation', modelArn) : undefined;
+    const answerabilityProfile = answerabilityModelArn && answerabilityModelArn !== modelArn
+      ? taggedProfile(this, 'AnswerabilityProfile', 'answerability', answerabilityModelArn)
+      : generationProfile && answerabilityModelArn ? generationProfile : undefined;
     // s3-vectors runtime toggles from CDK context:
     //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
     const numberOfResults = parseOptionalPositiveInteger(
@@ -94,8 +103,11 @@ export class RetrievalStack extends Stack {
     const queryApi = new QueryApiConstruct(this, 'QueryApi', {
       backend: 's3-vectors',
       knowledgeBaseId: props.knowledgeBaseId,
-      modelArn,
-      answerabilityModelArn,
+      modelArn: generationProfile?.arn ?? modelArn,
+      answerabilityModelArn: answerabilityProfile?.arn ?? answerabilityModelArn,
+      // The role must invoke the source profiles too (bedrock:InvokeModel on an application
+      // profile also checks its source).
+      modelSourceArns: [generationProfile, answerabilityProfile].flatMap((p) => (p ? [p.source] : [])),
       answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'), // D-104
       costTable,
       feedbackTable,
@@ -151,6 +163,21 @@ export class RetrievalStack extends Stack {
       });
     }
   }
+}
+
+// One tagged application inference profile copied from `sourceArn` (D-107). A source that is
+// already an application profile (a deployer made one by hand) passes through unwrapped.
+// The name holds a hash of the source: CloudFormation replaces the profile when its source changes,
+// and it cannot create the new profile under a name the old one still holds.
+function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string): { arn: string; source: string } | undefined {
+  if (sourceArn.includes(':application-inference-profile/')) return undefined;
+  const hash = createHash('sha256').update(sourceArn).digest('hex').slice(0, 8);
+  const profile = new CfnApplicationInferenceProfile(scope, id, {
+    inferenceProfileName: `${scope.stackName}-${role}-${hash}`,
+    modelSource: { copyFrom: sourceArn },
+    tags: [{ key: COST_TAG_KEY, value: COST_TAG_VALUE }],
+  });
+  return { arn: profile.attrInferenceProfileArn, source: sourceArn };
 }
 
 // Kept separate from buildApp() so tests can build the pair cheaply.
