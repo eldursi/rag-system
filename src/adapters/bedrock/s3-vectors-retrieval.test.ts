@@ -158,6 +158,28 @@ describe('S3VectorsRetrieval - agentic mode (RetrieveAndGenerate)', () => {
     expect(JSON.stringify(cmd.input)).not.toContain('guardrail');
   });
 
+  // D-57: temperature and max output tokens go through textInferenceConfig; top_p is never sent.
+  it('sends temperature and maxTokens in textInferenceConfig, without topP (D-57)', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), {
+      ...CONFIG,
+      generationTemperature: 0,
+      generationMaxTokens: 800,
+    });
+    await adapter.retrieve({ text: 'q' }, 'answer');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    const gen = cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration;
+    expect(gen).toEqual({ inferenceConfig: { textInferenceConfig: { temperature: 0, maxTokens: 800 } } });
+  });
+
+  it('sends no inferenceConfig when neither setting is configured', async () => {
+    const sent: unknown[] = [];
+    const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), CONFIG);
+    await adapter.retrieve({ text: 'q' }, 'answer');
+    const cmd = sent[0] as RetrieveAndGenerateCommand;
+    expect(cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration?.inferenceConfig).toBeUndefined();
+  });
+
   it('guardrail intervention → refusal-eligible EMPTY evidence with both layers logged (D5)', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: 'blocked' }, guardrailAction: 'INTERVENED' }),

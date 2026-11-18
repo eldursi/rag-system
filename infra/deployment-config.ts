@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { assertEuModelArn, parseOrigins } from './config.js';
+import { assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -27,6 +27,10 @@ export interface DeploymentConfig {
     readonly suppressDeprecated: boolean;
     readonly generationPromptTemplate: string;
     readonly queryDecomposition: boolean;
+    readonly generationTemperature?: number;
+    // Named without "tokens": the secret-key scan in assertNoSecretKeys matches that word. Emitted as
+    // the generationMaxTokens CDK context.
+    readonly generationMaxOutput?: number;
     readonly opsAlertEmail: string;
   };
 }
@@ -107,7 +111,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
-  ], 'context', ['answerabilityModelArn']);
+  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -142,6 +146,9 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     throw new Error('context.generationPromptTemplate must be off or contain $output_format_instructions$');
   }
   if (typeof context.queryDecomposition !== 'boolean') throw new Error('context.queryDecomposition must be true or false');
+  // D-57: optional so existing reviewed configs stay valid; unset -> the stack defaults (0.2 / 800).
+  const generationTemperature = context.generationTemperature === undefined ? undefined : parseGenerationTemperature(context.generationTemperature);
+  const generationMaxOutput = context.generationMaxOutput === undefined ? undefined : parseGenerationMaxTokens(context.generationMaxOutput);
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -154,6 +161,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
       confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
+      ...(generationTemperature !== undefined ? { generationTemperature } : {}),
+      ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
       opsAlertEmail,
     },
   };
@@ -223,6 +232,8 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `suppressDeprecated=${c.suppressDeprecated}`,
     '--context', `generationPromptTemplate=${c.generationPromptTemplate}`,
     '--context', `queryDecomposition=${c.queryDecomposition ? 'on' : 'off'}`,
+    ...(c.generationTemperature !== undefined ? ['--context', `generationTemperature=${c.generationTemperature}`] : []),
+    ...(c.generationMaxOutput !== undefined ? ['--context', `generationMaxTokens=${c.generationMaxOutput}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

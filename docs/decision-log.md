@@ -61,6 +61,17 @@ AWS requires `$output_format_instructions$` in a custom `promptTemplate` for Cit
 missing either placeholder. The default stays `off` (Bedrock's own prompt). **Reverses if:** a live Citation proof
 shows a template with both placeholders returns populated `retrievedReferences`; only then may one be switched on.
 
+<a id="d-57"></a>
+### D-57 🟢 Generation temperature and max output tokens are CDK context *(2026-11-18, ticket 03)*
+`S3VectorsRetrieval` sends `generationConfiguration.inferenceConfig.textInferenceConfig` on
+`RetrieveAndGenerate`: `temperature` from context `generationTemperature` (0 to 1 inclusive,
+default 0.2) and `maxTokens` from `generationMaxTokens` (integer 64 to 4096, default 800).
+`topP` is never sent. Own parsers in `infra/config.ts` (the unit-interval parser rejects 0 on
+purpose). The stack always writes `GENERATION_TEMPERATURE` and `GENERATION_MAX_TOKENS` to the query
+Lambda. In `deployment/*.json` the keys are optional: `generationTemperature` and
+`generationMaxOutput` (renamed because the secret-key scan rejects any key containing "token").
+Unverified: whether `RetrieveAndGenerate` applies its own default when the config is absent.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):

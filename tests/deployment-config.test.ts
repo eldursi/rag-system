@@ -40,6 +40,16 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
+  // D-57: generation settings are optional reviewed context; when present they are validated and emitted.
+  it('validates and emits generationTemperature and generationMaxTokens when present (D-57)', () => {
+    const withGen = (t: unknown, m: unknown) => ({ ...valid, context: { ...valid.context, generationTemperature: t, generationMaxOutput: m } });
+    const args = contextArguments(parseDeploymentConfig(withGen(0, 800)));
+    expect(args).toContain('generationTemperature=0');
+    expect(args).toContain('generationMaxTokens=800');
+    expect(() => parseDeploymentConfig(withGen(1.5, 800))).toThrow(/generationTemperature/);
+    expect(() => parseDeploymentConfig(withGen(0.2, 10))).toThrow(/generationMaxTokens/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   describe('custom generation prompt templates', () => {
