@@ -88,7 +88,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     if (!retrieved.ok) return retrieved;
     const passages = retrieved.value;
     // Nothing retrieved: nothing to cite, so no model call (D-37 refusal-eligible).
-    if (passages.length === 0) return ok(emptyDraft([{ step: 0, type: 'rag-no-references' }], []));
+    if (passages.length === 0) return ok(emptyDraft([{ step: 0, type: 'no-evidence' }], []));
 
     try {
       // Prompt order: Retrieve order, or the reranker's order. Each entry keeps its Retrieve index.
@@ -144,7 +144,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     if (parsed.kind === 'unknown-marker') {
       return ok(emptyDraft([{ step: 0, type: 'converse-unknown-marker', detail: parsed.markers.join(',') }], trace(passages, new Set())));
     }
-    if (parsed.kind === 'no-marker') return ok(emptyDraft([{ step: 0, type: 'rag-no-references' }], trace(passages, new Set())));
+    if (parsed.kind === 'no-marker') return ok(emptyDraft([{ step: 0, type: 'no-evidence' }], trace(passages, new Set())));
 
     // Evidence = the cited passages, in order of first citation; trace = every retrieved result.
     const cited: number[] = []; // Retrieve indexes

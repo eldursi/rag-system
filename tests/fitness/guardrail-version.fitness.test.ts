@@ -20,6 +20,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { RagStack } from '../../infra/app.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 
 type CfnProps = Record<string, unknown>;
 
@@ -174,6 +175,15 @@ describe('fitness: guardrail tier, EU guardrail profile and input-output filters
 
   it('refuses an unknown guardrailTier at synth', () => {
     expect(() => retrievalTemplate({ guardrailTier: 'premium' })).toThrow(/guardrailTier/);
+  });
+
+  // D-108: the adapter tells an input block from an output intervention by this message alone
+  // (RetrieveAndGenerate returns no guardrail assessment). If the two strings drift apart, every
+  // input block is audited as an output intervention.
+  it('blocks the question with the message the adapter reads as an input block (D-108)', () => {
+    const { io } = guardrails(retrievalTemplate());
+    expect(io.BlockedInputMessaging).toBe(IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE);
+    expect(io.BlockedOutputsMessaging).not.toBe(IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE);
   });
 
   it('hands the input-output guardrail id and version to the query Lambda', () => {

@@ -137,7 +137,7 @@ describe('ConverseGeneration: the Citation contract', () => {
     const { generation } = adapter('The passages do not say.');
     const res = await generation.generate({ text: 'q' });
     expect(res.ok && res.value.text).toBe('');
-    expect(res.ok && res.value.evidence.trace?.[0]?.type).toBe('rag-no-references');
+    expect(res.ok && res.value.evidence.trace?.[0]?.type).toBe('no-evidence');
     expect(res.ok && res.value.retrievalTrace).toEqual([
       { key: 'a.md', score: 0.9, cited: false },
       { key: 'b.md', score: 0.7, cited: false },

@@ -415,10 +415,11 @@ template must contain both `$search_results$` and `$output_format_instructions$`
 filter that checks text. On the default path, `S3VectorsRetrieval` sends a second guardrail,
 `InputOutputGuardrail`, with the RetrieveAndGenerate call (env `IO_GUARDRAIL_ID`,
 `IO_GUARDRAIL_VERSION`). It blocks prompt attacks and 5 kinds of harmful content in the question,
-and masks 10 types of personal data in the answer. It has no grounding filter. `INTERVENED` with no
-cited references means the question was blocked: the adapter returns an empty Draft with trace
-event `guardrail-intervened`, and the Answer policy refuses. `INTERVENED` with references means the
-answer was masked; it goes on to grounding. The Converse path does not apply this guardrail.
+and masks 10 types of personal data in the answer. It has no grounding filter. `INTERVENED` with the
+guardrail's blocked-input message means the question was blocked: the adapter returns an empty Draft
+with trace event `guardrail-intervened/input`, and the Answer policy refuses. Any other `INTERVENED`
+means the answer was masked. With references it goes on to grounding; with none, the trace is
+`guardrail-intervened/output` then `no-evidence`, and the Answer policy refuses (D-108). The Converse path does not apply this guardrail.
 Context `guardrailTier` (`classic` default, or `standard`) sets both guardrails' tier;
 `standard` routes them through the EU guardrail profile `eu.guardrail.v1:0`. CloudFormation has no
 tier setting for the contextual-grounding filter, so grounding stays Classic on `standard`.

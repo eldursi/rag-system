@@ -451,7 +451,7 @@ sequenceDiagram
                 end
                 alt generationPath retrieve-and-generate - the default
                     R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call - D-99
-                    B-->>R: Draft - INTERVENED with no references is an empty Draft, trace guardrail-intervened
+                    B-->>R: Draft - an input block or no references is an empty Draft, trace guardrail-intervened/input or no-evidence - D-108
                 else generationPath converse - D-100
                     R->>B: Retrieve - top k 12, deprecated filtered
                     opt rerankerModelArn set

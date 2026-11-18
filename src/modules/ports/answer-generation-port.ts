@@ -21,7 +21,7 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 // CONTRACT: what "no usable evidence" means ([[D-37]]).
 //
 //   - Answer produced, ZERO supporting passages  -> ok(Draft) with `text: ''`, empty Evidence and
-//     a `rag-no-references` trace event. This is REFUSAL-ELIGIBLE, NOT an error: the service
+//     a `no-evidence` trace event (D-108). This is REFUSAL-ELIGIBLE, NOT an error: the service
 //     worked and found nothing citable, and C1 forbids shipping an answer whose citations resolve
 //     to nothing. Adapters MUST drop the text here; the Answer policy then refuses on empty text.
 //   - NEITHER an answer NOR any passages          -> err('retrieval/backend-unavailable'). A

@@ -183,7 +183,7 @@ export class BedrockRetrieval implements AnswerGenerationPort {
     // which every engine implements identically ([[D-37]]). Dropping the text is what routes it to
     // the Answer policy's refusal: it refuses on empty text before any grounding call.
     if (passages.length === 0) {
-      const noRefs: TraceEvent[] = text ? [...trace, { step: trace.length, type: 'rag-no-references' }] : trace;
+      const noRefs: TraceEvent[] = text ? [...trace, { step: trace.length, type: 'no-evidence' }] : trace;
       return ok({ text: '', evidence: { passages: [], citations: [], ...(noRefs.length ? { trace: noRefs } : {}) }, retrievalTrace: [] });
     }
     // This engine returns every retrieved result, so the trace marks which ones the answer cited.

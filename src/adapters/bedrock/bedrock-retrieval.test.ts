@@ -203,7 +203,7 @@ describe('BedrockRetrieval (mock client, no AWS calls)', () => {
     expect(res.value.evidence.passages).toEqual([]);
     // Dropping the answer is what routes this to AnswerPolicy's refusal on empty text.
     expect(res.value.text).toBe('');
-    expect(res.value.evidence.trace?.some((t) => t.type === 'rag-no-references')).toBe(true);
+    expect(res.value.evidence.trace?.some((t) => t.type === 'no-evidence')).toBe(true);
   });
 
   // An exception delivered INSIDE the stream union (not thrown) is still surfaced as an error.

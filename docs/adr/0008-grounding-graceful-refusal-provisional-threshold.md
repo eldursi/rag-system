@@ -52,7 +52,7 @@ The provisional grounding threshold (0.7) is still uncalibrated. We calibrate it
 **Amendment (2026-11-18 - ticket 15, [D-99](../decision-log.md#d-99)): safeguard tier and a separate input-output guardrail.**
 The context `guardrailTier` selects the safeguard tier: `classic` (default) or `standard`. On `standard`, both guardrails use the EU cross-Region guardrail profile `eu.guardrail.v1:0`. The content filters of the input-output guardrail use the Standard tier. CloudFormation does not yet have `TierConfig` on `ContextualGroundingPolicyConfig`. So the grounding filter itself stays on the Classic tier until it does `[VERIFY]`.
 
-We add a second guardrail. RetrieveAndGenerate applies it in-call. It blocks prompt attacks and harmful content in the question, and it masks personal data (ANONYMIZE) in the answer. It has no grounding filter, so `AnswerPolicy` stays the only grounding check (D-49). When the guardrail blocks a question, the result is the standard graceful refusal. The audit record holds the trace event `guardrail-intervened`.
+We add a second guardrail. RetrieveAndGenerate applies it in-call. It blocks prompt attacks and harmful content in the question, and it masks personal data (ANONYMIZE) in the answer. It has no grounding filter, so `AnswerPolicy` stays the only grounding check (D-49). When the guardrail blocks a question, the result is the standard graceful refusal. The audit record holds the trace event `guardrail-intervened/input` (renamed by D-108).
 
 The limits for grounding in eu-west-1 are:
 - query: 1,000 characters;

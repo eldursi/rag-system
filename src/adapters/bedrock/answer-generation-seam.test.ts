@@ -160,7 +160,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
         expect(res.value.text, 'the unsupported answer must be dropped').toBe('');
         expect(res.value.evidence.passages).toEqual([]);
         expect(res.value.evidence.citations).toEqual([]);
-        expect(res.value.evidence.trace?.some((t) => t.type === 'rag-no-references')).toBe(true);
+        expect(res.value.evidence.trace?.some((t) => t.type === 'no-evidence')).toBe(true);
         expect(res.value.retrievalTrace).toEqual([]);
       });
 
