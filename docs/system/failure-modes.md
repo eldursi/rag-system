@@ -89,6 +89,7 @@ Severity:
 | D6.3 | The job reports a status the Choice does not know. The loop polls until the 4 h timeout (`sync-workflow-construct.ts` `IngestionDone-<n>` otherwise branch). | As D1.2. | `SyncTimedOutExecutionsAlarm`. | No trigger. | none |
 | D6.4 | The vector index or knowledge base is deleted or replaced. The sync fails at `StartIngestionJob`, and `/query` maps the error to `retrieval/permanent` or `retrieval/invalid-query` (`src/adapters/bedrock/retrieval-error-map.ts`) (inferred). Index settings are a one-way door (D-22). | Every question gets 502. | `Api5xxAlarm`, `NotifyFailure`. | Never on the shared dev account. Use a scratch stack only. | test missing, Medium: new ticket. Ticket 51 closed with no change (D-106): the index is already `ENHANCED`. |
 | D6.5 | `ClientToken` constraints on `StartIngestionJob` are unproven (`sync-workflow-construct.ts` `startJob` `ClientToken` [VERIFY]). | A state retry could start a second paid job (inferred). | none | Read `ListIngestionJobs` after R5. | test missing, Low: ticket 00f. |
+| D6.6 | The ingestion job cannot index 1 or more documents (for example a sidecar over the metadata cap) but can still end `COMPLETE`. The Knowledge Base log carries `number_of_resources_failed` above 0 (`infra/constructs/s3-vectors-kb-construct.ts` `KbIngestionFailures`, `KbIngestionFailureAlarm`). | The failed documents are missing from answers, or keep their old vectors. | `KbIngestionFailureAlarm` on the first such event; `NotifyFailure` via D6.2 when the branch is marked failed. | D5.1 fixture. | none |
 
 ### D7. Commit (Source Watermark)
 
@@ -221,6 +222,7 @@ Severity:
 | C4 | Budgets data updates up to 3 times a day (`cost-control-construct.ts` header comment). | Spend can pass the limit before the trip. Bounded by the query cap. | none | None. | none, Low |
 | C5 | Failed requests still spend allowance (Q5.5). | See Q5.5. | none | R10. | See Q5.5. Ticket 55. |
 | C6 | Bedrock throughput and Lambda concurrency are per account and shared with the other project (architecture §6, decision 6). `BedrockThrottlesAlarm` counts every model in the Region (`observability-construct.ts` `BedrockThrottlesAlarm`), so it can page for the other project (inferred). | Shared throttling; noisy alarm. | `BedrockThrottlesAlarm`. | None. | none, Low |
+| C7 | The circuit breaker Lambda fails (an error or a missing permission on the cost table). The kill switch is not set on a budget breach (`cost-control-construct.ts` `CircuitBreakerErrorsAlarm`). | The money backstop does not trip until an operator acts. The query cap still bounds spend. | `CircuitBreakerErrorsAlarm` on the first error in 5 minutes. | None. | test missing, Low: no probe makes the breaker fail on purpose. |
 
 ## Security
 

@@ -89,6 +89,8 @@ export class RetrievalStack extends Stack {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (adapter writes it)
+      // D-115: point-in-time recovery in production only; verdicts cannot be rebuilt.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
 

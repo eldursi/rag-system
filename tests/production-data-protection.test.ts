@@ -100,3 +100,48 @@ describe('the corpus bucket keeps prior versions of the sync state (L2)', () => 
     expect(rules.some((r: any) => r.Status === 'Enabled' && r.NoncurrentVersionExpiration?.NoncurrentDays > 0)).toBe(true);
   });
 });
+
+// D-115: point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table
+// can be restored to any second in that window) is on in production for the 2 tables whose rows
+// cannot be rebuilt: FeedbackTable (user verdicts) and FreshnessTable (the withdrawal pause, sync
+// watermarks, leases). CostTable (a daily counter) and ExactIndexTable (rebuilt by the next sync)
+// stay without it.
+describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', () => {
+  const TABLES = ['FeedbackTable', 'FreshnessTable', 'CostTable', 'ExactIndexTable'];
+
+  function pitrByTable(isProd: boolean): Record<string, boolean> {
+    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
+    const ingestion = buildIngestionStack(app, isProd);
+    const retrieval = buildRetrievalStack(app, ingestion, isProd);
+    const out: Record<string, boolean> = {};
+    for (const stack of [ingestion, retrieval]) {
+      const tables = Template.fromStack(stack).findResources('AWS::DynamoDB::Table') as Record<
+        string,
+        { Properties?: Record<string, any> }
+      >;
+      for (const [id, t] of Object.entries(tables)) {
+        const name = TABLES.find((n) => id.startsWith(n));
+        if (name) out[name] = t.Properties?.PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled === true;
+      }
+    }
+    return out;
+  }
+
+  it('turns PITR on for FeedbackTable and FreshnessTable in production only', () => {
+    expect(pitrByTable(true)).toEqual({
+      FeedbackTable: true,
+      FreshnessTable: true,
+      CostTable: false,
+      ExactIndexTable: false,
+    });
+  });
+
+  it('leaves PITR off in dev, so the setting is driven by the production flag', () => {
+    expect(pitrByTable(false)).toEqual({
+      FeedbackTable: false,
+      FreshnessTable: false,
+      CostTable: false,
+      ExactIndexTable: false,
+    });
+  });
+});

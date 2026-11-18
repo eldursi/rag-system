@@ -47,7 +47,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
   `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts`. Full table:
   `docs/system/architecture.md`, "CloudWatch alarms". `tests/fitness/alarm-names.fitness.test.ts` pins
-  the alarm list and the `docs/RUNBOOK.md` names (D-114); a new or renamed alarm updates both.
+  the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
 - **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
 - **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-to-a-new-aws-account.md` (laptop, dev account only).
   What the first dev deploy proved (dated record): `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):

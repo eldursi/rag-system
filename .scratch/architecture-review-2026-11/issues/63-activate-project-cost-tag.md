@@ -1,0 +1,32 @@
+# 63 — Activate the `project` cost-allocation tag (owner or management account)
+
+Status: ready-for-human
+Blocked by: none
+Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 1; rows COST01-BP01 and COST02-BP01
+Spec: ../spec.md (Implementation Decisions, cost)
+
+## What to build
+A cost-allocation tag is a resource tag that AWS Billing can group and filter costs by. It works
+only after someone activates it in the Billing console. Every stack resource carries
+`project=rag-system`, and both budgets filter on `user:project$rag-system`
+(`infra/config.ts` `COST_TAG_FILTER`). Live on 2026-11-18, `list-cost-allocation-tags` did not
+list the `project` key, so both budgets read `ActualSpend: 0.0`. The monthly stop (the budget
+that sets the kill switch) cannot fire until the tag is active.
+
+1. Human step: in the account that pays the bill (the Organizations management account, or the
+   account itself if it stands alone), open Billing, Cost allocation tags, User-defined, and
+   activate `project`. AWS needs up to 24 hours to show it.
+2. Code step, after the human step: make the preflight (`./scripts/deploy-dev.sh --preflight` and
+   `pnpm run deploy:review`) fail, not warn, while the tag is inactive. Today it only warns
+   (`docs/system/failure-modes.md` row C1).
+
+Ticket 02 (verify that model spend appears under the tag) needs this ticket first.
+Owner checklist row 4.2 names who activates it in the company account.
+
+## Done when
+- [ ] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date).
+- [ ] The same in the company account, or owner checklist row 4.2 names who does it.
+- [ ] The preflight fails while the tag is inactive, with a test; decision-log entry.
+
+## Comments
+- 2026-11-18: filed from the best-practices check. The daily question cap still bounds spend until this is done.

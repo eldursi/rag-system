@@ -86,9 +86,12 @@ export class IngestionStack extends Stack {
     // Source freshness and the latched all-query withdrawal pause are evidence controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
+    // D-115: point-in-time recovery in production only (RETAIN), because the pause and the
+    // watermarks cannot be rebuilt from the sources. Dev tables are disposable.
     this.freshnessTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
 
