@@ -170,14 +170,14 @@ const showLegend = computed(() => props.scene === 'overview' && props.step === 0
 </script>
 
 <template>
-  <svg class="arch" viewBox="0 0 1600 812" role="img" :aria-label="`Architecture diagram, ${scene}, step ${step}`">
+  <svg class="arch" :class="`lane-${laneOf}`" viewBox="-6 0 1612 812" role="img" :aria-label="`Architecture diagram, ${scene}, step ${step}`">
     <!-- AWS Region frame -->
     <rect x="315" y="70" width="1285" height="670" rx="18" class="region" />
     <text x="1580" y="722" text-anchor="end" class="region-label">AWS eu-west-1</text>
 
     <!-- arrows -->
     <g v-for="e in edges" :id="`e-${e.id}`" :key="`${scene}-${step}-${e.id}`" class="edge" :class="[e.lane, state(`e-${e.id}`), state(`e-${e.id}`) === 'on' ? `lane-${laneOf}` : '']">
-      <path :d="e.d" :pathLength="e.lane === 'query' ? 1 : undefined" class="line" />
+      <path :d="e.d" :pathLength="laneOf === 'query' && e.lane === 'query' ? 1 : undefined" class="line" />
       <polygon :points="head(e.d)" class="tip" />
       <g v-if="numbered.has(e.id)" class="num">
         <circle :cx="e.n[0]" :cy="e.n[1]" r="23" />
@@ -296,7 +296,7 @@ html.dark svg.arch {
 
 /* Flow along the active arrow: a solid arrow draws itself on, a dashed arrow moves its dashes.
    Each runs once, in under 0.5 s, so the final frame is a still (the PDF shows that frame). */
-.on.edge.query .line { stroke-dasharray: 1; animation: draw .45s ease-out 1; }
+.lane-query .on.edge.query .line { stroke-dasharray: 1; animation: draw .45s ease-out 1; }
 .on.edge.sync .line { animation: flow .45s linear 1; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes flow { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }

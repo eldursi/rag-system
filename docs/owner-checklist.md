@@ -46,7 +46,7 @@ Written 2026-11-18. Items already settled that day are filled in.
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 26 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
+| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 27 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently | | |
 | 5.3 | Golden set: the deployer drafts it from real questions; the owner or a domain owner reviews it | The grounding threshold stays at the provisional 0.7 until tickets 13 and 14 run on it | 2026-11-18 | Deployer drafts; owner reviews |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
