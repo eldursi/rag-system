@@ -269,6 +269,9 @@ The script runs the preflight again and stops on a FAIL. Then it runs `cdk deplo
 `--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. A
 human reads the change and answers `y`. An agent must not answer for the human.
 
+With no terminal attached (an agent session), CDK cannot ask and the deploy stops at the prompt. The
+human who has read the Step 10 diff then adds `--yes`: `./scripts/deploy-dev.sh --deploy --yes`.
+
 The deploy takes 15 to 30 minutes. If it fails part way, read the first error in the output, fix that
 cause, and run the same command again. Running it again is safe.
 
@@ -320,6 +323,10 @@ Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 10)
 Checks skipped: 1
 SMOKE FAILED (6 check(s))
 ```
+
+With one source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
+approval), the same run ends with 7 `PASS` lines and `SMOKE OK`: see
+[live-proof-2026-11-18.md](live-proof-2026-11-18.md). The 6-failure result above is for no source only.
 
 Any other result means a real fault. Common ones:
 
