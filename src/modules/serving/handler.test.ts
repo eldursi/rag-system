@@ -208,27 +208,74 @@ describe('handleQuery (on fakes)', () => {
     }
   });
 
-  // Verifies exact-tier requests are logged with IP, timestamp, query, tier, and outcome,
-  // because this audit trail is the accepted no-SSO MVP substitute.
-  it('returns 200 for an identifier query via the exact tier (no cost spend)', async () => {
-    // dailyCap=0 would block any agentic call; the exact tier must still succeed.
+  // Verifies identifier requests are logged with IP, timestamp, query, tier, and outcome,
+  // because this audit trail is the accepted no-SSO MVP substitute. Since D-53 they take the
+  // answer lane like every other question.
+  it('answers an identifier query in the answer lane and audits it', async () => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), audit, {
+    const res = await handleQuery(createFakeRouter(), audit, {
       text: 'status of PROJ-1234',
       sourceIp: '203.0.113.10',
       idempotencyKey: 'd',
     });
     expect(res.status).toBe(200);
+    expect(res.body.lane).toBe('agentic');
     expect(audit.events).toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
       sourceIp: '203.0.113.10',
       queryText: 'status of PROJ-1234',
-      tier: 'exact',
+      tier: 'agentic',
       outcome: 'answered',
       status: 200,
       idempotencyKey: 'd',
     });
     expect(Date.parse(audit.events[0].timestamp)).not.toBeNaN();
+  });
+
+  // D-53: these used to match loose identifier patterns and skip generation, grounding and the cap.
+  it('generates, grounds and charges every question, including identifier look-alikes', async () => {
+    const questions = [
+      'How do I get read/write access?',
+      'How does our ci/cd deploy?',
+      'Why is the file not UTF-8?',
+      'Which services run in EU-WEST-1?',
+    ];
+    const router = createFakeRouter({ dailyCap: questions.length });
+    for (const text of questions) {
+      const res = await handleQuery(router, new FakeAuditLog(), { text, idempotencyKey: text });
+      expect(res.status, text).toBe(200);
+      expect(res.body, text).toMatchObject({ lane: 'agentic', refused: false });
+    }
+    // Each answered question took one unit, so the cap is now spent.
+    const over = await handleQuery(router, new FakeAuditLog(), { text: 'status of PROJ-1234', idempotencyKey: 'over' });
+    expect(over.status).toBe(429);
+    expect('kind' in over.body && over.body.kind).toBe('cost/over-cap');
+  });
+
+  it('returns an uncited exact hit under related, not among the citations', async () => {
+    const router = new Router({
+      freshnessGate: new FakeFreshnessGate(),
+      retrieval: new FakeRetrieval(),
+      exactLookup: new FakeExactLookup([{
+        identifier: { kind: 'jira-key', value: 'SRE-204' },
+        passage: { text: 'SRE-204 runbook.', title: 'SRE-204', sourceUri: 'https://jira.example/SRE-204' },
+      }]),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
+    const res = await handleQuery(router, new FakeAuditLog(), { text: 'what is SRE-204?', idempotencyKey: 'r' });
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.related).toEqual([{ title: 'SRE-204', url: 'https://jira.example/SRE-204' }]);
+    expect(res.body.citations.map((c) => c.sourceUri)).not.toContain('https://jira.example/SRE-204');
+  });
+
+  it('sends an empty related list when no identifier was found', async () => {
+    const res = await handleQuery(createFakeRouter(), new FakeAuditLog(), {
+      text: 'how do our services depend on each other?',
+      idempotencyKey: 'n',
+    });
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.related).toEqual([]);
   });
 
   // Verifies audit logging fails closed, because an internal no-identity endpoint must not

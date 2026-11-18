@@ -6,9 +6,9 @@
 // eval-harness-gated router scope (ADR-0002).
 //
 // It had no test. A comment is not a regression: someone tightening the Jira pattern to exclude
-// error codes would change which LANE real queries take, and nothing would go red. The exact lane
-// is the cheap one — it skips the agentic cost guard entirely — so a routing change is a cost and
-// latency change as well as a behavioural one.
+// error codes would change which identifiers real queries look up, and nothing would go red.
+// Since D-53 an identifier no longer picks a lane: every question is generated, grounded and
+// capped, so a pattern change moves only the exact lookup and its `related` links.
 //
 // These tests therefore pin what v1 DOES, not what it ideally would. Each is written so that
 // changing it is a decision someone makes on purpose, with the reason for the current behaviour in
@@ -23,22 +23,23 @@ import type { Query } from '../../core/entities/entities.js';
 const q = (text: string): Query => ({ text }) as Query;
 
 describe('an error code is indistinguishable from a Jira key (documented v1 limit)', () => {
-  it('routes an error-code question to the exact lane, as a jira-key', () => {
+  // Changed by D-53: this used to pin `tier: 'exact'`. Every question now takes the answer lane;
+  // the identifier only drives the exact lookup for `related` links.
+  it('looks up an error code as a jira-key, but still answers it in the answer lane', () => {
     // AUTH-4031 is an error code in the seeded corpus, not an identifier any document declares.
-    // The regex cannot tell it from PROJ-1234, so it becomes a jira-key and takes the exact lane.
+    // The regex cannot tell it from PROJ-1234, so it becomes a jira-key.
     const c = classify(q('what does error code AUTH-4031 mean?'));
-    expect(c.tier).toBe('exact');
+    expect(c.tier).toBe('agentic');
     expect(c.identifiers).toEqual([{ kind: 'jira-key', value: 'AUTH-4031' }]);
   });
 
-  it('that identifier resolves to nothing, so the answer comes from the fallback', () => {
-    // Worth stating explicitly: the exact lookup MISSES (no document owns jira-key:AUTH-4031), and
-    // the Router's miss-as-omission behaviour falls through to supplementary retrieval. The query
-    // is answered semantically while having been classified as exact.
+  it('that identifier resolves to nothing, so it adds no related link', () => {
+    // Worth stating explicitly: the exact lookup MISSES (no document owns jira-key:AUTH-4031), so
+    // the generated answer carries no `related` link for it.
     //
-    // `eval/golden_set.json` case `e2` is exactly this query, categorised "exact-identifier". Its
-    // pass is earned by the semantic fallback, so that category's accuracy is not purely a measure
-    // of the exact lane. Curating the golden set is E1, an owner task - flagged, not silently
+    // `eval/golden_set.json` case `e2` is exactly this query, categorised "exact-identifier". Since
+    // D-53 no question is answered by the exact lookup, so that category measures generation over
+    // identifier questions. Curating the golden set is E1, an owner task - flagged, not silently
     // re-labelled here.
     // Front-matter declarations. Note SRE-101 is DECLARED but owns no exact row: its document
     // (`incident-response-legacy.md`) is `status: deprecated`, and a deprecated doc may not own an
@@ -122,7 +123,11 @@ describe('the parts that are unambiguous still work', () => {
   // Curating the golden set is E1, an owner task parked by ADR-0002, so this is flagged rather than
   // re-labelled. Pinned here so that "fixing" the classifier to accept bare snake_case flags turns
   // this red and the golden set is revisited in the same change.
-  it('golden case e3 never reaches the exact lane, despite its exact-identifier label', () => {
+  //
+  // Since D-53 there is no exact lane: e1 and e2 are generated too, and the lookup adds only
+  // `related` links. The table above records the routing before that change. What still holds for
+  // e3: it detects zero identifiers, so it gets no exact lookup at all.
+  it('golden case e3 detects no identifier, despite its exact-identifier label', () => {
     const c = classify(q('what is the feature flag new_checkout_v2?'));
     expect(c.tier).toBe('agentic');
     expect(c.identifiers).toEqual([]);

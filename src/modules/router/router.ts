@@ -1,9 +1,9 @@
 // Router module: implements the architecture's port-only orchestration layer for query
-// handling. It chooses exact vs agentic paths, applies the cost guard before agentic calls,
-// and routes every answer through AnswerPolicy so grounding/refusal is centralized.
+// handling. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
+// lookup -> generate -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, Evidence, ExactMatch, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
-import type { AppError, RetrievalError } from '../../core/errors/errors.js';
+import type { Answer, Evidence, ExactMatch, Query, Tier } from '../../core/entities/entities.js';
+import type { AppError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
@@ -21,52 +21,43 @@ export interface RouterDeps {
   readonly answerPolicy: AnswerPolicy;
 }
 
+// A document the exact lookup found that the answer does not cite. A link only, never Evidence:
+// RetrieveAndGenerate generates from Knowledge Base retrieval alone and cannot take caller-supplied
+// passages (D-53). A runtime field list, so `contracts/query-response.contract.json` can pin it.
+export const RELATED_LINK_FIELDS = ['title', 'url'] as const;
+export type RelatedLink = { readonly [K in (typeof RELATED_LINK_FIELDS)[number]]: string };
+
 export interface RouteOutcome {
   readonly tier: Tier;
   readonly result: Result<Answer, AppError>;
-  // Set when the exact tier failed soft past a supplementary-retrieve error: the answer still
-  // shipped from deterministic exact evidence, but the degradation is RECORDED (never silent) so
-  // handler.ts can write it to the ADR-0009 audit log. Fail-soft is honest only if observable
-  // (Codex review 2026-06-22, Findings 2 & 3) - this also surfaces retrieval/invalid-query, which
-  // can hide a query-shaping or adapter-contract bug.
-  readonly degraded?: boolean;
-  readonly degradationKind?: RetrievalError['kind'];
   // How many passages the answered path actually retrieved (the denominator for the serving
   // layer's "context usage" figure - what share of retrieved context the answer cited). Set only
-  // when an answer path ran (a finalise call); absent on pre-retrieval errors (cost block, exact
-  // lookup failure) where no context was fetched. Metadata only - never changes routing.
+  // when an answer path ran (a finalise call); absent on earlier errors (cost block, exact lookup
+  // failure) where no context was fetched. Metadata only - never changes routing.
   readonly retrievedPassages?: number;
+  // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer.
+  readonly related?: readonly RelatedLink[];
 }
 
-// Managed generation (generateResponse=true): the real agentic adapter supplies the KB's
-// synthesised answer in `evidence.generatedAnswer`. Prefer it; fall back to the top passage so
-// the simple/exact paths - and the fakes - stay exercisable without a generation backend
-// (GenerationPort was deleted - ADR-0012).
+// Managed generation (generateResponse=true): the real adapter supplies the KB's synthesised
+// answer in `evidence.generatedAnswer`. Prefer it; fall back to the top passage so the fakes stay
+// exercisable without a generation backend (GenerationPort was deleted - ADR-0012).
 function synthesise(evidence: Evidence): string {
   return evidence.generatedAnswer ?? evidence.passages[0]?.text ?? '';
 }
 
-// Wraps exact lookup hits in Evidence so the deterministic exact path can still satisfy
-// Citation integrity (C1) and pass through the same AnswerPolicy as managed retrieval paths.
-function exactMatchesToEvidence(matches: readonly ExactMatch[]): Evidence {
-  return {
-    passages: matches.map((m) => m.passage),
-    citations: matches.map((m, i) => ({ startIndex: 0, endIndex: m.passage.text.length, passageRef: i })),
-  };
-}
-
-// Appends secondary retrieval evidence after exact evidence and offsets passage references, so
-// the exact tier matches the architecture's "ExactLookup + Retrieve" path without corrupting C1.
-function appendEvidence(primary: Evidence, secondary: Evidence): Evidence {
-  const offset = primary.passages.length;
-  return {
-    passages: [...primary.passages, ...secondary.passages],
-    citations: [
-      ...primary.citations,
-      ...secondary.citations.map((c) => ({ ...c, passageRef: c.passageRef + offset })),
-    ],
-    trace: [...(primary.trace ?? []), ...(secondary.trace ?? [])],
-  };
+// Exact hits with a URL that the answer does not already cite, one link per URL. A hit without a
+// URL is dropped: a link with nowhere to go is not useful to the reader.
+function relatedLinks(matches: readonly ExactMatch[], answer: Answer): RelatedLink[] {
+  const seen = new Set(answer.citations.map((c) => c.sourceUri));
+  const links: RelatedLink[] = [];
+  for (const { passage } of matches) {
+    const url = passage.sourceUri;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    links.push({ title: passage.title ?? url, url });
+  }
+  return links;
 }
 
 export class Router {
@@ -74,112 +65,44 @@ export class Router {
   // and making the same routing code executable against fakes in tests.
   constructor(private readonly deps: RouterDeps) {}
 
-  // Routes one query and returns both the Result and selected tier, because ADR-0009 audit
-  // logging needs the tier while normal callers only need the answer/error. Pure dispatch: classify,
-  // then hand off to the tier-specific strategy - routeExact and routeAgentic each own their full
-  // path end to end (docs §7 Tier 1/2 vs the agentic tier).
+  // Routes one query and returns both the Result and the tier, because ADR-0009 audit logging
+  // needs the tier while normal callers only need the answer/error. One lane for every question
+  // (D-53): each step either stops the request with a typed error or hands on to the next.
   async routeWithMetadata(query: Query): Promise<RouteOutcome> {
-    const classification = classify(query);
-    // Currency/pause admission happens before every lane. Exact Match is deliberately covered:
-    // deterministic evidence is still unsafe when a withdrawal is pending or its source state is
-    // unknown. Do this before lookup/retrieval/cost so a blocked request starts no paid work.
+    const { tier, mode, identifiers } = classify(query);
+    // Currency/pause admission comes first, so a blocked request starts no lookup and no paid work.
     const freshness = await this.deps.freshnessGate.authorizeAnswering();
-    if (!freshness.ok) return this.finish(classification.tier, freshness);
+    if (!freshness.ok) return { tier, result: freshness };
     if (freshness.value.decision === 'blocked') {
       const kind = freshness.value.cause === 'paused' ? 'freshness/paused' : 'freshness/stale-or-unknown';
-      return this.finish(classification.tier, err({ kind, reason: freshness.value.reason ?? 'answering is unavailable' }));
+      return { tier, result: err({ kind, reason: freshness.value.reason ?? 'answering is unavailable' }) };
     }
-    // EXACT tier: deterministic identifier lookup, no agentic spend.
-    if (classification.tier === 'exact') {
-      return this.routeExact(query, classification);
-    }
-    // AGENTIC tier: cost-guarded retrieval + generation.
-    return this.routeAgentic(query, classification);
-  }
-
-  // Builds the RouteOutcome from a tier + Result, because ADR-0009 audit logging needs the tier on
-  // every branch and `degradationKind` is set only on the exact-tier fail-soft path so the
-  // degradation reaches the audit log (Findings 2 & 3).
-  private finish(
-    tier: Tier,
-    result: Result<Answer, AppError>,
-    opts: { degradationKind?: RetrievalError['kind']; retrievedPassages?: number } = {},
-  ): RouteOutcome {
-    return {
-      tier,
-      result,
-      ...(opts.retrievedPassages !== undefined ? { retrievedPassages: opts.retrievedPassages } : {}),
-      ...(opts.degradationKind ? { degraded: true, degradationKind: opts.degradationKind } : {}),
-    };
-  }
-
-  // EXACT tier: deterministic identifier lookup, supplemented by simple Retrieve,
-  // no agentic spend. Extracted from routeWithMetadata (pure structural split - Tier 3 #9).
-  private async routeExact(query: Query, classification: QueryClassification): Promise<RouteOutcome> {
-    const tier = classification.tier;
-    // Hard-fail on an ExactLookup backend failure: an identifier query must never silently
-    // fall back to semantic retrieval in a high-accuracy system (Codex review 2026-06-22).
-    const looked = await this.deps.exactLookup.lookup(classification.identifiers);
-    if (!looked.ok) return this.finish(tier, looked);
-    const exactEvidence = exactMatchesToEvidence(looked.value);
-    // Supplementary simple Retrieve enriches the exact hit (docs §7 Tier 2).
-    const retrieved = await this.deps.retrieval.retrieve(query, 'simple');
-    if (retrieved.ok) {
-      const evidence = appendEvidence(exactEvidence, retrieved.value);
-      return this.finish(tier, await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence), {
-        retrievedPassages: evidence.passages.length,
-      });
-    }
-    // Fail-soft ONLY on TRANSIENT errors (timeout / backend-unavailable): a deterministic
-    // identifier hit must survive a retrieval hiccup (high-accuracy bar). Permanent/contract
-    // errors (invalid-query = our query shaping; permanent = IAM/wrong-KB) are SURFACED, not
-    // masked - degrading past them would hide the bug indefinitely (Codex review 2026-06-22,
-    // H2, escalating the earlier Finding 3). When we DO degrade, the kind is recorded on the
-    // RouteOutcome so it lands in the ADR-0009 audit log - fail-soft must be observable, not
-    // silent. We do NOT fabricate a TraceEvent: per the glossary TraceEvent is the managed
-    // agentic/Guardrails loop's record, not the Router's.
-    const transient =
-      retrieved.error.kind === 'retrieval/timeout' ||
-      retrieved.error.kind === 'retrieval/backend-unavailable';
-    // Fail soft ONLY when we actually have exact evidence to fall back on. With miss-as-omission
-    // in the exact-lookup adapter, a total exact miss + a failed supplementary Retrieve has
-    // NOTHING to answer from - emitting a blank/refusal would hide the retrieval failure, so
-    // surface the error instead (Codex review 2026-06-22, H). Non-transient errors always surface.
-    if (transient && looked.value.length > 0) {
-      const evidence = exactEvidence;
-      return this.finish(
-        tier,
-        await this.deps.answerPolicy.finalise(query.text, synthesise(evidence), evidence),
-        { degradationKind: retrieved.error.kind, retrievedPassages: evidence.passages.length },
-      );
-    }
-    return this.finish(tier, retrieved);
-  }
-
-  // AGENTIC tier: cost guard BEFORE the call (invariant B1 / ADR-0007), then retrieve + finalise.
-  // Extracted from routeWithMetadata (pure structural split - Tier 3 #9).
-  private async routeAgentic(
-    query: Query,
-    classification: QueryClassification,
-  ): Promise<RouteOutcome> {
-    const tier = classification.tier;
-    // Every fresh retrieval/generation execution consumes a new allowance, even when the caller
-    // repeats its request key. The key remains transport/audit correlation, not a free-replay key.
+    // Cost guard BEFORE any lookup or model call (invariant B1 / ADR-0007). Every fresh execution
+    // consumes a new allowance, even when the caller repeats its request key.
     const auth = await this.deps.costGuard.authorizeAgenticCall();
-    if (!auth.ok) return this.finish(tier, auth);
+    if (!auth.ok) return { tier, result: auth };
     if (auth.value.decision === 'blocked') {
       // Distinguish the two block causes so the audit log records the right kind (Codex L5).
       const kind = auth.value.cause === 'kill-switch' ? 'cost/kill-switch' : 'cost/over-cap';
-      return this.finish(tier, err({ kind, reason: auth.value.reason }));
+      return { tier, result: err({ kind, reason: auth.value.reason }) };
     }
-
-    const retrieved = await this.deps.retrieval.retrieve(query, classification.mode);
-    if (!retrieved.ok) return this.finish(tier, retrieved);
-    return this.finish(
+    // Exact lookup only on detected identifiers. A backend failure is surfaced, not skipped: a
+    // silently missing link reads the same as "no document owns this identifier".
+    let matches: readonly ExactMatch[] = [];
+    if (identifiers.length > 0) {
+      const looked = await this.deps.exactLookup.lookup(identifiers);
+      if (!looked.ok) return { tier, result: looked };
+      matches = looked.value;
+    }
+    const retrieved = await this.deps.retrieval.retrieve(query, mode);
+    if (!retrieved.ok) return { tier, result: retrieved };
+    const result = await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value);
+    return {
       tier,
-      await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value),
-      { retrievedPassages: retrieved.value.passages.length },
-    );
+      result,
+      retrievedPassages: retrieved.value.passages.length,
+      ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),
+    };
   }
 
   // Provides the narrow answer/error API for tests and future callers that do not need audit

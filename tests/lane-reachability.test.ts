@@ -1,4 +1,5 @@
-// `lane` declares four values and can only ever carry two.
+// `lane` declares four values and can only ever carry one ('agentic', since D-53; the header below
+// records the earlier two-lane state that motivated this guard).
 //
 // `contracts/query-response.contract.json` pins `lanes` as the backend's `Tier` union - 'simple',
 // 'exact', 'agentic', 'live' - and both contract tests check that the two sides' unions agree. What
@@ -54,8 +55,9 @@ describe('the contract distinguishes declared lanes from reachable ones', () => 
   it('names the unreachable lanes rather than leaving them to be inferred', () => {
     // Stated as its own assertion because this is the fact a UI author needs: these two arms of
     // `laneLabel()` are forward-compatibility, not cases production traffic will exercise.
+    // 'exact' joined this list with D-53: every question takes the answer lane.
     const unreachable = contract.lanes.filter((l) => !contract.reachableLanes.includes(l));
-    expect(unreachable.sort()).toEqual(['live', 'simple']);
+    expect(unreachable.sort()).toEqual(['exact', 'live', 'simple']);
   });
 
 });

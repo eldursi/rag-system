@@ -46,14 +46,76 @@ describe('Router (on fakes)', () => {
     if (res.ok) expect(res.value.refused).toBe(false);
   });
 
-  // Verifies identifier questions avoid the cost guard, because exact lookup should not spend
-  // from the org-wide agentic cap.
-  it('routes an identifier query through the exact tier without spending the cost cap', async () => {
-    // dailyCap=0 would block any agentic call; the exact tier must not touch the cost guard.
-    const router = new Router(deps({ costGuard: new FakeCostGuard(0) }));
-    const res = await router.route({ text: 'status of PROJ-1234' });
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.value.refused).toBe(false);
+  // D-53: every question takes the answer lane - generated, Answer policy, daily cap. These four
+  // used to match loose identifier patterns ("read/write" and "ci/cd" as repos, "UTF-8" and
+  // "EU-WEST-1" as Jira keys) and were answered with the top exact chunk and no model call.
+  it('generates and grounds an answer for questions that look like identifiers', async () => {
+    const modes: string[] = [];
+    const retrieval: RetrievalPort = {
+      async retrieve(_query, mode) {
+        modes.push(mode);
+        return ok({ ...FakeRetrieval.defaultEvidence(), generatedAnswer: 'Generated answer.' });
+      },
+    };
+    const router = new Router(deps({ retrieval }));
+    for (const text of [
+      'How do I get read/write access?',
+      'How does our ci/cd deploy?',
+      'Why is the file not UTF-8?',
+      'Which services run in EU-WEST-1?',
+    ]) {
+      const outcome = await router.routeWithMetadata({ text });
+      expect(outcome.tier, text).toBe('agentic');
+      expect(outcome.result, text).toEqual({ ok: true, value: expect.objectContaining({ text: 'Generated answer.', refused: false }) });
+    }
+    expect(modes).toEqual(['answer', 'answer', 'answer', 'answer']);
+  });
+
+  // The exact lookup still runs, but its hit is a link, never Evidence: RetrieveAndGenerate
+  // generates only from Knowledge Base retrieval and cannot take caller-supplied passages.
+  it('returns an uncited exact hit under related, not as a citation', async () => {
+    const exactLookup: ExactLookupPort = {
+      async lookup() {
+        return ok([{
+          identifier: EXACT_CONTRACT_FIXTURE.identifier,
+          passage: {
+            text: EXACT_CONTRACT_FIXTURE.exact_row.text,
+            title: EXACT_CONTRACT_FIXTURE.exact_row.title,
+            sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
+          },
+        }]);
+      },
+    };
+    const outcome = await new Router(deps({ exactLookup })).routeWithMetadata({ text: 'Explain /checkout' });
+
+    expect(outcome.related).toEqual([
+      { title: EXACT_CONTRACT_FIXTURE.exact_row.title, url: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri },
+    ]);
+    expect(outcome.result.ok).toBe(true);
+    if (outcome.result.ok) {
+      expect(outcome.result.value.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
+      expect(outcome.result.value.citations.map((c) => c.snippet)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.text);
+    }
+  });
+
+  it('does not repeat an exact hit under related when the answer already cites it', async () => {
+    const cited = FakeRetrieval.defaultEvidence().passages[0];
+    const exactLookup: ExactLookupPort = {
+      async lookup(identifiers) {
+        return ok([{ identifier: identifiers[0], passage: cited }]);
+      },
+    };
+    const outcome = await new Router(deps({ exactLookup })).routeWithMetadata({ text: 'status of PROJ-1234' });
+    expect(outcome.result.ok).toBe(true);
+    expect(outcome.related).toEqual([]);
+  });
+
+  it('charges the daily cap for an identifier question like any other', async () => {
+    const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
+    const first = await router.route({ text: 'status of PROJ-1234' });
+    const second = await router.route({ text: 'status of PROJ-1234' });
+    expect(first.ok).toBe(true);
+    expect(second).toEqual({ ok: false, error: expect.objectContaining({ kind: 'cost/over-cap' }) });
   });
 
   it('blocks Exact Match before lookup when an urgent pause is latched', async () => {
@@ -126,129 +188,14 @@ describe('Router (on fakes)', () => {
     expect(authorizations).toBe(0);
   });
 
-  // Verifies exact-path citations are resolvable provenance (snippet present), protecting C1 at
-  // the boundary before the real DynamoDB exact-index adapter exists.
-  it('returns resolvable non-empty citations for exact matches (C1)', async () => {
-    const router = new Router(deps());
-    const res = await router.route({ text: 'status of PROJ-1234' });
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      const [citation] = res.value.citations;
-      expect(citation).toBeDefined();
-      expect(citation.snippet.length).toBeGreaterThan(0); // resolved passage text, not an index
-    }
-  });
-
-  it('answers a realistic identifier query from supported Python-written exact evidence', async () => {
-    const exactLookup: ExactLookupPort = {
-      async lookup() {
-        return ok([{
-          identifier: EXACT_CONTRACT_FIXTURE.identifier,
-          passage: {
-            text: EXACT_CONTRACT_FIXTURE.exact_row.text,
-            title: EXACT_CONTRACT_FIXTURE.exact_row.title,
-            sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
-          },
-        }]);
-      },
-    };
-    const router = new Router(deps({ exactLookup }));
-
-    const res = await router.route({ text: 'Explain /checkout' });
-
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.value.refused).toBe(false);
-      expect(res.value.text).toBe(EXACT_CONTRACT_FIXTURE.exact_row.text);
-      expect(res.value.citations).toContainEqual(expect.objectContaining({
-        snippet: EXACT_CONTRACT_FIXTURE.exact_row.text,
-        sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
-      }));
-    }
-  });
-
-  // Verifies the documented exact path is ExactLookup + Retrieve, and that combining evidence
-  // yields one resolved citation per distinct supporting passage.
-  it('combines exact lookup evidence with simple retrieval evidence on the exact tier', async () => {
-    const router = new Router(
-      deps({
-        retrieval: new FakeRetrieval({
-          passages: [{ text: 'Related runbook passage.', title: 'Runbook' }],
-          citations: [{ startIndex: 0, endIndex: 7, passageRef: 0 }],
-        }),
-      }),
-    );
-    const res = await router.route({ text: 'status of PROJ-1234' });
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      // exact passage (1) + retrieval passage (1) → two distinct resolved sources.
-      expect(res.value.citations).toHaveLength(2);
-      expect(res.value.citations.map((c) => c.snippet)).toContain('Related runbook passage.');
-    }
-  });
-
-  // Verifies the exact tier fails soft to exact-only evidence when the supplementary simple
-  // Retrieve errors, because a deterministic identifier hit must not be lost to a retrieval
-  // hiccup (high-accuracy bar) - AND that the degradation is RECORDED on the outcome so it is
-  // never silently swallowed (Codex review Findings 2 & 3).
-  it('answers from exact evidence and records the degradation when the supplementary retrieve fails', async () => {
-    const failingRetrieval: RetrievalPort = {
-      async retrieve() {
-        return err({ kind: 'retrieval/backend-unavailable', message: 'down' });
-      },
-    };
-    const router = new Router(deps({ retrieval: failingRetrieval }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
-    expect(outcome.result.ok).toBe(true);
-    if (outcome.result.ok) {
-      expect(outcome.result.value.refused).toBe(false);
-      expect(outcome.result.value.citations.length).toBeGreaterThan(0);
-    }
-    // The degradation signal must reach the audit log (handler.ts), so assert it on the outcome.
-    expect(outcome.degraded).toBe(true);
-    expect(outcome.degradationKind).toBe('retrieval/backend-unavailable');
-  });
-
-  // Verifies a successful exact path leaves the outcome UN-degraded, so the degradation signal
-  // is meaningful (no false positives on the audit log).
-  it('does not flag degradation when the supplementary retrieve succeeds', async () => {
-    const router = new Router(deps());
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
-    expect(outcome.result.ok).toBe(true);
-    expect(outcome.degraded).toBeUndefined();
-    expect(outcome.degradationKind).toBeUndefined();
-  });
-
-  // Verifies a NON-transient supplementary error (invalid-query / permanent) is SURFACED, not
-  // masked by degradation - masking would hide a query-shaping or IAM/KB-config bug (Codex H2).
-  it('surfaces a non-transient supplementary retrieve error instead of degrading', async () => {
-    for (const kind of ['retrieval/invalid-query', 'retrieval/permanent'] as const) {
-      const failingRetrieval: RetrievalPort = {
-        async retrieve() {
-          return err({ kind, message: 'x' });
-        },
-      };
-      const router = new Router(deps({ retrieval: failingRetrieval }));
-      const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
-      expect(outcome.result.ok).toBe(false);
-      if (!outcome.result.ok) expect(outcome.result.error.kind).toBe(kind);
-      expect(outcome.degraded).toBeUndefined(); // surfaced, not degraded
-    }
-  });
-
-  // Verifies that with NO exact evidence (all identifiers missed) AND a transient supplementary
-  // retrieve failure, the Router SURFACES the retrieval error instead of emitting a blank/refusal
-  // - there is nothing to fail soft to (Codex review 2026-06-22, H).
-  it('surfaces the retrieval error when exact evidence is empty and the supplementary retrieve fails', async () => {
-    const emptyExact: ExactLookupPort = { async lookup() { return ok([]); } };
+  // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
+  // identifier question is surfaced like any other (D-53).
+  it('surfaces a retrieval failure on an identifier question instead of answering from the exact hit', async () => {
     const failingRetrieval: RetrievalPort = {
       async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'down' }); },
     };
-    const router = new Router(deps({ exactLookup: emptyExact, retrieval: failingRetrieval }));
-    const outcome = await router.routeWithMetadata({ text: 'status of PROJ-1234' });
-    expect(outcome.result.ok).toBe(false);
-    if (!outcome.result.ok) expect(outcome.result.error.kind).toBe('retrieval/backend-unavailable');
-    expect(outcome.degraded).toBeUndefined(); // surfaced, not degraded
+    const outcome = await new Router(deps({ retrieval: failingRetrieval })).routeWithMetadata({ text: 'status of PROJ-1234' });
+    expect(outcome.result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'retrieval/backend-unavailable' }) });
   });
 
   // Verifies agentic routing honors the cost guard, because B1 requires cap enforcement before

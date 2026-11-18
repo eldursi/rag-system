@@ -5,11 +5,12 @@ import { classify, detectIdentifiers } from './classifier.js';
 
 // Groups classifier behavior around the documented MVP two-lane routing scope.
 describe('classifier', () => {
-  // Verifies Jira-key detection routes to exact lookup, because semantic retrieval is weak for
-  // deterministic identifiers.
-  it('routes a Jira identifier to the exact tier', () => {
+  // Verifies a Jira key is detected for the exact lookup, but the question still takes the answer
+  // lane: identifiers produce `related` links, they do not choose a lane (D-53).
+  it('detects a Jira identifier and keeps the answer lane', () => {
     const c = classify({ text: 'What is the status of PROJ-1234?' });
-    expect(c.tier).toBe('exact');
+    expect(c.tier).toBe('agentic');
+    expect(c.mode).toBe('answer');
     expect(c.identifiers.some((i) => i.kind === 'jira-key' && i.value === 'PROJ-1234')).toBe(true);
   });
 
