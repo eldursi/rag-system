@@ -1,6 +1,6 @@
 # 24 — Remove fail-open legacy defaults from the query construct
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R17 (now)
 Spec: ../spec.md
@@ -17,3 +17,5 @@ The query construct requires an explicit retrieval engine and an explicit freshn
 Infrastructure (synth tests).
 
 ## Comments
+
+- 2026-11-18 (implementer): `backend` and `freshnessTable` now required in `QueryApiConstruct` (type plus synth-time throw); `RagStack` passes `managed-kb` and `costTable` explicitly. New test `tests/query-api-construct-required.test.ts` (3 tests). Decision D-54. Test counts: see report.

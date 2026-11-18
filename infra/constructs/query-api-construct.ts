@@ -27,9 +27,9 @@ const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
-  // Engine selection (ADR-0017): 'managed-kb' (legacy, default - Retrieve + AgenticRetrieveStream)
-  // or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
-  readonly backend?: 'managed-kb' | 's3-vectors';
+  // Engine selection (ADR-0017), required - no default: 'managed-kb' (legacy - Retrieve +
+  // AgenticRetrieveStream) or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
+  readonly backend: 'managed-kb' | 's3-vectors';
   // Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
   readonly memorySize?: number;
   // s3-vectors only: the generation model - the eu. Haiku inference-profile ARN, proven at the
@@ -40,9 +40,9 @@ export interface QueryApiConstructProps {
   // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
   readonly answerabilityModelArn?: string;
   readonly costTable: ITable;
-  // The target stack receives evidence-owned source watermarks here. Legacy use may reuse its
-  // cost table for the urgent-pause item until it is retired, but never supplies source watermarks.
-  readonly freshnessTable?: ITable;
+  // Required, no fallback to costTable. The target stack passes its evidence-owned freshness table.
+  // The legacy stack passes its cost table explicitly (urgent-pause item only, no source watermarks).
+  readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
   // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
   // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
@@ -79,8 +79,12 @@ export class QueryApiConstruct extends Construct {
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
     const stack = Stack.of(this);
-    const backend = props.backend ?? 'managed-kb';
-    const freshnessTable = props.freshnessTable ?? props.costTable;
+    // Fail at synth, not at runtime: a missing value here would silently pick a legacy default.
+    // (Untyped callers and JS bypass the required props, so check the values too.)
+    if (!props.backend) throw new Error('QueryApiConstruct: backend is required (managed-kb or s3-vectors)');
+    if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
+    const backend = props.backend;
+    const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
 
     // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
