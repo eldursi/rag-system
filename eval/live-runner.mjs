@@ -21,7 +21,7 @@ export function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
   if (status === 403) return 'the API refused the request (access denied)';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged';
-  if (status === 503) return 'answering is PAUSED: the freshness gate is closed (stale watermark or an operator pause)';
+  if (status === 503) return 'answering is PAUSED: an operator pause is set (503 freshness/paused; a stale index still answers, D-75)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';
   return `unexpected HTTP ${status}`;
 }
