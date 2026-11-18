@@ -22,8 +22,11 @@ from __future__ import annotations
 import json
 import unittest
 
+from common import engine
+from common.engine import StateCorruptError, content_sha
 from gitlab_export import content, manifest
-from gitlab_export.models import Identifier, Manifest, ManifestEntry, SourceDoc, SourceListing
+from gitlab_export.manifest import Manifest, ManifestEntry
+from gitlab_export.models import Identifier, SourceDoc
 
 
 def doc(path="a.md", repo="r", body="hello", title="A", ids=(("jira-key", "PROJ-1"),)):
@@ -31,9 +34,29 @@ def doc(path="a.md", repo="r", body="hello", title="A", ids=(("jira-key", "PROJ-
     return SourceDoc(path, repo, "c1", body, f"http://u/{path}", title, identifiers)
 
 
-def listing(docs):
-    keys = frozenset(content.s3_key_for(d.repo, d.path) for d in docs)
-    return SourceListing(docs=tuple(docs), seen_keys=keys)
+def keys(docs):
+    return frozenset(content.s3_key_for(d.repo, d.path) for d in docs)
+
+
+def plan_sync(docs, prior: Manifest, seen=None):
+    """The engine plan for ``docs`` read this run, against a loaded manifest."""
+    return engine.plan_sync(
+        [manifest.document_for(d) for d in docs], manifest.to_state(prior), keys(docs) if seen is None else seen
+    )
+
+
+def persisted(plan, prior: Manifest, seen, complete=True) -> Manifest:
+    """The manifest the engine persists after ``plan``."""
+    return manifest.from_state(engine.next_state(plan, manifest.to_state(prior), seen, complete))
+
+
+def changes_anything(plan) -> bool:
+    return (
+        any(not d.unchanged for d in plan.docs)
+        or bool(plan.tombstones)
+        or bool(plan.identifier_puts)
+        or bool(plan.identifier_deletes)
+    )
 
 
 def prior_manifest_for(docs, version):
@@ -47,8 +70,8 @@ def prior_manifest_for(docs, version):
         entries[s3_key] = ManifestEntry(
             path=d.path,
             s3_key=s3_key,
-            body_sha=content.content_sha(body),
-            sidecar_sha=content.content_sha(sidecar),
+            body_sha=content_sha(body),
+            sidecar_sha=content_sha(sidecar),
             blob_id="",
             identifiers=d.identifiers,
         )
@@ -58,7 +81,7 @@ def prior_manifest_for(docs, version):
 class TestLegacyManifestTriggersMigration(unittest.TestCase):
     def test_unchanged_docs_rewrite_their_identifiers_under_a_legacy_manifest(self):
         docs = [doc("a.md"), doc("b.md", ids=(("route", "/x"),))]
-        plan = manifest.plan_sync(listing(docs), prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
+        plan = plan_sync(docs, prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
 
         migrated = sorted(ident.key for ident, _ in plan.identifier_puts)
         self.assertEqual(migrated, ["jira-key#PROJ-1", "route#/x"])
@@ -67,30 +90,30 @@ class TestLegacyManifestTriggersMigration(unittest.TestCase):
         # The whole point of I1: rewriting bodies would re-embed every unchanged document and cost
         # real money. Only the DynamoDB projection is rebuilt.
         docs = [doc("a.md")]
-        plan = manifest.plan_sync(listing(docs), prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
+        plan = plan_sync(docs, prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
 
         self.assertTrue(all(d.unchanged for d in plan.docs))
-        self.assertEqual([d.s3_key for d in plan.docs if d.write_body], [])
-        self.assertEqual([d.s3_key for d in plan.docs if d.write_sidecar], [])
+        self.assertEqual([d.document.key for d in plan.docs if d.write_body], [])
+        self.assertEqual([d.document.key for d in plan.docs if d.write_sidecar], [])
 
     def test_a_second_run_is_stable(self):
         docs = [doc("a.md")]
         legacy = prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION)
-        first = manifest.plan_sync(listing(docs), legacy)
+        first = plan_sync(docs, legacy)
         self.assertTrue(first.identifier_puts)  # migrated
 
         # Persist what that run would have written, then run again with nothing changed.
-        persisted = manifest.deserialize_manifest(
-            manifest.serialize_manifest(manifest.build_next(first, legacy, listing(docs)))
+        saved = manifest.deserialize_manifest(
+            manifest.serialize_manifest(persisted(first, legacy, keys(docs)))
         )
-        self.assertEqual(persisted.version, manifest.MANIFEST_VERSION)
-        second = manifest.plan_sync(listing(docs), persisted)
+        self.assertEqual(saved.version, manifest.MANIFEST_VERSION)
+        second = plan_sync(docs, saved)
         self.assertEqual(second.identifier_puts, ())
-        self.assertFalse(second.changed)
+        self.assertFalse(changes_anything(second))
 
     def test_a_current_manifest_still_diffs_normally(self):
         docs = [doc("a.md")]
-        plan = manifest.plan_sync(listing(docs), prior_manifest_for(docs, manifest.MANIFEST_VERSION))
+        plan = plan_sync(docs, prior_manifest_for(docs, manifest.MANIFEST_VERSION))
         self.assertEqual(plan.identifier_puts, ())
 
     def test_migration_does_not_resurrect_ineligible_documents(self):
@@ -99,7 +122,7 @@ class TestLegacyManifestTriggersMigration(unittest.TestCase):
         live = doc("a.md", ids=(("jira-key", "PROJ-1"),))
         gone = doc("b.md", body="", ids=(("route", "/x"),))  # body-empty → not exact-eligible
         docs = [live, gone]
-        plan = manifest.plan_sync(listing(docs), prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
+        plan = plan_sync(docs, prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION))
 
         self.assertEqual([ident.key for ident, _ in plan.identifier_puts], ["jira-key#PROJ-1"])
         self.assertIn(Identifier("route", "/x"), plan.identifier_deletes)
@@ -115,38 +138,33 @@ class TestLegacyManifestTriggersMigration(unittest.TestCase):
         b_key = content.s3_key_for(b.repo, b.path)
         legacy = prior_manifest_for([a, b], manifest.LEGACY_EXACT_MANIFEST_VERSION)
 
-        # Night one: b.md is listed but unreadable.
-        partial = SourceListing(
-            docs=(a,),
-            seen_keys=frozenset({content.s3_key_for(a.repo, a.path), b_key}),
-            incomplete_keys=frozenset({b_key}),
-        )
-        first = manifest.plan_sync(partial, legacy)
+        # Night one: b.md is listed but unreadable (seen, not read: the run is incomplete).
+        seen = keys([a, b])
+        first = plan_sync([a], legacy, seen)
         self.assertEqual([i.key for i, _ in first.identifier_puts], ["jira-key#PROJ-1"])
 
-        persisted = manifest.deserialize_manifest(
-            manifest.serialize_manifest(manifest.build_next(first, legacy, partial))
+        saved = manifest.deserialize_manifest(
+            manifest.serialize_manifest(persisted(first, legacy, seen, complete=False))
         )
         # The window must stay open: this run did not migrate everything it was responsible for.
-        self.assertEqual(persisted.version, manifest.LEGACY_EXACT_MANIFEST_VERSION)
+        self.assertEqual(saved.version, manifest.LEGACY_EXACT_MANIFEST_VERSION)
 
         # Night two: b.md reads fine and is byte-identical. It must STILL migrate.
-        second = manifest.plan_sync(listing([a, b]), persisted)
+        second = plan_sync([a, b], saved)
         self.assertIn("route#/x", [i.key for i, _ in second.identifier_puts])
 
         # And now the window closes.
         done = manifest.deserialize_manifest(
-            manifest.serialize_manifest(manifest.build_next(second, persisted, listing([a, b])))
+            manifest.serialize_manifest(persisted(second, saved, keys([a, b])))
         )
         self.assertEqual(done.version, manifest.MANIFEST_VERSION)
-        self.assertEqual(manifest.plan_sync(listing([a, b]), done).identifier_puts, ())
+        self.assertEqual(plan_sync([a, b], done).identifier_puts, ())
 
     def test_a_complete_migration_run_closes_the_window(self):
         docs = [doc("a.md")]
         legacy = prior_manifest_for(docs, manifest.LEGACY_EXACT_MANIFEST_VERSION)
-        plan = manifest.plan_sync(listing(docs), legacy)
-        persisted = manifest.build_next(plan, legacy, listing(docs))
-        self.assertEqual(persisted.version, manifest.MANIFEST_VERSION)
+        plan = plan_sync(docs, legacy)
+        self.assertEqual(persisted(plan, legacy, keys(docs)).version, manifest.MANIFEST_VERSION)
 
     def test_migration_never_overwrites_a_preserved_owner(self):
         # b.md exists but could not be fetched this run (F3). Its row still points at a live doc
@@ -155,12 +173,7 @@ class TestLegacyManifestTriggersMigration(unittest.TestCase):
         a = doc("a.md", ids=(("jira-key", "PROJ-1"),))
         b = doc("b.md", ids=(("route", "/x"),))
         b_key = content.s3_key_for(b.repo, b.path)
-        partial = SourceListing(
-            docs=(a,),
-            seen_keys=frozenset({content.s3_key_for(a.repo, a.path), b_key}),
-            incomplete_keys=frozenset({b_key}),
-        )
-        plan = manifest.plan_sync(partial, prior_manifest_for([a, b], manifest.LEGACY_EXACT_MANIFEST_VERSION))
+        plan = plan_sync([a], prior_manifest_for([a, b], manifest.LEGACY_EXACT_MANIFEST_VERSION), keys([a, b]))
 
         self.assertEqual([ident.key for ident, _ in plan.identifier_puts], ["jira-key#PROJ-1"])
         self.assertEqual(plan.identifier_deletes, ())
@@ -189,12 +202,12 @@ class TestVersionCompatibility(unittest.TestCase):
         self.assertEqual(len(loaded.entries), 1)
 
     def test_an_unknown_version_still_refuses_to_sync(self):
-        # E3 must survive the migration path: a manifest we cannot interpret may not drive a
+        # Fail closed (D-50) must survive the migration path: a manifest we cannot interpret may not drive a
         # destructive reconciliation.
         for version in (1, 99, "2", None):
             with self.subTest(version=version):
                 text = json.dumps({"version": version, "entries": []})
-                with self.assertRaises(manifest.ManifestCorruptError):
+                with self.assertRaises(StateCorruptError):
                     manifest.deserialize_manifest(text)
 
     def test_a_new_manifest_is_written_at_the_current_version(self):

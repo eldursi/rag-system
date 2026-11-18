@@ -19,7 +19,7 @@ import urllib.parse
 from unittest import mock
 
 from common import engine
-from common.hashing import content_sha
+from common.engine import content_sha
 from common.retry import RetryPolicy
 from confluence_export import content as confluence_content
 from confluence_export.adapter import ConfluenceAdapter

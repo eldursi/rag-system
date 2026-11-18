@@ -9,10 +9,10 @@ The failure mode is worth restating, because it is not the one the export alread
 
   * the oversized sidecar is written to S3 SUCCESSFULLY, at export time;
   * Bedrock rejects it later, at ``StartIngestionJob``;
-  * so F3's ``incomplete_keys`` cannot catch it - that mechanism reports documents the exporter
+  * so F3's incomplete-run check cannot catch it - that mechanism reports documents the exporter
     could not READ, and this one reads and writes fine;
-  * the ingestion job fails for the WHOLE source, the watermark is withheld, and after 28 hours the
-    freshness gate closes answering entirely.
+  * the ingestion job fails for the WHOLE source and the watermark is withheld, so the index goes
+    stale (D-75: answers then carry the stale warning).
 
 One badly-named file could take down the service. When this file was written it made that cliff
 visible and left the policy decision to the owner: a realistic enterprise document measured 969

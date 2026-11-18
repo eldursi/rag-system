@@ -8,15 +8,11 @@ import json
 import os
 
 from common.aws_adapters import S3ObjectStore, kb_sync
-from common.engine import snapshot_captured_at
 from common.handler import Wiring, run_export
 
 from .adapter import ConfluenceAdapter
 from .config import Config
 from .confluence_client import ConfluenceHttpSource
-
-# Re-exported: the one snapshot helper lives in common.engine.
-__all__ = ["lambda_handler", "snapshot_captured_at"]
 
 
 def _credentials(secrets_client, secret_arn: str) -> tuple[str, str]:

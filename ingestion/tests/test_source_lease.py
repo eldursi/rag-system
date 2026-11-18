@@ -266,12 +266,11 @@ class TestLockedOutcomeIsData(unittest.TestCase):
     def test_a_normal_run_declares_it_is_not_locked(self):
         # The Choice compares against true, so the field must be present and false on the happy
         # path rather than absent - an absent field would fail the state at runtime.
-        from gitlab_export.handler import export_summary
-        from gitlab_export.sync import run_sync
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+        from common.engine import export_summary
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
         from gitlab_export.models import SourceDoc
 
-        result = run_sync(
+        result = sync_gitlab(
             FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
             FakeStore(), FakeExactIndex(), FakeKbSync(),
         )
@@ -279,13 +278,12 @@ class TestLockedOutcomeIsData(unittest.TestCase):
         self.assertIs(summary["sourceLocked"], False)
 
     def test_both_summaries_share_the_fields_the_workflow_branches_on(self):
-        from gitlab_export.handler import export_summary
-        from gitlab_export.sync import run_sync
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore
+        from common.engine import export_summary
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
         from gitlab_export.models import SourceDoc
 
         normal = export_summary(
-            run_sync(
+            sync_gitlab(
                 FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
                 FakeStore(), FakeExactIndex(), FakeKbSync(),
             ),

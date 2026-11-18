@@ -2,26 +2,30 @@
 Let the I1 / tombstone logic be exercised with zero AWS (ADR-0013)."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
-from common.engine import SyncState
-from gitlab_export import content
+from common import engine
+from common.engine import SyncState, content_sha
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import in_scope
-from gitlab_export.models import GitLabFile, Identifier, ProjectHead, SourceDoc, SourceListing
+from gitlab_export.models import GitLabFile, Identifier, ProjectHead, SourceDoc
 
 
 class FakeStore:
+    """The engine's ObjectStore; ``objects`` holds text so tests read and plant it directly."""
+
     def __init__(self) -> None:
         self.objects: dict[str, str] = {}
         self.put_calls: list[str] = []  # ordered keys written (to assert I1 skips)
         self.delete_calls: list[str] = []
 
-    def get_text(self, key: str) -> str | None:
-        return self.objects.get(key)
+    def get(self, key: str) -> bytes | None:
+        text = self.objects.get(key)
+        return None if text is None else text.encode("utf-8")
 
-    def put_text(self, key: str, body: str, content_type: str) -> None:
-        self.objects[key] = body
+    def put(self, key: str, body: bytes) -> None:
+        engine.content_type_for(key)  # the S3 store needs one for every key the engine writes
+        self.objects[key] = body.decode("utf-8")
         self.put_calls.append(key)
 
     def delete(self, key: str) -> None:
@@ -48,15 +52,16 @@ class FakeKbSync:
     def __init__(self) -> None:
         self.ingest_count = 0
 
-    def start_ingest(self) -> None:
+    def start_ingest(self) -> bool:
         self.ingest_count += 1
+        return True
 
 
 class FakeGitLab:
     """Fake GitLabSource with one project per repo of ``docs``. The HEAD SHA is derived from the
     project's files and compare always fails, so a moved HEAD walks the tree and fetches only the
     files whose blob id changed (D-77). A key in ``incomplete`` (or ``extra_seen``) is listed in the
-    tree but reads as None: an unread file, which exercises the H1 preservation path and the F3
+    tree but reads as None: an unread file, which exercises preservation (no Tombstone) and the F3
     watermark gate."""
 
     def __init__(
@@ -79,7 +84,7 @@ class FakeGitLab:
         return in_scope(path, ())
 
     def head(self, project: str) -> ProjectHead:
-        return ProjectHead("main", content.content_sha(repr(sorted(self._blobs(project).items()))))
+        return ProjectHead("main", content_sha(repr(sorted(self._blobs(project).items()))))
 
     def compare(self, project: str, from_sha: str, to_sha: str) -> None:
         return None
@@ -96,10 +101,28 @@ class FakeGitLab:
 def _blob(doc: SourceDoc) -> str:
     """The fake blob id covers everything a real file holds (title and identifiers come from its
     front matter), so any change to the doc is a new blob."""
-    return content.content_sha(repr((doc.content, doc.title, doc.identifiers)))
+    return content_sha(repr((doc.content, doc.title, doc.identifiers)))
 
 
-def read_listing(source) -> SourceListing:
+def sync_gitlab(source, store, exact, kb, last_sync: str = "") -> engine.SyncResult:
+    """One engine run with the GitLab adapter: what the Lambda handler runs."""
+    return engine.run_sync(GitLabAdapter(source), store, exact, kb, last_sync=last_sync)
+
+
+@dataclass(frozen=True)
+class Listing:
+    """What a full listing read: the docs read, the keys proved to exist, and the unread keys."""
+
+    docs: tuple[SourceDoc, ...]
+    seen_keys: frozenset[str]
+    incomplete_keys: frozenset[str] = frozenset()
+
+    @property
+    def complete(self) -> bool:
+        return not self.incomplete_keys
+
+
+def read_listing(source) -> Listing:
     """List a source from an empty sync state (a full tree walk) through the GitLab adapter, then
     read every listed file: the shape the client tests assert on (read docs, seen keys, and the
     unread files as incomplete keys)."""
@@ -111,4 +134,4 @@ def read_listing(source) -> SourceListing:
             incomplete.add(key)
         else:
             docs.append(doc)
-    return SourceListing(tuple(docs), changes.seen_keys, frozenset(incomplete))
+    return Listing(tuple(docs), changes.seen_keys, frozenset(incomplete))

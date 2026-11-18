@@ -66,13 +66,6 @@ class TestConfluenceConfigOptional(unittest.TestCase):
         cfg = Config.from_env(env)
         self.assertEqual(cfg.spaces, ("ENG", "DOCS", "OPS"))
 
-    def test_region_defaults_to_eu_west_1(self):
-        cfg = Config.from_env(_FULL_ENV)
-        self.assertEqual(cfg.region, "eu-west-1")
-
-    def test_region_is_overridable(self):
-        env = dict(_FULL_ENV, AWS_REGION="eu-central-1")
-        self.assertEqual(Config.from_env(env).region, "eu-central-1")
 
 
 if __name__ == "__main__":

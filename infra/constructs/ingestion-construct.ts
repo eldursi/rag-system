@@ -105,7 +105,7 @@ export class IngestionConstruct extends Construct {
               SOURCE_LEASE_SECONDS: String(props.leaseSeconds),
             }
           : {}),
-        // AWS_REGION is set by the Lambda runtime; config.py reads it (defaults to eu-west-1).
+        // AWS_REGION is set by the Lambda runtime; common/handler.py reads it (defaults to eu-west-1).
       },
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
       scheduleEnabled: props.scheduleEnabled ?? true,

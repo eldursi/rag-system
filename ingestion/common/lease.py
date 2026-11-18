@@ -1,12 +1,7 @@
-"""Exclusive source ownership for the ingestion sync (F4).
+"""Exclusive source ownership for the ingestion sync (F4, D-28).
 
-Overlap protection used to start at StartIngestionJob, which is far too late: by then the
-exporter has already written S3 objects, exact-index rows and the manifest. Two executions -
-typically a manual run overlapping a scheduled run - could both export, and whichever finished LAST
-won, so an older snapshot could overwrite newer evidence. Bedrock's ConflictException cannot undo
-writes that already landed, and once the first job finishes the second start can succeed too.
-
-A source is therefore leased before the first mutation and held through indexing:
+Two overlapping executions must never both write, or an older snapshot can overwrite newer
+evidence. A source is therefore leased before the first mutation and held through indexing:
 
 * The exporter takes the lease as its FIRST action, in the same process that does the writing, so
   there is no window between proving ownership and using it.
@@ -36,6 +31,8 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+
+from .engine import utc_iso
 
 log = logging.getLogger(__name__)
 
@@ -72,12 +69,6 @@ class SourceLocked(Exception):
 class LeaseLost(Exception):
     """The commit found the lease owned by another run, or gone. Nothing was written: the
     transaction is all-or-nothing. Raised (not returned) so the workflow alerts and fails."""
-
-
-def _iso(moment: datetime) -> str:
-    """UTC ISO-8601 with a Z suffix - lexicographic order matches chronological order, which is
-    what makes the plain string comparison in the condition expression correct."""
-    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _is_conditional_failure(exc: Exception) -> bool:
@@ -132,17 +123,17 @@ class DynamoSourceLease:
         licence to export without ownership.
         """
         moment = now or datetime.now(timezone.utc)
-        expires_at = _iso(moment + timedelta(seconds=self._lease_seconds))
+        expires_at = utc_iso(moment + timedelta(seconds=self._lease_seconds))
         try:
             self._table.put_item(
                 Item={
                     "pk": f"{LOCK_PK_PREFIX}{source}",
                     OWNER_ATTR: owner,
                     EXPIRES_ATTR: expires_at,
-                    "acquiredAt": _iso(moment),
+                    "acquiredAt": utc_iso(moment),
                 },
                 ConditionExpression=_ACQUIRE_CONDITION,
-                ExpressionAttributeValues={":now": _iso(moment)},
+                ExpressionAttributeValues={":now": utc_iso(moment)},
             )
         except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
             if _is_conditional_failure(exc):
@@ -159,7 +150,7 @@ class DynamoSourceLease:
 
         A retry of a commit that already landed finds its own job id on the watermark and
         returns without writing. Returns the item written."""
-        item = watermark_item(source, export, job_id, _iso(now or datetime.now(timezone.utc)))
+        item = watermark_item(source, export, job_id, utc_iso(now or datetime.now(timezone.utc)))
         table_name = self._table.name
         # Plain Python values are correct here, NOT AttributeValue maps: the table comes from
         # `session.resource("dynamodb").Table(...)`, and boto3 registers its serializer on that
@@ -235,13 +226,9 @@ def lease_source(table_factory, env, event, request_id: str) -> tuple[object | N
     if not table_name:
         return None, source, ""
     owner = (event or {}).get("owner") or request_id
-    # Un-defaulted on purpose. This used to fall back to "14400" - a fourth hard-coded statement
-    # of the 4-hour window that `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` on the
-    # CDK side. A silent default is the worst option here: if the variable ever went missing, the
-    # exporter would lease for a duration nobody chose, and a lease shorter than the workflow's own
-    # timeout breaks the property the lease exists for - that an expired lease proves the writer is
-    # DEAD rather than merely slow. Infra sets this alongside CONTROL_TABLE_NAME, so reaching this
-    # line without it means the deployment is wrong; say so at cold start instead of guessing.
+    # No default on purpose: infra derives `SOURCE_LEASE_SECONDS` from `SYNC_MACHINE_TIMEOUT` and
+    # sets it with CONTROL_TABLE_NAME. A guessed duration shorter than the workflow timeout would
+    # break the rule that an expired lease proves the writer is dead.
     lease_seconds = env.get("SOURCE_LEASE_SECONDS")
     if not lease_seconds:
         raise ValueError(
@@ -258,7 +245,7 @@ def workflow_will_release(event) -> bool:
 
     A DIRECT invocation - a console test, a DLQ redrive, debugging - has no workflow behind it,
     so nothing would ever release what it took and the source would sit locked until the lease
-    lapsed. The caller releases in that case; see either exporter handler.
+    lapsed. The caller releases in that case; see ``common.handler.run_export``.
     """
     return bool((event or {}).get("owner"))
 

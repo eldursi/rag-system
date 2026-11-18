@@ -1,15 +1,12 @@
-"""F3 regression: an incomplete GitLab export must not let stale evidence look fresh.
+"""Export Completeness (D-27, F3): an unread file keeps its object and withholds the watermark.
 
-A listed file whose content fetch fails is correctly PRESERVED (its key stays in ``seen_keys``,
-so it is never tombstoned - Codex H1). The defect was that the export still reported success with
-a fresh snapshot timestamp, so Bedrock could index the retained OLD object with zero document
-failures and the Step Functions branch would advance the source watermark. Repeated failures kept
-that old evidence apparently fresh past the stale-index threshold (D-75 freshness contract).
+A listed file whose content fetch fails is PRESERVED (its key stays in ``seen_keys``, so it is
+never Tombstoned). The run must also say it is incomplete: otherwise Bedrock indexes the retained
+old object with zero document failures and the workflow advances the Source Watermark.
 
-The contract asserted here: incompleteness is explicit and travels from the source adapter
-(``SourceListing.incomplete_keys``) through the orchestrator (``SyncResult.export_complete``) into
-the exporter's returned summary (``exportComplete``), which is what the state machine gates the
-watermark write on. Preservation and ownership must be unaffected.
+The contract asserted here: incompleteness travels from the source client (an unread file) through
+``engine.run_sync`` (``SyncResult.export_complete``) into the returned summary (``exportComplete``),
+which the state machine gates the watermark write on. Preservation and ownership are unaffected.
 """
 from __future__ import annotations
 
@@ -19,12 +16,11 @@ import json
 import unittest
 from unittest import mock
 
+from common.engine import export_summary
 from gitlab_export import content, manifest
 from gitlab_export.gitlab_client import GitLabHttpSource
-from gitlab_export.handler import export_summary
 from gitlab_export.models import SourceDoc
-from gitlab_export.sync import run_sync
-from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, read_listing
+from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, read_listing, sync_gitlab
 
 
 def _resp(body, headers=None):
@@ -89,7 +85,7 @@ class TestSourceReportsIncompleteness(unittest.TestCase):
             listing = read_listing(self._source())
 
         bad_key = content.s3_key_for("team/repo", "bad.md")
-        self.assertIn(bad_key, listing.seen_keys)  # preserved: never tombstoned (H1)
+        self.assertIn(bad_key, listing.seen_keys)  # preserved: never tombstoned
         self.assertEqual(listing.incomplete_keys, frozenset({bad_key}))
         self.assertFalse(listing.complete)
 
@@ -112,14 +108,14 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
     def test_incomplete_listing_marks_the_result_incomplete_without_tombstoning(self):
         store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
         # First run: both docs readable, both indexed.
-        run_sync(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
+        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
         a_key, b_key = content.s3_key_for("r", "a.md"), content.s3_key_for("r", "b.md")
         self.assertIn(b_key, store.objects)
 
         # Second run: b.md is listed but unreadable. Its old object must survive untouched, and
         # the run must declare itself incomplete.
         store.delete_calls.clear()
-        result = run_sync(
+        result = sync_gitlab(
             FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
         )
 
@@ -131,7 +127,7 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
         self.assertIn(a_key, store.objects)  # the readable doc is unaffected
 
     def test_a_complete_run_reports_complete(self):
-        result = run_sync(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
+        result = sync_gitlab(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
         self.assertTrue(result.export_complete)
         self.assertEqual(result.incomplete, 0)
 
@@ -139,11 +135,11 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
         # The heart of F3: the same file failing night after night must keep reporting incomplete,
         # so the watermark gate never lets the retained old body look freshly verified.
         store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
-        run_sync(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
+        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
         b_key = content.s3_key_for("r", "b.md")
 
         for _ in range(3):
-            result = run_sync(
+            result = sync_gitlab(
                 FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
             )
             self.assertFalse(result.export_complete)
@@ -156,9 +152,9 @@ class TestExporterSummaryContract(unittest.TestCase):
 
     def test_summary_reports_incompleteness_alongside_the_snapshot(self):
         store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
-        run_sync(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
+        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
         b_key = content.s3_key_for("r", "b.md")
-        result = run_sync(
+        result = sync_gitlab(
             FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
         )
 
@@ -170,7 +166,7 @@ class TestExporterSummaryContract(unittest.TestCase):
         self.assertEqual(summary["snapshotCapturedAt"], "2026-09-23T03:00:00Z")
 
     def test_complete_run_summary_is_gate_passing(self):
-        result = run_sync(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
+        result = sync_gitlab(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
         summary = export_summary(result, "2026-09-23T03:00:00Z")
         self.assertIs(summary["exportComplete"], True)
         self.assertEqual(summary["incomplete"], 0)

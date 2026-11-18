@@ -24,7 +24,8 @@ from __future__ import annotations
 import json
 
 from common.engine import (
-    Changes, Document, Quarantine, StaleScope, StateEntry, SyncState, readable_text, stored_keys_under,
+    Changes, Document, StateCorruptError, StateEntry, SyncState, decode_side_records, encode_side_records,
+    fail_closed_when_every_scope_is_stale, readable_text, stored_keys_under,
 )
 
 from . import content
@@ -34,11 +35,10 @@ from .ports import ConfluenceSource
 STATE_VERSION = 2
 
 
-def _corrupt(detail: str) -> RuntimeError:
-    # FAIL CLOSED (Codex review 019f609c, Medium #3): a corrupt manifest must ABORT the run.
-    # Treating it as empty would silently forget every tracked object - removed pages
-    # would linger in S3 forever and keep being cited (violates F1).
-    return RuntimeError(f"confluence manifest at {content.MANIFEST_KEY} {detail}; refusing to sync")
+def _corrupt(detail: str) -> StateCorruptError:
+    # Fail closed (D-50): a corrupt sync state must ABORT the run. Treating it as empty would
+    # forget every tracked object - removed pages would linger in S3 and keep being cited (F1).
+    return StateCorruptError(f"confluence manifest at {content.MANIFEST_KEY} {detail}; refusing to sync")
 
 
 def _prefix(space: str) -> str:
@@ -88,10 +88,7 @@ class ConfluenceAdapter:
                 if not isinstance(c.get("spaceId"), str) or not c["spaceId"]:
                     raise ValueError("space record has no id")
                 cursors[_prefix(space)] = {"spaceId": c["spaceId"]}
-            quarantined = {
-                key: Quarantine.from_json(key, raw) for key, raw in parsed.get("quarantined", {}).items()
-            }
-            stale = {space: StaleScope.from_json(space, raw) for space, raw in parsed.get("stale", {}).items()}
+            quarantined, stale = decode_side_records(parsed, content.PAGE_PREFIX)
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise _corrupt("has an invalid entry") from exc
         return SyncState(entries=entries, quarantined=quarantined, stale=stale, cursors=cursors)
@@ -105,11 +102,8 @@ class ConfluenceAdapter:
                         "sha": e.body_sha, "sidecar_sha": e.sidecar_sha}
                 for e in state.entries.values()
             },
+            **encode_side_records(state),
         }
-        if state.quarantined:  # absent when empty, so a manifest without quarantines is unchanged
-            manifest["quarantined"] = {key: q.to_json() for key, q in state.quarantined.items()}
-        if state.stale:  # absent when empty, like the quarantine (ticket 07)
-            manifest["stale"] = {space: s.to_json() for space, s in state.stale.items()}
         return json.dumps(manifest, sort_keys=True).encode("utf-8")
 
     # -- the two adapter operations -------------------------------------------------------------
@@ -142,9 +136,7 @@ class ConfluenceAdapter:
                     str(page.version), page.parent_id, page.title
                 ):
                     refs[key] = page
-        if self._source.spaces and len(stale) == len(self._source.spaces):
-            # Fail closed: an API outage must never mass-delete the corpus.
-            raise RuntimeError(f"cannot list any allowlisted Confluence space: {stale}")
+        fail_closed_when_every_scope_is_stale(self._source.spaces, stale)
         return Changes(
             refs=refs, seen_keys=frozenset(seen), versions=versions, stale_scopes=stale, cursors=cursors,
         )

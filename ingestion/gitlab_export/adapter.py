@@ -14,10 +14,10 @@ the project is unread. A project that cannot be read is stale and keeps everythi
 """
 from __future__ import annotations
 
-from common.engine import Changes, Document, SyncState, stored_keys_under
+from common.engine import Changes, Document, SyncState, fail_closed_when_every_scope_is_stale, stored_keys_under
 
 from . import content, manifest
-from .models import Diff, GitLabEnumerationError, GitLabFile, ProjectHead, ProjectUnreadable
+from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable
 from .ports import GitLabSource
 
 
@@ -34,9 +34,7 @@ class GitLabAdapter:
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise manifest.ManifestCorruptError(
-                f"gitlab manifest at {manifest.MANIFEST_KEY} is corrupt; refusing to sync"
-            ) from exc
+            raise manifest.corrupt("is corrupt") from exc
         return manifest.to_state(manifest.deserialize_manifest(text))
 
     def encode_state(self, state: SyncState) -> bytes:
@@ -76,9 +74,7 @@ class GitLabAdapter:
             seen |= project_seen
             versions.update(project_versions)
             cursors[prefix] = {"defaultBranch": head.branch, "sha": head.sha}
-        if self._source.projects and len(stale) == len(self._source.projects):
-            # Fail closed: nothing could be read, so this is an outage, not one broken project.
-            raise GitLabEnumerationError(f"cannot enumerate any allowlisted project: {stale}")
+        fail_closed_when_every_scope_is_stale(self._source.projects, stale)
         return Changes(
             refs=refs, seen_keys=frozenset(seen), versions=versions, stale_scopes=stale, cursors=cursors,
         )

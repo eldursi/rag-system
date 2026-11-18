@@ -26,7 +26,8 @@ from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.confluence_client import ConfluenceHttpSource
 from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.gitlab_client import GitLabEnumerationError, GitLabHttpSource
+from common.engine import SourceUnavailable
+from gitlab_export.gitlab_client import GitLabHttpSource
 from tests.test_engine import Exact, Kb, Store
 from tests.test_source_record import FakeControlTable
 
@@ -165,7 +166,7 @@ class TestOneFailingProject(unittest.TestCase):
     def test_every_project_failing_still_fails_closed(self):
         store = both_synced()
         api = FakeGitLabApi({OK: {}, BROKEN: {}}, failing={OK: 404, BROKEN: 404})
-        with self.assertRaises(GitLabEnumerationError):
+        with self.assertRaises(SourceUnavailable):
             gitlab_run(api, store)
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v1\n")
 

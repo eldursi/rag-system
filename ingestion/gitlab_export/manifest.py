@@ -9,29 +9,21 @@ and its historical "manifest" name; versions 2 and 3 (written before D-77) still
 next run walk every project's tree.
 
 The planning itself - SHA gates, Tombstones, exact-index ownership - lives in ``common.engine``
-(ticket 27). This module renders a GitLab doc as an engine ``Document`` and offers ``plan_sync`` /
-``build_next`` as GitLab-shaped views of the engine plan for the planning tests.
+(D-50). This module maps the persisted manifest to and from the engine's ``SyncState`` and renders
+a GitLab doc as an engine ``Document``.
 """
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 
 from common import engine
 
 from . import content
-from .models import (
-    DocPlan,
-    Identifier,
-    IDENTIFIER_KINDS,
-    Manifest,
-    ManifestEntry,
-    SourceDoc,
-    SourceListing,
-    SyncPlan,
-)
+from .models import Identifier, IDENTIFIER_KINDS, SourceDoc
 
 # The manifest is our internal control file. It MUST live OUTSIDE the prefix the KB's S3 connector
-# crawls (``gitlab/``), or the connector may try to ingest it (Codex M7). Scope the data source's
+# crawls (``gitlab/``), or the connector may try to ingest it. Scope the data source's
 # inclusionPrefixes to ``gitlab/`` so this state prefix is never seen.
 MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
 
@@ -44,12 +36,43 @@ MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
 MANIFEST_VERSION = 4
 LEGACY_EXACT_MANIFEST_VERSION = 2
 # Anything outside this set is still unreadable state and must NOT drive a destructive
-# reconciliation (E3). Widening it is a deliberate compatibility decision, not a default.
+# reconciliation (fail closed, D-50). Widening it is a deliberate compatibility decision.
 SUPPORTED_MANIFEST_VERSIONS = (LEGACY_EXACT_MANIFEST_VERSION, 3, MANIFEST_VERSION)
 
 
-class ManifestCorruptError(RuntimeError):
-    """Raised when persisted sync state cannot safely drive a destructive reconciliation."""
+@dataclass(frozen=True)
+class ManifestEntry:
+    """The persisted state of one doc, keyed by ``s3_key`` (repo + path: path alone collides
+    across repos). ``identifiers`` holds only the identifiers actually indexed for this doc."""
+
+    path: str
+    s3_key: str  # the .md object key (sidecar is s3_key + '.metadata.json') AND the manifest key
+    body_sha: str  # sha256 of the cleaned Markdown body actually written/embedded
+    sidecar_sha: str  # sha256 of the .metadata.json bytes
+    blob_id: str  # the file's blob id when it was last written; "" in a state written before D-77
+    identifiers: tuple[Identifier, ...] = ()
+
+
+@dataclass
+class Manifest:
+    """The persisted GitLab sync state: s3_key -> ManifestEntry, plus the side records.
+
+    ``version`` is the schema version this state was LOADED at (a fresh manifest defaults to the
+    current one). It is the migration signal: state written before the exact-evidence contract
+    means the DynamoDB rows under it predate `exactEvidenceVersion` and must be rewritten once,
+    even for documents nobody edited (F5). See LEGACY_EXACT_MANIFEST_VERSION.
+    """
+
+    entries: dict[str, ManifestEntry] = field(default_factory=dict)
+    version: int = MANIFEST_VERSION
+    quarantined: dict[str, engine.Quarantine] = field(default_factory=dict)  # s3_key -> failed blob (D-61)
+    stale: dict[str, engine.StaleScope] = field(default_factory=dict)  # project -> stale record (D-74)
+    # project -> {"defaultBranch", "sha"}: what the last good sync of that project read (D-77)
+    projects: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+def corrupt(detail: str) -> engine.StateCorruptError:
+    return engine.StateCorruptError(f"gitlab manifest at {MANIFEST_KEY} {detail}; refusing to sync")
 
 
 def to_state(manifest: Manifest) -> engine.SyncState:
@@ -108,41 +131,11 @@ def document_for(doc: SourceDoc) -> engine.Document:
     )
 
 
-def plan_sync(listing: SourceListing, previous: Manifest) -> SyncPlan:
-    """The GitLab-shaped view of the engine plan for one listing (pure; used by the planning
-    tests). A prior key absent from ``listing.seen_keys`` is a Tombstone; a seen-but-unfetched
-    doc is preserved and its identifiers stay untouchable (Codex H1/H4)."""
-    plan = engine.plan_sync([document_for(d) for d in listing.docs], to_state(previous), listing.seen_keys)
-    return SyncPlan(
-        docs=tuple(
-            DocPlan(
-                doc=d.document.origin, s3_key=d.document.key, body=d.document.body,
-                sidecar=d.document.sidecar, body_sha=d.body_sha, sidecar_sha=d.sidecar_sha,
-                write_body=d.write_body, write_sidecar=d.write_sidecar,
-                indexed_identifiers=d.indexed_identifiers,
-            )
-            for d in plan.docs
-        ),
-        tombstones=tuple(previous.entries[t.key] for t in plan.tombstones),
-        identifier_puts=tuple((ident, doc.origin) for ident, doc in plan.identifier_puts),
-        identifier_deletes=plan.identifier_deletes,
-        conflicts=plan.conflicts,
-        engine_plan=plan,
-    )
-
-
-def build_next(plan: SyncPlan, previous: Manifest, listing: SourceListing) -> Manifest:
-    """The manifest the engine would persist after ``plan``."""
-    return from_state(
-        engine.next_state(plan.engine_plan, to_state(previous), listing.seen_keys, listing.complete)
-    )
-
-
 def serialize_manifest(manifest: Manifest) -> str:
     payload = {
         # The manifest's OWN version, not the module constant: an incomplete migration run
         # deliberately persists at the older version to keep the migration window open, and
-        # hardcoding the constant here would silently discard that (build_next).
+        # hardcoding the constant here would silently discard that (from_state).
         "version": manifest.version,
         "entries": [
             {
@@ -156,11 +149,8 @@ def serialize_manifest(manifest: Manifest) -> str:
             for e in sorted(manifest.entries.values(), key=lambda x: x.s3_key)
         ],
         "projects": manifest.projects,
+        **engine.encode_side_records(engine.SyncState(quarantined=manifest.quarantined, stale=manifest.stale)),
     }
-    if manifest.quarantined:  # absent when empty, so a manifest without quarantines is unchanged
-        payload["quarantined"] = {key: q.to_json() for key, q in manifest.quarantined.items()}
-    if manifest.stale:  # absent when empty, like the quarantine (ticket 07)
-        payload["stale"] = {scope: s.to_json() for scope, s in manifest.stale.items()}
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -175,20 +165,14 @@ def deserialize_manifest(text: str | None) -> Manifest:
     try:
         payload = json.loads(text)
     except (ValueError, TypeError) as exc:
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} is corrupt; refusing to sync"
-        ) from exc
+        raise corrupt("is corrupt") from exc
 
     version = payload.get("version") if isinstance(payload, dict) else None
     if not isinstance(payload, dict) or version not in SUPPORTED_MANIFEST_VERSIONS:
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} has an unsupported shape or version; refusing to sync"
-        )
+        raise corrupt("has an unsupported shape or version")
     raw_entries = payload.get("entries")
     if not isinstance(raw_entries, list):
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} has an invalid entries collection; refusing to sync"
-        )
+        raise corrupt("has an invalid entries collection")
 
     entries: dict[str, ManifestEntry] = {}
     for raw in raw_entries:
@@ -227,37 +211,17 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 identifiers=ids,
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise ManifestCorruptError(
-                f"gitlab manifest at {MANIFEST_KEY} contains an invalid entry; refusing to sync"
-            ) from exc
-    raw_quarantined = payload.get("quarantined", {})
+            raise corrupt("contains an invalid entry") from exc
     try:
-        if not isinstance(raw_quarantined, dict):
-            raise ValueError("quarantined is not an object")
-        if any(not key.startswith(f"{content.S3_PREFIX}/") for key in raw_quarantined):
-            raise ValueError("quarantined key is outside the GitLab S3 prefix")
-        quarantined = {key: engine.Quarantine.from_json(key, raw) for key, raw in raw_quarantined.items()}
+        quarantined, stale = engine.decode_side_records(payload, f"{content.S3_PREFIX}/")
     except ValueError as exc:
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} has an invalid quarantine record; refusing to sync"
-        ) from exc
-    raw_stale = payload.get("stale", {})
-    try:
-        if not isinstance(raw_stale, dict):
-            raise ValueError("stale is not an object")
-        stale = {scope: engine.StaleScope.from_json(scope, raw) for scope, raw in raw_stale.items()}
-    except ValueError as exc:
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} has an invalid stale record; refusing to sync"
-        ) from exc
+        raise corrupt("has an invalid quarantine or stale record") from exc
     raw_projects = payload.get("projects", {}) if version == MANIFEST_VERSION else {}
     if not isinstance(raw_projects, dict) or any(
         not isinstance(c, dict) or any(not isinstance(c.get(f), str) or not c[f] for f in ("defaultBranch", "sha"))
         for c in raw_projects.values()
     ):
-        raise ManifestCorruptError(
-            f"gitlab manifest at {MANIFEST_KEY} has an invalid projects record; refusing to sync"
-        )
+        raise corrupt("has an invalid projects record")
     projects = {project: {"defaultBranch": c["defaultBranch"], "sha": c["sha"]} for project, c in raw_projects.items()}
     # Report the version this state was LOADED at - that is the migration signal. Reporting the
     # current version here would silently skip the one run that rewrites legacy exact rows (F5).

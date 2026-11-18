@@ -1,14 +1,13 @@
-"""boto3-backed implementations of the engine's ports, shared by every source.
+"""The engine's S3 store and KB trigger, shared by every source (D-50).
 
-Imported only by Lambda handlers, never by tests, so test collection needs no boto3. The managed
-KB sync operation is live-confirmed as StartIngestionJob.
+The boto3 clients come in from the handler, so this module imports no boto3 and tests can pass
+fakes. The KB trigger is StartIngestionJob.
 """
 from __future__ import annotations
 
 import logging
 
 from .engine import content_type_for
-from .ports import NoopKbSync
 
 log = logging.getLogger(__name__)
 
@@ -42,15 +41,24 @@ class BedrockKbSync:
         self._kb_id = knowledge_base_id
         self._ds_id = data_source_id
 
-    def start_ingest(self) -> None:
-        # The trigger is UNCONDITIONAL on every run (common.engine). If a previous job is still
-        # running, the API raises ConflictException - benign here (a sync is already in flight),
-        # so swallow it; any other error propagates so the run fails loudly.
+    def start_ingest(self) -> bool:
+        # Called on every run (common.engine). A job already running raises ConflictException:
+        # benign (a sync is in flight), so it reports False; any other error fails the run.
         try:
             self._client.start_ingestion_job(knowledgeBaseId=self._kb_id, dataSourceId=self._ds_id)
-            log.info("triggered KB ingestion job kb=%s ds=%s", self._kb_id, self._ds_id)
         except getattr(self._client, "exceptions", _NoExceptions).ConflictException:
             log.info("KB ingestion job already running kb=%s ds=%s; skipping", self._kb_id, self._ds_id)
+            return False
+        log.info("triggered KB ingestion job kb=%s ds=%s", self._kb_id, self._ds_id)
+        return True
+
+
+class NoopKbSync:
+    """KbSync when the Step Functions sync workflow owns StartIngestionJob (one sync owner): the
+    export only writes evidence and reports that it started no job."""
+
+    def start_ingest(self) -> bool:
+        return False
 
 
 class _NoExceptions:
