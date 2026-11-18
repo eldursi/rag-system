@@ -37,7 +37,8 @@ check_model_residency() {
 
 # Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
-# exit 1 on any FAIL. Only read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-*).
+# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks, bedrock get-*, ce list-*), plus
+# 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
 # from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL. Models: MODEL_ARN or MODEL_PROFILE_ID, plus
 # ANSWERABILITY_MODEL_ARN when set.
@@ -102,7 +103,7 @@ preflight_deploy() {
   local -a specs=() resolved_arns=()
   specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}}")
   if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then specs+=("answerabilityModelArn|$ANSWERABILITY_MODEL_ARN"); fi
-  local spec name ident profile arn bases base avail auth ent agr reg anthropic=0
+  local spec name ident profile arn bases base avail auth ent agr reg life anthropic=0
   for spec in "${specs[@]}"; do
     name="${spec%%|*}"; ident="${spec#*|}"
     if ! profile="$(aws bedrock get-inference-profile --inference-profile-identifier "$ident" --region "$REGION" --output json 2>/dev/null)"; then
@@ -129,7 +130,25 @@ preflight_deploy() {
       else
         pf_fail "$name: $base not usable (authorization ${auth:-?}, entitlement ${ent:-?}, agreement ${agr:-?})" "enable access to $base in the Bedrock console (Model catalog), or accept its agreement in AWS Marketplace; Anthropic models also need the use case below"
       fi
+      # Lifecycle (D-67 amendment): Bedrock can refuse a LEGACY model outright even when availability
+      # says AVAILABLE (first dev deploy, 2026-11-18), so LEGACY is a FAIL, not a WARN.
+      if ! out="$(aws bedrock get-foundation-model --model-identifier "$base" --region "$REGION" --output json 2>/dev/null)"; then
+        pf_fail "$name: cannot read lifecycle of $base" "needs bedrock:GetFoundationModel; check the model id in the Bedrock console"
+        continue
+      fi
+      life="$(pf_json modelDetails.modelLifecycle.status <<<"$out")"
+      if [[ "$life" == "ACTIVE" ]]; then pf_pass "$name: $base lifecycle ACTIVE"
+      else pf_fail "$name: $base is ${life:-of unknown lifecycle}, not ACTIVE" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>"; fi
     done <<<"$bases"
+    # Probe (D-67 amendment): 1 real Converse call with maxTokens 1 to the profile, because only a call
+    # proves the account may invoke it. Opt out with PREFLIGHT_SKIP_MODEL_PROBE=1.
+    if [[ "${PREFLIGHT_SKIP_MODEL_PROBE:-}" == 1 ]]; then
+      pf_warn "$name: model probe skipped (PREFLIGHT_SKIP_MODEL_PROBE=1)" "the first /query is then the first real test of the model"
+    elif out="$(aws bedrock-runtime converse --model-id "${arn:-$ident}" --messages '[{"role":"user","content":[{"text":"Hi"}]}]' --inference-config '{"maxTokens":1}' --region "$REGION" --output json 2>&1 >/dev/null)"; then
+      pf_pass "$name: probe of ${arn:-$ident} answered (cost about 1 output token; skip with PREFLIGHT_SKIP_MODEL_PROBE=1)"
+    else
+      pf_fail "$name: probe of ${arn:-$ident} refused: $(printf '%s\n' "$out" | awk 'NF{l=$0} END{print l}')" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>; or fix the access the message names (bedrock:InvokeModel on the profile)"
+    fi
   done
 
   # 5) Anthropic use case (one-time per account; needed for Anthropic models before Claude Opus 4.7).
