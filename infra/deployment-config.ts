@@ -9,7 +9,6 @@ import { readFileSync } from 'node:fs';
 import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
 import { ACCOUNT_ID, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
 import { parseGenerationPath, parseGuardrailTier, type GenerationPath, type GuardrailTier } from './constructs/query-api-construct.js';
-import { ALLOWED_MODEL_REGIONS } from './model-residency.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
