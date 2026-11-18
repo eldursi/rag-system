@@ -43,6 +43,24 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-62"></a>
+### D-62 🟢 Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
+The Confluence exporter used to flatten storage format to plain text. Table cells ran together
+(`payments-api` + `8443` became `payments-api8443`), code-macro bodies (CDATA) were dropped and
+link URLs were lost. `ingestion/confluence_export/storage_markdown.py` now converts storage
+format to Markdown with the standard library only: `#` heading levels, Markdown tables, fenced
+code with its language, `[text](url)` links and lists. Macro policy: code and noformat become
+fenced blocks; expand, info, note, warning, tip and panel become `Label: title` plus the body;
+include, excerpt-include, Jira, status, attachment macros and user mentions become a placeholder
+such as `[jira: PAY-123]`; any other macro becomes `[macro: name]` plus its body, so no macro body
+is dropped silently. An internal page link becomes
+`[title](<wiki>/display/<SPACE>/<Title+With+Plus>)`, or `viewpage.action?pageId=` when the link
+carries a page id. `[VERIFY]` that the display URL resolves on the target Confluence Cloud site.
+The conversion is deterministic, so an unchanged page keeps identical bytes. **Expected one-time
+re-index:** the first sync after this change rewrites and re-embeds every Confluence page once,
+because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
+Tests: `ingestion/tests/test_confluence_markdown.py`.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
