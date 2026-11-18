@@ -12,9 +12,8 @@
 // every failure is a RetrievalError in a Result, via the shared retrieval-error-map).
 //
 // [VERIFY at first dev deploy - docs/11 register items 2/4/5/6]: the exact `eu.` Haiku
-// inference-profile ARN (config.modelArn - injected, never invented here), the in-call guardrail
-// placement under generationConfiguration, the numberOfResults accepted range, and the live
-// citation metadata key names (location-first extraction below keeps us safe if keys differ).
+// inference-profile ARN (config.modelArn - injected, never invented here), the numberOfResults
+// accepted range, and the live citation metadata key names (location-first extraction below keeps us safe if keys differ).
 import {
   RetrieveCommand,
   RetrieveAndGenerateCommand,
@@ -40,9 +39,6 @@ export interface S3VectorsRetrievalConfig {
   // Retrieval breadth ("top-k"). Real on this engine (classic KB honours vectorSearchConfiguration,
   // unlike the managed KB which rejects it). Default 12; range [VERIFY expected 1–100].
   readonly numberOfResults?: number;
-  // In-call guardrail (docs/11 D5): applied under generationConfiguration; AnswerPolicy remains the
-  // single post-answer grounding gate on every path.
-  readonly guardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
   // Generation prompt for RetrieveAndGenerate (slice 6: "chunk metadata in the model's context").
   // Steers grounded, attributed answers that prefer recent sources. undefined => Bedrock's default
   // prompt. [VERIFY at first deploy]: the $search_results$/$query$ placeholders are honoured and
@@ -103,28 +99,12 @@ export class S3VectorsRetrieval implements RetrievalPort {
     return { numberOfResults, filter: { notEquals: { key: 'deprecated', value: true } } };
   }
 
-  // RetrieveAndGenerate generationConfiguration: merges the in-call guardrail (D5) and the slice-6
-  // generation prompt into ONE object. undefined when neither is set (Bedrock defaults apply).
-  private generationConfiguration():
-    | {
-        guardrailConfiguration?: { guardrailId: string; guardrailVersion: string };
-        promptTemplate?: { textPromptTemplate: string };
-      }
-    | undefined {
-    const gc: {
-      guardrailConfiguration?: { guardrailId: string; guardrailVersion: string };
-      promptTemplate?: { textPromptTemplate: string };
-    } = {};
-    if (this.config.guardrail) {
-      gc.guardrailConfiguration = {
-        guardrailId: this.config.guardrail.guardrailId,
-        guardrailVersion: this.config.guardrail.guardrailVersion,
-      };
-    }
-    if (this.config.generationPromptTemplate) {
-      gc.promptTemplate = { textPromptTemplate: this.config.generationPromptTemplate };
-    }
-    return Object.keys(gc).length > 0 ? gc : undefined;
+  // RetrieveAndGenerate generationConfiguration: the slice-6 generation prompt only. undefined when
+  // unset (Bedrock defaults apply). No in-call guardrail (D-49): contextual grounding runs once per
+  // answer, in AnswerPolicy's ApplyGuardrail check.
+  private generationConfiguration(): { promptTemplate: { textPromptTemplate: string } } | undefined {
+    if (!this.config.generationPromptTemplate) return undefined;
+    return { promptTemplate: { textPromptTemplate: this.config.generationPromptTemplate } };
   }
 
   // Exact/simple tier: plain Retrieve, no generation (D3). Same pointer-citation shape as the
@@ -196,7 +176,8 @@ export class S3VectorsRetrieval implements RetrievalPort {
 
   // Maps the R&G response to Evidence. Two deliberate refusal-eligible cases (docs/11 D5) return
   // EMPTY evidence rather than an error, so AnswerPolicy issues its standard graceful refusal:
-  //  1. the in-call guardrail intervened (guardrailAction) - both layers logged via trace;
+  //  1. an in-call guardrail intervened (guardrailAction) - logged via trace. No in-call guardrail
+  //     is attached today (D-49); ticket 15's non-grounding guardrail makes this live again;
   //  2. an answer with ZERO retrieved references ("I don't know"-style output) - uncitable, so it
   //     must refuse rather than ship an unsupported answer (C1/R1).
   private toEvidence(out: RetrieveAndGenerateCommandOutput): Result<Evidence, RetrievalError> {

@@ -104,8 +104,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
-  // One guardrail id/version drives BOTH the in-call guardrail and the post-answer GroundingPort
-  // (ApplyGuardrail) - docs/01 §10 / docs/11 D5.
+  // The guardrail drives the post-answer GroundingPort (ApplyGuardrail) only: one grounding check
+  // per answer, in AnswerPolicy (D-49). Neither retrieval adapter attaches it in-call.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
@@ -145,7 +145,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           knowledgeBaseId,
           modelArn: required('MODEL_ARN'),
           numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
-          guardrail: { guardrailId, guardrailVersion },
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
           suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
@@ -159,7 +158,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           knowledgeBaseId,
           foundationModel,
           maxAgentIteration,
-          guardrail: { guardrailId, guardrailVersion },
         });
 
   const router = new Router({

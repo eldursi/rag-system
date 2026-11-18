@@ -40,11 +40,6 @@ export interface BedrockRetrievalConfig {
   readonly foundationModel?: FoundationModel;
   // Bounded by buildAgenticConfig (2–3); defaults to the project minimum. Never unbounded (#5).
   readonly maxAgentIteration?: number;
-  // The Guardrail applied IN-CALL on the agentic path (invariant #6, BLOCK-only via the guardrail
-  // config). docs/01 §10: agentic uses in-call policyConfiguration; non-agentic uses ApplyGuardrail
-  // (the GroundingPort). AnswerPolicy still runs on every path as the single gate (belt-and-braces;
-  // reconciling the double-grounding on the agentic path is a post-live-run follow-up).
-  readonly guardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
 }
 
 // The SDK-error→RetrievalError mapping moved to ./retrieval-error-map.ts, shared with the
@@ -141,21 +136,8 @@ export class BedrockRetrieval implements RetrievalPort {
             },
           ],
           agenticRetrieveConfiguration,
-          // Guardrail BLOCK-only, applied in-call - but ONLY on CUSTOM. Confirmed live 2026-06-23:
-          // AgenticRetrieveStream rejects an in-call guardrail on MANAGED ("Guardrail is only
-          // supported when foundationModelType is CUSTOM"). On MANAGED the planning LLM is AWS's, so
-          // grounding is enforced post-retrieval by AnswerPolicy's ApplyGuardrail instead (the
-          // Router runs every agentic answer through AnswerPolicy too) - no path ships ungrounded.
-          ...(this.config.guardrail && cfg.foundationModel.type === 'CUSTOM'
-            ? {
-                policyConfiguration: {
-                  bedrockGuardrailConfiguration: {
-                    guardrailId: this.config.guardrail.guardrailId,
-                    guardrailVersion: this.config.guardrail.guardrailVersion,
-                  },
-                },
-              }
-            : {}),
+          // No in-call guardrail (D-49): contextual grounding runs once per answer, in
+          // AnswerPolicy's ApplyGuardrail check, on MANAGED and CUSTOM alike.
           generateResponse: true, // we want the synthesised answer for grounding + the user
         }),
       )) as { stream?: AsyncIterable<AgenticRetrieveStreamResponseOutput> };

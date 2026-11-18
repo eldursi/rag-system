@@ -9,6 +9,8 @@ import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
+import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
+import { ok } from '../../core/result/result.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
@@ -146,6 +148,36 @@ describe('handleQuery (on fakes)', () => {
     expect(res.status).toBe(200);
     expect('answer' in res.body && res.body.refused).toBe(true);
     expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace });
+  });
+
+  // D-49: the retrieval call carries no in-call guardrail, so a generated, cited answer reaches the
+  // Answer policy unchecked. The policy's single grounding check must still refuse it.
+  it('refuses an ungrounded generated answer through one Answer policy grounding check (D-49)', async () => {
+    const checks: string[] = [];
+    const router = new Router({
+      freshnessGate: new FakeFreshnessGate(),
+      retrieval: new FakeRetrieval({
+        ...FakeRetrieval.defaultEvidence(),
+        generatedAnswer: 'Logs are kept forever.',
+      }),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy({
+        async check(_query, answerText) {
+          checks.push(answerText);
+          return ok({ grounded: false, trace: [{ step: 1, type: 'grounding-block' }] });
+        },
+      }),
+    });
+    const audit = new FakeAuditLog();
+
+    const res = await handleQuery(router, audit, { text: 'how long are logs kept?', idempotencyKey: 'd49' });
+
+    expect(res.status).toBe(200);
+    expect('answer' in res.body && res.body.refused).toBe(true);
+    expect('answer' in res.body && res.body.answer).not.toContain('forever');
+    expect(checks).toEqual(['Logs are kept forever.']);
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused' });
   });
 
   // Verifies cost-cap errors map to 429, because callers should see a throttling/budget style
