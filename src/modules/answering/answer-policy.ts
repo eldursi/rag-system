@@ -83,12 +83,9 @@ export class AnswerPolicy {
     // Refuse ONLY on an explicit non-answer verdict; a judge backend outage FAILS OPEN (the grounding
     // gate already ran) so a judge hiccup never refuses good answers.
     //
-    // Scope: ONLY model-GENERATED answers (`evidence.generatedAnswer` set) can be a soft non-answer.
-    // The exact-identifier tier synthesises from DETERMINISTIC passage text (no generatedAnswer) and
-    // is never a soft-refusal - it must stay LLM-free (design D3: no generation/model spend on the
-    // exact tier), so the judge is skipped there.
-    const modelGenerated = evidence.generatedAnswer !== undefined && evidence.generatedAnswer !== '';
-    if (this.answerability && modelGenerated) {
+    // Scope: every answer. Since D-53 every answer comes from answer generation; the exact tier
+    // that answered from deterministic passage text, and so skipped the judge, is gone (D-68).
+    if (this.answerability) {
       const judged = await this.answerability.assess(query, answerText);
       if (judged.ok && !judged.value.answerable) {
         return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: judged.value.trace });

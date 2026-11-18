@@ -5,13 +5,15 @@
 // client, not by reading its constants: what matters is the request that leaves the process. A test
 // against `DEFAULT_NUMBER_OF_RESULTS` would stay green if the builder stopped using it.
 //
-// Both retrieval modes are covered. The deprecation filter is an ADR-0010 control, and a mode that
-// quietly dropped it would retrieve superseded documents on that path only - the kind of split the
-// D-37 parity work exists to stop.
+// Both Knowledge Base calls are covered: plain Retrieve (the Knowledge Base retrieval module, the
+// base of the Converse path) and RetrieveAndGenerate (the S3 Vectors generation adapter). The
+// deprecation filter is an ADR-0010 control, and a call that quietly dropped it would retrieve
+// superseded documents on that path only - the kind of split the D-37 parity work exists to stop.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RetrieveCommand, RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
+import { retrieve } from './knowledge-base-retrieval.js';
 
 const CONTRACT = JSON.parse(
   readFileSync(new URL('../../../contracts/retrieval-parameters.contract.json', import.meta.url), 'utf8'),
@@ -63,24 +65,23 @@ function sentVectorSearchConfiguration(command: unknown): unknown {
 }
 
 describe('the serving path sends the parameters the eval harness scores', () => {
-  it('simple mode (Retrieve) sends exactly the contract configuration', async () => {
+  it('plain Retrieve sends exactly the contract configuration', async () => {
     const sent: unknown[] = [];
-    const adapter = new S3VectorsRetrieval(recordingClient({ retrievalResults: [] }, sent), CONFIG);
 
-    await adapter.retrieve({ text: 'how do I deploy?' }, 'simple');
+    await retrieve(recordingClient({ retrievalResults: [] }, sent), CONFIG, { text: 'how do I deploy?' });
 
     expect(sent[0]).toBeInstanceOf(RetrieveCommand);
     expect(sentVectorSearchConfiguration(sent[0])).toEqual(EXPECTED);
   });
 
-  it('answer mode (RetrieveAndGenerate) sends the same configuration', async () => {
+  it('RetrieveAndGenerate sends the same configuration', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(
       recordingClient({ output: { text: 'an answer' }, citations: [] }, sent),
       CONFIG,
     );
 
-    await adapter.retrieve({ text: 'how do I deploy?' }, 'answer');
+    await adapter.generate({ text: 'how do I deploy?' });
 
     expect(sent[0]).toBeInstanceOf(RetrieveAndGenerateCommand);
     expect(sentVectorSearchConfiguration(sent[0])).toEqual(EXPECTED);
@@ -88,9 +89,8 @@ describe('the serving path sends the parameters the eval harness scores', () => 
 
   it('carries the deprecation filter, which is what an unfiltered harness scored wrongly', async () => {
     const sent: unknown[] = [];
-    const adapter = new S3VectorsRetrieval(recordingClient({ retrievalResults: [] }, sent), CONFIG);
 
-    await adapter.retrieve({ text: 'q' }, 'simple');
+    await retrieve(recordingClient({ retrievalResults: [] }, sent), CONFIG, { text: 'q' });
 
     expect(sentVectorSearchConfiguration(sent[0])).toMatchObject({
       filter: EXPECTED.filter,

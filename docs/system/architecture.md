@@ -52,7 +52,7 @@ grounding policy, cost control, audit and the API edge, not a hand-built vector 
 Four styles compose, each with concrete evidence in the tree:
 
 **a. Hexagonal (ports and adapters), strictly enforced.** Eight port interfaces live in
-`src/modules/ports/` (`retrieval-port.ts`, `exact-lookup-port.ts`, `cost-guard-port.ts`,
+`src/modules/ports/` (`answer-generation-port.ts`, `exact-lookup-port.ts`, `cost-guard-port.ts`,
 `freshness-gate-port.ts`, `grounding-port.ts`, `answerability-port.ts`, `audit-log-port.ts`,
 `feedback-port.ts`). Every one is AWS-free: it speaks only in domain types from
 `src/core/entities/entities.ts` and `Result` from `src/core/result/result.ts`. All AWS SDK use is
@@ -95,7 +95,7 @@ Two more shape-defining rules: **`eu-west-1` only**, asserted per-stack at synth
 (`infra/app.ts`, `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`,
 `infra/config.ts`), and **the adapter rule** — an external-boundary port has one production
 adapter plus one fake, and is only a "real seam" with two *production* adapters
-(ADR-0012). Today exactly one port clears that bar: `RetrievalPort`.
+(ADR-0012). Today exactly one port clears that bar: `AnswerGenerationPort` (was `RetrievalPort` until D-68).
 
 ## 3. Module-by-module
 
@@ -519,8 +519,8 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    (`infra/retrieval-stack.ts`). *Rationale:* the single `RagStack` packed ingestion,
    retrieval and serving too tightly (`docs/01_architecture.md`).
 4. **Honest seams over decorative ones (ADR-0012).** A fake never counts as a second adapter, so
-   only `RetrievalPort` is a "real seam". `GenerationPort` was **deleted** once managed generation
-   meant it had zero production adapters, and the TypeScript `IngestionSourcePort` was deleted once
+   only `AnswerGenerationPort` is a "real seam". An earlier `GenerationPort` was **deleted** once managed generation
+   meant it had zero production adapters (D-68 brought generation back as its own seam, with two), and the TypeScript `IngestionSourcePort` was deleted once
    Python owned ingestion end to end (`docs/01_architecture.md`). *Rationale:* an interface with
    one implementation is a shallow module that earns nothing.
 5. **Graceful refusal over confident guessing (ADR-0008).** A moderate-high threshold, BLOCK-only
@@ -561,8 +561,8 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 ## 7. Extension points and seams
 
 **Real seam (two production adapters).**
-`RetrievalPort` — `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine),
-chosen by the `RETRIEVAL_BACKEND` env var at `src/compose.ts`, set from the CDK prop
+`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (target engine,
+RetrieveAndGenerate), chosen by the `RETRIEVAL_BACKEND` env var at `src/compose.ts`, set from the CDK prop
 `backend` at `infra/constructs/query-api-construct.ts`. A third engine means one new class
 in `src/adapters/bedrock/` and one new branch here — nothing in `modules/` or `core/` changes.
 

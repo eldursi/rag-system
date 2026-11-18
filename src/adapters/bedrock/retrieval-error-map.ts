@@ -1,5 +1,5 @@
-// Shared Bedrock→RetrievalError mapping used by BOTH RetrievalPort production adapters
-// (bedrock-retrieval.ts, s3-vectors-retrieval.ts), so the Router's fail-soft policy sees one
+// Shared Bedrock→RetrievalError mapping used by every AnswerGenerationPort production adapter
+// (bedrock-retrieval.ts, s3-vectors-retrieval.ts) and the Knowledge Base retrieval module, so the Router's fail-soft policy sees one
 // failure vocabulary regardless of engine (invariant #4 - no throwing across the boundary).
 //
 // The kind split matters (Codex review 2026-06-22):

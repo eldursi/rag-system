@@ -4,7 +4,7 @@
 // composition root (post-gate) swaps these for the AWS adapters behind the same ports.
 import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';
-import { FakeRetrieval } from './adapters/fake/fake-retrieval.js';
+import { FakeAnswerGeneration } from './adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from './adapters/fake/fake-grounding.js';
@@ -39,7 +39,7 @@ export interface FakeAppOptions {
 // can run without real adapters or AWS calls.
 export function createFakeRouter(opts: FakeAppOptions = {}): Router {
   return new Router({
-    retrieval: new FakeRetrieval(),
+    generation: new FakeAnswerGeneration(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(opts.dailyCap),
     freshnessGate: new FakeFreshnessGate(opts.freshnessState),
@@ -149,7 +149,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     );
   }
 
-  const retrieval =
+  // Answer generation (AnswerGenerationPort, D-68). The Converse adapter (ticket 16) is wired here,
+  // behind its own switch (default off), next to these two.
+  const generation =
     backend === 's3-vectors'
       ? new S3VectorsRetrieval(agentRuntime, {
           knowledgeBaseId,
@@ -173,7 +175,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         });
 
   const router = new Router({
-    retrieval,
+    generation,
     exactLookup: new DynamoExactLookup(docClient, { tableName: required('EXACT_TABLE_NAME') }),
     costGuard: new DynamoCostGuard(docClient, {
       tableName: required('COST_TABLE_NAME'),

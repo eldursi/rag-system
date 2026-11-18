@@ -1,7 +1,7 @@
 // Fitness test file: tracks the ADR-0012 boundary-vs-real-seam rule for the current deployed
 // proof and the ADR-0015 challenger target.
 import { describe, it, expect } from 'vitest';
-import { FakeRetrieval } from '../../src/adapters/fake/fake-retrieval.js';
+import { FakeAnswerGeneration } from '../../src/adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../src/adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../src/adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../src/adapters/fake/fake-grounding.js';
@@ -20,13 +20,14 @@ import { CloudWatchAuditLog, type LogsClient } from '../../src/adapters/cloudwat
 // FITNESS (ADR-0012, author-owned): the SPLIT adapter rule.
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
-// Boundary ports keep one production adapter + one fake. RetrievalPort now has TWO production
-// adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real seam - enforced below (ADR-0017).
+// Boundary ports keep one production adapter + one fake. AnswerGenerationPort (was RetrievalPort
+// until D-68) has TWO production adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real
+// seam - enforced below (ADR-0017). Ticket 16 adds the Converse adapter; ticket 25 deletes the legacy one.
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.
   it('every port has a fake test double', () => {
-    expect(new FakeRetrieval()).toBeInstanceOf(FakeRetrieval);
+    expect(new FakeAnswerGeneration()).toBeInstanceOf(FakeAnswerGeneration);
     expect(new FakeExactLookup()).toBeInstanceOf(FakeExactLookup);
     expect(new FakeCostGuard()).toBeInstanceOf(FakeCostGuard);
     expect(new FakeGrounding()).toBeInstanceOf(FakeGrounding);
@@ -55,10 +56,11 @@ describe('fitness: adapter rule (ADR-0012)', () => {
       .toBeInstanceOf(CloudWatchAuditLog);
   });
 
-  // Real-seam rule satisfied (ADR-0012/0017): RetrievalPort has TWO production adapters - the
-  // Managed KB engine (BedrockRetrieval) and the S3 Vectors engine (S3VectorsRetrieval). Both
-  // constructible against the same port with injected clients (zero AWS calls).
-  it('RetrievalPort is a real seam: 2 production adapters', () => {
+  // Real-seam rule satisfied (ADR-0012/0017, D-68): AnswerGenerationPort has TWO production
+  // adapters - the Managed KB engine (BedrockRetrieval) and the S3 Vectors engine
+  // (S3VectorsRetrieval). Both constructible against the same port with injected clients (zero AWS
+  // calls); both pass src/adapters/bedrock/answer-generation-seam.test.ts.
+  it('AnswerGenerationPort is a real seam: 2 production adapters', () => {
     const runtimeClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
     const managed = new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-a' });
     const s3Vectors = new S3VectorsRetrieval(runtimeClient, {

@@ -6,14 +6,14 @@ import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
 import { handleQuery, type QueryResponse } from '../serving/handler.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
-import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
+import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { ok, err } from '../../core/result/result.js';
-import type { RetrievalPort } from '../ports/retrieval-port.js';
+import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
 
@@ -28,7 +28,7 @@ const EXACT_CONTRACT_FIXTURE = JSON.parse(
 // without duplicating the fake graph.
 function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
   return {
-    retrieval: new FakeRetrieval(),
+    generation: new FakeAnswerGeneration(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(),
     freshnessGate: new FakeFreshnessGate(),
@@ -51,14 +51,14 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // used to match loose identifier patterns ("read/write" and "ci/cd" as repos, "UTF-8" and
   // "EU-WEST-1" as Jira keys) and were answered with the top exact chunk and no model call.
   it('generates and grounds an answer for questions that look like identifiers', async () => {
-    const modes: string[] = [];
-    const retrieval: RetrievalPort = {
-      async retrieve(_query, mode) {
-        modes.push(mode);
-        return ok({ ...FakeRetrieval.defaultEvidence(), generatedAnswer: 'Generated answer.' });
+    let generations = 0;
+    const generation: AnswerGenerationPort = {
+      async generate() {
+        generations += 1;
+        return ok({ ...FakeAnswerGeneration.defaultDraft(), text: 'Generated answer.' });
       },
     };
-    const router = new Router(deps({ retrieval }));
+    const router = new Router(deps({ generation }));
     for (const text of [
       'How do I get read/write access?',
       'How does our ci/cd deploy?',
@@ -69,7 +69,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
       expect(res.status, text).toBe(200);
       expect(res.body, text).toMatchObject({ lane: 'agentic', answer: 'Generated answer.', refused: false });
     }
-    expect(modes).toEqual(['answer', 'answer', 'answer', 'answer']);
+    expect(generations).toBe(4);
   });
 
   // The exact lookup still runs, but its hit is a link, never Evidence: RetrieveAndGenerate
@@ -98,7 +98,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 
   it('does not repeat an exact hit under related when the answer already cites it', async () => {
-    const cited = FakeRetrieval.defaultEvidence().passages[0];
+    const cited = FakeAnswerGeneration.defaultDraft().evidence.passages[0];
     const exactLookup: ExactLookupPort = {
       async lookup(identifiers) {
         return ok([{ identifier: identifiers[0], passage: cited }]);
@@ -142,11 +142,11 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
   // identifier question is surfaced like any other (D-53).
   it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
-    const retrieval: RetrievalPort = {
-      async retrieve() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
+    const generation: AnswerGenerationPort = {
+      async generate() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
     };
     for (const text of ['How does checkout work?', 'status of PROJ-1234']) {
-      const res = await ask(new Router(deps({ retrieval })), text);
+      const res = await ask(new Router(deps({ generation })), text);
       expect(kindOf(res), text).toBe('retrieval/backend-unavailable');
     }
   });
@@ -195,13 +195,13 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
         return err({ kind: 'cost/backend-unavailable', message: 'admission outcome unknown' });
       },
     };
-    const retrieval: RetrievalPort = {
-      async retrieve() {
+    const generation: AnswerGenerationPort = {
+      async generate() {
         retrievalCalls += 1;
-        return new FakeRetrieval().retrieve({ text: 'unused' }, 'answer');
+        return new FakeAnswerGeneration().generate({ text: 'unused' });
       },
     };
-    const res = await ask(new Router(deps({ costGuard: unavailable, retrieval })), 'how does billing work end to end?');
+    const res = await ask(new Router(deps({ costGuard: unavailable, generation })), 'how does billing work end to end?');
     expect(kindOf(res)).toBe('cost/backend-unavailable');
     expect(retrievalCalls).toBe(0);
   });

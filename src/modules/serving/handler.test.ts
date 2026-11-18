@@ -6,7 +6,7 @@ import { classify } from '../router/classifier.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
-import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
+import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
@@ -37,7 +37,7 @@ describe('handleQuery (on fakes)', () => {
       // An unresponsive first boundary is enough to prove the serving deadline, rather than
       // relying on a Bedrock mock whose transport behaviour may hide the failure mode.
       freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
@@ -164,9 +164,9 @@ describe('handleQuery (on fakes)', () => {
     const checks: string[] = [];
     const router = new Router({
       freshnessGate: new FakeFreshnessGate(),
-      retrieval: new FakeRetrieval({
-        ...FakeRetrieval.defaultEvidence(),
-        generatedAnswer: 'Logs are kept forever.',
+      generation: new FakeAnswerGeneration({
+        ...FakeAnswerGeneration.defaultDraft(),
+        text: 'Logs are kept forever.',
       }),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -263,7 +263,7 @@ describe('handleQuery (on fakes)', () => {
   it('returns an uncited exact hit under related, not among the citations', async () => {
     const router = new Router({
       freshnessGate: new FakeFreshnessGate(),
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup([{
         identifier: { kind: 'jira-key', value: 'SRE-204' },
         passage: { text: 'SRE-204 runbook.', title: 'SRE-204', sourceUri: 'https://jira.example/SRE-204' },
@@ -314,7 +314,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   function routerBlockedWith(error: { kind: string; reason?: string; message?: string }) {
     return new Router({
       freshnessGate: { authorizeAnswering: async () => ({ ok: false as const, error: error as never }) },
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
@@ -390,7 +390,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
   function throwingRouter(message: string) {
     return new Router({
       freshnessGate: { authorizeAnswering: async () => { throw new TypeError(message); } },
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
@@ -435,7 +435,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
     const audit = new FakeAuditLog();
     const never = new Router({
       freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
@@ -511,7 +511,7 @@ describe('one outcome, two projections', () => {
   function routerWithGate(authorizeAnswering: () => Promise<never>) {
     return new Router({
       freshnessGate: { authorizeAnswering },
-      retrieval: new FakeRetrieval(),
+      generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),

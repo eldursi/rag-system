@@ -7,13 +7,13 @@ types live only here** (invariant #2) - never in `core` or `modules`.
 
 - `fake/` - in-memory test doubles for every port. A fake is **not** a production adapter
   (ADR-0012); it never counts toward the "real seam" rule.
-- `bedrock/` - `BedrockRetrieval` (`RetrievalPort`). **Built ahead of the bake-off gate on
+- `bedrock/` - `BedrockRetrieval` (`AnswerGenerationPort`, legacy, deleted by ticket 25). **Built ahead of the bake-off gate on
   explicit user instruction** (the gate normally blocks this - ADR-0011/0013). De-risked: written
   against the *verified* SDK shapes (`@aws-sdk/client-bedrock-agent-runtime` 3.1073.0, Step 0
   §5b), `MANAGED`-default + optional `CUSTOM` `modelArn` so it survives either bake-off outcome
   (#7), bounded `maxAgentIteration` via `buildAgenticConfig` (#5), and tested **only with a mock
-  client - zero live AWS calls** (ADR-0013). The port is mode-parametrised, so this one adapter
-  covers both API paths: `Retrieve` (mode `simple`) and `AgenticRetrieveStream` (mode `answer`).
+  client - zero live AWS calls** (ADR-0013). It generates through `AgenticRetrieveStream`; its
+  plain `Retrieve` lane was removed by ticket 47 (D-68).
   **Pending (console-gated):** a live integration test against a real KB.
 - `bedrock/` - `GuardrailsGrounding` (`GroundingPort`). Same gate-override + de-risking as above
   (verified `@aws-sdk/client-bedrock-runtime` 3.1073.0 `ApplyGuardrail` shapes, mock-tested, zero
@@ -42,6 +42,11 @@ GitLab (and Confluence) ingestion has no TS port - `IngestionSourcePort` was del
 owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`), with its own `KbSync`/`ObjectStore` seam in
 `ingestion/common/ports.py`.
 
-`RetrievalPort` now has **two** production adapters - `BedrockRetrieval` (legacy Managed KB) and
-`S3VectorsRetrieval` (the target S3 Vectors engine, ADR-0017), selected by `RETRIEVAL_BACKEND` - so
-it **is a real seam** (ADR-0012/0017; a fake never counts). The fitness check enforces both.
+`AnswerGenerationPort` (was `RetrievalPort` until D-68) has **two** production adapters -
+`BedrockRetrieval` (legacy Managed KB) and `S3VectorsRetrieval` (the target S3 Vectors engine,
+RetrieveAndGenerate, ADR-0017), selected by `RETRIEVAL_BACKEND` - so it **is a real seam**
+(ADR-0012/0017; a fake never counts). The fitness check enforces both, and both pass one seam
+suite, `bedrock/answer-generation-seam.test.ts`. Both S3 Vectors paths (RetrieveAndGenerate now,
+Converse in ticket 16) build on one in-process module, `bedrock/knowledge-base-retrieval.ts`: the
+vector search settings, the one mapping from a Knowledge Base result to a Passage (object key,
+score where the API returns one) and the plain `Retrieve` call.

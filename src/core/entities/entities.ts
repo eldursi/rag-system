@@ -47,6 +47,11 @@ export interface Passage {
   // Source last-modified as epoch SECONDS (from the `modified_at` metadata sidecar, slice 5/6).
   // Surfaced so the answer/citation can say WHEN a fact is from; absent when the source carried no date.
   readonly modifiedAt?: number;
+  // Knowledge Base results only (ticket 47): the source's S3 object key (the URI itself for a
+  // non-S3 source) and, where the API returns one, the relevance score. `Retrieve` returns a score
+  // for every result; RetrieveAndGenerate's cited references carry none.
+  readonly key?: string;
+  readonly score?: number;
 }
 
 // Thin INTERNAL pointer: managed citations are index spans into the returned results. Used inside
@@ -81,12 +86,24 @@ export interface Evidence {
   readonly passages: readonly Passage[];
   readonly citations: readonly Citation[];
   readonly trace?: readonly TraceEvent[];
-  // The managed agentic answer, synthesised over `passages` when the agentic runtime is called
-  // with generateResponse=true. Absent on the simple/exact paths (which return raw passages).
-  // The Router's synthesise() prefers it when present, else falls back to the top passage. This
-  // keeps managed generation in the evidence path so AnswerPolicy stays the single grounding
-  // gate - there is no separate GenerationPort (ADR-0012).
-  readonly generatedAnswer?: string;
+}
+
+// One retrieved source as the audit log will record it (ticket 22 reads it): its key, its score
+// where the generation path has one, and whether the answer cited it. RetrieveAndGenerate exposes
+// only its cited references, without scores; `Retrieve` (the Converse path) exposes every result.
+export interface RetrievalTraceEntry {
+  readonly key: string;
+  readonly score?: number;
+  readonly cited: boolean;
+}
+
+// What answer generation hands the Answer policy (ticket 47, D-68): the generated text, the
+// Evidence it rests on, and the retrieval trace. Evidence carries no generated text any more.
+// An empty `text` is refusal-eligible: the Answer policy refuses it before any grounding call.
+export interface Draft {
+  readonly text: string;
+  readonly evidence: Evidence;
+  readonly retrievalTrace: readonly RetrievalTraceEntry[];
 }
 
 export interface Answer {

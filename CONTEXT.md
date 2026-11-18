@@ -52,8 +52,12 @@ _Avoid_: architecture winner, BYO model
 Older Bedrock Managed Knowledge Base wording for managed multimodal parsing. The proposed target treats multimodal processing as part of the document processing plane, using S3/custom data sources and Bedrock Data Automation where useful. Native connectors that skip multimodal files are not the default for diagram-heavy Confluence spaces.
 
 **Evidence**:
-The retrieved passages that back an answer. On the agentic path (`generateResponse=true`) it also carries the managed **generatedAnswer** synthesised over those passages; the simple/exact paths leave it unset and the answer is taken from the top passage.
+The retrieved passages that back an answer, with the Citations that point into them. Evidence carries no generated text (D-68).
 _Avoid_: context, chunks, results, sources
+
+**Draft**:
+What answer generation hands the Answer policy: the generated text, its Evidence and the retrieval trace (each retrieved source's key, its score where the engine returns one, and whether the answer cited it). An empty text is refusal-eligible.
+_Avoid_: candidate answer, raw answer
 
 **Sufficiency**:
 The agentic loop's judgement that the Evidence is enough to answer. Owned by the managed loop, not us.

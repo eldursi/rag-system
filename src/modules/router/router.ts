@@ -2,9 +2,9 @@
 // D-69); the serving module projects that outcome into the response and the audit record. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
 // lookup -> generate -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, Evidence, ExactMatch, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
+import type { Answer, ExactMatch, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
-import type { RetrievalPort } from '../ports/retrieval-port.js';
+import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
 import type { FreshnessGatePort } from '../ports/freshness-gate-port.js';
@@ -14,7 +14,7 @@ import { classify } from './classifier.js';
 // The Router orchestrates PORTS ONLY - it never calls AWS directly (docs/01 §6 rule). It is
 // injected with adapters (real or fake), so the same logic runs in tests and in production.
 export interface RouterDeps {
-  readonly retrieval: RetrievalPort;
+  readonly generation: AnswerGenerationPort;
   readonly exactLookup: ExactLookupPort;
   readonly costGuard: CostGuardPort;
   readonly freshnessGate: FreshnessGatePort;
@@ -40,13 +40,6 @@ export interface QueryOutcome {
   readonly retrievedPassages?: number;
   // Exact-lookup hits the answer does not cite. Set only when the Answer policy returned an answer.
   readonly related?: readonly RelatedLink[];
-}
-
-// Managed generation (generateResponse=true): the real adapter supplies the KB's synthesised
-// answer in `evidence.generatedAnswer`. Prefer it; fall back to the top passage so the fakes stay
-// exercisable without a generation backend (GenerationPort was deleted - ADR-0012).
-function synthesise(evidence: Evidence): string {
-  return evidence.generatedAnswer ?? evidence.passages[0]?.text ?? '';
 }
 
 // Exact hits with a URL that the answer does not already cite, one link per URL. A hit without a
@@ -89,7 +82,7 @@ export class Router {
 
   // freshness gate -> cost guard -> exact lookup -> generate -> Answer policy. One lane for every
   // question (D-53): each step either stops the request with a typed error or hands on to the next.
-  private async steps(query: Query, { tier, mode, identifiers }: QueryClassification): Promise<QueryOutcome> {
+  private async steps(query: Query, { tier, identifiers }: QueryClassification): Promise<QueryOutcome> {
     // Currency/pause admission comes first, so a blocked request starts no lookup and no paid work.
     const freshness = await this.deps.freshnessGate.authorizeAnswering();
     if (!freshness.ok) return { tier, result: freshness };
@@ -114,13 +107,13 @@ export class Router {
       if (!looked.ok) return { tier, result: looked };
       matches = looked.value;
     }
-    const retrieved = await this.deps.retrieval.retrieve(query, mode);
-    if (!retrieved.ok) return { tier, result: retrieved };
-    const result = await this.deps.answerPolicy.finalise(query.text, synthesise(retrieved.value), retrieved.value);
+    const draft = await this.deps.generation.generate(query);
+    if (!draft.ok) return { tier, result: draft };
+    const result = await this.deps.answerPolicy.finalise(query.text, draft.value.text, draft.value.evidence);
     return {
       tier,
       result,
-      retrievedPassages: retrieved.value.passages.length,
+      retrievedPassages: draft.value.evidence.passages.length,
       ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),
     };
   }
