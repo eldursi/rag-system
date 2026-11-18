@@ -16,6 +16,21 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-114"></a>
+### D-114 🟢 A fitness test pins the alarm names, not only their properties *(2026-11-18, navigation test `.claude/reports/navigation-test-2026-11-18.md` task 5)*
+- **What.** `tests/fitness/alarm-names.fitness.test.ts` synthesizes `RagIngestionStack` and `RagRetrievalStack` with both sources set. It asserts that the sorted list of `AWS::CloudWatch::Alarm` logical ids, without the 8-character hash, equals a pinned list of 27. It also asserts that every alarm name in `docs/RUNBOOK.md` exists in that list.
+- **Why names.** The existing tests (`observability`, `sync-alarms`, `cost-controls`) check the metric, the threshold and the SNS action. A renamed or dropped alarm passed all of them. The navigation test found no test that holds `CapReachedAlarm`, `BudgetStopAlarm` or `KillSwitchEngagedAlarm` (`grep` over `tests/` and `src/`: no hit). An operator finds an alarm by its name, in the console and in the runbook. A new logical id also makes CloudFormation replace the alarm.
+- **Why logical ids.** No alarm sets `AlarmName` (the test asserts this), so CloudFormation generates the name from the logical id. The hash is dropped so the list reads like the runbook.
+- **Count.** The synth gives 27 alarms: 15 in ingestion, 12 in retrieval. The live dev deploy listed 26 (`docs/verification-2026-11-18.md`, check 7a). The difference is 1 `SourceFreshnessAlarm-<source>` per configured source. The test sets 2 sources, so it covers every alarm the code can make.
+- **Alternatives.** (1) Pin the full logical ids with the hash. Rejected: the hash is unreadable, and the readable path already changes when the construct id changes. (2) Set an explicit `AlarmName` on each alarm. Rejected: it changes 27 deployed resources, and a fixed name blocks a create-before-delete replacement. (3) Check only the runbook names. Rejected: a dropped alarm with no runbook row would go unseen.
+
+<a id="d-113"></a>
+### D-113 🟢 Documentation hygiene: how a fix pass updates dated records *(2026-11-18, the documentation fix pass and the navigation test of the same day)*
+- **A stale status in a decision-log entry.** Add a dated line under the entry: `*(Superseded <date>, [D-n](#d-n): <what changed>.)*`. Never rewrite the heading. Examples: the 2 "Superseded 2026-11-18" lines in this log (D-71, D-109). Why: the heading and its status emoji say what was true on the day of the entry; links and anchors point at the heading. Rejected: (1) edit the heading to ⚪; this hides when the change happened and breaks the "dated record" rule (D-80). (2) Delete the entry; dated records cite it.
+- **A done ticket.** Its dated `## Comments` entry is the record. Its **Done when** checkboxes may stay unticked. Why: the comment holds the test counts and the deviations; a ticked box holds neither. Rejected: tick every box after the fact; it adds no evidence and invites a box ticked without a check. Root `AGENTS.md` ("Issue tracker") states the rule.
+- **`docs/CONTEXT.md`.** It is a 1-line pointer to the root glossary, `CONTEXT.md`. Why: 2 glossaries can disagree (consistency lint row 6.9). Rejected: (1) delete the page; MkDocs cannot link outside `docs/`, so the docs site needs a page that names the glossary. (2) Keep a copy in sync by hand; that is the drift the lint found.
+- **`DEPLOYER-FILL` markers.** They stay in `docs/deploy-to-a-new-aws-account.md`. `tests/deploy-guide.test.ts` ("marks every deployer-side answer still missing") requires them: each marks an answer only the deployer has. Rejected: replace them with example values; a deployer could then deploy an example value, and the test would fail.
+
 <a id="d-110"></a>
 ### D-110 🟢 History leaves the root and the live docs; 1 docs home and 1 production page *(2026-11-18, repo hygiene audit `.claude/reports/repo-hygiene-2026-11-18.md` sections 4 and 5; owner decision "Archive anything not needed"; follows [D-80](#d-80))*
 - **Archived** (moved with `mv`, each with the D-80 banner: the date, why it is history, and what replaced it):

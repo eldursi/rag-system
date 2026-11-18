@@ -668,9 +668,19 @@ writes from that list and `readConfig` reads through it. Two tiers:
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 
-**CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` — adding a third source is a new
-Python adapter plus one array entry (`infra/ingestion-stack.ts`). `INDEXED_PREFIXES`
-(`infra/config.ts`) drives data-source creation, KB role grants and the seed path together.
+**CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` (a list with 1 entry per source).
+`INDEXED_PREFIXES` (`infra/config.ts`) drives data-source creation, KB role grants and the seed path
+together. A third source needs more than 1 array entry:
+
+1. A Python adapter and composition root in `ingestion/<source>_export/` (see "Python seams" below).
+2. A per-source construct, like `infra/constructs/confluence-ingestion-construct.ts`. It makes the
+   exporter Lambda and its per-source alarms.
+3. The source's S3 prefix in `INDEXED_PREFIXES`, so the KB gets a data source for it.
+4. In `infra/ingestion-stack.ts`: the construct, its data source id, and its entry in `branches`.
+5. Extended tests: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
+   `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`, and the pinned alarm list in
+   `tests/fitness/alarm-names.fitness.test.ts` (D-114).
+
 `StaticSiteConstruct` serves the docs site (`RagDocsStack`); the chat SPA stack was removed (ticket 20).
 
 **Python seams.** The engine (`ingestion/common/engine.py`) depends only on `Protocol`s, so it
