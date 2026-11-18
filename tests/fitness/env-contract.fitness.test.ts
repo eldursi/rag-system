@@ -27,7 +27,7 @@ import { createProductionApp } from '../../src/compose.js';
 // A PRODUCTION-SHAPED context. This matters: synthesising with CDK defaults produces a stack that
 // never ships. `parseProductionConfig` (infra/deployment-config.ts) calls `assertExactKeys` over
 // this exact key list and validates each one - modelArn must be an eu-west-1 inference-profile
-// ARN, captureAttachments must be false, and so on - so a sanctioned deploy cannot omit them.
+// ARN, and so on - so a sanctioned deploy cannot omit them.
 // Testing the default synth instead would report "MODEL_ARN missing" as a defect when it is
 // simply a variable the dev default does not set and production always does.
 //
@@ -42,7 +42,6 @@ const PRODUCTION_CONTEXT: Record<string, unknown> = {
   gitlabBaseUrl: 'https://gitlab.example.test',
   confluenceSpaces: 'ENG',
   confluenceBaseUrl: 'https://example.atlassian.net',
-  captureAttachments: 'false',
   groundingThreshold: '0.7',
   numberOfResults: '12',
   suppressDeprecated: 'true',

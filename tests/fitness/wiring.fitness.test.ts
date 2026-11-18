@@ -5,7 +5,7 @@ import { App, RemovalPolicy } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { RagStack } from '../../infra/app.js';
 
-function template(props: { removalPolicy?: RemovalPolicy; seedSampleCorpus?: boolean; captureAttachments?: boolean } = {}): Template {
+function template(props: { removalPolicy?: RemovalPolicy; seedSampleCorpus?: boolean } = {}): Template {
   const app = new App();
   return Template.fromStack(new RagStack(app, 'WiringStack', { env: { region: 'eu-west-1' }, ...props }));
 }
@@ -30,39 +30,21 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     noSeed.resourceCountIs('Custom::CDKBucketDeployment', 0);
   });
 
-  it('wires text exporters with DLQs and leaves attachment extraction out by default', () => {
+  it('wires the text exporters with DLQs', () => {
     const t = template();
     t.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'python3.14',
       Handler: 'gitlab_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
     });
-    // Confluence multimodal capture (ADR-0017): its own exporter, schedule, and DLQ.
+    // Confluence: its own exporter, schedule, and DLQ.
     t.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'python3.14',
       Handler: 'confluence_export.handler.lambda_handler',
       DeadLetterConfig: Match.anyValue(),
-    });
-    t.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'python3.14',
-      Handler: 'confluence_export.handler.lambda_handler',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'false' }) }),
     });
     t.resourceCountIs('AWS::Events::Rule', 2); // 03:00 gitlab, 03:30 Confluence text
     t.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
-  });
-
-  it('provisions attachment capture and extraction only with an explicit opt-in', () => {
-    const t = template({ captureAttachments: true });
-    t.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'confluence_export.handler.lambda_handler',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ CAPTURE_ATTACHMENTS: 'true' }) }),
-    });
-    t.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'attachment_extract.handler.lambda_handler',
-      DeadLetterConfig: Match.anyValue(),
-    });
-    t.resourceCountIs('AWS::Events::Rule', 3);
   });
 
   it('disables the nightly schedule with no GitLab projects, enables it with them (Codex Low)', () => {

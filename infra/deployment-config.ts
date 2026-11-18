@@ -25,7 +25,6 @@ export interface DeploymentConfig {
     readonly gitlabBaseUrl: string;
     readonly confluenceSpaces: readonly string[];
     readonly confluenceBaseUrl: string;
-    readonly captureAttachments: false;
     readonly groundingThreshold: number;
     readonly numberOfResults: number;
     readonly suppressDeprecated: boolean;
@@ -114,7 +113,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const context = record(root.context, 'context');
   assertExactKeys(context, [
     'modelArn', 'dailyCap', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
-    'confluenceSpaces', 'confluenceBaseUrl', 'captureAttachments', 'groundingThreshold',
+    'confluenceSpaces', 'confluenceBaseUrl', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection']);
@@ -140,7 +139,6 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const confluenceBaseUrl = string(context.confluenceBaseUrl, 'context.confluenceBaseUrl');
   assertUrl(gitlabBaseUrl, 'context.gitlabBaseUrl');
   assertUrl(confluenceBaseUrl, 'context.confluenceBaseUrl');
-  if (context.captureAttachments !== false) throw new Error('context.captureAttachments must be false for the text-only release');
   const groundingThreshold = unitInterval(context.groundingThreshold, 'context.groundingThreshold');
   const numberOfResults = positiveInteger(context.numberOfResults, 'context.numberOfResults');
   if (typeof context.suppressDeprecated !== 'boolean') throw new Error('context.suppressDeprecated must be true or false');
@@ -166,7 +164,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     targetStacks: [...PRODUCTION_STACKS],
     context: {
       modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
-      confluenceBaseUrl, captureAttachments: false, groundingThreshold, numberOfResults,
+      confluenceBaseUrl, groundingThreshold, numberOfResults,
       suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
       ...(generationTemperature !== undefined ? { generationTemperature } : {}),
       ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
@@ -234,7 +232,6 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `gitlabBaseUrl=${c.gitlabBaseUrl}`,
     '--context', `confluenceSpaces=${c.confluenceSpaces.join(',')}`,
     '--context', `confluenceBaseUrl=${c.confluenceBaseUrl}`,
-    '--context', 'captureAttachments=false',
     '--context', `groundingThreshold=${c.groundingThreshold}`,
     '--context', `numberOfResults=${c.numberOfResults}`,
     '--context', `suppressDeprecated=${c.suppressDeprecated}`,

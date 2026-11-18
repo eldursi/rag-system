@@ -1,6 +1,6 @@
 """Shared content-hashing primitive - the I1 SHA gate. Source-agnostic so every exporter uses
-ONE implementation (previously copy-pasted three ways: gitlab_export/content.py,
-confluence_export/content.py, attachment_extract/sync.py - Codex Low, slice-cleanup)."""
+ONE implementation (previously copy-pasted: gitlab_export/content.py, confluence_export/content.py - Codex Low,
+slice-cleanup)."""
 from __future__ import annotations
 
 import hashlib

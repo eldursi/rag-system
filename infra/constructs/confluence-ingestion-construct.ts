@@ -1,10 +1,8 @@
 // ConfluenceIngestionConstruct: the nightly custom Confluence-to-S3 export Lambda (docs/09
-// Phase 3, ADR-0017 multimodal capture). Mirrors IngestionConstruct's shape: stdlib-only Python
+// Phase 3). Mirrors IngestionConstruct's shape: stdlib-only Python
 // (no Docker/bundling), EventBridge nightly, SQS DLQ, least-privilege IAM.
 //
-// Pages land under confluence/ (indexed by the KB data source); attachments (images/PDFs) land
-// under confluence-attachments/ (NOT indexed - raw multimodal evidence for the Bedrock Data
-// Automation text-extraction slice). ADR-0010: only allowlisted, employee-readable spaces sync;
+// Pages land under confluence/ (indexed by the KB data source). ADR-0010: only allowlisted, employee-readable spaces sync;
 // the Lambda fails closed with zero spaces configured.
 import { Duration } from 'aws-cdk-lib';
 import { Schedule } from 'aws-cdk-lib/aws-events';
@@ -24,8 +22,6 @@ export interface ConfluenceIngestionConstructProps {
   readonly confluenceBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved spaces. Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
-  // Text-only is the default. Attachment listing/download/capture is an explicit later opt-in.
-  readonly captureAttachments?: boolean;
   readonly schedule?: Schedule;
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
@@ -71,7 +67,6 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
-        CAPTURE_ATTACHMENTS: props.captureAttachments ? 'true' : 'false',
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         SOURCE_NAME: 'confluence',
         ...(props.controlTable
@@ -92,13 +87,10 @@ export class ConfluenceIngestionConstruct extends Construct {
     });
     this.fn = fn;
 
-    // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns - indexed
+    // Least-privilege grants DISTINCT to this exporter: the two prefixes it owns - indexed
     // pages and its manifest (never the whole bucket, never gitlab/) - plus its Secrets Manager
-    // read. Attachment permissions exist only while the capture feature is explicitly enabled.
+    // read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
-    if (props.captureAttachments) {
-      props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');
-    }
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
     // The source-ownership lease (F4) - one shared definition, see grantSourceLease.

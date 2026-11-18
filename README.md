@@ -12,7 +12,7 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 
 ## Architecture at a glance
 
-- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal export + BDA attachment extraction, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
+- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
 - **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `RetrievalPort`, alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
 - **Access:** `/query` is a public API Gateway REST API with no authentication (ADR-0019; the IP allowlist was removed). Backstage is the intended route, not an enforced boundary. No per-user SSO.
 - **Corpus rule:** index only content approved for org-wide employee retrieval.
@@ -23,7 +23,7 @@ Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet e
 |---|---|
 | `infra/` | AWS CDK app - the three stacks + constructs |
 | `src/` | Application layer (core / modules / adapters), TypeScript |
-| `ingestion/` | Python exporters (GitLab, Confluence, attachment extraction) |
+| `ingestion/` | Python exporters (GitLab, Confluence) |
 | `eval/` | Eval harness scaffold (golden set, scoring) |
 | `frontend/` | Headless chat core + standalone app + Backstage plugin |
 | `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |

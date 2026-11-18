@@ -1,10 +1,7 @@
 """Shared boundary Protocols used by more than one exporter package (mirrors the hexagonal
 discipline of the TS side, ADR-0012). Source-agnostic - no boto3 here.
 
-Previously each of gitlab_export/ports.py, confluence_export/sync.py, and
-attachment_extract/sync.py defined its own identical ``KbSync`` Protocol (and confluence/
-attachment each defined an identical bytes-oriented ``ObjectStore``); this module is the ONE
-definition (Codex Low, slice-cleanup).
+This module is the ONE definition of the ``KbSync`` Protocol (Codex Low, slice-cleanup).
 """
 from __future__ import annotations
 
@@ -22,8 +19,7 @@ class KbSync(Protocol):
 
 
 class ObjectStore(Protocol):
-    """Bytes-oriented object store - used by the Confluence and attachment-extract exporters
-    (attachments are binary). GitLab's export is text-only and keeps its own
+    """Bytes-oriented object store - used by the Confluence exporter. GitLab's export is text-only and keeps its own
     ``get_text``/``put_text`` ``ObjectStore`` Protocol local to ``gitlab_export/ports.py`` - a
     genuinely different shape, not consolidated here."""
 

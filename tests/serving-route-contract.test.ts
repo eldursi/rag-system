@@ -46,7 +46,6 @@ function synthesizedResourcePaths(): string[] {
       gitlabBaseUrl: 'https://gitlab.example.test',
       confluenceSpaces: 'ENG',
       confluenceBaseUrl: 'https://example.atlassian.net',
-      captureAttachments: 'false',
       groundingThreshold: '0.7',
       numberOfResults: '12',
       suppressDeprecated: 'true',

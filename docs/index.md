@@ -49,7 +49,7 @@ These are the current dev deployments in `eu-west-1`. Replace them with your own
 ```
   GitLab / Confluence / Jira
             │  (Python ingestion: SHA-gated, .md-only for GitLab,
-            │   custom Confluence→S3 export, BDA attachment extract)
+            │   custom Confluence→S3 export)
             ▼
    ┌──────────────────────┐        RagIngestionStack
    │  Corpus S3 (evidence)│  ───►  • Titan V2 embeddings
@@ -87,7 +87,7 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 | Area | Live today (deployed proof) | Target architecture (ADR-0017) |
 |---|---|---|
 | CDK shape | One `RagStack`. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
-| Sources | GitLab export to S3; Jira live adapter. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 export for diagram-heavy spaces + BDA attachment extraction. Jira stays live for changing tickets. |
+| Sources | GitLab export to S3; Jira live adapter. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. Jira stays live for changing tickets. |
 | Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index, then Bedrock Data Automation for multimodal content. |
 | Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, Titan V2, `RetrieveAndGenerate` + `eu.` Claude. |
 | Serving | API Gateway REST, Query Lambda, cost guard, audit. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |

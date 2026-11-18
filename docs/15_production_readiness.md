@@ -23,7 +23,7 @@ Legend: 🟢 done/proven · 🟡 built but not prod-hardened/proven · 🔴 not 
 | Retrieval accuracy (starter golden set) | 🟢 | 7/7 retrieval categories every run |
 | **Refusal reliability** | 🟢 | **R1 answerability judge shipped + live-verified** (`eval:live` 9/9, refusal deterministic 2/2 across runs); grounding-threshold calibration still pending R5 |
 | Freshness + rich citations + deprecation suppression | 🟡 | Sidecar rendering (title/`modified_at`/`deprecated`) is live-proven. The **28-hour watermark contract is a separate, newer mechanism** (D-26/D-27): it is implemented and unit-proven, but no destination drill has exercised it. |
-| **Multimodal / images** | 🟡 | Confluence images → text via **BDA** (built, extract-to-text); **OFF + never run live** (needs `bdaProfileArn`). Text-only retrieval under the hood - see §5 |
+| **Multimodal / images** | ⚪ | Not built: attachment capture and BDA extraction were deleted (D-71). Text-only retrieval |
 | Cost controls (cap, kill-switch, breaker) | 🟢 | Kill-switch 429 proven live; Budgets → breaker wired |
 | Access control | 🟡 | Public API, IP allowlist removed (ADR-0019); **no SSO/per-user auth**; confidentiality risk accepted by the owner |
 | IAM least-privilege | 🟡 | KB role tightened; deploy role still admin-broad ([OWNER] policy) |
@@ -90,7 +90,7 @@ A launch is ready when **all** of these are green:
 ### Phase 3 - Production bring-up ([OWNER] + me)
 6. **[OWNER]** create the prod account; enable Bedrock model access (Titan V2 + chosen Claude).
 7. Deploy `RagIngestionStack` + `RagRetrievalStack` with `env=prod` (`docs/12`).
-8. **[OWNER]** provide real GitLab token/repos + Confluence spaces (+ ADR-0010 attestations); optional `bdaProfileArn` for images.
+8. **[OWNER]** provide real GitLab token/repos + Confluence spaces (+ ADR-0010 attestations).
 9. First real ingest; `pnpm run smoke` + `eval:live` against prod.
 
 ### Phase 4 - Ops, security, cost ([OWNER] + me)

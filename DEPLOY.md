@@ -24,7 +24,7 @@
 | Stack | Role | Status |
 |---|---|---|
 | **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture/BDA extraction is a later explicit opt-in. | **DEPLOYED & live-verified** (2026-07-28, dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, dev acct 284455008985): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
 | **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, Guardrail/`AnswerPolicy`, audit, query console. One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (generation on Sonnet 4.5 until Haiku 4.5 access enabled). |
 
 > **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
@@ -226,18 +226,6 @@ Left unset against a real corpus, three checks fail (200 / not-refused / citatio
 indexed. The script now says so itself when the endpoint answers and refuses - *"the deploy works: the corpus most
 likely cannot answer this question"* - rather than leaving it to look like a broken deployment.
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com).
-- The text-only trial sets `captureAttachments=false` by default. Do not enable attachment capture
-  or BDA extraction until the separate attachment gate is approved. That later opt-in requires
-  both `--context captureAttachments=true` and `--context bdaProfileArn=<arn>`.
-  **Those two flags are the DEV opt-in. Production cannot express it at all**, by design, and
-  discovering that mid-deploy would be unpleasant — `infra/deployment-config.ts` locks it in four
-  places: the config type declares `captureAttachments: false` as a literal rather than a boolean;
-  `assertExactKeys` rejects `bdaProfileArn`/`bdaProjectArn` outright, so they cannot even appear in
-  `deployment/production.json`; `parseDeploymentConfig` throws *"captureAttachments must be false
-  for the text-only release"*; and `contextArguments` emits a hardcoded `captureAttachments=false`
-  regardless of the file. So enabling attachments in production is a **reviewed code change**, not
-  a configuration change — which is the intent, since the attachment gate is a separate approval
-  ([ADR-0010](adr/0010-index-only-employee-readable-corpus.md) adjacent).
 
 ## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
 `RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
@@ -254,8 +242,6 @@ pnpm run deploy RagStack [--context gitlabProjects=...]
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
 | `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
 | `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
-| `captureAttachments` | Ingestion / Rag | `false` | Explicit opt-in for Confluence binary attachment listing/download/capture; text-only stays OFF |
-| `bdaProfileArn` | Ingestion / Rag | _(none)_ | BDA profile ARN; considered only when `captureAttachments=true` |
 | `dailyCap` | Retrieval / Rag | `10` | day-one org-wide agentic query cap per UTC day; raise only after measured token cost and fairness review (ADR-0007) |
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override. Range is **(0, 1]** — 0 is refused, because contextual grounding blocks what scores BELOW the threshold, so 0 blocks nothing while the guardrail still reports `BLOCK`/enabled. Default 0.7, provisional until calibration (ADR-0008). |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |

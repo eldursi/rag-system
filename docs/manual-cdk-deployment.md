@@ -38,7 +38,7 @@ RagRetrievalStack  -> /query and /feedback API, cost guard, audit, freshness/
 ```
 
 `RagRetrievalStack` depends on `RagIngestionStack`; CDK orders them when both are named.
-Attachment capture remains disabled (`captureAttachments: false`) for the text-only trial.
+Confluence attachments are not exported (D-71).
 
 CDK cannot create or safely infer these facts. Obtain and record them before deployment:
 
@@ -88,8 +88,7 @@ Production is run by GitLab CI, not by an AI agent and not by a laptop. The huma
 
 1. In a reviewed commit, replace all non-secret placeholders in
    `deployment/production.json`: account ID, model profile ARN, approved GitLab/Confluence scope,
-   Backstage origin, base URLs, daily cap, and operations email. Keep
-   `captureAttachments` `false`.
+   Backstage origin, base URLs, daily cap, and operations email.
 2. Check the file locally; neither command performs an AWS action:
 
    ```bash
@@ -144,7 +143,7 @@ proxy, and authentication configuration.
   stacks. The review artifact pins revision and configuration bytes.
 - The service fails closed for unknown/stale source state and urgent withdrawal, rather than
   returning a plausible but unsafe answer.
-- Text-only ingestion is explicit; BDA/attachments cannot turn on accidentally.
+- Ingestion is text-only; there is no attachment or BDA code to turn on (D-71).
 
 ### Risks to manage deliberately
 
@@ -156,7 +155,7 @@ proxy, and authentication configuration.
 | Medium | `RagStack` is legacy and still synthesized alongside target stacks. | Name only `RagIngestionStack` and `RagRetrievalStack`; never use `--all` in a fresh or production account. |
 | Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
 | Medium | The Backstage plugin is package-tested but not yet proven in the destination host. | Install the exact tarball, test logged-out denial and authenticated proxy behavior, and record the actual egress before trial access. |
-| Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Keep attachments off, retain experimental labeling, and do not promote to general use until P8b evidence exists. |
+| Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Attachments were deleted (D-71); retain experimental labeling, and do not promote to general use until P8b evidence exists. |
 
 ## Stop conditions and rollback
 

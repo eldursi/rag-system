@@ -1,7 +1,7 @@
 # Connecting data sources
 
 How to point the RAG system at real content: **GitLab** repos (with an optional push webhook),
-**Confluence** spaces (incl. images/diagrams via BDA), and the live **Jira** overlay. All source
+**Confluence** spaces (page text), and the live **Jira** overlay. All source
 config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
 redeploy, not a code change.
 
@@ -101,8 +101,8 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   exporter picks it up on the next sync. To disconnect one, remove it and redeploy; its docs are
   tombstoned (never cited again).
 - Pages export as Markdown (storage-format XHTML → headings, tables, fenced code, links, lists,
-  macro placeholders and `[image: …]` markers; [D-62](decision-log.md#d-62)); page
-  attachments (images/PDFs) are captured raw under `confluence-attachments/`.
+  macro placeholders and `[image: …]` markers; [D-62](decision-log.md#d-62)). Page
+  attachments are not exported ([D-71](decision-log.md#d-71)).
 
 ### The credentials (Secrets Manager)
 ```bash
@@ -119,16 +119,6 @@ rm -P cf.json
 Create the API token at `id.atlassian.com/manage-profile/security/api-tokens`. Use a **service
 account** with read access to exactly the approved spaces.
 
-### Images & diagrams (multimodal, optional)
-Diagram/screenshot-heavy spaces can have their attachments turned into indexed text via **Bedrock Data
-Automation**. It is **OFF until a real profile ARN is supplied**:
-```bash
---context bdaProfileArn=<your BDA profile ARN>
-```
-BDA runs after the Confluence export (04:00 UTC on the per-exporter schedule, which the sync workflow replaces when active), is version-gated (a paid call never repeats
-for unchanged content), bounded per run, and fail-soft. Extracted text is attributed to the source page
-(the citation lands on the page holding the image).
-
 ---
 
 ## Quick reference
@@ -136,4 +126,3 @@ for unchanged content), bounded per run, and fail-soft. Extracted text is attrib
 |---|---|---|---|
 | GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (webhook = documented next step) |
 | Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
-| Confluence images | `bdaProfileArn` | (uses Confluence secret) | 04:00 UTC (per-exporter schedule) |

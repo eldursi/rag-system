@@ -1,5 +1,5 @@
-// PythonExportLambda: the shared bundle behind the three Python export constructs
-// (ingestion-construct.ts, confluence-ingestion-construct.ts, attachment-extract-construct.ts) -
+// PythonExportLambda: the shared bundle behind the two Python export constructs
+// (ingestion-construct.ts, confluence-ingestion-construct.ts) -
 // a 14-day SQS DLQ, a PYTHON_3_14 Lambda built from the same `ingestion/` asset (same exclude
 // list), a bounded-retention opsLogGroup, a nightly EventBridge Rule targeting the Lambda (with
 // the DLQ wired for failed async invocations), the verbatim `bedrock:StartIngestionJob` grant, and
@@ -29,9 +29,8 @@
 // before/after this refactor shows zero logical-ID adds/deletes for the DLQs/Lambdas/log
 // groups/rules/alarms it touches.
 //
-// Each construct's DISTINCT IAM (Confluence's Secrets Manager read, attachment's BDA grants +
-// prefixes) stays OUT of this helper - added by the caller after invoking it. The helper owns
-// only what is truly shared across all three.
+// Each construct's DISTINCT IAM (Confluence's Secrets Manager read) stays OUT of this
+// helper - added by the caller after invoking it. The helper owns only what is shared by both.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -133,8 +132,8 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
 // addQuarantineAlarm (ticket 06, D-61): a document the engine quarantines (not UTF-8, over 1 MB)
 // does not fail the run, so neither the Errors alarm above nor the freshness alarm moves. The
 // engine writes one `RAG_INGEST_QUARANTINE` log line per quarantine (ingestion/common/engine.py,
-// QUARANTINE_LOG_EVENT); this filter counts those lines and the alarm pages OpsAlerts. Only the two
-// text exporters run on the engine, so attachment-extract does not call it.
+// QUARANTINE_LOG_EVENT); this filter counts those lines and the alarm pages OpsAlerts. Both
+// exporters run on the engine.
 export function addQuarantineAlarm(
   scope: Construct,
   fn: LambdaFunction,
@@ -157,8 +156,7 @@ export function addQuarantineAlarm(
 }
 
 // grantSourceLease: the source-ownership lease (F4). Deliberately NOT part of
-// addPythonExportLambda above - only the two TEXT exporters take a lease (attachment-extract does
-// not), and that helper owns only what all three share. But this statement was duplicated verbatim
+// addPythonExportLambda above - both exporters take a lease, and that helper owns only what both share. But this statement was duplicated verbatim
 // in both text exporters, differing in a single token, and it has already drifted once: both copies
 // carried an identical `lock#*` wildcard, so either exporter could take, forge or delete the OTHER
 // source's lease - defeating across sources the mutual exclusion the lease provides within one.

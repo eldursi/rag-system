@@ -6,8 +6,7 @@ Six views of the same system, each drawn from the code cited in
 default. The legacy single `RagStack` is shown only where it is still load-bearing.
 
 > **Status boundary:** these are the current CDK/runtime design, not proof of deployed resources.
-> The current source configuration is text-only; attachment capture is absent unless explicitly
-> enabled. See [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md) for acceptance still required.
+> The current source configuration is text-only; attachment capture was deleted (D-71). See [`NEXT_AGENT_HANDOFF.md`](../NEXT_AGENT_HANDOFF.md) for acceptance still required.
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
@@ -45,7 +44,7 @@ graph TD
 
     subgraph sources["Content sources - read only"]
         GL["GitLab - Markdown docs"]
-        CF["Confluence - pages and attachments"]
+        CF["Confluence - pages"]
         JR["Jira - live ticket status"]
     end
 
@@ -178,7 +177,7 @@ Every compute unit is Lambda or Step Functions. There is no ECS, Fargate or cont
 ```mermaid
 graph TD
     subgraph ing["RagIngestionStack - owns the evidence"]
-        BUCK["S3 corpus bucket - gitlab/, confluence/, confluence-attachments/, ingestion-state/"]
+        BUCK["S3 corpus bucket - gitlab/, confluence/, ingestion-state/"]
         EXT["DynamoDB ExactIndexTable"]
         FRESH["DynamoDB FreshnessTable - watermark, pause, lease"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine"]
@@ -186,7 +185,6 @@ graph TD
         DS["Two S3 data sources - one per indexed prefix, FIXED_SIZE 512 tokens, 20 percent overlap"]
         LGL["Lambda - GitLab export, Python 3.14"]
         LCF["Lambda - Confluence page-text export, Python 3.14"]
-        LBD["Optional Lambda - attachment extract via Bedrock Data Automation"]
         SFN["Step Functions Standard - sync at 03:00 and 15:00 UTC, 4 hour timeout"]
         DLQ["Three SQS dead letter queues"]
         OPS["SNS OpsAlerts topic"]
@@ -211,14 +209,12 @@ graph TD
 
     LGL --> BUCK
     LCF --> BUCK
-    LBD --> BUCK
     LGL --> EXT
     SFN --> LGL
     SFN --> LCF
     SFN -->|"StartIngestionJob and poll"| KB
     LGL -.failures.-> DLQ
     LCF -.failures.-> DLQ
-    LBD -.failures.-> DLQ
     DS --> BUCK
     KB --> DS
     KB --> VB

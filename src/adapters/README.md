@@ -37,10 +37,9 @@ types live only here** (invariant #2) - never in `core` or `modules`.
   entrypoint wiring `createProductionApp` from env). There is no IP allowlist: the API is public
   (ADR-0019). **Pending (gate):** deploy.
 
-GitLab (and Confluence/attachment) ingestion has no TS port - `IngestionSourcePort` was deleted
+GitLab (and Confluence) ingestion has no TS port - `IngestionSourcePort` was deleted
 2026-07-17 (owner-confirmed): it had zero production adapters and no `compose.ts` wiring. Python
-owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`,
-`ingestion/attachment_extract/`), with its own `KbSync`/`ObjectStore` seam in
+owns ingestion end-to-end (`ingestion/gitlab_export/`, `ingestion/confluence_export/`), with its own `KbSync`/`ObjectStore` seam in
 `ingestion/common/ports.py`.
 
 `RetrievalPort` now has **two** production adapters - `BedrockRetrieval` (legacy Managed KB) and

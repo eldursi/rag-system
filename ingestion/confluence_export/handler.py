@@ -38,7 +38,7 @@ def _build(session) -> Wiring:
         base_url=cfg.confluence_base_url, email=email, api_token=token, spaces=list(cfg.spaces)
     )
     return Wiring(
-        adapter=ConfluenceAdapter(source, cfg.capture_attachments),
+        adapter=ConfluenceAdapter(source),
         store=S3ObjectStore(session.client("s3"), cfg.s3_bucket),
         exact=None,  # Confluence supplies no exact-index identifiers
         kb=kb_sync(session, os.environ, cfg.knowledge_base_id, cfg.data_source_id),
