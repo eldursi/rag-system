@@ -1,5 +1,4 @@
-// Shared log-retention helper (design Part 3/4: "explicit retention on every Lambda/state-machine
-// log group"). Lambda's auto-created /aws/lambda/<fn> group defaults to NEVER-EXPIRE, so logs (and
+// Shared log-retention helper: explicit retention on every Lambda and state-machine log group. Lambda's auto-created /aws/lambda/<fn> group defaults to NEVER-EXPIRE, so logs (and
 // their storage cost) grow unbounded. We attach an explicit, retention-bounded group instead.
 //
 // Deliberately uses an explicit LogGroup (passed to the function via `logGroup`), NOT the

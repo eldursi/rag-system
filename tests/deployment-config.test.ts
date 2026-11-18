@@ -1,3 +1,5 @@
+// Pins the production deployment contract: models are configuration (D-45, D-56), no IP allowlist
+// (D-48), generation settings (D-57), API protection (D-63) and the index-age warning (D-75).
 import { describe, expect, it } from 'vitest';
 import { assertDeployableProductionConfig, assertExpectedAccount, contextArguments, parseDeploymentConfig, PRODUCTION_STACKS } from '../infra/deployment-config.js';
 

@@ -1,47 +1,11 @@
-// SyncWorkflowConstruct: the Standard Step Functions ingestion sync (docs/11 Part 2, ADR-0016
-// amendment - Standard, not Express: ingestion-job polling can exceed Express's 5-minute cap).
-//
-// Owns sync orchestration for the S3 Vectors engine: run each configured exporter, start its
-// data source's ingestion job (deterministic ClientToken from the execution name so a state
-// retry can't start a duplicate job), poll to a terminal state, alert ops SNS on failure.
-// When this workflow is active the exporters' own schedules are disabled and their in-Lambda
-// StartIngestionJob trigger is turned off (TRIGGER_INGESTION=false) - one sync owner.
-//
-// Overlap (F4): overlap protection used to begin at StartIngestionJob, which is far too late -
-// by then the exporter has already written S3 objects, exact rows and the manifest, so a manual
-// run racing a scheduled run could let an OLDER export land last and overwrite newer evidence.
-// Each branch now LEASES its source (`lock#<source>` on the control table). The exporter takes
-// the lease as its first action, before any mutation, and the branch holds it through indexing,
-// releasing it only after the watermark decision. A run that cannot take the lease exports
-// nothing, alerts, and skips the branch.
-//
-// One writer (D-70, ticket 49): this workflow writes no DynamoDB item. The shared ingestion
-// engine, inside each exporter Lambda, is the only writer of the source record (`lock#` lease and
-// `source#` watermark, contracts/source-record.contract.json). The branch invokes the same Lambda
-// with `action: commit` (watermark + lease release in one transaction, only while still owner) or
-// `action: release` (every other path).
-//
-// Freshness (F3): a branch records its source watermark only when BOTH the ingestion job reached
-// COMPLETE with zero document failures AND the exporter reported a COMPLETE export. An export
-// that preserved an unreadable file indexes what it could read, alerts, and leaves the watermark
-// alone, so unreadable content ages out instead of looking permanently fresh.
-//
-// Alarms (F5): a stale index answers and is only flagged `stale` to users (D-75), so alarms are
-// the only signal ops gets - and three of them could not fire. `metricFailed()` is ExecutionsFailed alone,
-// which misses the 4h machine timeout (a top-level Step Functions timeout is not catchable by
-// in-machine catchers, so it raises no SnsPublish either) and misses aborts; both now have their
-// own alarm. Worse, an INCOMPLETE export SUCCEEDS by design (notifyIncomplete -> release ->
-// Succeed), so no execution metric moves during exactly the outcome that withholds the watermark.
-// The branch therefore publishes a watermark HEARTBEAT metric on the verified-fresh path, and the
-// alarm watches its silence (SUM < 1 over 26h, treatMissingData BREACHING) - one alarm covering
-// failure, timeout, abort, incomplete export and "the scheduled rule never fired". The rule's target
-// also gets a DLQ + retry policy + an alarm on the DLQ, because a target EventBridge cannot invoke
-// produces no execution at all and therefore no state-machine metric of any kind.
-//
-// [VERIFY at first live run]: the aws-sdk service integration parameter casing, the IAM
-// authorization resources for the job APIs, ClientToken constraints, and the terminal status
-// strings (docs/11 register item 9). Add to that list the `cloudwatch:putMetricData` aws-sdk
-// integration's parameter shape (PascalCase MetricData) - synth-verified only.
+// SyncWorkflowConstruct: the Standard Step Functions ingestion sync (D-13: Express's 5-minute cap
+// cannot cover ingestion-job polling). The only sync owner in RagIngestionStack: per source it runs
+// the exporter, starts and polls the ingestion job, then commits or releases the source.
+// Decisions: a source is leased before its first write and through indexing (D-28); only a
+// complete export advances the watermark (D-27); the workflow writes no DynamoDB item, the engine
+// in the exporter Lambda does (D-70); the freshness alarm window is derived from the cadence (D-40).
+// [VERIFY at first live run]: the aws-sdk integration parameter casing (incl. PutMetricData),
+// the job-API IAM resources, ClientToken constraints and the terminal status strings.
 import { Duration, Stack } from 'aws-cdk-lib';
 import {
   StateMachine,
@@ -69,7 +33,7 @@ import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 
-// The workflow timeout doubles as the source-lease duration (F4). Deriving both from ONE constant
+// The workflow timeout doubles as the source-lease duration (D-28). Deriving both from ONE constant
 // is what makes lease expiry safe: no execution can outlive its own lease, and the exporter's
 // Lambda timeout (10 minutes) is an order of magnitude shorter still - so a lapsed lease proves
 // the writer is dead, never merely slow. Raising the timeout without raising the lease would
@@ -94,7 +58,7 @@ export const SYNC_MACHINE_TIMEOUT = Duration.hours(4);
 export const SYNC_SCHEDULE_HOURS_UTC = [3, 15] as const;
 export const SOURCE_LEASE_SECONDS = SYNC_MACHINE_TIMEOUT.toSeconds();
 
-// The watermark heartbeat (F5). The DynamoDB watermark item is what query admission reads, but a
+// The watermark heartbeat (D-40). The DynamoDB watermark item is what /query reads, but a
 // CloudWatch alarm cannot read a DynamoDB item - so the branch publishes this metric on the
 // commit success path, and the alarm watches the metric's SILENCE instead. Published ONLY there,
 // it is absent for every cause that withholds a watermark: a failed run, a 4-hour machine timeout,
@@ -105,12 +69,8 @@ export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
 
 // How long a source may go without a verified watermark before ops is paged.
 //
-// DERIVED from the cadence, not written down, because it was written down once and went stale the
-// moment the cadence changed. The original constant was 26h, justified as "longer than the
-// 24-hour nightly cadence plus a full 4-hour machine timeout". Moving to two runs a day
-// (SYNC_SCHEDULE_HOURS_UTC) left that premise false: 26h of silence now means TWO missed runs, by
-// which point the 28-hour gate is about to close anyway, so the page would arrive with about two
-// hours of warning instead of half a day.
+// DERIVED from the cadence, not written down (D-40): a written-down window went stale the moment
+// the cadence changed to twice a day (D-39).
 //
 // The bound that matters is the longest silence a HEALTHY system can produce. A run publishes on
 // success, so the gap between two publishes is worst when a fast run is followed by a slow one:
@@ -155,11 +115,7 @@ export interface SyncBranch {
 export interface SyncWorkflowConstructProps {
   readonly knowledgeBaseId: string;
   readonly branches: readonly SyncBranch[]; // only CONFIGURED exporters - empty is a caller bug
-  // UTC hours to run at. Hours rather than a Schedule because the INVARIANT is about the gap
-  // between runs relative to SYNC_MACHINE_TIMEOUT, and a cron expression cannot be checked for
-  // that. Defaults to SYNC_SCHEDULE_HOURS_UTC.
-  readonly scheduleHoursUtc?: readonly number[];
-  // The stack's shared ops-alerts topic (design Part 4) - required so the sync failure alarm and
+  // The stack's shared ops-alerts topic (D-76) - required so the sync failure alarm and
   // the API/Lambda alarms all land in one place. IngestionStack always passes its own OpsAlerts
   // topic (the only caller today).
   readonly opsTopic: ITopic;
@@ -169,7 +125,7 @@ export interface SyncWorkflowConstructProps {
 
 export class SyncWorkflowConstruct extends Construct {
   readonly stateMachine: StateMachine;
-  readonly opsTopic: ITopic;
+  private readonly opsTopic: ITopic;
 
   constructor(scope: Construct, id: string, props: SyncWorkflowConstructProps) {
     super(scope, id);
@@ -178,7 +134,6 @@ export class SyncWorkflowConstruct extends Construct {
       throw new Error('SyncWorkflowConstruct needs at least one configured exporter branch');
     }
 
-    // Ops alerts stay separate from the cost topic so subscriptions can differ (docs/11 Part 4).
     this.opsTopic = props.opsTopic;
 
     const kbArn = stack.formatArn({
@@ -198,7 +153,7 @@ export class SyncWorkflowConstruct extends Construct {
       stateMachineType: StateMachineType.STANDARD,
       definitionBody: DefinitionBody.fromChainable(tail),
       timeout: SYNC_MACHINE_TIMEOUT, // overall guard - also bounds the poll loops, and sets the lease
-      // Execution logging with bounded retention (design Part 3/4). ERROR level keeps the volume
+      // Execution logging with bounded retention. ERROR level keeps the volume
       // (and cost) low while still capturing failed states for diagnosis.
       logs: { destination: opsLogGroup(this, 'SyncMachineLogs'), level: LogLevel.ERROR },
     });
@@ -226,7 +181,7 @@ export class SyncWorkflowConstruct extends Construct {
       });
     }
 
-    // F5: the alarm that catches the silent failure the execution metrics structurally cannot.
+    // D-40: the alarm that catches the silent failure the execution metrics structurally cannot.
     // An incomplete export SUCCEEDS (notifyIncomplete -> release -> onSuccess -> Succeed), so
     // ExecutionsFailed stays at zero through exactly the outcome that withholds the watermark and
     // later marks the index stale (D-75). Watching the heartbeat's ABSENCE covers that, plus timeout,
@@ -254,7 +209,7 @@ export class SyncWorkflowConstruct extends Construct {
         alarmDescription:
           `No verified ${branch.name} watermark for ~${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
           'the index stale once it passes indexWarnAfterHours (D-75). ' +
-          'Covers a failed, timed-out, aborted or incomplete sync AND a nightly rule that never fired.',
+          'Covers a failed, timed-out, aborted or incomplete sync AND a scheduled rule that never fired.',
       });
     }
 
@@ -268,8 +223,7 @@ export class SyncWorkflowConstruct extends Construct {
 
     // Sole owner of ingestion (replaces the exporters' own schedules). One rule per scheduled
     // hour - see SYNC_SCHEDULE_HOURS_UTC for why there is more than one.
-    const hours = props.scheduleHoursUtc ?? SYNC_SCHEDULE_HOURS_UTC;
-    for (const hour of hours) {
+    for (const hour of SYNC_SCHEDULE_HOURS_UTC) {
       new Rule(this, `SyncSchedule${String(hour).padStart(2, '0')}`, {
         schedule: Schedule.cron({ minute: '0', hour: String(hour) }),
         targets: [
@@ -280,8 +234,8 @@ export class SyncWorkflowConstruct extends Construct {
             deadLetterQueue: targetDlq,
             // Retries only help the transient class (throttling, internal error); the no-retry class
             // above bypasses them entirely. Two attempts inside an hour, then the DLQ - a missed
-            // night is also caught by the freshness alarm, so there is no value in retrying for the
-            // AWS default 24 hours and confusing the next night's run.
+            // run is also caught by the freshness alarm, so there is no value in retrying for the
+            // AWS default 24 hours and confusing the next scheduled run.
             retryAttempts: 2,
             maxEventAge: Duration.hours(1),
           }),
@@ -293,7 +247,7 @@ export class SyncWorkflowConstruct extends Construct {
       topic: this.opsTopic,
       metric: targetDlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
       threshold: 1,
-      alarmDescription: 'EventBridge could not start the nightly ingestion sync - events in the sync target DLQ',
+      alarmDescription: 'EventBridge could not start the scheduled ingestion sync - events in the sync target DLQ',
     });
   }
 
@@ -310,14 +264,14 @@ export class SyncWorkflowConstruct extends Construct {
 
     const syncFailed = new Fail(this, `SyncFailed-${n}`, { cause: `${n} ingestion did not complete` });
 
-    // Release the source lease (F4) so a failed run does not lock the source out for the whole
+    // Release the source lease (D-28) so a failed run does not lock the source out for the whole
     // lease window. D-70 (ticket 49): the ENGINE releases it - this invokes the exporter Lambda
     // with `action: release` - because the engine is the only writer of the source record. The
     // engine deletes the lease only if this execution still owns it: if this execution already
     // expired and another run took over, taking ITS lease away would be the bug. A failed release
     // simply falls through - lease expiry is the backstop. Release is idempotent, so the default
     // Lambda service-exception retries are safe.
-    const releaseLock = (id: string): LambdaInvoke =>
+    const releaseLease = (id: string): LambdaInvoke =>
       new LambdaInvoke(this, id, {
         lambdaFunction: branch.exportFn,
         payloadResponseOnly: true,
@@ -325,7 +279,7 @@ export class SyncWorkflowConstruct extends Construct {
         resultPath: JsonPath.DISCARD,
       });
 
-    const releaseOnFail = releaseLock(`ReleaseLockOnFailure-${n}`);
+    const releaseOnFail = releaseLease(`ReleaseLockOnFailure-${n}`);
     releaseOnFail.addCatch(syncFailed, { resultPath: JsonPath.DISCARD });
     releaseOnFail.next(syncFailed);
 
@@ -355,7 +309,7 @@ export class SyncWorkflowConstruct extends Construct {
     const exportTask = new LambdaInvoke(this, `Export-${n}`, {
       lambdaFunction: branch.exportFn,
       payloadResponseOnly: true,
-      // F4: the exporter leases the source before its first mutation, so it has to know which
+      // D-28: the exporter leases the source before its first mutation, so it has to know which
       // execution it is acting for. The execution name is unique per run and is what the lease
       // records, so ownership can be checked again when the lease is released.
       payload: TaskInput.fromObject({
@@ -367,7 +321,7 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: `$.${n}Export`,
       // A deliberate departure from AWS's documented default, which retries all four Lambda
       // service exceptions. That advice assumes an idempotent function; this exporter is not one -
-      // it writes S3 objects, exact-index rows and a manifest.
+      // it writes S3 objects, exact-index rows and the sync state.
       //
       // The reason is NOT that three of those errors are safe and one is not. AWS states plainly
       // that when an invocation error occurs "your function may be invoked multiple times" and
@@ -377,8 +331,8 @@ export class SyncWorkflowConstruct extends Construct {
       //
       // And a retry would not help even when it is safe: the lease no longer self-matches, so the
       // second invocation is refused, reports sourceLocked, and the branch is skipped - producing
-      // no watermark for that source that night. With no slack in the freshness window, a silent
-      // skip is worse than a loud failure. A failed night alerts and self-heals on the next run.
+      // no watermark for that source on that run. A silent skip is worse than a loud failure
+      // (D-34). A failed run alerts and self-heals on the next run.
       // https://docs.aws.amazon.com/lambda/latest/dg/invocation-retries.html
       retryOnServiceExceptions: false,
     });
@@ -425,15 +379,15 @@ export class SyncWorkflowConstruct extends Construct {
     });
     commit.addCatch(notifyFail, { resultPath: '$.error' });
 
-    // F5: the watermark heartbeat. A CloudWatch alarm cannot read the DynamoDB watermark item, so
+    // D-40: the watermark heartbeat. A CloudWatch alarm cannot read the DynamoDB watermark item, so
     // this metric is what makes the watermark observable to an alarm at all. It sits on the
     // VERIFIED-FRESH path only - the same Choice branch that leads to the commit - so it is absent
     // for every outcome that withholds a watermark: a failed run, the 4h machine timeout, an abort,
     // an incomplete export (which SUCCEEDS), and a scheduled rule that never fired.
     //
     // Deliberately AFTER the commit. A heartbeat means the durable source watermark exists; if it
-    // preceded the commit, a DynamoDB failure could leave query admission stale while the successful
-    // metric held the freshness alarm in OK for 26 hours. The reverse failure is safe: a watermark
+    // preceded the commit, a DynamoDB failure could leave the index stale while the successful
+    // metric held the freshness alarm in OK for FRESHNESS_ALARM_WINDOW_HOURS. The reverse failure is safe: a watermark
     // without a heartbeat remains answerable, but the failed metric publication is alerted now and
     // its absence pages again at the freshness threshold. The commit already released the lease,
     // so the failure path's release after a failed publish finds nothing it owns, by design.
@@ -458,7 +412,7 @@ export class SyncWorkflowConstruct extends Construct {
       resultPath: JsonPath.DISCARD,
     });
     // A duplicate datapoint is harmless (the alarm only asks whether the SUM is at least 1), so a
-    // retry here is safe and keeps a transient CloudWatch throttle from costing a whole night's
+    // retry here is safe and keeps a transient CloudWatch throttle from costing a whole run's
     // watermark. Exhausting it alerts and fails loudly - same as a failed commit.
     publishWatermark.addRetry({ maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2 });
     publishWatermark.addCatch(notifyFail, { resultPath: '$.error' });
@@ -467,7 +421,7 @@ export class SyncWorkflowConstruct extends Construct {
     // not to record its watermark - so the lease genuinely spans export through indexing. The
     // recorded outcome needs no release: the commit deleted the lease in the same transaction,
     // so a run that lost ownership can never mark its source fresh.
-    const release = releaseLock(`ReleaseLock-${n}`);
+    const release = releaseLease(`ReleaseLock-${n}`);
     // A failed release leaves the lease to expire on its own. That is a delay, not a correctness
     // problem, and failing here would starve the next branch of its own sync.
     release.addCatch(onSuccess, { resultPath: JsonPath.DISCARD });
@@ -475,9 +429,9 @@ export class SyncWorkflowConstruct extends Construct {
     commit.next(publishWatermark);
     publishWatermark.next(onSuccess);
 
-    // F3: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
+    // D-27: a COMPLETE job with zero document failures proves Bedrock indexed what was in S3 - NOT
     // that S3 holds the whole source. When a listed file could not be read, the exporter preserves
-    // its old object (H1) and reports exportComplete=false; re-indexing that retained body would
+    // its old object and reports exportComplete=false; re-indexing that retained body would
     // otherwise renew the watermark and keep stale evidence apparently fresh indefinitely.
     // So: index what we could read, alert, and withhold the watermark. This source then ages out
     // past `indexWarnAfterHours` and /query reports the index stale on its own (D-75).

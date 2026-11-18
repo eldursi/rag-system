@@ -1,17 +1,11 @@
-// CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack plus the
-// ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to FOUR: buildApp()
-// appends RagDocsStack only when `--context docsStack=true` is set (D-51).
+// CDK app entry point. Synthesizes THREE stacks by default - the legacy RagStack (deleted at
+// cutover) plus the ADR-0016/0017 target split RagIngestionStack + RagRetrievalStack - and up to
+// FOUR: buildApp() appends RagDocsStack only when `--context docsStack=true` is set (D-51).
 // The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
 // project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
-// Region is pinned to eu-west-1 (invariant #1); the region fitness test asserts it on every stack.
-//
-// Current state: RagStack was deployed and live-verified on 2026-06-23 and keeps serving until
-// cutover. The ADR-0017 S3 Vectors engine (RagIngestionStack + RagRetrievalStack) was DEPLOYED and
-// LIVE-VERIFIED IN DEV on 2026-07-28 - KB lifecycle proven native, seed corpus indexed 10/10,
-// /query returned both a grounded cited answer and an honest refusal (docs/archive/STEP0_CONSOLE_GATE.md).
-// The open gate is no longer the first dev deploy; it is the ~30-question cutover spot check, after
-// which the endpoint flips and RagStack is deleted. See DEPLOY.md + docs/10.
-import { App, Stack, RemovalPolicy, Tags, Token, type StackProps } from 'aws-cdk-lib';
+// Every stack is pinned to eu-west-1 (AGENTS.md rule 1); the region fitness test asserts it.
+// Synth must not call AWS; deploy-time checks live in scripts/ (D-56).
+import { App, Stack, RemovalPolicy, Tags, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
@@ -31,6 +25,7 @@ import { buildRetrievalStack } from './retrieval-stack.js';
 import { productionContextIsAllowed } from './production-deploy-guard.js';
 import { buildDocsStack, DOCS_SITE_PATH } from './web-stack.js';
 import { existsSync } from 'node:fs';
+import { assertEuWest1 } from './region.js';
 import {
   ENV,
   DEFAULT_DAILY_CAP,
@@ -65,14 +60,9 @@ export interface RagStackProps extends StackProps {
 export class RagStack extends Stack {
   constructor(scope: Construct, id: string, props?: RagStackProps) {
     super(scope, id, props);
-    // Invariant #1 enforced on the STACK itself, not just buildApp(): the exported RagStack can be
-    // instantiated elsewhere, so fail fast if it's ever pinned to another region (Codex full-review
-    // L10). Only assert when the region is concrete (a token means env-agnostic synth - skip).
-    if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
-      throw new Error(`RagStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
-    }
+    assertEuWest1(this);
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
-    const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP);
+    const dailyCap = parsePositiveInteger(props?.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP, 'dailyCap');
     const allowedOrigins = parseOrigins(props?.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
@@ -108,7 +98,7 @@ export class RagStack extends Stack {
       autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
     });
 
-    // The Managed KB + its S3 data source (Lambda-backed custom resources - invariant #9). The KB
+    // The Managed KB + its S3 data source (Lambda-backed custom resources - AGENTS.md rule 12). The KB
     // connector reads `corpusBucket` under the gitlab/ prefix.
     const managedKb = new ManagedKbConstruct(this, 'ManagedKb', {
       knowledgeBaseName: 'rag-managed-kb',
@@ -124,7 +114,7 @@ export class RagStack extends Stack {
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
     // Lands under gitlab/ so the data source indexes it. Default ON only in dev (DESTROY) AND when
-    // NO real GitLab projects are configured (Codex Medium) - so once real ingestion is wired the
+    // NO real GitLab projects are configured - so once real ingestion is wired the
     // seed stops, avoiding any collision with real gitlab/<repo>/ output.
     if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
       new BucketDeployment(this, 'SeedCorpus', {
@@ -134,7 +124,7 @@ export class RagStack extends Stack {
         prune: false, // never delete OTHER objects (e.g. real ingestion output) on a seed deploy
         // retainOnDelete:false so when this seed is removed (i.e. gitlabProjects gets configured and
         // the construct is no longer created), its sample objects are CLEANED UP instead of
-        // lingering in the crawled gitlab/ prefix and polluting retrieval (Codex Medium).
+        // lingering in the crawled gitlab/ prefix and polluting retrieval.
         retainOnDelete: false,
       });
     }
@@ -165,7 +155,7 @@ export class RagStack extends Stack {
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
-      // Only run the nightly export once real GitLab projects are configured (a bare dev deploy uses
+      // Only run the scheduled export once real GitLab projects are configured (a bare dev deploy uses
       // the seeded sample corpus instead, so the schedule stays off and the DLQ stays empty).
       scheduleEnabled: allowedProjects.length > 0,
       leaseSeconds: SOURCE_LEASE_SECONDS, // one derivation, never a second 4-hour literal
@@ -187,7 +177,7 @@ export class RagStack extends Stack {
       leaseSeconds: SOURCE_LEASE_SECONDS, // one derivation, never a second 4-hour literal
     });
 
-    // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
+    // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (ADR-0007).
     new CostControlConstruct(this, 'CostControl', { costTable });
   }
 }

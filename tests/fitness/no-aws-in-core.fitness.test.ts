@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// FITNESS (invariant #2, author-owned - do not weaken): core and modules must contain NO
+// FITNESS (AGENTS.md rule 3, author-owned - do not weaken): core and modules must contain NO
 // AWS SDK / CDK imports. AWS specifics belong only in src/adapters. This file-scan is the
 // authoritative guard (the ESLint rule is the fast-feedback mirror).
 const ROOTS = ['src/core', 'src/modules'];
@@ -47,7 +47,7 @@ function tsFiles(dir: string): string[] {
 const ADAPTER_IMPORT = /from\s+['"][^'"]*\/adapters\/[^'"]*['"]/;
 
 // Groups no-AWS checks by protected root so failures identify whether core or modules drifted.
-describe('fitness: no AWS in core/modules (#2)', () => {
+describe('fitness: no AWS in core/modules (AGENTS.md rule 3)', () => {
   for (const root of ROOTS) {
     // Verifies one protected root at a time, because a precise failing path makes architecture
     // violations easier to fix without weakening the rule.

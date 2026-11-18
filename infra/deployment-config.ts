@@ -1,7 +1,12 @@
+// deployment-config.ts: the production deployment contract (`deployment/production.json`). It
+// parses and validates the reviewed config and turns it into CDK `--context` arguments.
+// Decisions: models are configuration (D-45, D-56), generation settings (D-57), API protection
+// (D-63), index-age warning (D-75). Must not contain secrets (`assertNoSecretKeys`); only
+// scripts/deploy-production.ts reaches AWS with it.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
-import { assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
+import { ACCOUNT_ID, assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -114,7 +119,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   if (root.environment !== 'prod') throw new Error('environment must be prod');
   if (root.region !== 'eu-west-1') throw new Error('region must be eu-west-1');
   const expectedAccountId = string(root.expectedAccountId, 'expectedAccountId');
-  if (!/^\d{12}$/.test(expectedAccountId)) throw new Error('expectedAccountId must be a 12-digit AWS account ID');
+  if (!ACCOUNT_ID.test(expectedAccountId)) throw new Error('expectedAccountId must be a 12-digit AWS account ID');
   const targetStacks = strings(root.targetStacks, 'targetStacks');
   if (targetStacks.length !== PRODUCTION_STACKS.length || targetStacks.some((stack, i) => stack !== PRODUCTION_STACKS[i])) {
     throw new Error(`targetStacks must be exactly ${PRODUCTION_STACKS.join(', ')} in that order`);
@@ -215,13 +220,8 @@ export function readDeploymentConfig(path: string): { config: DeploymentConfig; 
 // Structural validation deliberately permits this checked-in template. The commands that can reach
 // AWS call this separately, so placeholder data can never become a target by accident.
 export function assertDeployableProductionConfig(config: DeploymentConfig): void {
-  // Reports EVERY unconfigured field at once, not the first one.
-  //
-  // This used to throw on the first placeholder it found. The checked-in template carries five, and
-  // the only command that reaches production is GitLab-CI-only (`deploy-production.ts deploy`), so
-  // finding them one at a time cost one CI pipeline run per field name - five round-trips to learn a
-  // list this function already had in hand on the first call. The refusal itself is unchanged: any
-  // single problem still fails the gate, and each message keeps its exact original wording.
+  // Reports EVERY unconfigured field at once, not the first one: the deploy runs only in GitLab CI,
+  // so one CI run must name all of them. Any single problem still fails the gate.
   const problems: string[] = [];
   if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) problems.push('expectedAccountId is still the destination-account placeholder');
   if (config.context.modelArn.includes('replace-me')) problems.push('context.modelArn is still a placeholder');
@@ -245,7 +245,7 @@ export function assertDeployableProductionConfig(config: DeploymentConfig): void
 }
 
 export function assertExpectedAccount(config: DeploymentConfig, actualAccountId: string): void {
-  if (!/^\d{12}$/.test(actualAccountId)) throw new Error('AWS identity response did not contain a valid account ID');
+  if (!ACCOUNT_ID.test(actualAccountId)) throw new Error('AWS identity response did not contain a valid account ID');
   if (actualAccountId !== config.expectedAccountId) {
     throw new Error(`AWS account mismatch: expected ${config.expectedAccountId}, got ${actualAccountId}; refusing before CDK diff/deploy`);
   }

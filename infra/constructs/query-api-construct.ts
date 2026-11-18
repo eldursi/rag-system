@@ -27,17 +27,29 @@ import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../config.js';
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
+// Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
+const DEFAULT_GROUNDING_THRESHOLD = 0.7;
+// Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
+const QUERY_MEMORY_MB = 512;
+// Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
+const QUERY_RESERVED_CONCURRENCY = 20;
+// API Gateway stage throttle: a modest steady rate (req/s) and burst, in front of the paid path.
+const STAGE_THROTTLE_RATE = 20;
+const STAGE_THROTTLE_BURST = 40;
+// Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
+// [VERIFY] against the first weeks of real traffic.
+const ERROR_ALARM_THRESHOLD = 5;
+// The p95 duration alarm fires at this share of the query timeout.
+const DURATION_ALARM_SHARE_OF_TIMEOUT = 0.8;
+
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
   // Engine selection (ADR-0017), required - no default: 'managed-kb' (legacy - Retrieve +
   // AgenticRetrieveStream) or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
   readonly backend: 'managed-kb' | 's3-vectors';
-  // Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
-  readonly memorySize?: number;
-  // s3-vectors only: the generation model - the eu. Haiku inference-profile ARN, proven at the
-  // first dev deploy (working agreement: never invent a model ID). If unset, the env var is
-  // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
-  // instead of failing at Bedrock with a fabricated ARN.
+  // s3-vectors only: the generation inference-profile ARN (context `modelArn`, D-45). This file
+  // names no model (AGENTS.md rule 2). If unset, the env var is omitted and the query Lambda fails
+  // FAST at cold start ("missing required env var: MODEL_ARN") instead of failing at Bedrock.
   readonly modelArn?: string;
   // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
   readonly answerabilityModelArn?: string;
@@ -59,24 +71,18 @@ export interface QueryApiConstructProps {
   // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
-  // Cap the query Lambda's concurrent executions - bounds blast radius / downstream load / runaway
-  // cost on the cheap path (Codex). Default 20.
-  readonly reservedConcurrency?: number;
-  // API Gateway stage throttle (steady req/s + burst). Defaults 20/40.
-  readonly throttleRateLimit?: number;
-  readonly throttleBurstLimit?: number;
   // Human label shown in the served console so the owner can tell the two deployed engines apart
   // while testing them side by side (ADR-0017). Defaults from `backend`.
   readonly engineLabel?: string;
-  // s3-vectors runtime toggles surfaced as first-class IaC (Codex Low), so they're tuned via
+  // s3-vectors runtime toggles surfaced as first-class IaC, so they're tuned via
   // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
-  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false (slice 5)
-  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (slice 6)
+  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
+  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (D-58)
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
-  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (roadmap R2, default OFF)
-  // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
+  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
+  // Ops-alerts topic (D-76), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
   readonly opsTopic?: ITopic;
   // API protection mode (ticket 52, D-63). Unset = 'none'; an unknown value fails synth.
@@ -106,24 +112,25 @@ export class QueryApiConstruct extends Construct {
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
 
-    // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
+    // Guardrail: contextual grounding, BLOCK-only (AGENTS.md rule 5, ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
     // Bound ONCE and reused by both the draft and the version description below: the number the
     // guardrail enforces and the number the version names must not be able to drift apart.
-    const groundingThreshold = props.groundingThreshold ?? 0.7;
+    const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
       name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
-        // action BLOCK + enabled are explicit (Codex full-review H3): without action the filter can
+        // action BLOCK + enabled are explicit: without action the filter can
         // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
         // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
         // filter, so grounding is enforced even if this config ever drifts - defense in depth.)
         filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }],
       },
     });
-    // The immutable snapshot the query Lambda actually calls (GUARDRAIL_VERSION below).
+    // The immutable snapshot the query Lambda actually calls (GUARDRAIL_VERSION below). One
+    // version per threshold, never DRAFT (D-87 records the decision).
     //
     // WHY THE DESCRIPTION CARRIES THE THRESHOLD. `AWS::Bedrock::GuardrailVersion` has exactly two
     // properties - `GuardrailIdentifier` and `Description` - and EVERY property on
@@ -168,7 +175,7 @@ export class QueryApiConstruct extends Construct {
     // query was ANSWERED - after the cost counter was already incremented. That breaks ADR-0009's
     // "every /query is audited" on the failure path users hit most, and bills for it twice over.
     // At 25s the application times out first and returns its own typed error with a traceId and
-    // an audit record. [VERIFY] the account's actual REST integration timeout at first deploy:
+    // an audit record (D-33). [VERIFY] the account's actual REST integration timeout at first deploy:
     // https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
     const queryTimeout = Duration.seconds(25);
     const observed = props.tracingAndAccessLogs === true;
@@ -183,10 +190,10 @@ export class QueryApiConstruct extends Construct {
       // it - which is cold-start latency, and latency here turns into integration timeouts.
       // Steady state is I/O-bound on Bedrock, so this is sized for startup, not throughput.
       // [VERIFY] with real measurements at the destination before tuning further.
-      memorySize: props.memorySize ?? 512,
-      reservedConcurrentExecutions: props.reservedConcurrency ?? 20, // bound runaway/cost (Codex)
+      memorySize: QUERY_MEMORY_MB,
+      reservedConcurrentExecutions: QUERY_RESERVED_CONCURRENCY,
       bundling: { externalModules: [] },
-      logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention (design Part 4)
+      logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
       environment: {
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
@@ -224,7 +231,7 @@ export class QueryApiConstruct extends Construct {
     props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/kill-switch items
     // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
     // cap+kill-switch as ONE TransactWrite - without this grant the first agentic
-    // authorize AccessDenies (Codex full-review H1).
+    // authorize AccessDenies.
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
@@ -233,7 +240,7 @@ export class QueryApiConstruct extends Construct {
     if (backend === 'managed-kb') {
       // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
       // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
-      // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
+      // InvokeModelWithResponseStream (the streamed planning LLM) and
       // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
       // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action - CONFIRMED live 2026-06-23
       // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
@@ -309,15 +316,15 @@ export class QueryApiConstruct extends Construct {
       ...protection,
       // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
       // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
-      // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) -
+      // would let each stack's 5xx alarm aggregate the OTHER engine's errors -
       // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
       restApiName: `rag-query-api-${backend}`,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
       // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
       deployOptions: {
         stageName: 'prod',
-        throttlingRateLimit: props.throttleRateLimit ?? 20,
-        throttlingBurstLimit: props.throttleBurstLimit ?? 40,
+        throttlingRateLimit: STAGE_THROTTLE_RATE,
+        throttlingBurstLimit: STAGE_THROTTLE_BURST,
         ...(observed
           ? {
               tracingEnabled: true,
@@ -366,7 +373,7 @@ export class QueryApiConstruct extends Construct {
         handler: 'handler.handler',
         timeout: Duration.seconds(10),
         memorySize: 128,
-        logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention (design Part 4)
+        logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention
         environment: {
           ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
         },
@@ -376,7 +383,7 @@ export class QueryApiConstruct extends Construct {
       });
     }
 
-    // Ops alarms (design Part 4) → ops-alerts topic, separate from the cost topic. Only created
+    // Ops alarms (D-76) → ops-alerts topic, separate from the cost topic. Only created
     // when a topic is supplied (the new RetrievalStack); the legacy RagStack ships without them.
     if (props.opsTopic) {
       const topic = props.opsTopic;
@@ -384,21 +391,20 @@ export class QueryApiConstruct extends Construct {
       opsAlarm(this, 'Api5xxAlarm', {
         topic,
         metric: api.metricServerError({ period: Duration.minutes(5), statistic: 'Sum' }),
-        threshold: 5,
+        threshold: ERROR_ALARM_THRESHOLD,
         alarmDescription: '/query API returning 5xx errors',
       });
       // Query Lambda errors - the composed app throwing/failing.
       opsAlarm(this, 'QueryFnErrorsAlarm', {
         topic,
         metric: queryFn.metricErrors({ period: Duration.minutes(5) }),
-        threshold: 5,
+        threshold: ERROR_ALARM_THRESHOLD,
         alarmDescription: 'Query Lambda erroring',
       });
       // Lambda concurrency throttles: the reserved-concurrency cap is shedding load. NOTE this does
       // NOT cover API Gateway STAGE throttling - those 429s surface in the API's 4XXError, not in
-      // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2 (Codex
-      // Medium: don't overclaim). The stage throttle is defence-in-depth; this alarm is the
-      // concurrency signal specifically.
+      // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2. The
+      // stage throttle is defence-in-depth; this alarm is the concurrency signal specifically.
       opsAlarm(this, 'QueryFnThrottlesAlarm', {
         topic,
         metric: queryFn.metricThrottles({ period: Duration.minutes(5) }),
@@ -409,7 +415,7 @@ export class QueryApiConstruct extends Construct {
       opsAlarm(this, 'QueryFnDurationAlarm', {
         topic,
         metric: queryFn.metricDuration({ period: Duration.minutes(5), statistic: 'p95' }),
-        threshold: queryTimeout.toMilliseconds() * 0.8, // 80% of the query timeout (derived, not pinned)
+        threshold: queryTimeout.toMilliseconds() * DURATION_ALARM_SHARE_OF_TIMEOUT, // derived, not pinned
         alarmDescription: 'Query Lambda p95 duration approaching the timeout',
       });
     }

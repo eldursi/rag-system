@@ -1,11 +1,11 @@
-// Custom-resource handler for ManagedKbConstruct (invariant #9, ADR/01 §3). CloudFormation has no
-// native managed-vector-store KB type (fact-checked 2026-06-22: AWS::Bedrock::KnowledgeBase still
-// only supports OpenSearch/Aurora/S3Vectors/Pinecone/Neptune/RDS), so we provision the Managed KB
-// via the SDK behind a CDK custom-resource Provider.
+// Custom-resource handler for ManagedKbConstruct: the legacy RagStack's Managed KB, deleted at
+// cutover. When this was written CloudFormation had no native Managed KB type; it now supports
+// `Type: MANAGED`, so new managed-KB work uses the native type, not a new custom resource
+// (AGENTS.md rule 12, ADR-0011 amendment).
 //
-// TypeScript, esbuild-bundled by NodejsFunction with the pinned @aws-sdk/client-bedrock-agent
-// (the brand-new MANAGED API won't be in the Lambda runtime's bundled SDK at deploy time - Codex
-// full-review M7). Shapes verified against @aws-sdk/client-bedrock-agent 3.1073.0.
+// TypeScript, esbuild-bundled by NodejsFunction with the pinned @aws-sdk/client-bedrock-agent,
+// because the Lambda runtime's own SDK may lack the MANAGED shapes. Shapes verified against
+// @aws-sdk/client-bedrock-agent 3.1073.0.
 //
 // The lifecycle logic is split into pure, client-INJECTED core functions (`handleEvent`,
 // `checkComplete`) so it is unit-testable with a fake client and ZERO live AWS calls (ADR-0013);
@@ -44,7 +44,7 @@ const MANAGED_KB_CONFIG = {
   managedKnowledgeBaseConfiguration: { embeddingModelType: 'MANAGED' as const },
 };
 
-const REGION = process.env.AWS_REGION ?? 'eu-west-1'; // invariant #1
+const REGION = process.env.AWS_REGION ?? 'eu-west-1'; // AGENTS.md rule 1
 
 function errorName(e: unknown): string | undefined {
   return (e as { name?: string } | null)?.name;
@@ -61,7 +61,7 @@ export async function handleEvent(
       new CreateKnowledgeBaseCommand({
         // clientToken makes create idempotent: a Lambda/Provider retry after a service-side create
         // but before we return won't duplicate/orphan a KB. RequestId is stable across retries of
-        // this CFN request (Codex infra review, High).
+        // this CFN request.
         clientToken: event.RequestId,
         name: props.name,
         roleArn: props.roleArn,
@@ -73,7 +73,7 @@ export async function handleEvent(
     return { PhysicalResourceId: id, Data: { KnowledgeBaseId: id } };
   }
   if (event.RequestType === 'Update') {
-    // Apply name/role changes rather than silently no-op'ing (Codex infra review). If the API
+    // Apply name/role changes rather than silently no-op'ing. If the API
     // rejects an unsupported change it throws → the CFN update fails visibly instead of lying.
     const id = event.PhysicalResourceId;
     if (!id) throw new Error('Update event missing PhysicalResourceId');
@@ -112,7 +112,7 @@ export async function checkComplete(
   if (event.RequestType === 'Delete') {
     try {
       const resp = (await client.send(new GetKnowledgeBaseCommand({ knowledgeBaseId: id }))) as KnowledgeBaseResponse;
-      // Fail fast on a terminal delete failure instead of polling to the Provider timeout (Codex infra review).
+      // Fail fast on a terminal delete failure instead of polling to the Provider timeout.
       if (resp.knowledgeBase?.status === 'DELETE_UNSUCCESSFUL') {
         throw new Error(`knowledge base ${id} delete failed: ${(resp.knowledgeBase?.failureReasons ?? []).join('; ')}`);
       }

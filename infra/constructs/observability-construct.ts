@@ -17,6 +17,14 @@ import { opsAlarm } from './ops-alarm.js';
 
 export const QUERY_METRICS_NAMESPACE = 'RagSystem/Query';
 
+// D-76: the Refusal rate counts only from this many answered-or-refused queries per hour, and
+// pages at this percentage.
+const REFUSAL_RATE_MIN_QUERIES = 5;
+const REFUSAL_RATE_ALARM_PERCENT = 50;
+// Bedrock throttles per 5-minute period before ops is paged. Not calibrated: [VERIFY] after the
+// first weeks of real traffic.
+const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
+
 export interface ObservabilityConstructProps {
   readonly auditLogGroup: ILogGroup;
   readonly queryFn: LambdaFunction;
@@ -59,10 +67,10 @@ export class ObservabilityConstruct extends Construct {
       metricValue: '1',
     }).metric({ period, statistic: 'Sum' });
 
-    // Refusals per answered-or-refused query, in percent. Below 5 queries in the period the rate
-    // reads 0, so one refused question at night does not page anyone.
+    // Refusals per answered-or-refused query, in percent. Below REFUSAL_RATE_MIN_QUERIES in the
+    // period the rate reads 0, so one refused question at night does not page anyone.
     const refusalRate = new MathExpression({
-      expression: 'IF((FILL(a,0)+FILL(r,0)) >= 5, 100*FILL(r,0)/(FILL(a,0)+FILL(r,0)), 0)',
+      expression: `IF((FILL(a,0)+FILL(r,0)) >= ${REFUSAL_RATE_MIN_QUERIES}, 100*FILL(r,0)/(FILL(a,0)+FILL(r,0)), 0)`,
       usingMetrics: { a: answered, r: refused },
       period: Duration.hours(1),
       label: 'Refusal rate (%)',
@@ -92,7 +100,7 @@ export class ObservabilityConstruct extends Construct {
         ],
         [
           graph('Queries by tier', [new MathExpression({
-            expression: `SEARCH('{${QUERY_METRICS_NAMESPACE},Tier} MetricName="QueriesByTier"', 'Sum', 300)`,
+            expression: `SEARCH('{${QUERY_METRICS_NAMESPACE},Tier} MetricName="QueriesByTier"', 'Sum', ${period.toSeconds()})`,
             label: '',
             period,
           })]),
@@ -118,14 +126,14 @@ export class ObservabilityConstruct extends Construct {
       opsAlarm(this, 'BedrockThrottlesAlarm', {
         topic,
         metric: bedrockThrottles,
-        threshold: 5,
+        threshold: BEDROCK_THROTTLE_ALARM_THRESHOLD,
         alarmDescription: 'Bedrock runtime throttling model invocations (all models in the Region)',
       });
       opsAlarm(this, 'RefusalRateAlarm', {
         topic,
         metric: refusalRate,
-        threshold: 50,
-        alarmDescription: 'Refusal rate at or above 50% over 1 hour (retrieval or grounding regression)',
+        threshold: REFUSAL_RATE_ALARM_PERCENT,
+        alarmDescription: `Refusal rate at or above ${REFUSAL_RATE_ALARM_PERCENT}% over 1 hour (retrieval or grounding regression)`,
         treatMissingData: TreatMissingData.NOT_BREACHING,
       });
       opsAlarm(this, 'AuditDeliveryFailedAlarm', {

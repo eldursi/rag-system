@@ -17,7 +17,7 @@
 // a fake client and zero live AWS (ADR-0013); the Lambda export is a thin wrapper.
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
+import { ACCOUNT_ID, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
 
 export interface DocClient {
   send(command: unknown): Promise<unknown>;
@@ -118,7 +118,7 @@ export function identifyBudgetNotification(
   expected: BudgetNotificationExpectation,
 ): BudgetNotificationCheck {
   // Misconfiguration must not degrade to "engage on anything": that is the behaviour being removed.
-  if (!/^\d{12}$/.test(expected.accountId)) return { ok: false, reason: 'expected account id is not configured' };
+  if (!ACCOUNT_ID.test(expected.accountId)) return { ok: false, reason: 'expected account id is not configured' };
   if (!expected.topicArn.startsWith('arn:aws:sns:')) return { ok: false, reason: 'expected topic ARN is not configured' };
 
   const records = asObject(event)?.Records;

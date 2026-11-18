@@ -1,9 +1,14 @@
 #!/usr/bin/env node
+// deploy-production.ts: the only production deploy path (docs/manual-cdk-deployment.md).
+// `validate` checks the config shape; `review` checks the live account and model residency (D-56),
+// runs `cdk diff` and writes a review artifact; `deploy` runs only in GitLab CI and only for the
+// revision, config hash, account and stacks that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
+import { ACCOUNT_ID } from '../infra/config.js';
 import { awsCliInferenceProfileResolver, checkModelResidency, residencyReport } from '../infra/model-residency.js';
 
 type Command = 'validate' | 'review' | 'deploy';
@@ -33,7 +38,7 @@ function assertedAccountId(region: string): string {
   }
   let account: unknown;
   try { account = JSON.parse(output).Account; } catch { throw new Error('AWS identity response was not valid JSON'); }
-  if (typeof account !== 'string' || !/^\d{12}$/.test(account)) throw new Error('AWS identity response did not contain a valid account ID');
+  if (typeof account !== 'string' || !ACCOUNT_ID.test(account)) throw new Error('AWS identity response did not contain a valid account ID');
   return account;
 }
 
@@ -84,11 +89,8 @@ function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
 export function main(args: string[]): void {
   const command = args[0] as Command | undefined;
   if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();
-  // Refuse the thing that can be refused for free, FIRST. This check used to sit after config
-  // validation and an `aws sts get-caller-identity` call, so running `deploy` outside CI reached
-  // out to AWS before declining. Harmless (the call is read-only) but backwards: a gate that needs
-  // nothing should never queue behind one that needs credentials, and putting it here also makes
-  // it reachable in a test without a valid config or an AWS session.
+  // Refuse the thing that can be refused for free, FIRST: a gate that needs nothing must not queue
+  // behind one that needs credentials, and here a test reaches it without a config or AWS session.
   if (command === 'deploy' && process.env.GITLAB_CI !== 'true') {
     throw new Error('production deploy is GitLab CI only');
   }
@@ -116,24 +118,15 @@ export function main(args: string[]): void {
   runCdk('deploy', config);
 }
 
-// Run only when this file IS the entry point.
-//
-// It used to call main() unconditionally at import time, which made the most production-critical
-// script in the repo untestable by construction: importing it to exercise a refusal would instead
-// execute a deploy command. That is why none of the refusals below had a test - not because they
-// were judged low risk, but because there was no way to reach them.
-//
+// Run only when this file IS the entry point, so a test can import it without running a deploy.
 // `pnpm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
 // every existing invocation working; a test importing the module matches nothing and runs nothing.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     main(process.argv.slice(2));
   } catch (error) {
-    // An operator meets this script mid-deploy, and every refusal above is a safety property: the
-    // CI-only gate, the account check, the review-artifact match, the placeholder rejection. Thrown
-    // uncaught, Node prints a source excerpt and six stack frames around the one line that says what
-    // to do - so the actionable part is the easiest part to miss, exactly when it matters most.
-    // main() still THROWS, which is what the tests assert against; only the CLI surface is quiet.
+    // Print only the refusal message: each refusal is a safety property and says what to do, and a
+    // stack trace hides that line. main() still THROWS, which is what the tests assert against.
     console.error(error instanceof Error ? error.message : String(error));
     // exitCode, not exit(): exit() can truncate a pending stdout write (runCdk streams through it).
     process.exitCode = 1;

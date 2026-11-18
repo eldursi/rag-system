@@ -1,13 +1,9 @@
-// ManagedKbConstruct: provisions a Bedrock Managed Knowledge Base via a Lambda-backed custom
-// resource (invariant #9). The Lambda-backed path is live-proven. Current AWS docs expose more
-// native data-source/storage shapes than the original proof had, but full native managed-KB
-// create/update/delete coverage still needs target-account proof before this construct switches.
-//
-// SDK BUNDLING (Codex full-review M7): the handler imports @aws-sdk/client-bedrock-agent. Managed
-// KB is brand new, so the Lambda runtime's *bundled* SDK is very unlikely to carry the MANAGED
-// create/get/delete shapes at deploy time. So we BUNDLE the pinned SDK into the asset (NodejsFunction
-// + esbuild, externalModules:[]) rather than rely on the runtime - the same approach as the query
-// Lambda. This guarantees the verified 3.1073.0 shapes ship.
+// ManagedKbConstruct: the legacy RagStack's Bedrock Managed Knowledge Base, provisioned by a
+// Lambda-backed custom resource. Deleted at cutover. Must not be copied: CloudFormation now supports
+// a Managed KB natively (`Type: MANAGED`), so new managed-KB work uses the native type
+// (AGENTS.md rule 12, ADR-0011 amendment).
+// The handler bundles the pinned @aws-sdk/client-bedrock-agent (esbuild, externalModules: []),
+// because the Lambda runtime's own SDK may lack the MANAGED create/get/delete shapes.
 import { CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -25,9 +21,8 @@ export interface ManagedKbConstructProps {
   readonly knowledgeBaseName: string;
   // The S3 corpus bucket the managed connector reads (the ingestion spine + dev seed content).
   readonly corpusBucket: IBucket;
-  // S3 prefixes the data source crawls. Default ['gitlab/'] - keeps the ingestion-state/ manifest
-  // prefix out of the index.
-  readonly inclusionPrefixes?: string[];
+  // S3 prefixes the data source crawls. The sync-state prefix (ingestion-state/) must stay out.
+  readonly inclusionPrefixes: string[];
   // dev default DESTROY; prod passes RETAIN so the KB survives a stack replacement.
   readonly removalPolicy?: RemovalPolicy;
 }
@@ -41,16 +36,16 @@ export class ManagedKbConstruct extends Construct {
     const stack = Stack.of(this); // region/account from the (eu-west-1-pinned) stack, not env
 
     // Service role the KB assumes. Trust is scoped with aws:SourceAccount to prevent cross-account
-    // confused-deputy use of the bedrock service principal (Codex infra review).
-    // NOTE: bedrock:InvokeModel on foundation-model/* is broad; tighten to the exact embedding
-    // model at the least-privilege DoD pass once the bake-off pins it.
+    // confused-deputy use of the bedrock service principal.
+    // NOTE: bedrock:InvokeModel on foundation-model/* is broad. It is left broad because this
+    // construct is deleted at cutover.
     const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
     const kbRole = new Role(this, 'KbServiceRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
         conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
       }),
     });
-    // Retain the service role with the KB (Codex full-review M6): under prod RETAIN, deleting the
+    // Retain the service role with the KB: under prod RETAIN, deleting the
     // stack must not orphan a retained KB by deleting the role it assumes.
     kbRole.applyRemovalPolicy(removalPolicy);
     kbRole.addToPolicy(
@@ -61,13 +56,12 @@ export class ManagedKbConstruct extends Construct {
       }),
     );
     // The managed connector reads the corpus bucket as the KB's service role - grant S3 GetObject
-    // scoped to the crawled prefixes only (Codex Medium): the KB cannot read the ingestion-state/
-    // manifest's object contents. NOTE: grantRead still adds bucket-level s3:List* (Codex Low) - we
-    // deliberately leave listing bucket-wide rather than add an s3:prefix condition, because the
-    // managed connector's exact list behavior is unproven ([VERIFY]) and an over-tight ListBucket
-    // could deny it live; tighten with a prefix condition at the least-privilege DoD pass once the
-    // connector's list pattern is confirmed. No object-content exposure remains either way.
-    for (const prefix of props.inclusionPrefixes ?? ['gitlab/']) {
+    // scoped to the crawled prefixes only: the KB cannot read the ingestion-state/ sync state's
+    // object contents. NOTE: grantRead still adds bucket-level s3:List* - we deliberately leave
+    // listing bucket-wide rather than add an s3:prefix condition, because the managed connector's
+    // exact list behavior is unproven ([VERIFY]) and an over-tight ListBucket could deny it live.
+    // No object-content exposure remains either way.
+    for (const prefix of props.inclusionPrefixes) {
       props.corpusBucket.grantRead(kbRole, `${prefix.replace(/\/+$/, '')}/*`);
     }
 
@@ -79,7 +73,7 @@ export class ManagedKbConstruct extends Construct {
       handler: 'onEvent',
       timeout: Duration.minutes(2),
       bundling: { externalModules: [] },
-      logGroup: opsLogGroup(this, 'KbOnEventLogs'), // bounded retention (design Part 3)
+      logGroup: opsLogGroup(this, 'KbOnEventLogs'), // bounded retention
     });
     const isComplete = new NodejsFunction(this, 'KbIsComplete', {
       runtime: Runtime.NODEJS_24_X,
@@ -89,7 +83,7 @@ export class ManagedKbConstruct extends Construct {
       bundling: { externalModules: [] },
       logGroup: opsLogGroup(this, 'KbIsCompleteLogs'),
     });
-    // Least privilege (Codex infra review): isComplete only READS; onEvent also creates/deletes.
+    // Least privilege: isComplete only READS; onEvent also creates/deletes.
     isComplete.addToRolePolicy(
       new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:GetKnowledgeBase'], resources: ['*'] }),
     );
@@ -111,7 +105,7 @@ export class ManagedKbConstruct extends Construct {
         effect: Effect.ALLOW,
         actions: ['iam:PassRole'],
         resources: [kbRole.roleArn],
-        // Confused-deputy guard: this role may only be passed to Bedrock (Codex infra review).
+        // Confused-deputy guard: this role may only be passed to Bedrock.
         conditions: { StringEquals: { 'iam:PassedToService': 'bedrock.amazonaws.com' } },
       }),
     );
@@ -122,7 +116,7 @@ export class ManagedKbConstruct extends Construct {
       isCompleteHandler: isComplete,
       queryInterval: Duration.seconds(30),
       totalTimeout: Duration.minutes(30),
-      // Bound the framework Lambda's log retention too (Codex Medium): ProviderProps.logGroup takes
+      // Bound the framework Lambda's log retention too: ProviderProps.logGroup takes
       // an explicit group (no LogRetention custom resource - which would change the CR fitness count).
       logGroup: opsLogGroup(this, 'KbProviderLogs'),
     });
@@ -164,7 +158,7 @@ export class ManagedKbConstruct extends Construct {
           'bedrock:DeleteDataSource',
           'bedrock:UpdateDataSource',
         ],
-        resources: ['*'], // data-source ARN unknown pre-create; scope at the least-privilege DoD pass
+        resources: ['*'], // data-source ARN unknown pre-create; left broad, the construct goes at cutover
       }),
     );
     const dsProvider = new Provider(this, 'KbDsProvider', {
@@ -172,7 +166,7 @@ export class ManagedKbConstruct extends Construct {
       isCompleteHandler: dsIsComplete,
       queryInterval: Duration.seconds(15),
       totalTimeout: Duration.minutes(15),
-      logGroup: opsLogGroup(this, 'KbDsProviderLogs'), // bound framework Lambda retention (Codex Medium)
+      logGroup: opsLogGroup(this, 'KbDsProviderLogs'), // bound framework Lambda retention
     });
     // Passing knowledgeBaseId (a token from the KB CR) makes this depend on the KB existing first.
     const dsCr = new CustomResource(this, 'ManagedKbDataSource', {
@@ -185,7 +179,7 @@ export class ManagedKbConstruct extends Construct {
         // under filterConfiguration (confirmed against the live API + AWS docs).
         bucketName: props.corpusBucket.bucketName,
         bucketOwnerAccountId: stack.account,
-        inclusionPrefixes: props.inclusionPrefixes ?? ['gitlab/'],
+        inclusionPrefixes: props.inclusionPrefixes,
       },
     });
     this.dataSourceId = dsCr.getAttString('DataSourceId');

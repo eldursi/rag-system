@@ -1,9 +1,10 @@
-// Pins the security-critical IAM grants and Guardrail config of the query constructs, so a refactor
-// cannot drop them and still synth green. SYNTH-LEVEL assertions (no live AWS):
-//   - the cost Lambda has dynamodb:TransactWriteItems (DynamoCostGuard writes atomically; ADR-0007)
-//   - the Guardrail's contextual-grounding filter BLOCKs (ADR-0008)
-//   - the agentic loop has bedrock:InvokeModelWithResponseStream and GetDocumentContent
-//   - the managed-KB service role is RETAINed with the KB under the prod RemovalPolicy
+// Fitness test: locks the security-critical IAM grants + Guardrail config, so a future refactor of
+// the constructs can't silently drop them and still synth green. These are SYNTH-LEVEL assertions
+// (no live AWS) - they guard regressions in:
+//   - the query Lambda needs dynamodb:TransactWriteItems (the cost guard's atomic TransactWrite, ADR-0007)
+//   - the Guardrail's contextual-grounding filter must BLOCK (ADR-0008 BLOCK-only)
+//   - the agentic loop needs bedrock:InvokeModelWithResponseStream + GetDocumentContent
+//   - the managed-KB service role must be RETAINed alongside the KB under prod RemovalPolicy
 import { describe, it, expect } from 'vitest';
 import { App, RemovalPolicy } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -15,8 +16,8 @@ function template(props: { removalPolicy?: RemovalPolicy } = {}): Template {
   return Template.fromStack(stack);
 }
 
-describe('fitness: /query IAM + Guardrail (Codex full-review hardening)', () => {
-  // `grantReadWriteData` does NOT include the transaction action, but the cost guard does the
+describe('fitness: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
+  // grantReadWriteData does NOT include the transaction action, but the cost guard does the
   // cap+kill-switch as one TransactWrite - without this the first agentic call 403s.
   it('grants dynamodb:TransactWriteItems to the query Lambda', () => {
     expect(JSON.stringify(template().toJSON())).toContain('dynamodb:TransactWriteItems');

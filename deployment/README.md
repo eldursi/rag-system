@@ -8,7 +8,7 @@ contract, but `review` and `deploy` reject every placeholder before contacting C
 Do not put credentials, source tokens, passwords, or secret values in this directory. Populate
 secrets only after the stacks create their Secrets Manager entries. Replace the placeholders in a
 reviewed commit with the destination account ID, a confirmed eu-west-1 model-profile ARN, source
-owner-approved GitLab projects, Confluence spaces, and real network values. The
+owner-approved GitLab projects and Confluence spaces. The
 file also pins the daily cap, grounding
 threshold, retrieval breadth, deprecation filter, generation-template mode, and query-decomposition
 mode so a redeploy cannot silently reset those runtime choices.
@@ -70,8 +70,8 @@ production deploy job appears on feature branches too, and only the manual click
 `production` environment stand in front of it. Set it protected; verify it in
 **Settings -> CI/CD -> Variables** before the first real deploy.
 
-If you would rather enforce it than remember it, `CI_COMMIT_REF_PROTECTED` exists and the gate in
-`deploy-production.ts` is one line - deliberately left as your call, not added unasked.
+An open owner decision (D-87): `deploy-production.ts` could also refuse unless
+`CI_COMMIT_REF_PROTECTED` is `true`. That gate is one line and is not added yet.
 
 `review` asserts the live STS account before `cdk diff`, then records the checked-out revision and
 the byte hash of the configuration. `deploy` is blocked outside GitLab CI and accepts only that

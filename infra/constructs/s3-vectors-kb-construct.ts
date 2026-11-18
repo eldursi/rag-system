@@ -1,19 +1,10 @@
 // S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
 // Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda,
-// unlike ManagedKbConstruct). Design: docs/archive/11_s3_vectors_build_design.md Part 1.
-//
-// [VERIFY at first dev deploy - docs/11 register items 1/3/7/8]: the live create lifecycle, the
-// index parameter set (float32/1024/cosine) against the KB's requirements, the metadata caps
-// (TWO caps, different scopes - D-25 as amended 2026-09-24. The RAW S3 Vectors service allows
-// 2 KB / 2048 bytes FILTERABLE + 40 KB total + 50 keys per vector, ≤10 non-filterable, and the
-// live 2048 B filterable limit below is that one. But a Bedrock Knowledge Base *on* S3 Vectors -
-// which is what this construct builds - binds TIGHTER: 1 KB of custom metadata total, filterable
-// and non-filterable combined, and 35 keys, with an over-limit sidecar failing the ingestion job.
-// BUDGET AGAINST 1 KB / 35. This comment previously called 1 KB/35 "the earlier" figure and
-// wrong; that erred toward claiming headroom the architecture does not have), the chunking option set (one-way door: chunking
-// cannot change after data-source creation), and the least-privilege s3vectors:* action names -
-// the role below is scoped by RESOURCE but uses a service wildcard on actions until the live
-// deploy records the exact set. Evidence lands in docs/archive/STEP0_CONSOLE_GATE.md.
+// unlike ManagedKbConstruct). One data source per indexed prefix.
+// One-way doors (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
+// changing any replaces the data source or index. Metadata budget: a KB on S3 Vectors caps custom
+// metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).
+// [VERIFY at first dev deploy]: the live create lifecycle and the chunking option set.
 import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
 import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
 import { CfnVectorBucket, CfnIndex } from 'aws-cdk-lib/aws-s3vectors';
@@ -21,13 +12,13 @@ import { Role, ServicePrincipal, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { CfnDeliverySource, CfnDeliveryDestination, CfnDelivery, MetricFilter, FilterPattern } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
-import type { Construct } from 'constructs';
-import { Construct as ConstructBase } from 'constructs';
+import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 
-// Titan Text Embeddings V2 - doc-confirmed for KB embeddings in eu-west-1 (01_architecture
-// Fact-Check Status). 1024 is its default output dimension; float32 is the only S3 Vectors type.
+// Titan Text Embeddings V2 - doc-confirmed for KB embeddings in eu-west-1. 1024 is its default
+// output dimension; float32 is the only S3 Vectors type. The embedding model is not a generation
+// model, so D-45 (models are configuration) leaves it here; the dimension is a one-way door (D-22).
 const EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = 1024;
 
@@ -40,7 +31,7 @@ const EMBEDDING_DIMENSION = 1024;
 // the first ingestion. They must be declared non-filterable (you never filter on chunk text
 // anyway). The sidecar keys (url/title/commit) stay here too for when the sidecar path flows.
 // Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
-// (docs/11 Part 1; S3 Vectors allows ≤10 non-filterable keys).
+// (D-22; S3 Vectors allows ≤10 non-filterable keys).
 const NON_FILTERABLE_METADATA_KEYS = [
   'AMAZON_BEDROCK_TEXT',
   'AMAZON_BEDROCK_METADATA',
@@ -55,15 +46,14 @@ export interface S3VectorsKbConstructProps {
   readonly inclusionPrefixes: readonly string[];
   readonly removalPolicy: RemovalPolicy;
   // Shared ops-alerts topic: when provided, a KB per-document ingestion-FAILURE metric filter raises
-  // an alarm here (improvement #1). Optional so the construct stays usable without ops wiring.
+  // an alarm here. Optional so the construct stays usable without ops wiring.
   readonly opsTopic?: ITopic;
 }
 
-export class S3VectorsKbConstruct extends ConstructBase {
+export class S3VectorsKbConstruct extends Construct {
   readonly knowledgeBaseId: string;
-  readonly knowledgeBaseArn: string;
   // One data source PER prefix: the classic S3 data source allows AT MOST ONE inclusion prefix
-  // ("array with a maximum of one item" - CFN docs; Codex review 019f609c, High #2). Keyed by the
+  // ("array with a maximum of one item" - CFN docs). Keyed by the
   // prefix so each exporter triggers StartIngestionJob on ITS OWN data source.
   readonly dataSourceIds: Readonly<Record<string, string>>;
 
@@ -72,13 +62,13 @@ export class S3VectorsKbConstruct extends ConstructBase {
     const stack = Stack.of(this);
 
     // Vector bucket + index. NOTE: a vector bucket only deletes when EMPTY - dev teardown after a
-    // real ingestion needs an empty-first step ([VERIFY] docs/11 register item 1/10).
+    // real ingestion needs an empty-first step ([VERIFY] at the first dev teardown).
     const vectorBucket = new CfnVectorBucket(this, 'VectorBucket');
     vectorBucket.applyRemovalPolicy(props.removalPolicy);
 
     const index = new CfnIndex(this, 'VectorIndex', {
       // ARN, not name: CfnVectorBucket.ref resolves to the ARN, and CfnIndexProps has a separate
-      // vectorBucketArn field for exactly this link (Codex review 019f609c, High #1).
+      // vectorBucketArn field for exactly this link.
       vectorBucketArn: vectorBucket.attrVectorBucketArn,
       dataType: 'float32',
       dimension: EMBEDDING_DIMENSION,
@@ -105,9 +95,9 @@ export class S3VectorsKbConstruct extends ConstructBase {
         conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
       }),
     });
-    role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN (old M6 lesson)
-    // Read ONLY the indexed prefixes - not manifests (ingestion-state/), which are
-    // outside the KB's evidence surface (Codex Medium #5).
+    role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN
+    // Read ONLY the indexed prefixes - not the sync state (ingestion-state/), which is
+    // outside the KB's evidence surface.
     for (const prefix of props.inclusionPrefixes) {
       props.corpusBucket.grantRead(role, `${prefix}*`);
     }
@@ -150,10 +140,9 @@ export class S3VectorsKbConstruct extends ConstructBase {
     kb.applyRemovalPolicy(props.removalPolicy);
     kb.node.addDependency(role);
 
-    // Chunking is a ONE-WAY DOOR (docs/11 D2): changing it means recreating the data source and
-    // re-ingesting. Fixed 512 tokens / 20% overlap - confirm the live option set before the first
-    // deploy ([VERIFY] register item 7). One data source per prefix (max-one-inclusion-prefix
-    // CFN constraint - Codex High #2).
+    // Chunking is a ONE-WAY DOOR (D-22): changing it means recreating the data source and
+    // re-ingesting. Fixed 512 tokens / 20% overlap. One data source per prefix (the
+    // max-one-inclusion-prefix CFN constraint).
     const dataSourceIds: Record<string, string> = {};
     for (const prefix of props.inclusionPrefixes) {
       const suffix = prefix.replace(/\W+/g, '') || 'root';
@@ -161,7 +150,7 @@ export class S3VectorsKbConstruct extends ConstructBase {
         name: `${props.knowledgeBaseName}-s3-${suffix}`,
         knowledgeBaseId: kb.attrKnowledgeBaseId,
         // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from
-        // the index on the next sync (invariant #10 - never cite a tombstoned doc).
+        // the index on the next sync (AGENTS.md rule 7 - never cite a tombstoned doc).
         dataDeletionPolicy: 'DELETE',
         dataSourceConfiguration: {
           type: 'S3',
@@ -181,7 +170,7 @@ export class S3VectorsKbConstruct extends ConstructBase {
       dataSourceIds[prefix] = dataSource.attrDataSourceId;
     }
 
-    // KB ingestion observability (GitHub-research improvement #1): native CloudWatch Logs vended
+    // KB ingestion observability: native CloudWatch Logs vended
     // delivery from the KB emits PER-DOCUMENT ingestion outcomes. Without this a sync job can report
     // COMPLETE while individual documents silently fail to embed (invisible until missing citations
     // are noticed - exactly the 8/10 class of failure we hit live). Source (KB) -> Destination (log
@@ -225,7 +214,6 @@ export class S3VectorsKbConstruct extends ConstructBase {
     }
 
     this.knowledgeBaseId = kb.attrKnowledgeBaseId;
-    this.knowledgeBaseArn = kb.attrKnowledgeBaseArn;
     this.dataSourceIds = dataSourceIds;
   }
 }

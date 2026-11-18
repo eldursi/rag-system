@@ -1,9 +1,8 @@
-// ConfluenceIngestionConstruct: the nightly custom Confluence-to-S3 export Lambda (docs/09
-// Phase 3). Mirrors IngestionConstruct's shape: stdlib-only Python
-// (no Docker/bundling), EventBridge nightly, SQS DLQ, least-privilege IAM.
-//
-// Pages land under confluence/ (indexed by the KB data source). ADR-0010: only allowlisted, employee-readable spaces sync;
-// the Lambda fails closed with zero spaces configured.
+// ConfluenceIngestionConstruct: the Confluence export Lambda (Confluence adapter on the shared
+// engine, D-50). Same shape and the same two modes as IngestionConstruct: its own schedule in
+// legacy RagStack; driven by the sync workflow in RagIngestionStack (D-28, D-70).
+// Pages land under confluence/. ADR-0010: only allowlisted, employee-readable spaces sync; the
+// Lambda fails closed with zero spaces configured.
 import { Duration } from 'aws-cdk-lib';
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
@@ -31,22 +30,15 @@ export interface ConfluenceIngestionConstructProps {
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
   readonly triggerIngestion?: boolean;
-  // Ops-alerts topic (design Part 4): a DLQ-not-empty alarm publishes here. Omitted by RagStack.
+  // Ops-alerts topic (D-76): the export `Errors`, quarantine and stale-space alarms publish here.
+  // Omitted by RagStack.
   readonly opsTopic?: ITopic;
-  // The control table holding the source-ownership lease (F4). The exporter takes the lease as
-  // its FIRST action, before any S3/exact/manifest mutation, so two overlapping executions can
+  // The control table holding the source-ownership lease (D-28). The exporter takes the lease as
+  // its FIRST action, before any S3/exact/sync-state write, so two overlapping executions can
   // never both write this source. Optional: a legacy/standalone stack without the sync workflow
   // simply runs unleased, exactly as before.
   readonly controlTable?: ITable;
-  // How long the lease is held. It MUST exceed this Lambda's own timeout by a wide margin, so an
-  // expired lease proves the writer is dead rather than merely slow - that is what makes handing
-  // ownership to another execution safe.
-  //
-  // REQUIRED, and deliberately un-defaulted. This used to be optional with a `?? 14400` fallback -
-  // a second, silent statement of the 4-hour window that `SOURCE_LEASE_SECONDS` already derives
-  // from `SYNC_MACHINE_TIMEOUT` eight lines from where that timeout is defined. Raising the machine
-  // timeout would have updated the derived path and left a hard-coded 4 hours behind here,
-  // reintroducing exactly the gap the derivation exists to close. Pass `SOURCE_LEASE_SECONDS`.
+  // Pass `SOURCE_LEASE_SECONDS` (D-28); it must outlive the Lambda timeout. No default on purpose.
   readonly leaseSeconds: number;
 }
 
@@ -56,7 +48,7 @@ export class ConfluenceIngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: ConfluenceIngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + schedule + Errors alarm +
     // StartIngestionJob grant) - construct IDs ('ConfluenceDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
@@ -81,24 +73,24 @@ export class ConfluenceIngestionConstruct extends Construct {
             }
           : {}),
       },
-      // Nightly at 03:30 UTC - offset from the GitLab export (03:00) so the two
-      // StartIngestionJob triggers don't collide on the shared data source (ConflictException is
-      // benign but noisy).
+      // Legacy RagStack only: 03:30 UTC, offset from the GitLab export (03:00) because there both
+      // exporters start jobs on ONE shared data source. RagIngestionStack has one data source per
+      // prefix and the sync workflow runs the branches in sequence (D-13, D-28).
       schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
-      alarmDescription: 'Confluence export failed - messages in the Confluence DLQ',
+      alarmDescription: 'Confluence export failed',
     });
     this.fn = fn;
 
     // Least-privilege grants DISTINCT to this exporter: the two prefixes it owns - indexed
-    // pages and its manifest (never the whole bucket, never gitlab/) - plus its Secrets Manager
+    // pages and its sync state (never the whole bucket, never gitlab/) - plus its Secrets Manager
     // read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
-    // The source-ownership lease (F4) - one shared definition, see grantSourceLease.
+    // The source-ownership lease (D-28) - one shared definition, see grantSourceLease.
     if (props.controlTable) {
       grantSourceLease(this.fn, props.controlTable, 'confluence');
     }
