@@ -1,0 +1,37 @@
+# infra/ - CDK app, deploy scripts, production config
+
+Rules: see the root AGENTS.md.
+
+## What lives here
+- `app.ts` - the CDK entry point. `buildApp(context)` builds `RagStack` (legacy, deleted at cutover),
+  `RagIngestionStack` and `RagRetrievalStack`. `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
+- `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
+- `retrieval-stack.ts` - the judgment: `/query`, Guardrail, cost guard, audit log, dashboard.
+- `constructs/` - one construct per concern. `lambdas/` - the circuit breaker and the legacy managed-KB handler.
+- `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
+- `model-residency.ts` - the deploy-time model region check (D-56). Synth makes no AWS call.
+- `../scripts/` - `deploy-dev.sh` (dev only), `deploy-production.ts` (GitLab CI only), `smoke.mjs`, `doctor.sh`.
+- `../deployment/production.json` - the reviewed production context. It holds no secrets.
+
+## Entry points
+- Synth: `pnpm run synth` (repo root) runs `app.ts`. Tests call `buildApp(context)`.
+- Dev deploy (repo root): `./scripts/deploy-dev.sh` (preview), `--preflight`, `--deploy` (D-67).
+- Production: `pnpm run deploy:validate`, `deploy:review`, `deploy:production` (see `../deployment/README.md`).
+
+## Seams
+- Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, and the ops topic.
+- Infra to the query Lambda: environment variables only, pinned by `../tests/fitness/env-contract.fitness.test.ts`.
+- Sync workflow to exporter: the Lambda payload `action: commit` or `action: release` (D-70).
+
+## Tests that pin the rules
+- `../tests/fitness/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
+  `sync-alarms`, `sync-cadence`, `source-record`, `observability`, `cost-controls` (`*.fitness.test.ts`).
+- `../tests/static-stacks.test.ts`, `../tests/deployment-config.test.ts`, `../tests/stack-namespace.test.ts`.
+
+## Gotchas
+- A changed construct ID on a stateful resource changes its logical ID; CloudFormation then replaces the resource.
+- KB chunking, index dimension, metric and non-filterable keys are one-way doors (D-22).
+- `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` (`constructs/sync-workflow-construct.ts`). Keep one lease number.
+- An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
+- The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
+- A laptop deploys dev only. Production runs only in GitLab CI.
