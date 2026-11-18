@@ -4,6 +4,9 @@ import { assertEuModelArn, parseGenerationMaxTokens, parseGenerationTemperature,
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
+// A system-defined (`eu.`) profile or a tagged application inference profile (D-56). Destination
+// regions are not visible in either ARN; the deploy-time residency check resolves them.
+const MODEL_PROFILE_ARN = /^arn:aws:bedrock:eu-west-1:\d{12}:(application-)?inference-profile\/.+/;
 
 export interface DeploymentConfig {
   readonly schemaVersion: 2;
@@ -118,15 +121,15 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const gitlabProjects = strings(context.gitlabProjects, 'context.gitlabProjects');
   const confluenceSpaces = strings(context.confluenceSpaces, 'context.confluenceSpaces');
   const modelArn = string(context.modelArn, 'context.modelArn');
-  if (!/^arn:aws:bedrock:eu-west-1:\d{12}:inference-profile\/.+/.test(modelArn)) {
-    throw new Error('context.modelArn must be an eu-west-1 Bedrock inference-profile ARN');
+  if (!MODEL_PROFILE_ARN.test(modelArn)) {
+    throw new Error('context.modelArn must be an eu-west-1 Bedrock inference-profile or application-inference-profile ARN');
   }
   assertEuModelArn(modelArn, 'context.modelArn');
   let answerabilityModelArn: string | undefined;
   if (context.answerabilityModelArn !== undefined) {
     answerabilityModelArn = string(context.answerabilityModelArn, 'context.answerabilityModelArn');
-    if (!/^arn:aws:bedrock:eu-west-1:\d{12}:inference-profile\/.+/.test(answerabilityModelArn)) {
-      throw new Error('context.answerabilityModelArn must be an eu-west-1 Bedrock inference-profile ARN');
+    if (!MODEL_PROFILE_ARN.test(answerabilityModelArn)) {
+      throw new Error('context.answerabilityModelArn must be an eu-west-1 Bedrock inference-profile or application-inference-profile ARN');
     }
     assertEuModelArn(answerabilityModelArn, 'context.answerabilityModelArn');
   }

@@ -103,6 +103,21 @@ re-index:** the first sync after this change rewrites and re-embeds every Conflu
 because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
 Tests: `ingestion/tests/test_confluence_markdown.py`.
 
+<a id="d-56"></a>
+### D-56 🟢 Model spend is tagged; every model destination is checked at deploy *(2026-11-18, ticket 01)*
+`modelArn` and `answerabilityModelArn` now accept an `application-inference-profile` ARN. The owner
+creates one profile per model with the tag `project=rag-system`, so model spend falls under the
+budget's `user:project$rag-system` filter ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
+An application profile has a random id, so the `eu.` prefix rule of [D-45](#d-45) cannot see where
+it routes. The deploy tooling now resolves every model ARN with `GetInferenceProfile` and refuses
+any destination region outside `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). The default set
+is the 8 European regions `eu.` profiles may route to; London and Zurich are outside the EU, and
+the owner can remove them. A foundation-model ARN must be in eu-west-1; a reranker ARN can be in
+any allowed region, because the EU has Rerank only in eu-central-1. The `eu.guardrail.v1:0`
+profile is checked against its documented destinations, because `GetInferenceProfile` cannot
+resolve it. `pnpm run deploy:review` and `scripts/deploy-dev.sh` run the check and print each
+model's destination regions. CDK synth stays AWS-free. Steps: `docs/17_secrets_and_tokens.md` §2.
+
 <a id="d-52"></a>
 ### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
 AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):

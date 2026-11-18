@@ -40,6 +40,15 @@ describe('model configuration on the retrieval stack', () => {
     expect(policies).toContain(JUDGE);
   });
 
+  // D-56: the tagged application inference profile is the generation model. Synth stays AWS-free,
+  // so it accepts the opaque ARN; the deploy preflight resolves and checks its destinations.
+  it('accepts a tagged application inference profile and lets the query role invoke it', () => {
+    const app = 'arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/a1b2c3d4e5f6';
+    const template = synth({ modelArn: app });
+    expect(queryLambdaEnv(template).MODEL_ARN).toBe(app);
+    expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain(app);
+  });
+
   it('refuses a global or non-EU inference profile for either model', () => {
     const global = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/global.anthropic.x';
     expect(() => synth({ modelArn: global })).toThrow(/EU/);
