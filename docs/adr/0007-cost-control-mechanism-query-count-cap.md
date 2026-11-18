@@ -37,3 +37,33 @@ The count cap, atomic kill-switch check and project-scoped Budgets remain in pla
 > This matters because an ADR outranks the prose docs where they conflict, so an ADR carrying a
 > false implementation status is the most expensive kind of stale claim in the repository — it
 > would send the next reader to build something that already exists.
+
+## Amendment - layer 3 moves to a monthly budget; the daily budget only alerts (accepted 2026-11-18, D-84)
+
+This amendment supersedes the "daily AWS Budgets alarm → circuit-breaker" wording of layer 3.
+
+1. **Monthly budget, the automatic stop.** A tag-scoped monthly cost budget (CDK context
+   `monthlyBudgetUsd`, default 50 USD) has 4 notifications: ACTUAL above 50 % and 80 % and
+   FORECASTED above 100 % go to the OpsAlerts topic; ACTUAL above 100 % goes to the existing
+   circuit-breaker topic and trips the kill-switch. A Budgets notification takes 1 SNS subscriber,
+   so the ops team learns of the trip from the existing `KillSwitchEngaged` alarm. The FORECASTED
+   alert stays silent until AWS has about 5 weeks of usage data in a new account.
+2. **Daily budget, alert only.** The daily budget (context `dailyBudgetUsd`, default 20 USD, was
+   50 USD) notifies OpsAlerts at ACTUAL above 100 % and never trips the kill-switch.
+3. **Cost Anomaly Detection, alert only.** One monitor (on the `project` tag in a management
+   account, otherwise on AWS services; ADR-0018 amendment) and one subscription: `IMMEDIATE`
+   frequency to OpsAlerts, `ThresholdExpression` total impact of 10 USD or more (`Threshold` is
+   deprecated). The OpsAlerts topic policy lets `budgets.amazonaws.com` and
+   `costalerts.amazonaws.com` publish for this account only.
+
+**Why.** Budgets data is "updated up to three times a day … typically 8–12 hours after the previous
+update" (https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html),
+so a daily budget trips late and on noise. A monthly ceiling is the backstop; layer 1 (the daily
+query-count cap) is the hard real-time limit; API Gateway throttling is best effort.
+
+**Rejected.** A Budget action that attaches a deny policy: it can act up to a day late, has no
+clean automatic reset, and callers would see errors instead of the "paused" message.
+
+**Consequence.** After a monthly trip, a manual reset of the kill-switch is not re-armed by
+Budgets in the same month: Budgets sends each notification once per period `[VERIFY]`. Until the month ends,
+only the query-count cap and the alerts protect spend.

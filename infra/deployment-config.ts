@@ -39,6 +39,10 @@ export interface DeploymentConfig {
     readonly apiProtection?: ApiProtectionMode;
     // D-75: hours after which /query reports the index stale; unset -> 48.
     readonly indexWarnAfterHours?: number;
+    // D-84: optional; unset -> the stack defaults (20 / 50 USD, member account).
+    readonly dailyBudgetUsd?: number;
+    readonly monthlyBudgetUsd?: number;
+    readonly organizationManagementAccount?: boolean;
   };
 }
 
@@ -118,7 +122,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'confluenceSpaces', 'confluenceBaseUrl', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
-  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours']);
+  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours',
+    'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -158,6 +163,13 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const apiProtection = context.apiProtection === undefined ? undefined : parseApiProtection(context.apiProtection, 'context.apiProtection');
   // D-75: optional so existing reviewed configs stay valid; unset -> the stack default (48).
   const indexWarnAfterHours = context.indexWarnAfterHours === undefined ? undefined : positiveInteger(context.indexWarnAfterHours, 'context.indexWarnAfterHours');
+  // D-84: optional so existing reviewed configs stay valid.
+  const dailyBudgetUsd = context.dailyBudgetUsd === undefined ? undefined : positiveInteger(context.dailyBudgetUsd, 'context.dailyBudgetUsd');
+  const monthlyBudgetUsd = context.monthlyBudgetUsd === undefined ? undefined : positiveInteger(context.monthlyBudgetUsd, 'context.monthlyBudgetUsd');
+  const organizationManagementAccount = context.organizationManagementAccount;
+  if (organizationManagementAccount !== undefined && typeof organizationManagementAccount !== 'boolean') {
+    throw new Error('context.organizationManagementAccount must be true or false');
+  }
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -174,6 +186,9 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
       ...(apiProtection !== undefined ? { apiProtection } : {}),
       ...(indexWarnAfterHours !== undefined ? { indexWarnAfterHours } : {}),
+      ...(dailyBudgetUsd !== undefined ? { dailyBudgetUsd } : {}),
+      ...(monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd } : {}),
+      ...(organizationManagementAccount !== undefined ? { organizationManagementAccount } : {}),
       opsAlertEmail,
     },
   };
@@ -246,6 +261,9 @@ export function contextArguments(config: DeploymentConfig): string[] {
     ...(c.generationMaxOutput !== undefined ? ['--context', `generationMaxTokens=${c.generationMaxOutput}`] : []),
     ...(c.apiProtection !== undefined ? ['--context', `apiProtection=${c.apiProtection}`] : []),
     ...(c.indexWarnAfterHours !== undefined ? ['--context', `indexWarnAfterHours=${c.indexWarnAfterHours}`] : []),
+    ...(c.dailyBudgetUsd !== undefined ? ['--context', `dailyBudgetUsd=${c.dailyBudgetUsd}`] : []),
+    ...(c.monthlyBudgetUsd !== undefined ? ['--context', `monthlyBudgetUsd=${c.monthlyBudgetUsd}`] : []),
+    ...(c.organizationManagementAccount !== undefined ? ['--context', `organizationManagementAccount=${c.organizationManagementAccount}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

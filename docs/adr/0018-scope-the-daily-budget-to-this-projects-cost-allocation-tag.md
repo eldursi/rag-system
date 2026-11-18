@@ -92,3 +92,24 @@ Unchanged: cost control is **org-wide within this project** and never per-team (
 invariant 8) - no per-team counters, quotas or attribution are introduced here; the three-layer
 mechanism of ADR-0007 (query-count cap, kill-switch, Budgets → breaker) is intact; the kill-switch
 substrate is still the DynamoDB item, not SSM.
+
+## Amendment - the monthly budget, the anomaly monitor and tag activation (2026-11-18, D-84)
+
+- **Two budgets, one filter.** The monthly budget (the new automatic stop, ADR-0007 amendment) and
+  the alert-only daily budget both carry `costFilters: { TagKeyValue: ['user:project$rag-system'] }`.
+  `tests/fitness/cost-controls.fitness.test.ts` pins the filter on both.
+- **Tag activation takes up to 48 h, not 24 h.** AWS: "it can take up to 24 hours for the tag keys
+  to appear on your cost allocation tags page for activation. It can then take up to 24 hours for
+  tag keys to activate"
+  (https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html). Activation
+  still does not backfill earlier usage. Until it is active, both budgets and the tag anomaly
+  monitor see no spend.
+- **The anomaly monitor follows the account type.** AWS: "Cost monitors for linked accounts, cost
+  allocation tags, and cost categories can only be created in the management account"
+  (https://docs.aws.amazon.com/cost-management/latest/userguide/getting-started-ad.html). With CDK
+  context `organizationManagementAccount=true`, the monitor is a customer-managed monitor on
+  `project` = `rag-system`. Otherwise (the default) it is the AWS-services monitor
+  (`MonitorType: DIMENSIONAL`, `MonitorDimension: SERVICE`), which is account-wide: in a shared
+  account it also sees `project-agent` spend. It only alerts; it never trips the kill-switch.
+- **Open (ticket 02).** The owner must confirm in Cost Explorer that the tagged application
+  inference profile's model spend carries the tag and reaches the budget. `[VERIFY]` until then.

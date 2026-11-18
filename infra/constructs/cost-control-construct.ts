@@ -1,13 +1,16 @@
-// CostControlConstruct: the money backstop (ticket #14, ADR-0007 layer 3). A daily AWS Budgets
-// alarm publishes to an SNS topic; a circuit-breaker Lambda engages the kill-switch (a DynamoDB
-// item in the cost table). The real-time query-count cap + kill-switch CHECK already live in the
-// DynamoCostGuard adapter - this construct adds the automated trip.
+// CostControlConstruct: the money backstop (ticket #14, ADR-0007 layer 3). The MONTHLY AWS Budget
+// at 100% ACTUAL publishes to an SNS topic; a circuit-breaker Lambda engages the kill-switch (a
+// DynamoDB item in the cost table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED
+// notifications and a Cost Anomaly Detection subscription only alert the ops topic (D-84). The
+// real-time query-count cap + kill-switch CHECK live in the DynamoCostGuard adapter - Budgets data
+// updates up to 3 times a day, so this construct is a backstop, not a real-time limit.
 //
 // No per-team logic anywhere (ADR-0005): one org-wide budget, one kill-switch.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
+import { CfnAnomalyMonitor, CfnAnomalySubscription } from 'aws-cdk-lib/aws-ce';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { LambdaSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { PolicyStatement, Effect, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
@@ -15,7 +18,7 @@ import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
-import { COST_TAG_FILTER, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../config.js';
+import { COST_TAG_FILTER, COST_TAG_KEY, COST_TAG_VALUE, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../config.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
@@ -27,9 +30,15 @@ export interface CostControlConstructProps {
   readonly costTable: ITable;
   readonly partitionKeyName?: string; // default 'pk' (matches DynamoCostGuard)
   readonly killSwitchKey?: string; // default 'killswitch'
-  // Daily cost ceiling (USD). ADR-0007 sets ~£40/day (≈2× expected) - default 50 USD; tune after
-  // the bake-off bill is known. Breaching it trips the kill-switch.
+  // Daily cost alert (USD, context `dailyBudgetUsd`, default 20). Alert-only since D-84: it
+  // notifies the ops topic and never trips the kill-switch.
   readonly dailyBudgetUsd?: number;
+  // Monthly cost ceiling (USD, context `monthlyBudgetUsd`, default 50). 100% ACTUAL trips the
+  // kill-switch (D-84).
+  readonly monthlyBudgetUsd?: number;
+  // Context `organizationManagementAccount`. AWS allows a cost-allocation-tag anomaly monitor only
+  // in the management account; a member account gets the AWS-services monitor instead (default).
+  readonly organizationManagementAccount?: boolean;
   // Ops-alerts topic (design Part 4), SEPARATE from the internal Budgets topic. When provided, a
   // circuit-breaker-errors alarm publishes here: if the breaker Lambda is erroring, the money
   // backstop may not be tripping when it should. Omitted by the legacy RagStack.
@@ -148,29 +157,95 @@ export class CostControlConstruct extends Construct {
       });
     }
 
-    // Daily ACTUAL-cost budget; at 100% of the limit it notifies the topic → breaker trips.
+    // Both budgets are SCOPED to this project's cost-allocation tag. Without this filter a budget is
+    // account-wide, and project-agent - which shares this account (D-21) - would trip our
+    // kill-switch by spending its own money. See COST_TAG_FILTER in infra/config.ts for the
+    // Billing-console activation step this depends on.
+    const costFilters = { TagKeyValue: [props.costTagFilter ?? COST_TAG_FILTER] };
+    const notify = (notificationType: 'ACTUAL' | 'FORECASTED', threshold: number, address: string) => ({
+      notification: { notificationType, comparisonOperator: 'GREATER_THAN', threshold, thresholdType: 'PERCENTAGE' },
+      // A notification takes 1 SNS subscriber (CloudFormation NotificationWithSubscribers).
+      subscribers: [{ subscriptionType: 'SNS', address }],
+    });
+
+    // Monthly ACTUAL 100% → the breaker topic → kill-switch. The ops topic hears about the trip from
+    // KillSwitchEngagedAlarm above. The early warnings go straight to the ops topic. FORECASTED stays
+    // silent until AWS has about 5 weeks of usage data for a new account.
+    const ops = props.opsTopic?.topicArn;
+    new CfnBudget(this, 'MonthlyBudget', {
+      budget: {
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: props.monthlyBudgetUsd ?? 50, unit: 'USD' },
+        costFilters,
+      },
+      notificationsWithSubscribers: [
+        notify('ACTUAL', 100, topic.topicArn),
+        ...(ops ? [notify('ACTUAL', 50, ops), notify('ACTUAL', 80, ops), notify('FORECASTED', 100, ops)] : []),
+      ],
+    });
+
+    // Alert-only daily budget (D-84): it never reaches the breaker topic. The legacy RagStack has no
+    // ops topic, so there its daily budget notifies nobody.
     new CfnBudget(this, 'DailyBudget', {
       budget: {
         budgetType: 'COST',
         timeUnit: 'DAILY',
-        budgetLimit: { amount: props.dailyBudgetUsd ?? 50, unit: 'USD' },
-        // SCOPED to this project's cost-allocation tag. Without this filter the budget is
-        // account-wide, and project-agent - which shares this account (D-21) - would trip our
-        // kill-switch by spending its own money. See COST_TAG_FILTER in infra/config.ts for the
-        // Billing-console activation step this depends on.
-        costFilters: { TagKeyValue: [props.costTagFilter ?? COST_TAG_FILTER] },
+        budgetLimit: { amount: props.dailyBudgetUsd ?? 20, unit: 'USD' },
+        costFilters,
       },
-      notificationsWithSubscribers: [
-        {
-          notification: {
-            notificationType: 'ACTUAL',
-            comparisonOperator: 'GREATER_THAN',
-            threshold: 100, // percent of the daily limit
-            thresholdType: 'PERCENTAGE',
-          },
-          subscribers: [{ subscriptionType: 'SNS', address: topic.topicArn }],
-        },
-      ],
+      notificationsWithSubscribers: ops ? [notify('ACTUAL', 100, ops)] : undefined,
+    });
+
+    if (!props.opsTopic || !ops) return;
+    const opsTopic = props.opsTopic;
+    const opsAccount = Stack.of(opsTopic).account;
+
+    // Budgets and Cost Anomaly Detection must be allowed to publish to the ops topic, for THIS
+    // account only (confused-deputy prevention, as on the breaker topic above). The policy lands in
+    // the stack that owns the topic. The ops topic must stay unencrypted for the same reason.
+    // https://docs.aws.amazon.com/cost-management/latest/userguide/ad-SNS.html
+    opsTopic.addToResourcePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      principals: [new ServicePrincipal('budgets.amazonaws.com')],
+      actions: ['SNS:Publish'],
+      resources: [opsTopic.topicArn],
+      conditions: {
+        StringEquals: { 'aws:SourceAccount': opsAccount },
+        ArnLike: { 'aws:SourceArn': `arn:aws:budgets::${opsAccount}:budget/*` },
+      },
+    }));
+    opsTopic.addToResourcePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      principals: [new ServicePrincipal('costalerts.amazonaws.com')],
+      actions: ['SNS:Publish'],
+      resources: [opsTopic.topicArn],
+      conditions: { StringEquals: { 'aws:SourceAccount': opsAccount } },
+    }));
+
+    // Cost Anomaly Detection. "Cost monitors for ... cost allocation tags ... can only be created in
+    // the management account" (AWS), so a member account watches AWS services. An account holds at
+    // most 1 AWS-services monitor: a deploy fails if the account already has one.
+    const monitor = props.organizationManagementAccount
+      ? new CfnAnomalyMonitor(this, 'AnomalyMonitor', {
+          monitorName: `${COST_TAG_KEY}-${COST_TAG_VALUE}`,
+          monitorType: 'CUSTOM',
+          monitorSpecification: JSON.stringify({ Tags: { Key: COST_TAG_KEY, Values: [COST_TAG_VALUE] } }),
+        })
+      : new CfnAnomalyMonitor(this, 'AnomalyMonitor', {
+          monitorName: `${COST_TAG_VALUE}-aws-services`,
+          monitorType: 'DIMENSIONAL',
+          monitorDimension: 'SERVICE',
+        });
+    new CfnAnomalySubscription(this, 'AnomalySubscription', {
+      subscriptionName: `${COST_TAG_VALUE}-anomalies`,
+      monitorArnList: [monitor.attrMonitorArn],
+      frequency: 'IMMEDIATE', // the only frequency that delivers to SNS
+      // `Threshold` is deprecated; GREATER_THAN_OR_EQUAL is the only match option AWS accepts.
+      thresholdExpression: JSON.stringify({
+        Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_ABSOLUTE', MatchOptions: ['GREATER_THAN_OR_EQUAL'], Values: ['10'] },
+      }),
+      subscribers: [{ type: 'SNS', address: ops }],
     });
 
     // Region note: AWS Budgets is a global service; this construct still lives in the eu-west-1

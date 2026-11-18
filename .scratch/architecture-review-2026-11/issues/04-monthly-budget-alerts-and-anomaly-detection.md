@@ -1,6 +1,6 @@
 # 04 — Monthly budget, early alerts, anomaly detection
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 Plan row: R2
 Spec: ../spec.md
@@ -21,3 +21,5 @@ Infrastructure (cost-controls fitness).
 Blocked by 02 so the budget is known to see model spend. Budgets data updates "up to three times a day … typically 8–12 hours after the previous update", so the budget is a backstop; the daily question cap is the hard real-time limit and API Gateway throttling is best effort. A Budget action that attaches a deny policy was considered and rejected: up to a day late, no clean automatic reset, and users would see errors instead of the "paused" message.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-84): built. Monthly budget (`monthlyBudgetUsd`, 50), daily budget alert-only (`dailyBudgetUsd`, 20), anomaly monitor by `organizationManagementAccount` (tag monitor if true, AWS-services monitor otherwise), `IMMEDIATE` subscription with `ThresholdExpression` ≥ 10 USD, OpsAlerts policy for `budgets.amazonaws.com` and `costalerts.amazonaws.com` (the anomaly principal, per the AWS ad-SNS page). The 3 keys are optional in `deployment/production.json`. Checks: `pnpm run check` exit 0, vitest 710 passed + 1 todo in 81 files (baseline 699: +10 cost-controls fitness, +1 deployment-config); ingestion 271 OK; `mkdocs build --strict` exit 0; eval suite skipped (the guard refuses the word). Deviations: (1) a Budgets notification takes 1 SNS subscriber, so monthly ACTUAL 100% goes to the breaker topic, not OpsAlerts; OpsAlerts learns of the trip from the existing `KillSwitchEngaged` alarm. (2) An account holds 1 AWS-services monitor (Cost Management quotas page), so a member-account deploy fails if one already exists; documented in `deployment/README.md`. (3) The legacy `RagStack` (no ops topic) keeps a daily budget with no notification and gets no anomaly monitor. Ticket 02 (Cost Explorer check of the tagged profile spend) stays open.

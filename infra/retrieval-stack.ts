@@ -11,7 +11,7 @@ import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct } from './constructs/observability-construct.js';
-import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
+import { DEFAULT_DAILY_CAP, parseBoolean, parseOrigins,parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -136,8 +136,15 @@ export class RetrievalStack extends Stack {
       opsTopic: props.opsTopic,
     });
 
-    // Money backstop: daily Budgets alarm → circuit-breaker → flips the kill-switch item (#14).
-    new CostControlConstruct(this, 'CostControl', { costTable, opsTopic: props.opsTopic });
+    // Money backstop: monthly Budgets alarm → circuit-breaker → flips the kill-switch item (#14,
+    // D-84); the daily budget and the anomaly monitor only alert the ops topic.
+    new CostControlConstruct(this, 'CostControl', {
+      costTable,
+      opsTopic: props.opsTopic,
+      dailyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('dailyBudgetUsd'), 'dailyBudgetUsd'),
+      monthlyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('monthlyBudgetUsd'), 'monthlyBudgetUsd'),
+      organizationManagementAccount: parseBoolean(this.node.tryGetContext('organizationManagementAccount'), false),
+    });
   }
 }
 

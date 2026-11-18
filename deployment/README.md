@@ -18,6 +18,21 @@ API is protected. Unset means `none`, which is the public API of ADR-0019, and `
 allowed value today. Any other value fails validation and synth with the list of allowed modes. A
 second mode, with its own inputs, is a follow-up ticket after the target account's pattern is known.
 
+Cost controls take 3 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
+stack defaults:
+
+- `context.monthlyBudgetUsd` (default 50): the tag-scoped monthly budget. It alerts OpsAlerts at
+  50 % and 80 % actual and 100 % forecast, and trips the kill-switch at 100 % actual.
+- `context.dailyBudgetUsd` (default 20): the tag-scoped daily budget. It only alerts OpsAlerts.
+- `context.organizationManagementAccount` (default `false`): set `true` only when the destination
+  is the AWS Organizations management account. Then the anomaly monitor watches the `project` tag.
+  Otherwise it watches AWS services, and an account can hold only 1 AWS-services monitor: if the
+  destination already has one, the deploy fails. Check **Billing and Cost Management → Cost Anomaly
+  Detection → Cost monitors** before the first deploy.
+
+Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to
+48 h. Budgets data updates up to 3 times a day, so the daily question cap stays the real-time limit.
+
 The production commands are intentionally GitLab-oriented:
 
 The first two run anywhere. The third runs **only inside a GitLab job**, and the listing below is
