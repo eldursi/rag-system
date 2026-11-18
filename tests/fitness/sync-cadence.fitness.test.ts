@@ -1,3 +1,4 @@
+// Fitness: the sync runs at 03:00 and 15:00 UTC and the freshness windows follow (D-39, D-40).
 // FITNESS (author-owned - do not weaken): the sync cadence must survive one bad run.
 //
 // Three numbers have to agree, and they live in three different files, so nothing but this test

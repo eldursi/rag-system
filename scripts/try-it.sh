@@ -523,7 +523,7 @@ if ! command -v bru >/dev/null 2>&1; then
   skip "Bruno collection" "bru is not installed (pnpm add -g @usebruno/cli)"
 else
   BRU_RC=0
-  (cd "$REPO_ROOT/bruno/rag-system" && bru run --env dev) > "$WORK_DIR/bruno.out" 2>&1 || BRU_RC=$?
+  (cd "$REPO_ROOT/bruno/rag-system" && bru run --env dev --env-var "baseUrl=$API_URL") > "$WORK_DIR/bruno.out" 2>&1 || BRU_RC=$?
   QUESTIONS=$((QUESTIONS + 4))
   grep -E '│ *(Requests|Tests|Assertions)|✗' "$WORK_DIR/bruno.out" | sed 's/^/  /' | head -20 || true
   if (( BRU_RC == 0 )); then pass "Bruno collection" "bru exited 0"

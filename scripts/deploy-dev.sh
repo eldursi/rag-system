@@ -6,7 +6,7 @@
 #                                                     "missing required env var: MODEL_ARN")
 # The default is intentionally fail-fast, which makes it very easy to drop the flag on a redeploy
 # and take the live API down. This script removes that footgun: it reads the model ARN LIVE from
-# Bedrock (never typed), then diffs+deploys.
+# Bedrock (the dev default profile id is the only typed model value, D-116), then diffs+deploys.
 # You do not create an application inference profile by hand. CDK copies modelArn (the eu. system
 # profile) into a profile tagged project=rag-system in RagRetrievalStack, and the query Lambda calls
 # that copy (D-107). The tag lets the budget see model spend.
@@ -262,7 +262,7 @@ if ! aws sts get-caller-identity --region "$REGION" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN). Looks up
+# 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN; the dev default profile id is the accepted exception, D-116). Looks up
 #    MODEL_PROFILE_ID (default: the eu. Haiku 4.5 profile; Sonnet 4.5 is Legacy and refused, D-45); set
 #    MODEL_ARN to skip the lookup. The stack refuses non-EU (global./us./...) profiles.
 MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-eu.anthropic.claude-haiku-4-5-20251001-v1:0}"

@@ -1,3 +1,4 @@
+// Fitness: the query Lambda env is written from contracts/query-lambda-env.contract.json and read only through it (D-104, D-100).
 // FITNESS (author-owned - do not weaken): the deploy-time env-var contract.
 //
 // `infra/constructs/query-api-construct.ts` WRITES ~15 environment variables onto the query

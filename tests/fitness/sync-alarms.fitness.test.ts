@@ -1,3 +1,4 @@
+// Fitness: the sync workflow and its alarms, incl. independent source branches (D-94, D-96, D-98).
 // Fitness test file (author-owned): locks the ingestion-sync ALARM backstop.
 //
 // Why this file exists: an unnoticed sync failure leaves /query answering from an ageing index with

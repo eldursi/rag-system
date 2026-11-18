@@ -1,3 +1,4 @@
+// Fitness: the query role holds exactly the grants each engine path needs (D-100, D-107).
 // Fitness test: locks the security-critical IAM grants + Guardrail config, so a future refactor of
 // the constructs can't silently drop them and still synth green. These are SYNTH-LEVEL assertions
 // (no live AWS) - they guard regressions in:

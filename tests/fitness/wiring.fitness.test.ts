@@ -1,3 +1,4 @@
+// Fitness: the target stacks wire the native KB and the monthly budget -> SNS -> breaker (D-84, D-109).
 // Fitness test: locks the end-to-end wiring of the 2 target stacks (corpus bucket → KB data
 // sources → ingestion → cost control) so a refactor can't quietly drop a piece and still synth.
 // Synth-level only (no AWS). Until D-109 this file built the legacy RagStack; it now builds

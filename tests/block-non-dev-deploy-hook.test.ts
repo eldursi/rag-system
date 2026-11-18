@@ -10,7 +10,9 @@ import { repoPath } from './support/live-docs.js';
 const HOOK = repoPath('scripts/block-non-dev-deploy.sh');
 
 function hook(command: string) {
-  const r = spawnSync('bash', [HOOK], {
+  // Run it the way .claude/settings.json does: directly, not via bash. A lost executable bit made
+  // the hook exit 126 (never blocking) while this test, via bash, stayed green (code review 2026-11-18).
+  const r = spawnSync(HOOK, [], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
     encoding: 'utf8',
   });

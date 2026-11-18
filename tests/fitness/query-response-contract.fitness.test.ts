@@ -1,3 +1,4 @@
+// Fitness: the /query response shape is the public contract in contracts/ (D-53, D-75).
 // FITNESS (author-owned - do not weaken): the backend half of the /query response contract.
 //
 // `src/**` and `frontend/**` are separate npm projects with no build dependency in either
