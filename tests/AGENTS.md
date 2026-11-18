@@ -25,6 +25,7 @@ Rules: see the root AGENTS.md.
 - Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
   `api-protection.test.ts` (modes `none` and `secret-header`, ADR-0020).
 - Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`.
+- Alarms: `fitness/alarm-names` pins the 27 alarm logical ids across both stacks and the 7 names the runbook table uses (D-114).
 - Toolchain: `toolchain-pnpm.test.ts`, `toolchain-version.test.ts`, `doctor-script.test.ts`.
 - Deployer docs: `deploy-guide.test.ts`, `doc-drift.test.ts`, `doc-unsafe-commands.test.ts`; the Bruno
   collection under `../bruno/`: `bruno-collection.test.ts`.
