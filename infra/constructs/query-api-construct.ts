@@ -176,9 +176,10 @@ export class QueryApiConstruct extends Construct {
     const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
     // Ticket 15 (D-99): the Standard tier needs a cross-Region guardrail profile; the EU one, whose
     // destinations the deploy residency check verifies (infra/model-residency.ts, D-56).
-    // LIMIT: CloudFormation's ContextualGroundingPolicyConfig has no TierConfig yet (the Bedrock API
+    // LIMIT: CloudFormation's ContextualGroundingPolicyConfig has no TierConfig (the Bedrock API
     // has `tierConfig`), so on `standard` the grounding guardrail gets the EU profile, but its
-    // grounding filter stays on the Classic tier until CloudFormation adds the property [VERIFY].
+    // grounding filter stays on the Classic tier until CloudFormation adds the property (confirmed
+    // 2026-11-18, docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 1.1).
     const guardrailTier = parseGuardrailTier(props.guardrailTier);
     const crossRegionConfig = guardrailTier === 'standard'
       ? { crossRegionConfig: { guardrailProfileArn: guardrailProfileArn(ENV.region, stack.account) } }
@@ -424,9 +425,10 @@ export class QueryApiConstruct extends Construct {
         }),
       );
       // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
-      // eu-central-1 through the foundation-model/* wildcard above) are already granted; Rerank is
-      // the one new action. [VERIFY] at the first dev run: bedrock:Rerank is documented without a
-      // resource type, so it is granted on '*'.
+      // eu-central-1 through the region-wildcarded foundation-model grant above, which Rerank needs
+      // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
+      // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
+      // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).
       if (converse) {
         queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
       }
