@@ -1,10 +1,10 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 12 questions a principal or
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 13 questions a principal or
 platform engineer is most likely to ask, each with a 3-sentence answer and the page that backs it.
 Read the page before the talk; quote its numbers, not these.
 
-## The 12 hardest questions
+## The 13 hardest questions
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
@@ -89,6 +89,14 @@ Read the page before the talk; quote its numbers, not these.
     deployer adds the project path or space key to the settings; the next sync indexes it.
     Next phase: one annotation line in the repo's `catalog-info.yaml`.
     Backing: ADR-0010, `DEPLOYER.md` section 3, design 57 v3.
+
+13. **Why no hybrid search?**
+    Hybrid search runs a keyword search and a vector search together. Bedrock supports it only on
+    Amazon RDS, OpenSearch Serverless and MongoDB Atlas, which all cost more (a cluster that runs
+    all the time) and Atlas is a third-party processor; S3 Vectors costs cents a month but is
+    semantic only. We cover exact identifiers with the exact index in DynamoDB and metadata filters,
+    and we revisit if the golden set shows identifier questions failing.
+    Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
 
 ## Rehearsal plan
 
