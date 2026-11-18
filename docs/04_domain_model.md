@@ -21,7 +21,6 @@ Note the shift from the self-managed model: there is no longer a custom `Chunk`/
 | **Sufficiency** | Judgement that evidence is enough to answer | **managed** (agentic loop evaluates + stops); we no longer compute it for agentic |
 | **TraceEvent** | Per-step record of the agentic loop (sub-query, retrieve, status, warnings) | managed, surfaced by us for diagnosis |
 | **ExactMatch** | Deterministic identifier → chunk hit (Jira key, route, flag, error code, service/repo) | ours (DynamoDB) |
-| **LiveContext** | Live Jira issue detail fetched at query time | ours (Jira tool) |
 | **Answer** | Generated response grounded in Evidence | managed (or ours if `generateResponse=false`) |
 | **Citation** | Thin INTERNAL pointer: index span → passage ref (in Evidence) | managed shape, surfaced by us |
 | **ResponseCitation** | Caller-facing resolved citation: supporting passage snippet + title/URL (C1 verifiable at the boundary) | ours (AnswerPolicy resolves it) |

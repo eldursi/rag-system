@@ -81,10 +81,6 @@ _Avoid_: keyword hit, lookup result
 **Identifier**:
 An exact string that names a thing: a Jira key, error code, feature-flag name, route, or service/repo name.
 
-**Live Context**:
-Live Jira issue detail fetched at query time rather than indexed, because it changes too fast to index.
-_Avoid_: real-time data, fresh ticket
-
 ### Answering
 
 **Answer**:

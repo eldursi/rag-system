@@ -9,7 +9,6 @@ import { FakeRetrieval } from '../../adapters/fake/fake-retrieval.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeLiveData } from '../../adapters/fake/fake-live-data.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
@@ -32,7 +31,6 @@ describe('handleQuery (on fakes)', () => {
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
-      liveData: new FakeLiveData(),
     });
     const audit = new FakeAuditLog();
 
@@ -233,7 +231,6 @@ describe('handleQuery does not leak internal detail to the caller', () => {
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
-      liveData: new FakeLiveData(),
     });
   }
 

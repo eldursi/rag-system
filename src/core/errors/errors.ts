@@ -16,11 +16,6 @@ export type LookupError =
   | { kind: 'lookup/not-found'; identifier: string }
   | { kind: 'lookup/backend-unavailable'; message: string };
 
-export type LiveError =
-  // fail-soft: a Jira outage must degrade to doc-only answers, never break them (ticket #13)
-  | { kind: 'live/timeout'; message: string }
-  | { kind: 'live/unavailable'; message: string };
-
 export type CostGuardError =
   | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
   | { kind: 'cost/kill-switch'; reason: string } // /rag/kill-switch engaged
@@ -75,7 +70,6 @@ export const errorMessage = (e: unknown): string => (e as { message?: string } |
 export type AppError =
   | RetrievalError
   | LookupError
-  | LiveError
   | CostGuardError
   | FreshnessError
   | GroundingError
@@ -99,8 +93,6 @@ export const APP_ERROR_KINDS = [
   'retrieval/permanent',
   'lookup/not-found',
   'lookup/backend-unavailable',
-  'live/timeout',
-  'live/unavailable',
   'cost/over-cap',
   'cost/kill-switch',
   'cost/backend-unavailable',

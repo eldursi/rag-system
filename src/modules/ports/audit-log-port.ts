@@ -34,9 +34,6 @@ export interface QueryAuditEvent {
   // incident response, never silently swallowed (ADR-0009; Codex review Findings 2 & 3).
   readonly degraded?: boolean;
   readonly degradationKind?: RetrievalError['kind'];
-  // The live Jira overlay soft-failed (Jira down) so the answer shipped without live enrichment
-  // (ticket #13). Recorded so the fail-soft is visible for tuning/incident response.
-  readonly liveDegraded?: boolean;
   // WHICH documents the answer cited, and how much of the retrieved context it used.
   //
   // Without these the audit record cannot explain an answer. A user flags a bad one with 👎 and a

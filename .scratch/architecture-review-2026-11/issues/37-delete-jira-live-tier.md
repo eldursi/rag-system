@@ -1,6 +1,6 @@
 # 37 — Delete the Jira live tier
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R26 (simplify)
 Spec: ../spec.md
@@ -18,3 +18,5 @@ Remove the live Jira overlay: the Jira adapters and client, the live-data port a
 Query behaviour (router + handler tests).
 
 ## Comments
+
+- 2026-11-18 (implementer): done as D-47. Deleted `src/adapters/jira/`, `LiveDataPort`, `FakeLiveData`, the router overlay, `liveDegraded`, the `live/*` error kinds (errors, handler, frontend type, contract), the `JIRA_*` compose wiring, and the Jira fitness assertion; added `tests/no-live-tier.test.ts`. Live docs updated (decision log, CONTEXT.md, docs/CONTEXT.md, 00, 01, 04, 13, 17, CLAUDE.md). Deviations: the declared `live` lane stays in `Tier`, the contract and `lane-reachability.test.ts` (ticket does not name it; it is unreachable already); `docs/system/*` requirement and diagram pages still describe the tier and are left for ticket 46. Counts: vitest 527 passed + 1 todo in 65 files.
