@@ -152,8 +152,8 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 
   // A DynamoDB outage returns `freshness/backend-unavailable`, and the safe reading of "I cannot
-  // tell you whether the corpus is current" is the same as "it is not" - the 28-hour rule is
-  // fail-closed and has no operator escape hatch (D-27).
+  // tell you whether the corpus is current" is the same as "it is not" - an unreadable
+  // pause record or a failed control read still blocks (503), because neither proves the pause is off (D-75).
   it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;

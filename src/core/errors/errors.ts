@@ -1,14 +1,14 @@
-// Every cross-boundary failure is a tagged union member (CLAUDE.md invariant #4), so
+// Every cross-boundary failure is a tagged union member (AGENTS.md rule 4), so
 // callers switch on `kind` exhaustively instead of catching exceptions. One union per
 // port keeps the failure vocabulary local to the seam it belongs to.
 
 export type RetrievalError =
-  // Transient - safe to fail soft on the exact tier (supplementary retrieve may recover later).
+  // Transient - the same request may succeed on a retry.
   | { kind: 'retrieval/backend-unavailable'; message: string }
   | { kind: 'retrieval/timeout'; message: string }
-  // Permanent/contract failures - must SURFACE, never be masked by exact-tier degradation
+  // Permanent/contract failures - must SURFACE, never be masked by a degraded answer
   // (Codex review 2026-06-22): a malformed query (our bug) or a denied/missing resource
-  // (IAM / wrong KB id) would otherwise hide indefinitely behind a degraded answer.
+  // (IAM / wrong KB id) would otherwise hide indefinitely.
   | { kind: 'retrieval/invalid-query'; message: string }
   | { kind: 'retrieval/permanent'; message: string };
 

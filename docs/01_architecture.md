@@ -56,9 +56,9 @@ bare synth creates those three stacks; `RagDocsStack` is optional and appears on
 ## What remains unproven or unfinished
 
 The destination account still needs model access, approved source configuration, protected GitLab
-CI execution, Backstage-host proof and the documented operational drills. The highest-value local
-reliability follow-up is a deliberately offset second sync schedule: the current 24-hour schedule
-plus the four-hour workflow limit gives a worst-case index age near 28 hours; a second schedule would shorten it (the warning threshold is `indexWarnAfterHours`, D-75). See
+CI execution, Backstage-host proof and the documented operational drills. The offset second sync
+schedule is built (03:00 and 15:00 UTC, `SYNC_SCHEDULE_HOURS_UTC`): one failed run leaves the index
+about 24 hours old, inside the 48-hour stale-index warning (`indexWarnAfterHours`, D-75). See
 `docs/decision-log.md` for the current list.
 
 ## Historical deployment evidence

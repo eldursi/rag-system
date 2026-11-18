@@ -4,7 +4,7 @@ A listed file whose content fetch fails is correctly PRESERVED (its key stays in
 so it is never tombstoned - Codex H1). The defect was that the export still reported success with
 a fresh snapshot timestamp, so Bedrock could index the retained OLD object with zero document
 failures and the Step Functions branch would advance the source watermark. Repeated failures kept
-that old evidence apparently fresh past the 28-hour limit (ADR/D-26 freshness contract).
+that old evidence apparently fresh past the stale-index threshold (D-75 freshness contract).
 
 The contract asserted here: incompleteness is explicit and travels from the source adapter
 (``SourceListing.incomplete_keys``) through the orchestrator (``SyncResult.export_complete``) into

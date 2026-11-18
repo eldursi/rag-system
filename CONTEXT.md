@@ -37,11 +37,11 @@ The Bedrock-managed retrieval core that owns parsing, chunking and embedding; on
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
-Multi-hop retrieval that decomposes a query into sub-queries, retrieves, judges sufficiency, and iterates up to a bound. The `AgenticRetrieveStream` path.
+Multi-hop retrieval that decomposes a query into sub-queries, retrieves, judges sufficiency, and iterates up to a bound. The `AgenticRetrieveStream` path, used by the legacy Managed KB engine only; the S3 Vectors engine makes a single `RetrieveAndGenerate` pass.
 _Avoid_: multi-hop search, agent loop
 
 **Simple Retrieval**:
-A single-pass retrieve, no decomposition. The `Retrieve` path.
+A single-pass retrieve, no decomposition. The `Retrieve` path. No route selects it since D-68; every question takes the one answer lane.
 _Avoid_: vanilla RAG, basic search
 
 **Managed mode / Custom mode**:

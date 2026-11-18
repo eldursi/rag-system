@@ -9,7 +9,7 @@
 //
 // Overlap (F4): overlap protection used to begin at StartIngestionJob, which is far too late -
 // by then the exporter has already written S3 objects, exact rows and the manifest, so a manual
-// run racing the nightly could let an OLDER export land last and overwrite newer evidence.
+// run racing a scheduled run could let an OLDER export land last and overwrite newer evidence.
 // Each branch now LEASES its source (`lock#<source>` on the control table). The exporter takes
 // the lease as its first action, before any mutation, and the branch holds it through indexing,
 // releasing it only after the watermark decision. A run that cannot take the lease exports
@@ -34,7 +34,7 @@
 // Succeed), so no execution metric moves during exactly the outcome that withholds the watermark.
 // The branch therefore publishes a watermark HEARTBEAT metric on the verified-fresh path, and the
 // alarm watches its silence (SUM < 1 over 26h, treatMissingData BREACHING) - one alarm covering
-// failure, timeout, abort, incomplete export and "the nightly rule never fired". The rule's target
+// failure, timeout, abort, incomplete export and "the scheduled rule never fired". The rule's target
 // also gets a DLQ + retry policy + an alarm on the DLQ, because a target EventBridge cannot invoke
 // produces no execution at all and therefore no state-machine metric of any kind.
 //
@@ -188,7 +188,7 @@ export class SyncWorkflowConstruct extends Construct {
     });
 
     // Branches run SEQUENTIALLY (parallel StartIngestionJobs on one KB just churn
-    // ConflictExceptions; nightly latency is irrelevant). Built back-to-front.
+    // ConflictExceptions; scheduled-run latency is irrelevant). Built back-to-front.
     let tail: IChainable = new Succeed(this, 'SyncComplete');
     for (const branch of [...props.branches].reverse()) {
       tail = this.buildBranch(branch, kbArn, props.knowledgeBaseId, tail);
@@ -230,7 +230,7 @@ export class SyncWorkflowConstruct extends Construct {
     // An incomplete export SUCCEEDS (notifyIncomplete -> release -> onSuccess -> Succeed), so
     // ExecutionsFailed stays at zero through exactly the outcome that withholds the watermark and
     // later marks the index stale (D-75). Watching the heartbeat's ABSENCE covers that, plus timeout,
-    // abort, and a nightly rule that never fired.
+    // abort, and a scheduled rule that never fired.
     //
     // treatMissingData is the load-bearing argument: opsAlarm defaults it to NOT_BREACHING, which
     // for a metric that is only ever published on success would mean the alarm sits in OK through
@@ -298,7 +298,7 @@ export class SyncWorkflowConstruct extends Construct {
   }
 
   // One branch: Export → StartIngestionJob (ClientToken = execution name + branch) → poll to
-  // terminal → persist a verified watermark. A manual/nightly overlap FAILS rather than attaching
+  // terminal → persist a verified watermark. A manual/scheduled overlap FAILS rather than attaching
   // to an unrelated job: only this branch's own snapshot may establish freshness.
   private buildBranch(
     branch: SyncBranch,
@@ -429,7 +429,7 @@ export class SyncWorkflowConstruct extends Construct {
     // this metric is what makes the watermark observable to an alarm at all. It sits on the
     // VERIFIED-FRESH path only - the same Choice branch that leads to the commit - so it is absent
     // for every outcome that withholds a watermark: a failed run, the 4h machine timeout, an abort,
-    // an incomplete export (which SUCCEEDS), and a nightly rule that never fired.
+    // an incomplete export (which SUCCEEDS), and a scheduled rule that never fired.
     //
     // Deliberately AFTER the commit. A heartbeat means the durable source watermark exists; if it
     // preceded the commit, a DynamoDB failure could leave query admission stale while the successful

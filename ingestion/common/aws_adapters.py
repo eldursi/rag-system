@@ -43,7 +43,7 @@ class BedrockKbSync:
         self._ds_id = data_source_id
 
     def start_ingest(self) -> None:
-        # The trigger is UNCONDITIONAL nightly (common.engine). If a previous job is still
+        # The trigger is UNCONDITIONAL on every run (common.engine). If a previous job is still
         # running, the API raises ConflictException - benign here (a sync is already in flight),
         # so swallow it; any other error propagates so the run fails loudly.
         try:

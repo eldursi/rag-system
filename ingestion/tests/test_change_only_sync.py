@@ -1,4 +1,4 @@
-"""Ticket 18 (D-77): change-only nightly sync, driven through ``run_sync`` on the shared engine.
+"""Ticket 18 (D-77): change-only scheduled sync, driven through ``run_sync`` on the shared engine.
 
 GitLab: the project's default branch and HEAD SHA are compared with the sync state. An unchanged
 project costs 2 API calls. A moved HEAD is diffed with ``repository/compare?straight=true``; a

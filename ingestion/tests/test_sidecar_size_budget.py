@@ -207,7 +207,7 @@ class ConfluenceSidecarHasTheSameBudget(unittest.TestCase):
 
     The consequence of exceeding the cap is not a dropped field. AWS: "If the metadata exceeds
     these limits, the ingestion job will throw an exception" - so one page fails the whole job, no
-    watermark is written, and answering closes at the 28-hour gate.
+    watermark is written, and the index turns stale (D-75).
 
     Measured, not assumed: the Confluence envelope is SMALLER than GitLab's (419 vs 491) despite
     carrying two more keys, because `space`/`page_id`/`version` are short while GitLab spends 40

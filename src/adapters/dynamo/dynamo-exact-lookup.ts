@@ -1,20 +1,20 @@
 // DynamoExactLookup: the production ExactLookupPort adapter over a DynamoDB exact-index table.
 // It resolves detected identifiers (Jira key, feature flag, route, service/repo) to exact passages
-// so the Router's exact tier returns deterministic, cited evidence without agentic spend.
+// so the Router can attach `related` links to the answer (D-53). A hit is a link, never Evidence
+// and never an answer of its own.
 //
-// Current proof: the exact table is provisioned by the single RagStack and the exact path is
-// live-verified. Real GitLab population with approved projects is still pre-launch source
-// configuration, not a missing adapter.
+// Real GitLab population with approved projects is pre-launch source configuration, not a
+// missing adapter.
 //
 // Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no throwing
 // across the boundary - failures become a typed LookupError in a Result).
 //
 // MISS vs FAILURE (flagged for Codex): an identifier that is simply not in the index is returned
 // as an OMITTED match (the result array just excludes it), NOT a lookup/not-found error - the
-// documented exact tier is "ExactLookup + Retrieve", so the Router's supplementary Retrieve + the
-// grounding gate handle misses. A real backend FAILURE (table missing, IAM, throttle, timeout,
-// unprocessed keys) returns lookup/backend-unavailable, which the Router hard-fails on - never
-// silently semantic-falling-back on a failure (Codex's earlier exact-tier guidance). `lookup/
+// answer is generated either way and a miss only means no `related` link. A real backend FAILURE
+// (table missing, IAM, throttle, timeout, unprocessed keys) returns lookup/backend-unavailable,
+// which the Router surfaces - never silently skipped, because a missing link reads the same as
+// "no document owns this identifier". `lookup/
 // not-found` is left in the contract for a future stricter policy but is intentionally not emitted.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';

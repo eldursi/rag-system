@@ -90,7 +90,7 @@ class SourceListing:
     prior S3 state, and NOT represented in ``docs``. Preservation alone is not enough (F3) - the
     run must also declare itself incomplete, because an export that silently succeeds lets the
     retained OLD object be re-indexed with zero document failures and advance the source
-    watermark, making stale evidence look fresh past the 28-hour limit."""
+    watermark, making stale evidence look fresh past the stale-index threshold (D-75)."""
 
     docs: tuple[SourceDoc, ...]
     seen_keys: frozenset[str]
