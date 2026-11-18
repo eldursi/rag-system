@@ -1,0 +1,47 @@
+# frontend/ - the RAG chat UIs
+
+Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
+
+## What lives here
+- `packages/rag-chat-core` (`@rag/chat-core`) - the API client, the wire types and the answer view-model.
+  The base entry has no React; the hooks are in `@rag/chat-core/react`.
+- `packages/rag-chat-ui` - the `<RagChat>` component and its CSS; both surfaces render it.
+- `packages/backstage-plugin-rag` - the Backstage frontend plugin (Material UI v4). Its own pnpm root
+  and lock file. Primary export `RagChatWidget`, secondary `RagPage`; both render `<RagChat>`
+  through `ThemedRagChat` (MUI v4 theme bridge).
+- `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin:
+  sign-in check, then forward `POST /query` and `POST /feedback` to the API unchanged (D-90, D-91).
+  With `rag.proxySecret` set it sends `x-rag-proxy-secret` (API mode `secret-header`, ADR-0020, D-95).
+  Header changes live only in `src/apiProtection.ts` (D-92). Install guide for both plugins:
+  `packages/backstage-plugin-rag/README.md`.
+- `apps/standalone` - a Vite page that mounts `<RagChat>`; a local dev harness.
+
+## Entry points
+- `packages/rag-chat-core/src/client.ts` `RagClient` - calls `/query` and `/feedback`; it never rejects.
+- `packages/rag-chat-core/src/answer-view.ts` `toAnswerView`, `toErrorView` - every display decision (D-60).
+  A new display field goes here, not in a surface.
+- `packages/rag-chat-core/src/react.ts` `useRagQuery` - timeout, cancel and request state.
+- `packages/backstage-plugin-rag/src/hooks/useRagClient.ts` - the base URL is `discoveryApi.getBaseUrl('rag')`;
+  `rag.transport: proxy` uses `/api/proxy/rag` instead.
+
+## Seams
+- `../contracts/query-response.contract.json` - the wire contract with `../src/`. Change it only
+  together with the backend fitness test and a decision-log entry.
+- The plugin vendors chat-core and chat-ui into its tarball (D-30, `packages/backstage-plugin-rag/scripts/vendor-shared.mjs`).
+  A new entry point of either package goes in the `packages` list of that script.
+
+## Tests that pin the rules
+- `packages/rag-chat-core/test/contract.test.ts` - the client half of the contract.
+- `../tests/fitness/query-response-contract.fitness.test.ts` - the backend half.
+- `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
+- `packages/rag-chat-ui/test/useRagQuery.test.tsx` - the hook, once for both surfaces.
+- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret.
+- `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
+
+## Gotchas
+- Run `pnpm run backstage:install` once before `pnpm run backstage:check`. The 2 Backstage plugins are their own
+  pnpm roots with their own lock files (`pnpm-workspace.yaml` says why). Without the install, the check fails with
+  "Cannot find module '@backstage/backend-plugin-api'". `backstage:install` also builds chat-core and chat-ui first.
+- Surfaces only draw: wording, badges and tones come from `answer-view.ts`.
+- `degraded` is always false and only the `agentic` lane is reachable (D-53).
+- Copy and comments name no Jira tier (D-47) and no IP allowlist (D-48).

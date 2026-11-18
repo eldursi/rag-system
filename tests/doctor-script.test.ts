@@ -1,0 +1,65 @@
+// scripts/doctor.sh: one PASS or FAIL line per tool, the exact fix on each FAIL, exit 1 on any FAIL.
+//
+// The script is spawned for real, because exit codes and printed lines are its whole interface.
+// "Hide a tool" builds a PATH where every executable stays visible except the named one.
+import { describe, it, expect, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, symlinkSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const DOCTOR = repoPath('scripts/doctor.sh');
+
+function pathWithout(tool: string): string {
+  const shim = mkdtempSync(join(tmpdir(), 'doctor-path-'));
+  const kept: string[] = [];
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir || !existsSync(dir)) continue;
+    if (!existsSync(join(dir, tool))) {
+      kept.push(dir);
+      continue;
+    }
+    for (const name of readdirSync(dir)) {
+      if (name === tool) continue;
+      try {
+        symlinkSync(join(dir, name), join(shim, name));
+      } catch {
+        // an earlier directory already provides this name
+      }
+    }
+  }
+  return [shim, ...kept].join(delimiter);
+}
+
+function doctor(path = process.env.PATH ?? '') {
+  const r = spawnSync('bash', [DOCTOR], { cwd: repoPath('.'), env: { ...process.env, PATH: path }, encoding: 'utf8' });
+  return { code: r.status, out: r.stdout + r.stderr };
+}
+
+describe('scripts/doctor.sh', () => {
+  it('exits 0 on this machine and prints one PASS line per tool', () => {
+    const { code, out } = doctor();
+    expect(out).not.toMatch(/^FAIL/m);
+    for (const tool of ['node', 'pnpm', 'python', 'docs packages', 'aws', 'cdk', 'git']) {
+      expect(out, `no PASS line for ${tool}`).toMatch(new RegExp(`^PASS ${tool}\\b`, 'm'));
+    }
+    expect(code).toBe(0);
+  });
+
+  it('prints the installer command as the fix when pnpm is missing, and exits 1', () => {
+    const { code, out } = doctor(pathWithout('pnpm'));
+    expect(out).toMatch(/^FAIL pnpm\b/m);
+    expect(out).toContain('curl -fsSL https://get.pnpm.io/install.sh');
+    expect(code).toBe(1);
+  });
+
+  it('prints a fix line when the AWS CLI is missing, and exits 1', () => {
+    const { code, out } = doctor(pathWithout('aws'));
+    expect(out).toMatch(/^FAIL aws\b/m);
+    expect(out).toMatch(/^\s+fix: .*awscli/m);
+    expect(code).toBe(1);
+  });
+});

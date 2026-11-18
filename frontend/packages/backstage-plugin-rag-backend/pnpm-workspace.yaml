@@ -1,0 +1,6 @@
+# The backend plugin is its own pnpm root, like packages/backstage-plugin-rag: this file stops pnpm
+# from using frontend/pnpm-workspace.yaml, and gives the plugin its own lock file.
+# Every dependency build script needs a decision under strictDepBuilds.
+allowBuilds:
+  esbuild: true
+  fsevents: false

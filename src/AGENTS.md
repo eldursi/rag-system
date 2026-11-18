@@ -1,0 +1,53 @@
+# src/ - the query Lambda
+
+TypeScript, Node 24, ESM. One Lambda serves `POST /query` and `POST /feedback`.
+Rules: see the root AGENTS.md.
+
+## What lives here
+- `core/` - entities, the `AppError` unions (`errors/errors.ts`), `Result`. It imports from no other folder.
+- `modules/ports/` - the port interfaces. AWS-free.
+- `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome` (D-69).
+- `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5, D-49).
+- `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
+- `adapters/` - AWS code: `bedrock/`, `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `noop/` (`NoopFeedback`).
+  `fake/` holds test doubles; a fake is not a production adapter (ADR-0012).
+- `adapters/secrets/extension-secret.ts` - reads the `secret-header` value once per cold start through the
+  Parameters and Secrets Lambda Extension; a failed read is not kept (ADR-0020, D-95).
+- `adapters/aws-client-config.ts` - the one region and the one-attempt retry budget for every SDK client (D-86).
+  `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1 (D-100).
+- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the Converse experiment: Retrieve, optional Rerank, Converse (D-100).
+- `compose.ts` - the only file that names adapters (rule 3). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
+  It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
+  A new variable goes in that file first.
+
+## Entry points
+- Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
+- Edge order (`lambda-handler.ts`): in mode `secret-header`, the `x-rag-proxy-secret` check (403 `request/forbidden`), then the origin check, then the body parse (ADR-0020).
+- Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
+
+## Seams
+- `AnswerGenerationPort` is the only real seam. `RETRIEVAL_BACKEND` selects the engine: s3-vectors (target, ADR-0017) or `BedrockRetrieval` (legacy; no stack deploys it since D-109, removal is a follow-up).
+  On s3-vectors, `GENERATION_PATH` selects `S3VectorsRetrieval` (RetrieveAndGenerate, the default) or `ConverseGeneration` (D-100).
+- Both S3 Vectors adapters share `adapters/bedrock/knowledge-base-retrieval.ts`: search settings and the one result-to-Passage mapping (D-68).
+- Every other port has one production adapter and one fake.
+
+## Tests that pin the rules
+- `adapters/bedrock/answer-generation-seam.test.ts` - every engine returns the same Draft (D-68).
+- `modules/answering/answer-policy.test.ts` - grounding fails closed; the answerability judge fails open (rule 5).
+- `modules/serving/handler.test.ts` - no internal detail reaches the caller (D-36); the audit write fails closed (ADR-0019).
+- `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
+- `adapters/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes (D-95).
+- `../tests/fitness/no-aws-in-core`, `adapters`, `wiring`, `query-response-contract` (`*.fitness.test.ts`) - layering and wiring.
+- `../tests/fitness/env-contract.fitness.test.ts` - compose reads nothing outside the env contract (D-104).
+
+## Gotchas
+- A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
+  `../frontend/packages/rag-chat-core/src/types.ts`, in 1 change (D-86).
+- A new response field goes on `QueryOutcome` first, then into the projection that reads it.
+- Only the operator pause blocks; a stale index answers and warns (D-75).
+- Exact-lookup hits are `related` links, never citations (D-53). A lookup fault fails soft: no `related`,
+  and the fault goes to `lookupFault` on the audit record only (D-98).
+- `S3VectorsRetrieval` sends the input-output guardrail in-call (D-99). It does no grounding: grounding
+  stays the one check in `AnswerPolicy`. `ConverseGeneration` sends no guardrail.
+- Module tests can import `adapters/fake/`; production module code cannot.
+- The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write (D-33).

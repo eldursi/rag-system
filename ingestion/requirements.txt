@@ -7,6 +7,6 @@
 # This file pins boto3 only for LOCAL development/iteration parity (and matches the bake-off pin);
 # StartIngestionJob (the only managed-KB call ingestion makes) is a stable, long-standing
 # bedrock-agent operation present in the Lambda runtime SDK.
-boto3==1.43.34
+boto3==1.44.5
 
 # Tests use only the stdlib unittest + in-memory fakes - no extra test deps, zero AWS calls.

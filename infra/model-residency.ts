@@ -1,0 +1,146 @@
+// Deploy-time model residency check (D-56). Extends assertEuModelArn (D-45, infra/config.ts), which
+// only reads the geography prefix of a system-defined profile id. That rule cannot see where a
+// profile actually routes, and a tagged application inference profile has a random id with no
+// prefix at all. So the deploy tooling resolves every model ARN and refuses any destination region
+// outside ALLOWED_MODEL_REGIONS. CDK synth never calls this: it stays AWS-free.
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { ENV } from './config.js';
+
+// The AWS European regions that `eu.` inference profiles may route to. London (eu-west-2) and
+// Zurich (eu-central-2) are in Europe but outside the EU; they are here because the owner accepted
+// `eu.` profiles. Tighten the set to EU member states if the owner decides so.
+export const ALLOWED_MODEL_REGIONS: readonly string[] = [
+  'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-central-2', 'eu-north-1', 'eu-south-1', 'eu-south-2',
+];
+
+// The EU cross-Region guardrail profile. The Standard tier needs one (ticket 15, D-99). The guardrail
+// construct and the deploy check both build its ARN from this constant, so they cannot drift.
+export const EU_GUARDRAIL_PROFILE_ID = 'eu.guardrail.v1:0';
+
+export function guardrailProfileArn(region: string, account: string): string {
+  return `arn:aws:bedrock:${region}:${account}:guardrail-profile/${EU_GUARDRAIL_PROFILE_ID}`;
+}
+
+// GetInferenceProfile cannot resolve a guardrail profile, so its destinations come from the
+// documented table, keyed by source region (the lists differ per source):
+// https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html
+const GUARDRAIL_PROFILE_DESTINATIONS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  [EU_GUARDRAIL_PROFILE_ID]: { 'eu-west-1': ['eu-central-1', 'eu-west-1', 'eu-west-3', 'eu-north-1'] },
+};
+
+// The documented destination regions of the EU guardrail profile from one source region. The query
+// role needs bedrock:ApplyGuardrail on the profile ARN in each of them (guardrail-profiles-permissions).
+export function guardrailProfileDestinations(sourceRegion: string): readonly string[] {
+  const documented = GUARDRAIL_PROFILE_DESTINATIONS[EU_GUARDRAIL_PROFILE_ID][sourceRegion];
+  if (!documented) throw new Error(`no documented destinations for guardrail profile ${EU_GUARDRAIL_PROFILE_ID} from ${sourceRegion}`);
+  return documented;
+}
+
+// Resolver port. Contract: GetInferenceProfile returns `type` and `models[].modelArn`; the
+// destination regions are the region segments of those model ARNs.
+export interface ResolvedInferenceProfile { readonly type: string; readonly modelArns: readonly string[]; }
+export type InferenceProfileResolver = (arn: string) => ResolvedInferenceProfile;
+
+export interface ModelUnderCheck {
+  readonly name: string;
+  readonly arn: string;
+  // Bedrock Rerank exists in the EU only in eu-central-1, so a reranker foundation model may sit in
+  // any allowed region: https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html
+  readonly reranker?: boolean;
+}
+
+export interface ResidencyResult { readonly name: string; readonly arn: string; readonly destinations: readonly string[]; }
+
+const BEDROCK_ARN = /^arn:aws:bedrock:([a-z0-9-]+):(\d*):([a-z-]+)\/(.+)$/;
+
+function regionOf(arn: string): string {
+  const match = BEDROCK_ARN.exec(arn);
+  if (!match) throw new Error(`not a Bedrock ARN: ${arn}`);
+  return match[1];
+}
+
+// Returns the destination regions of one model, or throws with the reason it is refused.
+function destinationsOf(model: ModelUnderCheck, resolve: InferenceProfileResolver, allowed: readonly string[]): string[] {
+  const match = BEDROCK_ARN.exec(model.arn);
+  const [region, kind, id] = match ? [match[1], match[3], match[4]] : ['', '', ''];
+  let destinations: string[];
+  if (kind === 'foundation-model') {
+    destinations = [region];
+    if (!model.reranker && region !== ENV.region) {
+      throw new Error(`a foundation-model ARN must be in ${ENV.region}, in-region with the data (got ${region})`);
+    }
+  } else if (kind === 'guardrail-profile') {
+    const documented = GUARDRAIL_PROFILE_DESTINATIONS[id]?.[region];
+    if (!documented) throw new Error(`no documented EU destinations for guardrail profile ${id} from ${region}`);
+    destinations = [...documented];
+  } else if (kind === 'inference-profile' || kind === 'application-inference-profile') {
+    destinations = [...new Set(resolve(model.arn).modelArns.map(regionOf))];
+    if (destinations.length === 0) throw new Error('the profile resolved to no destination models');
+  } else {
+    throw new Error('cannot classify this ARN as a foundation model, inference profile or guardrail profile');
+  }
+  const outside = destinations.filter((r) => !allowed.includes(r));
+  if (outside.length) throw new Error(`destination regions outside the allowed set: ${outside.join(', ')}`);
+  return destinations.sort();
+}
+
+// Checks every model and names every refusal at once, so one run lists all the problems.
+export function checkModelResidency(
+  models: readonly ModelUnderCheck[],
+  resolve: InferenceProfileResolver,
+  allowed: readonly string[] = ALLOWED_MODEL_REGIONS,
+): ResidencyResult[] {
+  const results: ResidencyResult[] = [];
+  const problems: string[] = [];
+  for (const model of models) {
+    try {
+      results.push({ name: model.name, arn: model.arn, destinations: destinationsOf(model, resolve, allowed) });
+    } catch (error) {
+      problems.push(`${model.name} (${model.arn}): ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (problems.length) {
+    throw new Error(`model residency check refused ${problems.length} model(s); allowed regions: ${allowed.join(', ')}\n` +
+      problems.map((p) => `  - ${p}`).join('\n'));
+  }
+  return results;
+}
+
+export function residencyReport(results: readonly ResidencyResult[]): string {
+  return results.map((r) => `${r.name}: ${r.arn}\n  destination regions: ${r.destinations.join(', ')}`).join('\n');
+}
+
+export function parseGetInferenceProfile(json: string): ResolvedInferenceProfile {
+  const body = JSON.parse(json) as { type?: unknown; models?: unknown };
+  if (!Array.isArray(body.models) || body.models.some((m) => typeof m?.modelArn !== 'string')) {
+    throw new Error('GetInferenceProfile response has no models[].modelArn list');
+  }
+  return { type: String(body.type), modelArns: body.models.map((m: { modelArn: string }) => m.modelArn) };
+}
+
+// Production adapter: the AWS CLI, as the other deploy scripts use (no Bedrock control-plane SDK
+// dependency). Needs bedrock:GetInferenceProfile on each profile.
+export function awsCliInferenceProfileResolver(region: string): InferenceProfileResolver {
+  return (arn) => parseGetInferenceProfile(execFileSync('aws', [
+    'bedrock', 'get-inference-profile', '--inference-profile-identifier', arn, '--region', region, '--output', 'json',
+  ], { encoding: 'utf8' }));
+}
+
+// CLI for scripts/deploy-dev.sh: `tsx infra/model-residency.ts <name>=<arn> [<name>=<arn> ...]`.
+// A name starting with `reranker` marks a reranker ARN. Exits 1 on any refusal.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const models = process.argv.slice(2).map((pair) => {
+      const at = pair.indexOf('=');
+      if (at <= 0) throw new Error(`expected <name>=<arn>, got ${pair}`);
+      const name = pair.slice(0, at);
+      return { name, arn: pair.slice(at + 1), reranker: name.startsWith('reranker') };
+    });
+    if (models.length === 0) throw new Error('usage: model-residency.ts <name>=<arn> [<name>=<arn> ...]');
+    console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(ENV.region))));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

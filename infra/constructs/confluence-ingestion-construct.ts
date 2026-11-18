@@ -1,19 +1,22 @@
-// ConfluenceIngestionConstruct: the nightly custom Confluence-to-S3 export Lambda (docs/09
-// Phase 3, ADR-0017 multimodal capture). Mirrors IngestionConstruct's shape: stdlib-only Python
-// (no Docker/bundling), EventBridge nightly, SQS DLQ, least-privilege IAM.
-//
-// Pages land under confluence/ (indexed by the KB data source); attachments (images/PDFs) land
-// under confluence-attachments/ (NOT indexed - raw multimodal evidence for the Bedrock Data
-// Automation text-extraction slice). ADR-0010: only allowlisted, employee-readable spaces sync;
-// the Lambda fails closed with zero spaces configured.
-import { Duration } from 'aws-cdk-lib';
+// ConfluenceIngestionConstruct: the Confluence export Lambda (Confluence adapter on the shared
+// engine, D-50). Same shape and the same two modes as IngestionConstruct: its own schedule (the
+// deleted legacy RagStack's mode, D-109); driven by the sync workflow in RagIngestionStack (D-28, D-70).
+// Pages land under confluence/. ADR-0010: only allowlisted, employee-readable spaces sync; the
+// Lambda fails closed with zero spaces configured.
 import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { addPythonExportLambda } from './python-export-lambda.js';
+import {
+  addPythonExportLambda,
+  addQuarantineAlarm,
+  addBudgetStopAlarm,
+  addStaleProjectAlarm,
+  grantSourceLease,
+} from './python-export-lambda.js';
 
 export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
@@ -23,14 +26,19 @@ export interface ConfluenceIngestionConstructProps {
   readonly confluenceBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved spaces. Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
-  // Text-only is the default. Attachment listing/download/capture is an explicit later opt-in.
-  readonly captureAttachments?: boolean;
   readonly schedule?: Schedule;
   readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
   readonly triggerIngestion?: boolean;
-  // Ops-alerts topic (design Part 4): a DLQ-not-empty alarm publishes here. Omitted by RagStack.
+  // Ops-alerts topic (D-76): the export `Errors`, quarantine and stale-space alarms publish here.
   readonly opsTopic?: ITopic;
+  // The control table holding the source-ownership lease (D-28). The exporter takes the lease as
+  // its FIRST action, before any S3/exact/sync-state write, so two overlapping executions can
+  // never both write this source. Optional: a legacy/standalone stack without the sync workflow
+  // simply runs unleased, exactly as before.
+  readonly controlTable?: ITable;
+  // Pass `SOURCE_LEASE_SECONDS` (D-28); it must outlive the Lambda timeout. No default on purpose.
+  readonly leaseSeconds: number;
 }
 
 export class ConfluenceIngestionConstruct extends Construct {
@@ -39,7 +47,7 @@ export class ConfluenceIngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: ConfluenceIngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + nightly schedule + DLQ alarm +
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + schedule + Errors alarm +
     // StartIngestionJob grant) - construct IDs ('ConfluenceDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
@@ -47,7 +55,6 @@ export class ConfluenceIngestionConstruct extends Construct {
       dlqId: 'ConfluenceDlq',
       fnId: 'ExportFn',
       handler: 'confluence_export.handler.lambda_handler',
-      timeout: Duration.minutes(10),
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
@@ -55,28 +62,41 @@ export class ConfluenceIngestionConstruct extends Construct {
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
         CONFLUENCE_SPACES: props.allowedSpaces.join(','),
-        CAPTURE_ATTACHMENTS: props.captureAttachments ? 'true' : 'false',
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
+        SOURCE_NAME: 'confluence',
+        ...(props.controlTable
+          ? {
+              CONTROL_TABLE_NAME: props.controlTable.tableName,
+              SOURCE_LEASE_SECONDS: String(props.leaseSeconds),
+            }
+          : {}),
       },
-      // Nightly at 03:30 UTC - offset from the GitLab export (03:00) so the two
-      // StartIngestionJob triggers don't collide on the shared data source (ConflictException is
-      // benign but noisy).
+      // Deleted legacy RagStack only (D-109): 03:30 UTC, offset from the GitLab export (03:00) because there both
+      // exporters start jobs on ONE shared data source. RagIngestionStack has one data source per
+      // prefix and the sync workflow runs the branches in sequence (D-13, D-28).
       schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
-      alarmDescription: 'Confluence export failed - messages in the Confluence DLQ',
+      alarmDescription: 'Confluence export failed',
     });
     this.fn = fn;
 
-    // Least-privilege grants DISTINCT to this exporter: the three prefixes it owns - indexed
-    // pages and its manifest (never the whole bucket, never gitlab/) - plus its Secrets Manager
-    // read. Attachment permissions exist only while the capture feature is explicitly enabled.
+    // Least-privilege grants DISTINCT to this exporter: the two prefixes it owns - indexed
+    // pages and its sync state (never the whole bucket, never gitlab/) - plus its Secrets Manager
+    // read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
-    if (props.captureAttachments) {
-      props.corpusBucket.grantReadWrite(this.fn, 'confluence-attachments/*');
-    }
     props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
     props.confluenceSecret.grantRead(this.fn);
+    // The source-ownership lease (D-28) - one shared definition, see grantSourceLease.
+    if (props.controlTable) {
+      grantSourceLease(this.fn, props.controlTable, 'confluence');
+    }
+    if (props.opsTopic) {
+      addQuarantineAlarm(this, this.fn, props.opsTopic, 'confluence');
+      addStaleProjectAlarm(this, this.fn, props.opsTopic, 'confluence');
+      addBudgetStopAlarm(this, this.fn, props.opsTopic, 'confluence');
+    }
+
   }
 }

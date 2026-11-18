@@ -1,16 +1,17 @@
 // QueryApiConstruct: the /query edge (tickets #4/#6/#7) - a Bedrock Guardrail (contextual
 // grounding, BLOCK-only, ADR-0008), the query Lambda (the composed app), and an API Gateway REST
-// API gated by a resource-policy IP allowlist (ADR-0009, invariant #12: REST + resource policy,
-// NOT HTTP API + WAF).
+// API that is deliberately public and unauthenticated (ADR-0019, which supersedes ADR-0009; the IP
+// allowlist was removed). Backstage is the intended route, not an enforced boundary.
 //
-// Current proof: this construct is deployed in the single RagStack. ADR-0016 later moves /query
-// ownership into RetrievalStack; that split is not implemented here yet.
+// Ownership: instantiated once, by RagRetrievalStack (infra/retrieval-stack.ts), the ADR-0016
+// split. The legacy RagStack, which built the 'managed-kb' engine, was deleted (D-109); the
+// 'managed-kb' branch below has no deployed caller and is removed in a follow-up.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import { Runtime, Function as LambdaFunction, Code } from 'aws-cdk-lib/aws-lambda';
+import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, LambdaIntegration, AuthorizationType, Cors } from 'aws-cdk-lib/aws-apigateway';
-import { PolicyDocument, PolicyStatement, Effect, AnyPrincipal, StarPrincipal } from 'aws-cdk-lib/aws-iam';
+import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination } from 'aws-cdk-lib/aws-apigateway';
+import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -19,120 +20,331 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { apiProtection, parseApiProtection } from '../api-protection.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV } from '../config.js';
+import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
+import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
+
+// The query Lambda environment, written by iterating the env contract (ticket 26, D-104): a
+// variable the contract does not list, or a missing required one, fails synth. Undefined values
+// are left out, so an optional variable is absent rather than empty.
+export function queryLambdaEnvironment(values: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const listed = new Set(envContract.variables.map((v) => v.name));
+  const unlisted = Object.keys(values).filter((name) => !listed.has(name));
+  if (unlisted.length) throw new Error(`query Lambda env vars not in contracts/query-lambda-env.contract.json: ${unlisted.join(', ')}`);
+  const environment: Record<string, string> = {};
+  for (const variable of envContract.variables) {
+    const value = values[variable.name];
+    if (value !== undefined) environment[variable.name] = value;
+    else if (variable.presence === 'required') throw new Error(`query Lambda env var ${variable.name} is required by the env contract`);
+  }
+  return environment;
+}
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
+// Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
+const DEFAULT_GROUNDING_THRESHOLD = 0.7;
+// Guardrail safeguard tier (ticket 15, D-99). `classic` stays the default until the owner calibrates
+// the grounding threshold on Standard (tickets 13/14); `standard` is opt-in through context.
+export type GuardrailTier = 'classic' | 'standard';
+export function parseGuardrailTier(value: unknown): GuardrailTier {
+  if (value === undefined || value === null || value === '') return 'classic';
+  if (value === 'classic' || value === 'standard') return value;
+  throw new Error(`guardrailTier must be classic or standard (got ${JSON.stringify(value)})`);
+}
+// Content filters the input-output guardrail applies to the question (ticket 15). The answer is not
+// content-filtered: it is generated from the approved corpus and grounded in the Answer policy.
+const INPUT_CONTENT_FILTERS = ['SEXUAL', 'VIOLENCE', 'HATE', 'INSULTS', 'MISCONDUCT'] as const;
+// PII the input-output guardrail masks in the answer (ANONYMIZE, output only). The corpus is
+// employee-readable docs; contact details and credentials are the PII most likely to appear in it.
+const OUTPUT_PII_ENTITIES = [
+  'EMAIL', 'PHONE', 'NAME', 'ADDRESS', 'PASSWORD', 'USERNAME',
+  'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER', 'UK_NATIONAL_INSURANCE_NUMBER',
+] as const;
+// Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
+const QUERY_MEMORY_MB = 512;
+// Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
+const QUERY_RESERVED_CONCURRENCY = 20;
+// API Gateway stage throttle: a modest steady rate (req/s) and burst, in front of the paid path.
+const STAGE_THROTTLE_RATE = 20;
+const STAGE_THROTTLE_BURST = 40;
+// Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
+// [VERIFY] against the first weeks of real traffic.
+const ERROR_ALARM_THRESHOLD = 5;
+// The p95 duration alarm fires at this share of the query timeout.
+const DURATION_ALARM_SHARE_OF_TIMEOUT = 0.8;
+
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
-  // Engine selection (ADR-0017): 'managed-kb' (legacy, default - Retrieve + AgenticRetrieveStream)
-  // or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
-  readonly backend?: 'managed-kb' | 's3-vectors';
-  // s3-vectors only: the generation model - the eu. Haiku inference-profile ARN, proven at the
-  // first dev deploy (working agreement: never invent a model ID). If unset, the env var is
-  // omitted and the query Lambda fails FAST at cold start ("missing required env var: MODEL_ARN")
-  // instead of failing at Bedrock with a fabricated ARN.
+  // Engine selection (ADR-0017), required - no default: 'managed-kb' (legacy - Retrieve +
+  // AgenticRetrieveStream) or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
+  readonly backend: 'managed-kb' | 's3-vectors';
+  // s3-vectors only: the generation inference-profile ARN (context `modelArn`, D-45). This file
+  // names no model (AGENTS.md rule 2). If unset, the env var is omitted and the query Lambda fails
+  // FAST at cold start ("missing required env var: MODEL_ARN") instead of failing at Bedrock.
   readonly modelArn?: string;
+  // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
+  readonly answerabilityModelArn?: string;
+  // s3-vectors only: the source profiles that modelArn and answerabilityModelArn were copied from
+  // (D-107). Invoking an application profile also needs bedrock:InvokeModel on its source.
+  readonly modelSourceArns?: readonly string[];
+  // s3-vectors only: false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default
+  // (on). Settable so no variable is read that infrastructure cannot set (D-104); ticket 42 decides
+  // whether the judge stays.
+  readonly answerabilityCheck?: boolean;
   readonly costTable: ITable;
-  // The target stack receives evidence-owned source watermarks here. Legacy use may reuse its
-  // cost table for the urgent-pause item until it is retired, but never supplies source watermarks.
-  readonly freshnessTable?: ITable;
+  // Required, no fallback to costTable. The target stack passes its evidence-owned freshness table.
+  // The legacy stack passes its cost table explicitly (urgent-pause item only, no source watermarks).
+  readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
+  // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS (D-75). Default 48.
+  readonly indexWarnAfterHours?: number;
   // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
-  // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
+  // provides one (enabling /feedback); without it there is no /feedback route.
   readonly feedbackTable?: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   readonly dailyCap: number;
-  // Office/VPN CIDRs allowed to call /query (ADR-0009). [VERIFY] set the real ranges before deploy.
-  readonly allowedCidrs: string[];
   readonly allowedOrigins?: readonly string[];
-  // Contextual-grounding GROUNDING threshold (0–1). Provisional 0.7; calibrate with the eval
+  // Contextual-grounding GROUNDING threshold, range (0, 1] - 0 is refused because it would block
+  // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
   // harness (ADR-0008). Configurable so tuning needs no code change.
   readonly groundingThreshold?: number;
-  // Cap the query Lambda's concurrent executions - bounds blast radius / downstream load / runaway
-  // cost on the cheap path (Codex). Default 20.
-  readonly reservedConcurrency?: number;
-  // API Gateway stage throttle (steady req/s + burst). Defaults 20/40.
-  readonly throttleRateLimit?: number;
-  readonly throttleBurstLimit?: number;
+  // Guardrail safeguard tier, raw context `guardrailTier` (ticket 15, D-99): `classic` (default) or
+  // `standard`, which routes both guardrails through the EU guardrail profile. Unknown fails synth.
+  readonly guardrailTier?: string;
   // Human label shown in the served console so the owner can tell the two deployed engines apart
   // while testing them side by side (ADR-0017). Defaults from `backend`.
   readonly engineLabel?: string;
-  // s3-vectors runtime toggles surfaced as first-class IaC (Codex Low), so they're tuned via
+  // s3-vectors runtime toggles surfaced as first-class IaC, so they're tuned via
   // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
-  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false (slice 5)
-  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (slice 6)
-  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (roadmap R2, default OFF)
-  // Ops-alerts topic (design Part 4), separate from the cost topic. When provided, alarms on API
-  // 5xx, Query Lambda errors/throttles/p95-duration publish here. Omitted by the legacy RagStack.
+  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
+  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (D-58)
+  readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
+  readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
+  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
+  // Ticket 16 (D-100): the Converse generation experiment. -> GENERATION_PATH, always stated;
+  // default 'retrieve-and-generate' (the rollback). The reranker ARN (eu-central-1) is written
+  // only on the converse path, where it turns the Rerank step on.
+  readonly generationPath?: GenerationPath;
+  readonly rerankerModelArn?: string;
+  // Ops-alerts topic (D-76), separate from the cost topic. When provided, alarms on API
+  // 5xx, Query Lambda errors/throttles/p95-duration publish here.
   readonly opsTopic?: ITopic;
+  // API protection mode (ticket 52, D-63). Unset = 'none'; an unknown value fails synth.
+  readonly apiProtection?: string;
+  // Ticket 22 (D-76): X-Ray on the query Lambda and the API stage, and API Gateway access logs to a
+  // bounded-retention group. Set by RetrievalStack.
+  // Access logs need the Region's API Gateway CloudWatch role, so this also creates that
+  // account-level setting (AWS::ApiGateway::Account).
+  readonly tracingAndAccessLogs?: boolean;
+  // Ticket 20 (D-51): the GET / query console is a dev tool. False (prod) omits UiFn and the GET method.
+  readonly queryConsole: boolean;
+}
+
+export type GenerationPath = 'retrieve-and-generate' | 'converse';
+
+// Context `generationPath` (D-100): unset = 'retrieve-and-generate'; anything else unknown fails synth.
+export function parseGenerationPath(value: unknown): GenerationPath {
+  if (value === undefined || value === null || value === '') return 'retrieve-and-generate';
+  if (value === 'retrieve-and-generate' || value === 'converse') return value;
+  throw new Error(`generationPath must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(value)})`);
 }
 
 export class QueryApiConstruct extends Construct {
+  // Read by ObservabilityConstruct (dashboard and metric filters).
+  readonly api: RestApi;
+  readonly queryFn: NodejsFunction;
+
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
     const stack = Stack.of(this);
-    const backend = props.backend ?? 'managed-kb';
-    const freshnessTable = props.freshnessTable ?? props.costTable;
+    // Fail at synth, not at runtime: a missing value here would silently pick a legacy default.
+    // (Untyped callers and JS bypass the required props, so check the values too.)
+    if (!props.backend) throw new Error('QueryApiConstruct: backend is required (managed-kb or s3-vectors)');
+    if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
+    const backend = props.backend;
+    const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
+    const converse = backend === 's3-vectors' && props.generationPath === 'converse';
 
-    // Guardrail: contextual grounding, BLOCK-only (invariant #6/ADR-0008). The GROUNDING threshold
+    // Guardrail: contextual grounding, BLOCK-only (AGENTS.md rule 5, ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
+    // Bound ONCE and reused by both the draft and the version description below: the number the
+    // guardrail enforces and the number the version names must not be able to drift apart.
+    const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
+    // Ticket 15 (D-99): the Standard tier needs a cross-Region guardrail profile; the EU one, whose
+    // destinations the deploy residency check verifies (infra/model-residency.ts, D-56).
+    // LIMIT: CloudFormation's ContextualGroundingPolicyConfig has no TierConfig (the Bedrock API
+    // has `tierConfig`), so on `standard` the grounding guardrail gets the EU profile, but its
+    // grounding filter stays on the Classic tier until CloudFormation adds the property (confirmed
+    // 2026-11-18, docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 1.1).
+    const guardrailTier = parseGuardrailTier(props.guardrailTier);
+    const crossRegionConfig = guardrailTier === 'standard'
+      ? { crossRegionConfig: { guardrailProfileArn: guardrailProfileArn(ENV.region, stack.account) } }
+      : {};
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
+      ...crossRegionConfig,
       name: `rag-grounding-guardrail-${backend}`,
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
-        // action BLOCK + enabled are explicit (Codex full-review H3): without action the filter can
+        // action BLOCK + enabled are explicit: without action the filter can
         // default to NONE (detect-but-don't-block), letting ungrounded answers ship. BLOCK-only is
         // the ADR-0008 stance. (The runtime adapter ALSO fails closed on a detected GROUNDING
         // filter, so grounding is enforced even if this config ever drifts - defense in depth.)
-        filtersConfig: [{ type: 'GROUNDING', threshold: props.groundingThreshold ?? 0.7, action: 'BLOCK', enabled: true }],
+        filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }],
       },
     });
+    // The immutable snapshot the query Lambda actually calls (GUARDRAIL_VERSION below). One
+    // version per threshold, never DRAFT (D-87 records the decision).
+    //
+    // WHY THE DESCRIPTION CARRIES THE THRESHOLD. `AWS::Bedrock::GuardrailVersion` has exactly two
+    // properties - `GuardrailIdentifier` and `Description` - and EVERY property on
+    // `AWS::Bedrock::Guardrail` is *Update requires: No interruption*. So with the identifier alone,
+    // changing `groundingThreshold` updated the guardrail's working DRAFT in place while this
+    // resource stayed byte-identical: CloudFormation performed no action on it, cut no new version,
+    // and the Lambda kept calling the OLD snapshot. ADR-0008's "calibrate later with eval data" knob
+    // was a silent no-op. AWS says it outright: "If you are using a guardrail version, you must
+    // create a new version after making changes to the guardrail's working draft. Changes to the
+    // working draft are not automatically reflected in existing versions."
+    // (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html)
+    //
+    // `Description` is *Update requires: Replacement*, so deriving it from the threshold forces a
+    // fresh CreateGuardrailVersion against the already-updated draft (the draft update and this
+    // replacement land in the same changeset, and the draft has no interruption). CloudFormation
+    // creates the replacement BEFORE deleting the old version, so GUARDRAIL_VERSION resolves to a
+    // valid version throughout the update - /query never calls a deleted version.
+    //
+    // The LITERAL value, not a hash: the Bedrock console lists versions by description, and an
+    // operator reading it must be able to see which threshold a version snapshots. `Description` is
+    // limited to 1-200 characters; this string is ~90 even with a long decimal.
+    //
+    // REJECTED ALTERNATIVE - `GUARDRAIL_VERSION: 'DRAFT'`. Bedrock accepts DRAFT as a version
+    // identifier, and it would make threshold changes take effect immediately with none of this
+    // CloudFormation choreography. Not taken: DRAFT is MUTABLE - anyone with console access can
+    // change what /query enforces with no CloudFormation event, no diff, and no way to say after the
+    // fact which threshold answered a given query. An auditable grounding gate (ADR-0008/ADR-0009,
+    // where the audit log is the whole access story) needs an immutable, numbered snapshot. The
+    // extra resource replacement is the price of that, and it is worth paying.
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
       guardrailIdentifier: guardrail.attrGuardrailId,
+      description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier} (ADR-0008). New version cut per threshold or tier change.`,
     });
+
+    // Ticket 15 (D-99): a second, NON-grounding guardrail that RetrieveAndGenerate applies in-call to
+    // the question (prompt attack, content filters) and the answer (PII masking). It carries no
+    // grounding filter: grounding stays the single check in the Answer policy (D-49). s3-vectors only;
+    // the legacy engine is deleted at cutover. Versioned like the grounding guardrail; the
+    // description names the tier, so a tier change cuts a new version.
+    const ioGuardrail = backend === 's3-vectors' ? new CfnGuardrail(this, 'InputOutputGuardrail', {
+      ...crossRegionConfig,
+      name: `rag-input-output-guardrail-${backend}`,
+      blockedInputMessaging: 'This request cannot be processed.',
+      blockedOutputsMessaging: 'This answer cannot be shown.',
+      contentPolicyConfig: {
+        contentFiltersTierConfig: { tierName: guardrailTier === 'standard' ? 'STANDARD' : 'CLASSIC' },
+        filtersConfig: [
+          // A prompt-attack filter applies to input only; AWS requires its output strength NONE.
+          { type: 'PROMPT_ATTACK', inputStrength: 'HIGH', outputStrength: 'NONE', inputAction: 'BLOCK', inputEnabled: true },
+          ...INPUT_CONTENT_FILTERS.map((type) => ({
+            type, inputStrength: 'HIGH', inputAction: 'BLOCK', inputEnabled: true, outputStrength: 'NONE', outputEnabled: false,
+          })),
+        ],
+      },
+      sensitiveInformationPolicyConfig: {
+        piiEntitiesConfig: OUTPUT_PII_ENTITIES.map((type) => ({
+          type, action: 'ANONYMIZE', inputEnabled: false, outputEnabled: true, outputAction: 'ANONYMIZE',
+        })),
+      },
+    }) : undefined;
+    const ioGuardrailVersion = ioGuardrail ? new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
+      guardrailIdentifier: ioGuardrail.attrGuardrailId,
+      description: `Input filters and output PII masking, tier ${guardrailTier} (D-99). New version cut per tier change.`,
+    }) : undefined;
+    // On `standard`, guardrail calls may run in each documented destination region of the EU
+    // profile, and the role needs ApplyGuardrail on the profile ARN in every one of them.
+    const guardrailProfileResources = guardrailTier === 'standard'
+      ? guardrailProfileDestinations(ENV.region).map((region) => guardrailProfileArn(region, stack.account))
+      : [];
 
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
     // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
     // than relying on the runtime's bundled version.
-    const queryTimeout = Duration.seconds(30);
+    // Must stay BELOW API Gateway's integration timeout. It was 30s with no explicit integration
+    // timeout set, so the account default applies and the Lambda was not provably the first to
+    // give up. When the integration times out first, the caller gets an API Gateway 504 it cannot
+    // correlate, while this Lambda runs on to completion and writes an audit record saying the
+    // query was ANSWERED - after the cost counter was already incremented. That breaks ADR-0009's
+    // "every /query is audited" on the failure path users hit most, and bills for it twice over.
+    // At 25s the application times out first and returns its own typed error with a traceId and
+    // an audit record (D-33). [VERIFY] the account's actual REST integration timeout at first deploy:
+    // https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+    const queryTimeout = Duration.seconds(25);
+    const observed = props.tracingAndAccessLogs === true;
+    // API PROTECTION SWITCH (ticket 52, D-63; modes in infra/api-protection.ts). Resolved before the
+    // Lambda because `secret-header` (ADR-0020, D-95) adds a secret the Lambda reads at cold start.
+    const protectionMode = parseApiProtection(props.apiProtection);
+    const protection = apiProtection(protectionMode, this);
+    const proxySecret = protection.proxySecret;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
+      ...(observed ? { tracing: Tracing.ACTIVE } : {}),
       entry: ENTRY,
       handler: 'handler',
       timeout: queryTimeout,
-      reservedConcurrentExecutions: props.reservedConcurrency ?? 20, // bound runaway/cost (Codex)
+      // Explicit rather than the 128 MB default. This function bundles the entire AWS SDK
+      // (externalModules: []), and at 128 MB it gets a fraction of a vCPU to parse and initialise
+      // it - which is cold-start latency, and latency here turns into integration timeouts.
+      // Steady state is I/O-bound on Bedrock, so this is sized for startup, not throughput.
+      // [VERIFY] with real measurements at the destination before tuning further.
+      memorySize: QUERY_MEMORY_MB,
+      reservedConcurrentExecutions: QUERY_RESERVED_CONCURRENCY,
       bundling: { externalModules: [] },
-      logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention (design Part 4)
-      environment: {
+      logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
+      // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
+      // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
+      ...(proxySecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
+      environment: queryLambdaEnvironment({
+        ...(proxySecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: proxySecret.secretArn } : {}),
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
         COST_TABLE_NAME: props.costTable.tableName,
         FRESHNESS_TABLE_NAME: freshnessTable.tableName,
         FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
-        MAX_FRESHNESS_SECONDS: String(28 * 60 * 60),
+        INDEX_WARN_AFTER_HOURS: String(props.indexWarnAfterHours ?? DEFAULT_INDEX_WARN_AFTER_HOURS),
         ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
         DAILY_CAP: String(props.dailyCap),
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+        ...(ioGuardrail && ioGuardrailVersion
+          ? { IO_GUARDRAIL_ID: ioGuardrail.attrGuardrailId, IO_GUARDRAIL_VERSION: ioGuardrailVersion.attrVersion }
+          : {}),
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
+        // Stated for BOTH engines: the application no longer defaults, so silence here is a
+        // cold-start failure rather than a silent downgrade to the weaker adapter.
+        RETRIEVAL_BACKEND: backend,
         ...(backend === 's3-vectors'
           ? {
-              RETRIEVAL_BACKEND: 's3-vectors',
               ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
+              ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
+              ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
               ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
               ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
               ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
+              ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
+              ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
               ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
+              GENERATION_PATH: props.generationPath ?? 'retrieve-and-generate',
+              ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
             }
           : {}),
-      },
+      }),
     });
 
     // Least-privilege data access.
@@ -140,16 +352,17 @@ export class QueryApiConstruct extends Construct {
     props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/kill-switch items
     // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
     // cap+kill-switch as ONE TransactWrite - without this grant the first agentic
-    // authorize AccessDenies (Codex full-review H1).
+    // authorize AccessDenies.
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable?.grantWriteData(queryFn); // PutItem for /feedback verdicts (when enabled)
+    proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
     if (backend === 'managed-kb') {
       // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
       // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
-      // (Codex full-review H5): InvokeModelWithResponseStream (the streamed planning LLM) and
+      // InvokeModelWithResponseStream (the streamed planning LLM) and
       // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
       // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action - CONFIRMED live 2026-06-23
       // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
@@ -167,6 +380,7 @@ export class QueryApiConstruct extends Construct {
           resources: [
             stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
             guardrail.attrGuardrailArn,
+            ...guardrailProfileResources,
             `arn:aws:bedrock:${stack.region}::foundation-model/*`,
           ],
         }),
@@ -204,48 +418,57 @@ export class QueryApiConstruct extends Construct {
           resources: [
             stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
             guardrail.attrGuardrailArn,
+            ...(ioGuardrail ? [ioGuardrail.attrGuardrailArn] : []),
+            ...guardrailProfileResources,
             `arn:aws:bedrock:*::foundation-model/*`,
             ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
+            ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
+            ...(props.modelSourceArns ?? []),
           ],
         }),
       );
+      // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
+      // eu-central-1 through the region-wildcarded foundation-model grant above, which Rerank needs
+      // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
+      // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
+      // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).
+      if (converse) {
+        queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
+      }
     }
 
-    // REST API gated by a resource-policy IP allowlist (ADR-0009). Allow invoke, then DENY anything
-    // not from the allowlisted source IPs - this is the MVP access control (no SSO/per-user auth).
-    const policy = new PolicyDocument({
-      statements: [
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          principals: [new AnyPrincipal()],
-          actions: ['execute-api:Invoke'],
-          resources: ['execute-api:/*'],
-        }),
-        new PolicyStatement({
-          effect: Effect.DENY,
-          principals: [new StarPrincipal()],
-          actions: ['execute-api:Invoke'],
-          resources: ['execute-api:/*'],
-          conditions: { NotIpAddress: { 'aws:SourceIp': props.allowedCidrs } },
-        }),
-      ],
-    });
-
+    // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
+    // below, the Lambda reserved concurrency and the daily cost cap. In mode `none` confidentiality is
+    // not bounded at all - anyone with the URL can read the approved corpus through answers and
+    // citations. In mode `secret-header` the query Lambda refuses a request without the proxy's
+    // header before any paid work (ADR-0020, D-95).
+    //
+    // The mode's RestApi props (policy, endpoint type) are spread in below. Neither mode sets any,
+    // so no `policy` is set and API Gateway itself admits every request.
     const api = new RestApi(this, 'QueryApi', {
-      // Distinct per engine: CloudWatch keys API metrics on ApiName, and both the legacy RagStack
-      // and the target RetrievalStack run a QueryApiConstruct during coexistence. A shared name
-      // would let each stack's 5xx alarm aggregate the OTHER engine's errors (Codex Medium) -
-      // making the alert non-attributable. Suffixing by backend keeps each API's metrics its own.
+      ...protection.restApi,
+      // Distinct per engine: CloudWatch keys API metrics on ApiName. While the legacy RagStack ran
+      // (deleted, D-109), a shared name let each stack's 5xx alarm aggregate the OTHER engine's
+      // errors. The suffix stays: renaming the API changes its metrics and dashboard.
       restApiName: `rag-query-api-${backend}`,
-      policy,
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
       // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
       deployOptions: {
         stageName: 'prod',
-        throttlingRateLimit: props.throttleRateLimit ?? 20,
-        throttlingBurstLimit: props.throttleBurstLimit ?? 40,
+        throttlingRateLimit: STAGE_THROTTLE_RATE,
+        throttlingBurstLimit: STAGE_THROTTLE_BURST,
+        ...(observed
+          ? {
+              tracingEnabled: true,
+              accessLogDestination: new LogGroupLogDestination(opsLogGroup(this, 'ApiAccessLogs')),
+              accessLogFormat: AccessLogFormat.jsonWithStandardFields(),
+            }
+          : {}),
       },
+      ...(observed ? { cloudWatchRole: true } : {}),
     });
+    this.api = api;
+    this.queryFn = queryFn;
     // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
     // a browser request. No configured origin means no preflight route and no direct browser use.
     const cors = props.allowedOrigins?.length ? {
@@ -257,12 +480,12 @@ export class QueryApiConstruct extends Construct {
       ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })
       : api.root.addResource('query');
     queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
-      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
+      authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
     });
-    // POST /feedback: same Lambda (entry.ts dispatches by resource path), same IP allowlist. Records
+    // POST /feedback: same Lambda (entry.ts dispatches by resource path), same public API. Records
     // an up/down verdict on an answer (by traceId) for eval harvesting (ADR-0002). Never touches the
     // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
-    // (S3 Vectors RetrievalStack); the legacy RagStack omits it.
+    // (S3 Vectors RetrievalStack).
     if (props.feedbackTable) {
       const feedbackResource = cors
         ? api.root.addResource('feedback', { defaultCorsPreflightOptions: cors })
@@ -272,47 +495,48 @@ export class QueryApiConstruct extends Construct {
       });
     }
 
-    // The query console (GET /): a static, self-contained page served by a stdlib-only Lambda from
-    // the SAME API, so it inherits the resource-policy IP allowlist (a separate CloudFront/S3 site
-    // could not sit behind that allowlist - invariant #12/ADR-0009). No AWS SDK, no data access.
-    const uiFn = new LambdaFunction(this, 'UiFn', {
-      runtime: Runtime.NODEJS_24_X,
-      code: Code.fromAsset(UI_DIR),
-      handler: 'handler.handler',
-      timeout: Duration.seconds(10),
-      memorySize: 128,
-      logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention (design Part 4)
-      environment: {
-        ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
-      },
-    });
-    api.root.addMethod('GET', new LambdaIntegration(uiFn), {
-      authorizationType: AuthorizationType.NONE, // access is the resource-policy IP allowlist (ADR-0009)
-    });
+    // The query console (GET /), dev only (ticket 20, D-51): a static, self-contained page served by a
+    // stdlib-only Lambda from the SAME API, so it shares one URL and one protection switch with /query
+    // (ADR-0019). No AWS SDK, no data access. The production template has neither UiFn nor GET /.
+    if (props.queryConsole) {
+      const uiFn = new LambdaFunction(this, 'UiFn', {
+        runtime: Runtime.NODEJS_24_X,
+        code: Code.fromAsset(UI_DIR),
+        handler: 'handler.handler',
+        timeout: Duration.seconds(10),
+        memorySize: 128,
+        logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention
+        environment: {
+          ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
+        },
+      });
+      api.root.addMethod('GET', new LambdaIntegration(uiFn), {
+        authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
+      });
+    }
 
-    // Ops alarms (design Part 4) → ops-alerts topic, separate from the cost topic. Only created
-    // when a topic is supplied (the new RetrievalStack); the legacy RagStack ships without them.
+    // Ops alarms (D-76) → ops-alerts topic, separate from the cost topic. Only created
+    // when a topic is supplied (RetrievalStack).
     if (props.opsTopic) {
       const topic = props.opsTopic;
       // API 5xx: our own failures reaching the caller (Bedrock/adapter/Lambda faults surface here).
       opsAlarm(this, 'Api5xxAlarm', {
         topic,
         metric: api.metricServerError({ period: Duration.minutes(5), statistic: 'Sum' }),
-        threshold: 5,
+        threshold: ERROR_ALARM_THRESHOLD,
         alarmDescription: '/query API returning 5xx errors',
       });
       // Query Lambda errors - the composed app throwing/failing.
       opsAlarm(this, 'QueryFnErrorsAlarm', {
         topic,
         metric: queryFn.metricErrors({ period: Duration.minutes(5) }),
-        threshold: 5,
+        threshold: ERROR_ALARM_THRESHOLD,
         alarmDescription: 'Query Lambda erroring',
       });
       // Lambda concurrency throttles: the reserved-concurrency cap is shedding load. NOTE this does
       // NOT cover API Gateway STAGE throttling - those 429s surface in the API's 4XXError, not in
-      // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2 (Codex
-      // Medium: don't overclaim). The stage throttle is defence-in-depth; this alarm is the
-      // concurrency signal specifically.
+      // Lambda Throttles, and REST APIs expose no clean per-stage throttle metric in the L2. The
+      // stage throttle is defence-in-depth; this alarm is the concurrency signal specifically.
       opsAlarm(this, 'QueryFnThrottlesAlarm', {
         topic,
         metric: queryFn.metricThrottles({ period: Duration.minutes(5) }),
@@ -323,7 +547,7 @@ export class QueryApiConstruct extends Construct {
       opsAlarm(this, 'QueryFnDurationAlarm', {
         topic,
         metric: queryFn.metricDuration({ period: Duration.minutes(5), statistic: 'p95' }),
-        threshold: queryTimeout.toMilliseconds() * 0.8, // 80% of the 30s timeout
+        threshold: queryTimeout.toMilliseconds() * DURATION_ALARM_SHARE_OF_TIMEOUT, // derived, not pinned
         alarmDescription: 'Query Lambda p95 duration approaching the timeout',
       });
     }

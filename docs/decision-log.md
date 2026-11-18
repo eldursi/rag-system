@@ -6,7 +6,8 @@ ADRs in `docs/adr/`. **The ADRs remain authoritative** for the hard-to-reverse d
 **sub-ADR decisions and amendments** that don't merit their own ADR but currently hide in `CLAUDE.md`
 prose. If you are about to re-argue something, check here first.
 
-**Status key:** 🟢 settled · 🟡 settled but conditional · 🔴 open
+**Status key:** 🟢 settled · 🟡 settled but conditional · 🔴 open · ⚪ superseded
+**Order:** entries run roughly newest first by merge time, not by number. Use the anchor, not the position.
 **Convention:** `D-#` = a decision; each links its governing ADR where one exists. Cross-links use
 `[[D-#]]`.
 
@@ -14,6 +15,661 @@ prose. If you are about to re-argue something, check here first.
 > the existing ADRs + the `CLAUDE.md` decision ledger; keep it current as decisions land.
 
 ---
+
+<a id="d-115"></a>
+### D-115 🟢 Point-in-time recovery on 2 production tables; a runbook row for every alarm *(2026-11-18, AWS best-practices check `docs/aws-best-practices-2026-11-18.md` rows REL09 and OPS05-BP01; ticket 65; amends [D-114](#d-114))*
+- **What (tables).** Point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table can be restored to any second in that window) is on for `FeedbackTable` (`infra/retrieval-stack.ts`) and `FreshnessTable` (`infra/ingestion-stack.ts`) in production. It is off for `CostTable` and `ExactIndexTable`, and off for every table in dev. `tests/production-data-protection.test.ts` pins all 8 values. The check found PITR `DISABLED` on all 4 live tables.
+- **Why per table.** `FeedbackTable`: user verdicts exist nowhere else. `FreshnessTable`: it holds the latched withdrawal pause, the source watermarks and the leases; losing the pause re-opens answers on withdrawn content. `CostTable`: its counter key holds the date, so it resets each UTC day; the kill-switch item is set again with 1 runbook command. `ExactIndexTable`: the next sync writes every row again from the sources.
+- **Why production only.** The flag follows `removalPolicy === RemovalPolicy.RETAIN`, the switch every other production protection uses. Dev tables are disposable by design, and the test proves the flag drives the setting.
+- **Cost.** AWS bills PITR per GB-month of table size, plus a per-GB charge for a restore. The list price is about 0.20 USD per GB-month in us-east-1 (`[VERIFY]` the eu-west-1 price on https://aws.amazon.com/dynamodb/pricing/on-demand/). Both tables hold kilobytes: feedback expires after 30 days (TTL), and the freshness table holds a few items per source. So the monthly cost rounds to 0.00 USD.
+- **Alternatives (tables).** (1) PITR on all 4 tables. Rejected: the 2 others rebuild by themselves; it adds cost and nothing to recover. (2) Scheduled backups through AWS Backup. Rejected: a plan, a vault and a role for 2 tiny tables, and a restore point up to 1 day old instead of 1 second. (3) Keep it off. Rejected: feedback cannot be rebuilt. (4) Also in dev. Rejected: dev is disposable, and the D-1 teardown rule keeps it cheap.
+- **Open.** A restore creates a new table under a new name. The runbook has no restore procedure yet.
+- **What (alarms).** `docs/RUNBOOK.md` "Alarms & audit" now has a row for each of the 27 pinned alarms: the full logical id without its hash, the meaning in plain words, and the first action. `tests/fitness/alarm-names.fitness.test.ts` adds a test that every pinned id appears in that table. The check found 15 alarms with no row. `docs/system/failure-modes.md` gains rows D6.6 (`KbIngestionFailureAlarm`) and C7 (`CircuitBreakerErrorsAlarm`), which appeared in neither document.
+- **Why full ids.** The console name is `<stack>-<logical id>-<suffix>`, so the full id is what an operator searches for. A short name such as `ExportErrorsAlarm` matches 2 alarms. The GitLab and Confluence alarms of 1 kind share a row, because their meaning and action are the same.
+- **Alternatives (alarms).** (1) Short names, as before. Rejected: the test cannot tell which of a pair is covered. (2) One row per id. Rejected: 5 pairs would repeat the same text. (3) Generate the table from the synth. Rejected: the meaning and the first action are written by a person; only the names can be checked.
+
+<a id="d-114"></a>
+### D-114 🟢 A fitness test pins the alarm names, not only their properties *(2026-11-18, navigation test `.claude/reports/navigation-test-2026-11-18.md` task 5)*
+- **What.** `tests/fitness/alarm-names.fitness.test.ts` synthesizes `RagIngestionStack` and `RagRetrievalStack` with both sources set. It asserts that the sorted list of `AWS::CloudWatch::Alarm` logical ids, without the 8-character hash, equals a pinned list of 27. It also asserts that every alarm name in `docs/RUNBOOK.md` exists in that list.
+- **Why names.** The existing tests (`observability`, `sync-alarms`, `cost-controls`) check the metric, the threshold and the SNS action. A renamed or dropped alarm passed all of them. The navigation test found no test that holds `CapReachedAlarm`, `BudgetStopAlarm` or `KillSwitchEngagedAlarm` (`grep` over `tests/` and `src/`: no hit). An operator finds an alarm by its name, in the console and in the runbook. A new logical id also makes CloudFormation replace the alarm.
+- **Why logical ids.** No alarm sets `AlarmName` (the test asserts this), so CloudFormation generates the name from the logical id. The hash is dropped so the list reads like the runbook.
+- **Count.** The synth gives 27 alarms: 15 in ingestion, 12 in retrieval. The live dev deploy listed 26 (`docs/verification-2026-11-18.md`, check 7a). The difference is 1 `SourceFreshnessAlarm-<source>` per configured source. The test sets 2 sources, so it covers every alarm the code can make.
+- **Alternatives.** (1) Pin the full logical ids with the hash. Rejected: the hash is unreadable, and the readable path already changes when the construct id changes. (2) Set an explicit `AlarmName` on each alarm. Rejected: it changes 27 deployed resources, and a fixed name blocks a create-before-delete replacement. (3) Check only the runbook names. Rejected: a dropped alarm with no runbook row would go unseen.
+
+<a id="d-113"></a>
+### D-113 🟢 Documentation hygiene: how a fix pass updates dated records *(2026-11-18, the documentation fix pass and the navigation test of the same day)*
+- **A stale status in a decision-log entry.** Add a dated line under the entry: `*(Superseded <date>, [D-n](#d-n): <what changed>.)*`. Never rewrite the heading. Examples: the 2 "Superseded 2026-11-18" lines in this log (D-71, D-109). Why: the heading and its status emoji say what was true on the day of the entry; links and anchors point at the heading. Rejected: (1) edit the heading to ⚪; this hides when the change happened and breaks the "dated record" rule (D-80). (2) Delete the entry; dated records cite it.
+- **A done ticket.** Its dated `## Comments` entry is the record. Its **Done when** checkboxes may stay unticked. Why: the comment holds the test counts and the deviations; a ticked box holds neither. Rejected: tick every box after the fact; it adds no evidence and invites a box ticked without a check. Root `AGENTS.md` ("Issue tracker") states the rule.
+- **`docs/CONTEXT.md`.** It is a 1-line pointer to the root glossary, `CONTEXT.md`. Why: 2 glossaries can disagree (consistency lint row 6.9). Rejected: (1) delete the page; MkDocs cannot link outside `docs/`, so the docs site needs a page that names the glossary. (2) Keep a copy in sync by hand; that is the drift the lint found.
+- **`DEPLOYER-FILL` markers.** They stay in `docs/deploy-to-a-new-aws-account.md`. `tests/deploy-guide.test.ts` ("marks every deployer-side answer still missing") requires them: each marks an answer only the deployer has. Rejected: replace them with example values; a deployer could then deploy an example value, and the test would fail.
+
+<a id="d-110"></a>
+### D-110 🟢 History leaves the root and the live docs; 1 docs home and 1 production page *(2026-11-18, repo hygiene audit `.claude/reports/repo-hygiene-2026-11-18.md` sections 4 and 5; owner decision "Archive anything not needed"; follows [D-80](#d-80))*
+- **Archived** (moved with `mv`, each with the D-80 banner: the date, why it is history, and what replaced it):
+  - `IMPLEMENTATION_HANDOFF.md` (root) → `docs/archive/IMPLEMENTATION_HANDOFF.md`. Its own text says "kept for provenance". Its 10 links now resolve from `docs/archive/`; links to files outside `docs/` (`AGENTS.md`, `CONTEXT.md`, `review-evidence/`) became code spans, because MkDocs cannot link outside `docs/`.
+  - `.fragments/*.md` (4 unfiled decision drafts from 2026-09-23) → `docs/archive/fragments/`. The folder is gone. The `[D-36](decision-log.md#d-36)` link in `frontend-abort.md` became plain text: it would have pointed at an unrelated decision.
+  - `docs/06_prompting_playbook.md` → `docs/archive/`. A Cursor Composer playbook; the repo now works through `AGENTS.md` and the tickets.
+  - `docs/overview.html` and `docs/architecture-diagram.html` → `docs/archive/`. They were current (D-81), but no nav entry or page linked them. Their relative links now point 1 folder up.
+  - `.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery.md` (v1) → `docs/archive/designs/`. v2 stays in `.scratch/` and replaces it.
+- **Merged, then archived.** `docs/12_production_deployment.md` → `docs/manual-cdk-deployment.md`. Moved: the `review` behaviour (both text sources required, CI-only deploy), account preparation (bootstrap, Titan and model access, reading the profile ARN), what `env=prod` changes, the after-deploy steps (secrets, first sync through the state machine, smoke test), operations wiring, the safeguards table (now with both `apiProtection` modes) and teardown. Dropped as no longer true: the laptop `cdk deploy` with `env=prod` (refused outside CI), and the "commented `deploy_prod` stage" (the real job is `deployment:production` in `.gitlab-ci.yml`). The secret commands are not copied; the page links `17_secrets_and_tokens.md`, which holds the same safe commands. `docs/00_README.md` → `docs/index.md`. The home gains a "Document map" (current pages only), "Still to prove in the target account" and "Conventions". The "Live today" table stays once, in `index.md`. Dropped as stale: the 2026-07 "What to do next", the reading orders through archived plans, and verified facts about the deleted Managed KB.
+- **Moved.** `.scratch/architecture-review-2026-11/deployer-questions.md` → `deployment/deployer-questions.md`, next to what the deployer already reads. Links updated in `DEPLOYER.md`, `spec.md` (3) and tickets 19 and 52.
+- **Rewritten.** `docs/04_domain_model.md` now describes the engine that ships: the 2 stacks, the S3 Vectors Knowledge Base, the `AnswerGenerationPort` seam with its 2 adapters, and the fixed pipeline. Every glossary term it had is kept (no test pins any; `grep -rn` over `tests/` found no hit), and the invariant IDs C1, G1, R1, F1, I1 and B1 stay, because `docs/system/functional-requirements.md` and `src/core/entities/entities.ts` cite them. Draft, Passage and Source Watermark were added from `CONTEXT.md`.
+- **References updated:** `mkdocs.yml` (3 nav rows removed, 9 Archive rows added), `docs/archive/index.md` (11 rows), `README.md` (3), `docs/index.md`, `docs/17_secrets_and_tokens.md`, `docs/system/architecture.md`, `docs/research/gitlab-discovery-api-2026-11-18.md`, the v2 design, `DEPLOYER.md`, `spec.md`, tickets 19 and 52, `infra/constructs/cost-control-construct.ts` (comment), and 7 history mentions in this log, each now saying "archived to …".
+- **Tests changed, no assertion weakened.** `'.fragments/'` left `HISTORICAL` in `tests/support/live-docs.ts`, and `'.fragments'` left the `history` list in `tests/toolchain-pnpm.test.ts`. The folder no longer exists, and `docs/archive/` in both lists already covers the new home. A comment in `tests/doc-unsafe-commands.test.ts` no longer cites `docs/12` as a live user of `any-change`.
+- **Left on purpose.** Dated records keep the old paths: closed tickets (00a, 20, 25), `.scratch/.../reports/`, `review-evidence/` and the pages inside `docs/archive/`. They say what was true on their date (the D-80 rule). The line in `.claude/wiki/open-questions.md` that names `deployer-questions.md` is outside git, so the chief of staff updates it.
+- **Alternatives.** (1) Delete instead of archive. Rejected: the handoff, the drafts and design v1 are cited by dated records (`docs/research/…`, this log), and deletion leaves those citations dead. Git history keeps a deleted file, but a reader of the docs site cannot reach it. Archive costs 1 banner and 1 nav row per page. (2) Link `overview.html` and `architecture-diagram.html` from `index.md` (the audit's other option). Rejected: they repeat `aws-architecture.html` and `system/diagrams.md`, so a third copy would drift again. (3) File the 4 fragments as new decisions. Rejected: the code they describe is built and pinned by the `cost-controls`, `guardrail-version` and `sync-alarms` fitness tests, and new 2026-11 numbers for 2026-09 drafts would misdate them. (4) Keep `12_production_deployment.md` as a pointer page. Rejected: 2 pages for 1 procedure is the drift the audit found (5 deploy pages).
+
+<a id="d-111"></a>
+### D-111 🟢 A production `rerankerModelArn` must be in eu-central-1 *(2026-11-18, Codex final review Medium 1; amends [D-104](#d-104))*
+- **What.** `parseDeploymentConfig` now refuses a reranker ARN outside eu-central-1. Before, any EU Region passed, but the only Rerank client (`src/adapters/bedrock/client.ts`, `RERANK_REGION`) always calls eu-central-1, so a reviewed config could deploy an ARN that fails every reranked Converse request at runtime.
+- **Alternatives.** Keep the EU-wide check and rely on the runtime error (rejected: a reviewed production config must not fail only at runtime); make the client's Region follow the ARN (rejected: Rerank exists in the EU only in eu-central-1 per D-56, so there is nothing to follow).
+- **Test.** `tests/deployment-config.test.ts`: an eu-west-1 reranker ARN throws with `eu-central-1` in the message. The default path is unaffected (the key is optional).
+
+<a id="d-112"></a>
+### D-112 🟢 Dated research notes are excluded from the live-document tests *(2026-11-18, Codex final review Low 1; repo hygiene audit)*
+- **What.** `tests/support/live-docs.ts` (the drift checks) and `tests/toolchain-pnpm.test.ts` (the no-`npm`/`npx` rule) exclude `docs/research/`, as they already exclude `docs/archive/`, `docs/plans/` and the ADRs.
+- **Why.** A research note quotes its sources as they were on the day it was written, including other projects' `npm` install commands and the word "nightly" from the GitLab docs. Those quotes are evidence, not instructions to this repo. Rewriting them would falsify the citation.
+- **Alternative.** Keep the notes in the live set and reword the quotes (rejected for the reason above). Live pages keep every check; the exclusion covers only `docs/research/`.
+
+<a id="d-107"></a>
+### D-107 🟢 CDK creates the tagged application inference profile; nobody makes it by hand *(2026-11-18, ticket 58, managed-services review recommendation 1; amends [D-56](#d-56))*
+- **What changed.** An application inference profile is a copy of a model profile that carries your own tags. Until now the deployer made one by hand (`aws bedrock create-inference-profile`, tag `project=rag-system`) and passed its ARN as `modelArn`. Now `RagRetrievalStack` declares it as `AWS::Bedrock::ApplicationInferenceProfile` (`CfnApplicationInferenceProfile`, present in the installed `aws-cdk-lib` 2.277.0). The deployer passes only the `eu.` system profile as `modelArn`. The stack copies it, tags the copy with `COST_TAG_KEY=COST_TAG_VALUE` (`project=rag-system`, the same constants the budget filter uses), and sets the query Lambda's `MODEL_ARN` to the copy's `InferenceProfileArn`. A different `answerabilityModelArn` gets its own copy; the same ARN reuses the generation copy.
+- **Hand-made profiles still work.** A `modelArn` that is already an `application-inference-profile` ARN passes through unwrapped, so a deployer who made one by hand is not broken, and a copy of a copy is never made.
+- **Name.** `<stack name>-<generation|answerability>-<first 8 hex of sha256(source ARN)>`. Alternative considered: a fixed name such as `rag-system-generation`. Rejected: `ModelSource` and `InferenceProfileName` both "require replacement" (CloudFormation reference, https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-applicationinferenceprofile.html). CloudFormation creates the new resource before it deletes the old one, so a fixed name would make every model change fail on a name clash. The fixed name would also clash with the hand-made `rag-system-generation` in dev until that one is deleted. The hash keeps the name stable for one model and new for a new model.
+- **IAM.** The query role's `bedrock:InvokeModel` statement now holds the copy's ARN, the source profile ARN and `arn:aws:bedrock:*::foundation-model/*`. AWS says that with an inference profile in `Resource` "you must also specify the foundation model in each Region associated with it" (https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html). The source profile grant is kept so the role can also call the source directly; it widens nothing outside this project's model.
+- **Unchanged.** The residency check (D-56) and the preflight probe still resolve and probe the source profile (`MODEL_ARN` / `MODEL_PROFILE_ID` in `scripts/deploy-dev.sh`): the copy routes to the same Regions as its source. `assertEuModelArn` still runs on the source at synth.
+- **Preflight.** New check 4c in `scripts/deploy-dev.sh`: on a redeploy it reads `cloudformation describe-stack-resources` for `RagRetrievalStack` and WARNs when the stack holds no `AWS::Bedrock::ApplicationInferenceProfile`. On a first deploy (no stack) it passes. It is skipped when `MODEL_ARN` is already an application profile. WARN, not FAIL: the next deploy creates the profile, so a missing one must not block that deploy.
+- **Alternatives.** (1) Keep the manual step. Rejected: a deployer who forgets it gets untagged model spend, and the budget silently misses it (ADR-0018). An agent deploying through GitLab CI cannot run a manual step at all. (2) Tag only the Lambda. Rejected: Bedrock bills model tokens to the model or profile, not to the calling Lambda, so a Lambda tag never reaches model spend; only an application inference profile carries a cost-allocation tag onto Bedrock usage (the reason for D-56). (3) A custom resource that calls `CreateInferenceProfile`. Rejected: native CloudFormation does the same with no code (managed-services review, item 1). Native CloudFormation wins: it needs no human step and no code to maintain.
+- **Operator step left.** Delete the hand-made dev profile `qlzsl6hxx7wz` after the next dev deploy proves the CDK one (record it in the session log).
+- Tests: `tests/model-config.test.ts` (8 new; the old "passes a separate answerability model" test now expects the env vars to hold the copies, not the source ARNs), `tests/deploy-preflight-cli.test.ts` (4 new; the fake `aws` answers `describe-stack-resources`, and the read-only verb allowlist gained that read call). No fitness test changed.
+
+<a id="d-108"></a>
+### D-108 🟢 The audit trace tells an input block from an answer-side intervention and from "nothing to cite" *(2026-11-18, ticket 59, live verification `docs/verification-2026-11-18.md` observation 2; amends [D-99](#d-99))*
+- **What went wrong.** On deploy 8, "What is the capital of France?" had the same audit trace as a prompt attack: `"trace":[{"step":0,"type":"guardrail-intervened","detail":"INTERVENED"}]` (records `84a95ec3-9e7d-49c8-bc41-960d73725687` and `10da5164-2ada-4865-ae90-db065eb16c26` in `/rag/audit-retrieval`).
+- **Cause, from the records.** `detail` is the raw `guardrailAction`. Its value `INTERVENED` shows that the guardrail acted. So the ticket's idea "our mapping fires even when `guardrailAction` is `NONE`" is ruled out. The fault is the D-99 rule: every `INTERVENED` with no cited references was called an input block. The records show this question was not blocked at the input. Its `latencyMs` was 2151 and 1911. The prompt attack, which is blocked before retrieval, took 982 and 926. So retrieval and generation ran for the France question. The guardrail has only 1 policy on the answer side: PII masking (ANONYMIZE). Its content filters check the question only. 2 control questions on 2026-11-18 had no place name in the answer. "What is 2 plus 2?" (`b2914f18-…`, 2294 ms) and "Who wrote Hamlet?" (`e3afc115-…`, 1858 ms) both audited `rag-no-references`, with no intervention. **Unverified:** which PII type was masked. RetrieveAndGenerate returns no guardrail assessment, and the Lambda logs only the platform `START`/`END`/`REPORT` lines, so no record holds the masked text. The likely type is `ADDRESS` ("France" in a reply such as "the search results do not say what the capital of France is").
+- **Change.** `S3VectorsRetrieval.toDraft` writes 1 of 3 reasons into the trace. The Answer policy carries the trace into the audit record, and the response body never has it (D-36).
+  - `guardrail-intervened/input`: `INTERVENED`, and the text equals the guardrail's blocked-input message `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` ("This request cannot be processed.").
+  - `guardrail-intervened/output` then `no-evidence`: `INTERVENED` with any other text, and no cited reference. A masked answer with references still goes on to grounding, as before.
+  - `no-evidence`: no cited reference and no intervention. This name replaces `rag-no-references` on all 3 engines (S3 Vectors, Converse, legacy). The seam test requires 1 shared name (D-68).
+- **Alternatives considered.**
+  - Use the shape of `citations` (empty for an input block, filled after generation). Rejected: AWS does not document it, and the existing test fixtures already show an uncited answer with `citations: []`.
+  - Call `ApplyGuardrail` again on the question after each `INTERVENED`, to read the assessment. Rejected: 1 more paid call and more latency on every intervention, and a new IAM grant. It is only worth it if the message match ever proves wrong.
+  - Pass the blocked-input message in a new env variable. Rejected: it adds a variable to the env contract (D-104) for a value that never changes per deploy. A constant plus a fitness test gives the same guarantee.
+  - Keep `rag-no-references` and add `no-evidence` only on S3 Vectors. Rejected: the seam test (D-68) requires every engine to name the empty Draft the same way.
+- **Guard against drift.** The infra literal and the adapter constant are 2 copies of 1 string. `tests/fitness/guardrail-version.fitness.test.ts` (changed under this entry, 1 new test) fails if the synthesized `BlockedInputMessaging` differs from `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`. It also fails if the blocked-output message equals it.
+- **Exact index is empty (verification observation 1).** The `meridian/handbook` corpus does carry identifiers: `sample-corpus/runbooks/incident-response.md` has `identifiers: jira-key:SRE-204`. So "no identifiers" is not the reason. Only the GitLab exporter writes exact rows. Every exporter run on this deploy failed with HTTP 401 (placeholder token, verification check 6a), and the corpus was put in place outside the exporter. So 0 rows is expected for this deploy, until a real sync runs `[VERIFY]` (the bucket was not read). `AUTH-4031` is not a front-matter identifier, so that question gets `related: []` even with a full table.
+- Tests: `s3-vectors-retrieval.test.ts` (3 trace tests), `handler.test.ts` (1 new: audit has the output trace, body has none; 1 changed name), `answer-generation-seam.test.ts`, `converse-generation.test.ts` and `bedrock-retrieval.test.ts` (name changed), the fitness test above. Live questions spent: 2 of 3.
+
+<a id="d-109"></a>
+### D-109 🟢 The legacy `RagStack` and the managed-KB custom resource are deleted *(2026-11-18, ticket 25, plan row R17; research note `docs/research/managed-services-review-2026-11-18.md` recommendation 2; amends [D-105](#d-105) M6 and [D-84](#d-84))*
+- **What was deleted.** The `RagStack` class in `infra/app.ts`, the `legacyStack` context flag, `infra/constructs/managed-kb-construct.ts` (`ManagedKbConstruct`: a custom resource, which is a Lambda function that CloudFormation calls to create a resource it cannot declare itself), its handler `infra/lambdas/managed-kb/index.ts` (4 handlers behind 2 `Provider` functions) and that handler's test `tests/managed-kb-handler.test.ts`. The app now builds `RagIngestionStack` and `RagRetrievalStack`, plus `RagDocsStack` with `--context docsStack=true`.
+- **Why now.** The owner unblocked ticket 25 on 2026-11-18 after the managed-services review. The legacy stack does not exist in the dev account (checked the same day), and since D-105 nothing built it without the opt-in flag. So the code served nothing live. Its only purpose, a Managed KB, now has a native CloudFormation type. Alternatives considered: (a) keep it opt-in, as D-105 left it. Rejected: every shared construct kept a second, weaker caller to test and patch, and its tests pinned that caller instead of the stacks that ship. (b) Delete only the flag and keep the class for tests. Rejected: tests would pin code that no deploy can reach.
+- **Shared constructs stay.** `QueryApiConstruct`, `IngestionConstruct`, `ConfluenceIngestionConstruct` and `CostControlConstruct` were all imported by the target stacks already, so none had to move. Their comments now say the legacy stack is deleted.
+- **A future Managed KB.** Declare it natively: `AWS::Bedrock::KnowledgeBase` with `KnowledgeBaseConfiguration.Type: MANAGED`, and an `AWS::Bedrock::DataSource` with a `MANAGED_KNOWLEDGE_BASE_CONNECTOR` configuration (ADR-0011 amendment). Never write a new custom resource for it (AGENTS.md rule 12). A Managed KB runs its own vector store, so it cannot use our S3 Vectors index (research note, section 1).
+- **Tests changed** (rule 9). `tests/fitness/wiring.fitness.test.ts` now builds the 2 target stacks: 8 tests before and after. It pins the corpus bucket, the native KB with 2 data sources and no custom resource, the dev seed, the exporters with DLQs, no enabled schedule without projects, the monthly budget → SNS → breaker path (D-84) and the tag filter on both budgets. `query-api`, `query-api-iam`, `guardrail-version` and `query-console` keep their assertions but build `RagRetrievalStack`. `static-stacks` gains 2 tests (exactly 3 stacks with `docsStack`, no `RagStack` export). `tests/lambda-handler-targets.test.ts` lowers its "found something to check" floor from more than 5 to at least 4 handler strings: the deleted construct held 4 of the 8, and the 4 left are exactly what the constructs deploy. Alternative considered: pin the exact list. Rejected: the file's own rule is that a new Lambda is covered without editing a list.
+- **Tests removed, each with no other purpose.** `managed-kb-handler.test.ts` (26 tests: the deleted handler). `cost-controls` guard 3c (RagStack synthesizes without an ops topic). `silent-limits` "refuses a disabling threshold through the legacy RagStack too" (the retrieval-stack test stays). `observability` "the legacy RagStack has no ops alarms". `query-api` "validates direct dailyCap props too" (only `RagStack` took a `dailyCap` prop; the target stack reads context, which "rejects an invalid dailyCap context value" still pins). `query-api-iam` "retains / deletes the KB service role" (2 tests: the role belonged to `ManagedKbConstruct`). `guardrail-version` "applies to the S3 Vectors RetrievalStack too" (it now repeats the first test on the same stack).
+- **Not done here, follow-up.** The ticket also names the legacy retrieval adapter, the agentic config and the engine switch: `src/adapters/bedrock/bedrock-retrieval.ts`, `src/modules/agentic/agentic-config.ts`, the `managed-kb` value of `RETRIEVAL_BACKEND` in `src/compose.ts` and the `managed-kb` branch of `QueryApiConstruct`. No stack deploys them now. They stay because removing them changes the query Lambda, the env contract, rule 5's `maxAgentIteration` text and the `max-agent-iteration` fitness test, which needs its own ADR note. `query-api-iam` keeps the agentic grants pinned on a bare `QueryApiConstruct` until then. `@aws-sdk/client-bedrock-agent` in `package.json` has no importer left; removing it is a dependency change for the owner.
+*(Amended 2026-11-18: the "Not done here, follow-up" items belong to ticket 61.)*
+
+<a id="d-106"></a>
+### D-106 🟢 Research follow-ups: 2 `[VERIFY]` items become facts, the reranker grant is pinned, ticket 51 closes with no change *(2026-11-18, research note `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`; tickets 15, 16, 51; amends [D-99](#d-99) and [D-100](#d-100))*
+- **Grounding tier.** CloudFormation has no tier setting for the contextual-grounding filter. `ContextualGroundingPolicyConfig` has only `FiltersConfig`; the Bedrock API has `tierConfig`, CloudFormation does not. So on `guardrailTier=standard` the grounding filter stays Classic. Evidence: the CloudFormation reference page and the live `describe-type` schema (research note, section 1.1). The construct comment now says "confirmed". Alternative considered: a custom resource that calls `UpdateGuardrail` to set the tier. Rejected for now: `classic` is the default until tickets 13/14 calibrate the threshold on Standard, so nothing needs it yet.
+- **Rerank scope.** `bedrock:Rerank` has no resource type in the service reference, so `*` is the only possible scope. AWS's own example policy uses `*` (research note, section 2.1). The grant stays as it is.
+- **Reranker model grant.** Rerank also needs `bedrock:InvokeModel` on the reranker model, `arn:aws:bedrock:eu-central-1::foundation-model/<id>` (research note, section 2.4). The s3-vectors grant already holds `arn:aws:bedrock:*::foundation-model/*`, which covers eu-central-1, so no new grant was added. Alternative considered: a separate grant on the reranker ARN only, on the converse path. Rejected: it would duplicate a permission the role already has. A new test pins the coverage instead: it synthesises the converse path and fails if no `bedrock:InvokeModel` resource matches the eu-central-1 reranker ARN. A mutation check proved it: with the grant narrowed to `${stack.region}`, the test fails.
+- **Guardrail profile Regions.** The research confirms that `eu.guardrail.v1:0` routes from eu-west-1 to eu-central-1, eu-west-1, eu-west-3 and eu-north-1 (section 1.3). `infra/model-residency.ts` lists exactly those 4, so it is unchanged and needs no new test.
+- **Ticket 51.** The dev index is already `indexMode: ENHANCED` and its bucket's `defaultIndexMode` is `ENHANCED` (raw `GetIndex` and `GetVectorBucket` bodies, 2026-11-18). AWS CLI 2.36.43 hides both fields, which is why the ticket saw nothing. CloudFormation has no index-mode property, so the deploy guide's check (ticket 34) must use the raw API (`aws s3vectors get-index` with `--debug`, or the SDK). A bucket that defaults to CLASSIC needs the `UpdateIndexMode` API, which that CLI does not have. The ticket is closed with this evidence.
+- Fitness test changed under this entry: `tests/fitness/env-contract.fitness.test.ts` (1 new test in the D-100 block).
+
+<a id="d-105"></a>
+### D-105 🟢 Review backlog: Medium and Low items closed outside ingestion; 1 declined *(2026-11-18, ticket 56, adversarial review `.claude/reports/adversarial-system-review-2026-11-18.md`)*
+- **M1 cost transaction conflict.** A `TransactionConflict` cancellation wrote nothing, so `DynamoCostGuard` retries it, at most 3 attempts in total, then returns `cost/backend-unavailable`. The SDK client keeps its 1-attempt budget; only this certain no-write case retries.
+- **M2 long answers.** Contextual grounding checks only the first 5,000 characters of the answer. `GuardrailsGrounding` now returns `grounded: false` when it clamped the answer, so the tail never ships unchecked, and the refusal keeps the `grounding:input-truncated` trace in the audit record.
+- **M6 legacy stack opt-in.** `RagStack` synthesizes only with `--context legacyStack=true`. A plain `cdk synth` or `--all` builds the 2 target stacks only. Ticket 25 still deletes it.
+- **M10 audit alarm.** The edge passes the wrapped audit port to `handleQuery`, so a fail-closed audit write on an answered query logs `audit-delivery-failed` and `AuditDeliveryFailedAlarm` sees it (failure-modes Q9.1).
+- **L2 manifest versions.** The corpus bucket is versioned; noncurrent versions expire after 30 days. Versioning cannot be turned off later, only suspended.
+- **L4 judge outage.** When the answerability judge fails, the answer still ships (fail open), and carries an `answerability/backend-unavailable` trace event. The audit record now keeps `trace` on an answer too, not only on a Refusal.
+- **L5 declined.** `RefusalRateAlarm` keeps its minimum of 5 queries per hour. With a daily cap of 10, a higher minimum would stop the alarm firing at all (failure-modes O3); a burst of out-of-corpus questions is accepted as noise. The 429-flood part is ticket 55.
+- **L7, M9 (docs).** ADR-0010 amendment: each source's service account has ordinary employee read rights, and corpus authors can steer answers that pass grounding.
+- **L8.** The dev console shows a `stale index` or `partial index` badge, else the index age, on answers and Refusals. The `related` decision stays as D-89 records it.
+- **Tests changed** (assertions kept, inputs changed for the opt-in stack): `tests/fitness/cost-controls.fitness.test.ts` "the legacy RagStack still synthesizes without an ops topic" builds with `legacyStack: 'true'`; `tests/query-console.test.ts` builds with `legacyStack: 'true'`; `tests/static-stacks.test.ts` "no synth contains a CloudFront chat stack" now expects the 2 target stacks. New tests: `dynamo-cost-guard.test.ts` (2), `guardrails-grounding.test.ts` (2), `lambda-handler.test.ts` (1), `answer-policy.test.ts` (1), `handler.test.ts` (1), `static-stacks.test.ts` (2), `production-data-protection.test.ts` (1), `tests/query-console-index.test.ts` (5).
+- **Deferred.** M4, M5, L3 and the M9 code check: ticket 54 (`ingestion/`). M7: ticket 26 (`infra/deployment-config.ts`). M8 (a) installer, (b) protected-ref rule (D-87 open owner decision), (c) template binding: owner decisions. L1 (`contextUsagePercent` is a public contract field across the frontend and dashboard): owner decision. L6: ticket 55.
+*(Amended 2026-11-18: M6, ticket 25 deleted `RagStack` ([D-109](#d-109)). Deferred: M4, M5, L3 and the M9 code check have no owner (ticket 54 finished without them, [D-101](#d-101)); M7 has no owner (ticket 26 finished without it, [D-104](#d-104)).)*
+
+<a id="d-104"></a>
+### D-104 🟢 One env contract for the query Lambda; the embedding model is configuration *(2026-11-18, ticket 26, plan row R18; spec "Shared env contract", "Agent readiness")*
+- **Contract.** `contracts/query-lambda-env.contract.json` lists every query-Lambda variable: name, `required` or `optional`, default, the adapter that reads it, and the context key that sets it. A `platform` list names the variables this project does not write (the Parameters and Secrets extension settings, `AWS_SESSION_TOKEN`).
+- **Infrastructure** writes the environment through `queryLambdaEnvironment` (`infra/constructs/query-api-construct.ts`), which iterates the contract. An unlisted variable, or a missing required one, fails synth.
+- **Application.** `src/compose.ts` reads through `readConfig`, built from the contract. A missing required variable fails at cold start and names it. An unlisted variable in the environment is ignored. Reading an unlisted name throws.
+- **Removed:** `MAX_AGENT_ITERATION`. Infrastructure never set it; the legacy engine runs at the adapter's bound of 2 (AGENTS.md rule 5). **Added:** context `answerabilityCheck` (`on`/`off`) sets `ANSWERABILITY_CHECK`, so no variable is read that infrastructure cannot set. Ticket 42 decides whether the judge stays; its variables stay optional.
+- **Embedding model.** `S3VectorsKbConstruct` reads context `embeddingModelArn` (default Titan Text Embeddings V2); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. One-way door ([D-22](#d-22)): a change replaces the Knowledge Base and needs a full re-ingest. The index dimension stays 1024.
+- **Production config.** `infra/deployment-config.ts` accepts optional `generationPath`, `rerankerModelArn`, `guardrailTier` and `embeddingModelArn`, validates each, and emits each as context. Open: the deploy residency check (`scripts/deploy-production.ts`) does not yet resolve the reranker or embedding ARN.
+- Tests: `tests/fitness/env-contract.fitness.test.ts` (changed under this entry: the synthesised key set equals the contract; compose reads nothing outside it), `src/compose.test.ts`, `tests/model-config.test.ts`, `tests/deployment-config.test.ts`.
+
+<a id="d-98"></a>
+### D-98 🟢 A failed sync branch hands on to the next source; an exact-lookup fault fails soft *(2026-11-18, Codex system review `.claude/reports/codex-system-review-2026-11-18.md`, both Medium findings)*
+- **Sync branches.** The branches run one after another, and a branch's failure path ended in a `Fail` state, so a GitLab outage also skipped the Confluence refresh (LIVE: a GitLab 401 ended the execution FAILED before Confluence). Each branch's failure path is now `NotifyFailure-<source> → ReleaseLockOnFailure-<source> → MarkFailed-<source>`; the Pass records `<source>Outcome.failed: true` and hands on to the next branch. After the last branch the Choice `AnyBranchFailed` ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete`. So `SyncFailedExecutionsAlarm` still fires, and `SourceFreshnessAlarm-<source>` now names only the failed source. Lease, commit and release ([D-70](#d-70)) and the watermark rule ([D-27](#d-27)) are unchanged.
+- **Exact lookup.** A malformed exact-index row or a lookup-table outage returned `lookup/backend-unavailable` → 502 after the cost guard charged the question, although `related` links are decoration ([D-53](#d-53)). The Router now fails soft: it omits `related`, generates the answer, and sets `QueryOutcome.lookupFault` (the adapter's message, which names the row). The audit record carries `lookupFault`; the response never does. The adapter still reports a fault, never a miss. Residual, Low: no alarm reads `lookupFault`.
+- Tests: `tests/fitness/sync-alarms.fitness.test.ts` case 8 (changed under this entry) walks the synthesized state machine with mocked task results: after a GitLab export failure the Confluence branch commits and the execution ends in `SyncFailed`; an all-green run ends in `SyncComplete`. `src/modules/router/router.test.ts` (a fault → 200, `related: []`, the audit record has `lookupFault`) and `src/adapters/dynamo/dynamo-exact-lookup.test.ts` (the parse fault names the row). Closes `failure-modes.md` D1.4, D5.4, Q6.1 and Q6.2.
+
+<a id="d-103"></a>
+### D-103 🟢 CI pipeline static validation: no production job on merge requests; offline AWS CLI check; `docs/ci-pipeline.md` *(2026-11-18)*
+- **Checked, no change needed.** YAML parses; every `!reference` target exists; image tags match `.nvmrc` (24) and `.python-version` (3.14); `.pnpm-setup` reads `packageManager`; each pnpm job installs in the right folder; no job calls `npm` or `npx`.
+- **Merge requests.** The production rules matched any pipeline source when `DEPLOYMENT_ENABLED` was set. `deployment:review` and `deployment:production` now also require `$CI_PIPELINE_SOURCE != "merge_request_event"`. D-87 (`CI_COMMIT_REF_PROTECTED`) stays open.
+- **AWS CLI guard.** `aws <service> help` needs `groff`, which `node:24-bookworm` may lack. `.awscli-v2-setup` now runs `--generate-cli-skeleton` on `bedrock list-foundation-models` and `s3vectors list-vector-buckets` (offline; a bad command exits 252). `scripts/doctor.sh` still uses `help` on a developer machine, unchanged.
+- **zsh.** The `eval-gate` variable `status` is read-only in zsh; renamed `rc`.
+- **Docs.** New `docs/ci-pipeline.md`: job graph, gates, variables, local checks. The pipeline has not run: it is untested in GitLab.
+
+<a id="d-100"></a>
+### D-100 🟡 Generation through Converse is an experiment behind `generationPath`, default off *(2026-11-18, ticket 16, plan row R22; spec "Generation through Converse", "Retrieval accuracy", "Evaluation")*
+- **Adapter.** `ConverseGeneration` (`src/adapters/bedrock/converse-generation.ts`) is the third production adapter at `AnswerGenerationPort` ([D-68](#d-68)) and passes the shared seam suite. Steps: `Retrieve` top-k through `knowledge-base-retrieval.ts`; optional Rerank (Bedrock Rerank API in eu-central-1, the only EU region with Rerank; a step inside the adapter, not a port); Converse on `modelArn` with the D-57 temperature and max tokens. Nothing retrieved means no model call and a refusal-eligible Draft.
+- **Citation contract.** The prompt numbers the Evidence `[1]..[k]` and asks for markers. `parseCitationMarkers` strips the markers; a marker's span is the answer text since the previous marker. An unknown marker (0 or above k) anywhere, or no valid marker, gives an empty Draft (`converse-unknown-marker` or `rag-no-references` trace event), so the Answer policy refuses. A repeated valid marker resolves once. The Draft's Evidence is the cited subset only. The parser sits in the adapter, not in the Answer policy as the ticket said: the ticket's scope kept `src/modules` unchanged.
+- **Trace.** `retrievalTrace` lists every `Retrieve` result in Retrieve order with its score and `cited`, for retrieval recall@k. With Rerank on, the prompt follows the reranked order; the trace keeps the Retrieve score.
+- **Switch.** CDK context `generationPath` (`retrieve-and-generate` | `converse`, default `retrieve-and-generate`) → env `GENERATION_PATH`, always stated on the s3-vectors engine; an unknown value fails synth and cold start, and `converse` with `managed-kb` fails at cold start. Context `rerankerModelArn` → `RERANKER_MODEL_ARN` only on the converse path; its presence turns Rerank on. The Rerank client is pinned to eu-central-1 (`RERANK_REGION`, `src/adapters/bedrock/client.ts`). `infra/model-residency.ts` already accepts a reranker ARN in eu-central-1 and keeps every other foundation model in eu-west-1; it is unchanged. `parseProductionConfig` does not accept the 2 keys, so production stays on RetrieveAndGenerate.
+- **IAM.** The s3-vectors grant already holds `bedrock:Retrieve` and `bedrock:InvokeModel` (Converse, and the reranker model through `foundation-model/*`). The converse path adds `bedrock:Rerank` on `*` `[VERIFY]` (documented without a resource type).
+- **Not done here.** No live A/B: the golden-set comparison against RetrieveAndGenerate and whether RetrieveAndGenerate accepts the eu-central-1 reranker are ticket 21. The live runner does not read recall@k yet.
+- Fitness test changed under this entry: `tests/fitness/env-contract.fitness.test.ts` (new block, synthesised both ways). Also `src/adapters/bedrock/answer-generation-seam.test.ts`: each adapter states its citation span, the one value that differs per engine.
+- **Amendment 2026-11-18 ([D-106](#d-106)).** The Rerank `[VERIFY]` above is now a fact: `bedrock:Rerank` has no resource type, so `*` is correct, and the region-wildcarded `foundation-model/*` grant covers the reranker's `InvokeModel` in eu-central-1 (source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, sections 2.1 and 2.4).
+*(Amended 2026-11-18: `parseProductionConfig` accepts both keys since [D-104](#d-104); both are optional, so production stays on RetrieveAndGenerate unless they are set.)*
+
+<a id="d-99"></a>
+### D-99 🟡 Guardrails: a `guardrailTier` switch for the EU guardrail profile, and a separate input-output guardrail in-call *(2026-11-18, ticket 15, amends ADR-0008)*
+- **Tier.** Context `guardrailTier`: `classic` (default) or `standard`; any other value fails synth. `standard` adds `crossRegionConfig` with the EU guardrail profile `eu.guardrail.v1:0` to both guardrails and sets the input-output guardrail's content filters to the Standard tier. Each version description names the tier, so a tier change cuts new versions (the D-87 rule). CloudFormation has no `TierConfig` for contextual grounding yet (the Bedrock API has `tierConfig`), so the grounding filter stays Classic until it does `[VERIFY]`.
+- **Input-output guardrail.** `InputOutputGuardrail` (S3 Vectors engine only): prompt attack and 5 content filters on the question (HIGH, BLOCK), 10 PII types masked (ANONYMIZE) in the answer, no grounding filter. `S3VectorsRetrieval` sends it as `generationConfiguration.guardrailConfiguration` (env `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, required on s3-vectors). `INTERVENED` with no cited references is an input block: an empty Draft with trace `guardrail-intervened`, which `AnswerPolicy` now carries on its refusal into the audit record. `INTERVENED` with references is an output mask: the masked text passes on to grounding. Grounding stays the single check in `AnswerPolicy` (D-49).
+- **Residency.** `EU_GUARDRAIL_PROFILE_ID` and `guardrailProfileArn` live in `infra/model-residency.ts`; the construct, `deploy-production.ts` and `deploy-dev.sh --preflight` use the same profile, so the D-56 check receives its ARN. On `standard` the query role gets `bedrock:ApplyGuardrail` on the profile ARN in each documented destination region.
+- **Open.** The live calibration of the 0.7 grounding threshold on the Standard tier is ticket 13/14 work; until then `classic` stays the default. The 20 prompt-injection golden-set cases are not written yet. `guardrailTier` is not in the production context contract (`infra/deployment-config.ts`).
+- **Amendment 2026-11-18 ([D-106](#d-106)).** The grounding-tier `[VERIFY]` above is now a fact: CloudFormation has no tier setting for the contextual-grounding filter, so on `standard` grounding stays Classic (source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, section 1.1).
+- **Amendment 2026-11-18 ([D-108](#d-108)).** "`INTERVENED` with no cited references is an input block" was wrong for an off-topic question whose uncited reply was masked. An input block is now `INTERVENED` with the blocked-input message, trace `guardrail-intervened/input`. Other cases are `guardrail-intervened/output` and `no-evidence`.
+*(Amended 2026-11-18: `guardrailTier` is in the production context contract since [D-104](#d-104) (`infra/deployment-config.ts`, optional).)*
+
+<a id="d-101"></a>
+### D-101 🟢 Withdrawn content: a label-only deprecation, a confirmed deletion and a quarantined newer version stop being cited; an unlistable scope stays an operator step *(2026-11-18, ticket 54, adversarial review H2 paths 1-5; amends [D-61](#d-61) and [D-77](#d-77))*
+- **Path 1, a project or space that cannot be listed (by design, [D-74](#d-74)).** Probe: make a synced project private or revoke its token, run again: `head` raises `ProjectUnreadable`, the adapter keeps every stored key, the run completes and the watermark advances with `partial: true`. A transient failure must not delete a corpus, and a 404 cannot tell "withdrawn" from "token revoked by mistake", so the scope is kept. Operator step: `docs/RUNBOOK.md` "Withdrawn content" (pause, remove the scope and its objects, sync, confirm `COMPLETE`, resume). Tombstoning after N 404 runs stays an owner decision.
+- **Confirmed deletions.** A deletion the source confirmed (GitLab compare `deleted` or rename, a path missing from a walked tree, a Confluence page id missing from every configured space) is Tombstoned in the run's first checkpoint even when the run is incomplete for that scope (an unread document, a time-budget stop). Completeness withholds the cursor and the watermark, never a confirmed Tombstone. The engine already behaved so; the rule is now in the engine docstring and pinned by tests.
+- **Path 2, a quarantined newer version (amends D-61).** Probe: edit an indexed file to over 1 MB or to non-UTF-8 bytes. The old object still stays (no deletion on a read failure), but when a stored document enters quarantine the engine sets `deprecated: true` in its stored sidecar and deletes its exact rows. The retrieval filter (`notEquals deprecated true`, `knowledge-base-retrieval.ts`, D-25) then drops it, and `/query` cannot cite it. `superseded` was not used: no filter reads it. The next readable version is written as usual and turns the flag back. A held quarantine rewrites nothing (I1).
+- **Path 3, a label-only Confluence deprecation (amends D-77).** Probe: add the `deprecated` label without an edit; the version stays. Each space listing now also reads `GET /wiki/api/v2/spaces/<id>/content/labels` and, only when a `deprecated` label is in use there, `GET /wiki/api/v2/labels/<label id>/pages?space-id=<id>`. The v2 page listing has no `include-labels` parameter (v2 OpenAPI spec, 2026-11-18), so the cost is 1 call per space, 2 when the space has a deprecated page. The adapter keeps the labelled page ids in the space cursor (`"deprecated": "<id>,<id>"`, absent when none) and fetches each page whose label was added or removed. A failed label listing makes the space stale, as a failed page listing does. No new IAM grant. [VERIFY] at the first live run: `content/labels` returns the global `deprecated` label; a scoped token has `read:space:confluence` and `read:page:confluence`.
+- **Path 4 (review path 5), a failed ingestion job after a Tombstone.** Probe: Tombstone a document, then end the KB job `FAILED` or `STOPPED`: the workflow goes to `NotifyFailure` and the vectors stay. The next scheduled run (03:00 or 15:00 UTC) starts a new job even with no source change (D-77), and that job removes them; a Tombstoned key is never written again. The runbook says to confirm the job ended `COMPLETE` after a withdrawal, not only that the S3 object is gone.
+- Tests: `ingestion/tests/test_withdrawn_content.py`; `test_change_only_sync.py` pins the 2 label requests; `test_error_policy.py` (sidecar over the cap) now expects the old sidecar with `deprecated: true`. Closes `failure-modes.md` D3.7, D4.1, D4.2 and D6.2, and records D3.1 and D3.2.
+
+<a id="d-97"></a>
+### D-97 🟢 An unrecognised Budgets message alarms; the production CI jobs install AWS CLI v2; 3 review tickets filed *(2026-11-18, adversarial review `.claude/reports/adversarial-system-review-2026-11-18.md`, H5 breaker part and M8)*
+- **Breaker.** A delivery the circuit breaker cannot identify as a Budgets notification still returns success, so `CircuitBreakerErrorsAlarm` stayed OK and the kill-switch never tripped, with a log line no filter read. `handleBudgetEvent` now logs `RAG_BREAKER_UNRECOGNISED` (`BREAKER_UNRECOGNISED_LOG_EVENT` in `infra/config.ts`, shared by both sides) with the `reason`. `CostControlConstruct` adds the metric filter `BreakerUnrecognisedFilter` (`RagCostControl/BreakerUnrecognisedMessage`) and `BreakerUnrecognisedAlarm` (Sum ≥ 1 in 1 min) to OpsAlerts, next to `KillSwitchEngagedAlarm`. Tests: `tests/circuit-breaker.test.ts` (handler) and guard 3d in `tests/fitness/cost-controls.fitness.test.ts` (synth). Still open from H5: the preflight check of the email subscription for the production review, and a captured real Budgets message as the test fixture.
+- **CI image.** `deployment:review` and `deployment:production` ran `apt-get install awscli` on `node:24-bookworm`. Debian's package is AWS CLI v1 or an old build `[VERIFY]` and lacks `aws bedrock` and `aws s3vectors`, which `scripts/doctor.sh` requires and `model-residency.ts` calls. Both jobs now use the shared `.awscli-v2-setup` snippet: the official installer (`awscli.amazonaws.com/awscli-exe-linux-<arch>.zip`), then `aws bedrock help` and `aws s3vectors help` as a guard. The job was not run in CI.
+- **Tickets.** `54-withdrawn-content-paths` (H2: policy and operator runbook), `55-caller-fairness-and-abuse` (needs-info: owner), `56-review-medium-low-backlog` (every other Medium and Low). 54 blocks go-live (34).
+
+<a id="d-96"></a>
+### D-96 🟢 A first sync larger than 1 run resumes: state saved per scope, a time budget, a 15-minute exporter *(2026-11-18, adversarial system review H3)*
+- **Problem.** The exporter had a 10-minute timeout and saved the sync state only at the end. A real-size first sync (or a manifest migration) timed out every run, saved nothing, and started from zero again; the source never got a watermark.
+- **State saved per scope.** `run_sync` fetches, writes and saves the state 1 scope (GitLab project, Confluence space; a `Changes.cursors` prefix) at a time. Each step plans only that scope's documents against the state saved last; refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and their scope keeps its prior cursor. A run that stops keeps the completed scopes' entries and cursors; the next run skips them (2 calls each, D-77). *Accepted difference:* an identifier that moves between 2 scopes in 1 run behaves as if the scopes changed in 2 runs (the existing cross-run rule of [D-50](#d-50)).
+- **Time budget.** `common/handler.py` passes `context.get_remaining_time_in_millis()`; the engine starts no new scope with less than `BUDGET_RESERVE_MS` (90 s, env `EXPORT_RESERVE_SECONDS` overrides) left. The run is incomplete: the summary adds `incompleteReason` (`"time budget"` or `"unread documents"`) and `scopesNotReached`, and the workflow's existing path applies (`NotifyIncomplete`, no watermark, lease released).
+- **Timeout.** `addPythonExportLambda` owns the exporter timeout: 15 minutes, the Lambda maximum (`EXPORT_TIMEOUT`); callers no longer pass it. `SOURCE_LEASE_SECONDS` (4 h) stays at least 10 times the timeout.
+- **Alarm.** 1 `RAG_INGEST_BUDGET_STOP` line per stop names the scopes left; a metric filter per exporter (`BudgetStops-<source>`) alarms OpsAlerts on the first one. Repeated stops mean the corpus is too large for 1 run; the next step is the fan-out per scope (ticket 35, wontfix today).
+- **Limits.** One scope larger than 1 run still times out. While the exact-row rewrite window is open, the GitLab adapter walks every scope again, so on a corpus larger than 1 run the window does not close.
+- Tests: `ingestion/tests/test_run_budget.py`. Fitness test changed under this entry: `sync-alarms` (new case 7); `tests/ingestion-engine-synth.test.ts` pins `Timeout: 900`. Closes `failure-modes.md` D3.5 and D5.2.
+
+<a id="d-95"></a>
+### D-95 🟢 API protection mode `secret-header`: the control for anonymous cap exhaustion *(2026-11-18, [ADR-0020](adr/0020-api-protection-modes-none-and-secret-header.md); amends ADR-0019's consequences; adversarial review B1)*
+- **Mode.** `apiProtection` (D-63, `infra/api-protection.ts`) gains `secret-header`; `none` stays the default and is unchanged. In `secret-header` `RagRetrievalStack` creates a Secrets Manager secret (logical ID `ProxySecret`; CDK generates a value, the operator keeps or replaces it with `put-secret-value`, as for `GitlabToken`). The query Lambda gets `API_PROTECTION=secret-header`, `API_PROTECTION_SECRET_ARN`, a read grant on that secret only, and the AWS Parameters and Secrets Lambda Extension layer (`ParamsAndSecretsVersions.V1_0_103`). An unknown mode still fails synth; an unknown `API_PROTECTION` fails at cold start.
+- **Edge.** `makeApiGatewayHandler` and `makeFeedbackHandler` check `x-rag-proxy-secret` first, before the origin check and long before the cost guard. Constant-time comparison (SHA-256, `timingSafeEqual`). A missing or wrong header gets 403 `request/forbidden` (new edge kind, added to `contracts/query-response.contract.json` and the client's `blocked` tone); `/query` audits it best effort. The secret is read once per cold start through the extension (`src/adapters/secrets/extension-secret.ts`, no new npm dependency); a failed read is not kept, and every request fails until a read succeeds.
+- **Backstage.** `@internal/plugin-rag-backend` sends the header whenever `rag.proxySecret` (`config.d.ts`, `visibility: secret`) is set. The install guide (`frontend/packages/backstage-plugin-rag/README.md`) has the 2 steps: set the secret in AWS, set it in app-config.
+- **Not covered.** `scripts/smoke.mjs`, the live eval, the opt-in scheduled evaluation (D-83) and the query console send no header, so they get 403 in this mode. The target account's own pattern is still unconfirmed (ticket 52).
+- Pinned by `tests/fitness/query-api.fitness.test.ts` (exactly 2 modes), `tests/fitness/env-contract.fitness.test.ts`, `tests/api-protection.test.ts`, `src/adapters/serving/lambda-handler.test.ts` and the backend plugin's `test/router.test.ts`.
+*(Amended 2026-11-18: ticket 52 is done; the deployer-side answer about the target account's own pattern is still missing.)*
+
+<a id="d-94"></a>
+### D-94 🟢 Page on the first over-cap and permanent-retrieval error; the preflight checks the alert subscription *(2026-11-18, failure-mode analysis `docs/system/failure-modes.md`)*
+- **2 alarms from the audit record.** `ObservabilityConstruct` adds metric filters `CapReached` (`errorKind = cost/over-cap`) and `PermanentRetrievalErrors` (`errorKind = retrieval/permanent`) on `/rag/audit-retrieval`, and 1 alarm each to OpsAlerts: Sum ≥ 1 in 5 min, missing data not breaching. *Why 1:* each kind stops every question (429 for every user until 00:00 UTC; 502 for every question on a Legacy or revoked model or a wrong KB id), and at a cap of 10 questions a day `Api5xxAlarm` (5 in 5 min) rarely fires. Closes the alarm gaps of Q5.1 and Q7.1; pinned by `tests/fitness/observability.fitness.test.ts`.
+- **Preflight: alert delivery.** `./scripts/deploy-dev.sh --preflight` finds the `RagIngestionStack-OpsAlerts` topic (`sns list-topics`), reads its subscriptions and WARNs while the email subscription is `PendingConfirmation` (fix: click the AWS Notifications email). PASS when confirmed; PASS "first deploy" when no topic exists. Read calls only; tests in `tests/deploy-preflight-cli.test.ts`. Closes the preflight part of O1.
+- **Corrections.** The `GitlabToken` secret description in `RagIngestionStack` says `read_api` (P6). `architecture.md`, `services.md`, `functional-requirements.md` and `non-functional-requirements.md` now say the monthly budget trips the kill-switch and the daily one only alerts (O4, D-84).
+
+<a id="d-93"></a>
+### D-93 🟢 `x-rag-user` carries a SHA-256 of the user entity ref; the plugin never forwards browser headers *(2026-11-18, ticket 19)*
+Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Backstage `userEntityRef`. The API is public (ADR-0019), so the header is correlation only and never trust; hashing keeps names out of the API logs. The API does not read it today. The plugin does not forward `Origin` (the API rejects a browser Origin with 403 `request/disallowed-origin`; an originless server call is allowed), `Cookie` or `Authorization`. It passes `x-idempotency-key` through on `/query`. It logs the hashed user, route, status and the API's `traceId`, never the question text or the clear entity ref. `related` links stay out of the UI: the contract pins `relatedLinkFields`, but chat-core does not parse `related` and the view-model has no field for it (D-53, D-60); the design doc says where they go.
+
+<a id="d-92"></a>
+### D-92 🟡 The backend plugin has 1 seam for the target account's `apiProtection` mode *(2026-11-18, ticket 19; builds on D-63, ADR-0019)*
+`src/apiProtection.ts` in `@internal/plugin-rag-backend` is the only place that changes outgoing headers for API protection. Config `rag.apiProtection.mode` accepts only `none` (default), which adds nothing; another value stops the backend at start with the allowed list. The 2 candidate modes, a secret header from a Backstage secret and IAM SigV4 signing, are named in its comment and not built. Conditional: each needs its own ADR and the D-63 follow-up once the target account's pattern is known.
+
+*Amended 2026-11-18 by [D-95](#d-95):* the plugin now sends `x-rag-proxy-secret` whenever `rag.proxySecret` is set, for the API's `secret-header` mode (ADR-0020). `rag.apiProtection.mode` still accepts only `none`; IAM SigV4 signing is the one candidate left.
+
+<a id="d-91"></a>
+### D-91 🟢 The contract passes through Backstage unchanged; Backstage error copy builds on D-89 *(2026-11-18, ticket 19)*
+The backend plugin forwards the JSON body and returns the API's status code and JSON body unchanged, so `contracts/query-response.contract.json` stays the only wire contract. A plugin test fails when a response field is renamed. Its own failures use contract kinds only: the API unreachable or a non-JSON body gives 502 `serving/unexpected` "Backstage could not reach Ask the docs. Try again in a few minutes."; no answer within `rag.timeoutMs` (default 35 s) gives 504 `retrieval/timeout` "Ask the docs did not answer in time. Try again.". No credential gives 401 and a service-only credential gives 403, both from Backstage's own error middleware. Copy: D-89 maps a bodiless 401 or 403 to `not_allowed`, title "Access refused". The only change here is the end of that sentence: "check access to Ask the docs", not "check the RAG proxy route". No `host` option and no new error kind. Cap (429, "Daily limit reached") and pause (503, "Answering is paused", with the index line) have their own titles and plugin tests. No copy names a VPN, an office network, an IP allowlist or Jira. The browser's 35 s deadline (`RAG_QUERY_TIMEOUT_MS`) usually fires before the plugin's 504, so the reader usually sees "Request stopped"; API Gateway's 29 s cap makes both rare.
+
+<a id="d-90"></a>
+### D-90 🟢 Backstage UI shape: a global widget plus an optional page, and a backend plugin behind Backstage sign-in *(2026-11-18, ticket 19, owner's Backstage host brief)*
+The host is classic Backstage frontend system, MUI v4, React 18, RR6, new backend system, Azure AD SSO (`.scratch/architecture-review-2026-11/backstage-host-brief.md`). **Frontend** `@internal/plugin-rag` (`frontend/packages/backstage-plugin-rag`, classic `createPlugin({ id: 'rag' })`): the primary export `RagChatWidget` is a `createComponentExtension`, a MUI `Fab` fixed bottom-right that opens a right-anchored modal `Drawer` (420 px; full width below 600 px; Esc closes; focus goes to the question field and returns to the Fab; `keepMounted` keeps the answer). The host mounts it after `<SignalsDisplay />`. The secondary export is the routable `RagPage`. Both render `@rag/chat-ui`'s `<RagChat>` through `ThemedRagChat`, a MUI v4 theme bridge that sets the `--rag-chat-*` variables on the `.rag-chat` root (`RagChat` gains a `style` prop). The plugin's own `AskDocs`, `AnswerView`, `CitationCard` and `FeedbackControl` are deleted (ticket 19). The refusal and error tokens use MUI v4 Alert's formula (`lighten(main, 0.9)` background, `darken(main, 0.6)` text; inverted in dark): the visual review measured the first mapping (`dark` on `light`) at 1.56:1, and `test/ThemedRagChat.test.tsx` now pins 4.5:1. The client base URL is `discoveryApi.getBaseUrl('rag')` with `fetchApi`; frontend config `rag.transport: proxy` (`config.d.ts`) falls back to `/api/proxy/rag`. The frontend no longer reads `rag.apiBaseUrl`. `scripts/vendor-shared.mjs` (was `vendor-chat-core.mjs`) vendors chat-core and chat-ui into the tarball (D-30). **Backend** `@internal/plugin-rag-backend` (`frontend/packages/backstage-plugin-rag-backend`, `createBackendPlugin({ pluginId: 'rag' })`, CommonJS, own pnpm root): `POST /query` and `POST /feedback`; host line `backend.add(import('@internal/plugin-rag-backend'))`. Dependencies added, pinned, Backstage packages only: frontend `react-markdown` 10.1.0 (chat-ui's runtime dependency, now shipped in the tarball); backend `@backstage/backend-plugin-api` 1.11.0 (1.12.0 was 1 day old and tripped pnpm's minimum release age) and `express` 4.22.3 (the plugin API types against Express 4), dev `@types/express` 4.17.25, `@types/node` 22.20.5, `typescript` 5.9.3, `vitest` 2.1.9. Not added: `@backstage/backend-test-utils` (native build scripts) and `@backstage/test-utils` (needs core-plugin-api 1.13); the tests use hand fakes. The harness builds chat-core and chat-ui before `backstage:install`, and `backstage:check` and `verify-plugin-portability.mjs` cover both packages. The owner brief named `plugins/chat-assistant` and `ChatAssistantWidget`; the package keeps its existing name, which root tests pin. Design: `frontend/docs/backstage-chat-ui-design.md`. Install guide: `frontend/packages/backstage-plugin-rag/README.md`.
+
+<a id="d-89"></a>
+### D-89 🟢 Frontend copy follows the public API; the client timeout and `related` links are recorded *(2026-11-18, frontend code-quality review)*
+- **Refused requests.** The API is public and has no authentication (ADR-0019, D-48), so API Gateway sends no bodiless 401 or 403. A 401 or 403 with no `{error}` body now comes from a proxy in front of the API, in practice the Backstage proxy. `RagClient` maps both statuses to kind `not_allowed` (tone `blocked`, title "Access refused"). The copy tells the reader to sign in to Backstage again and, if it still fails, to ask the Backstage administrators to check the RAG proxy route. The office-network and VPN copy is deleted. A Lambda 403 with a body (`request/disallowed-origin`) keeps its own sentence. Pinned by `rag-chat-core/test/client.test.ts` and `answer-view.test.ts`. Ticket 19 remains for the thin-wrapper work: it deletes the plugin's duplicate components. Until then both surfaces share `isSubmitKey` (`rag-chat-core/src/submit-key.ts`).
+- **`degraded` badge deleted.** The backend always sends `degraded: false` since D-53, so `toAnswerView` adds no badge for it. The `warning` badge tone, the `--degraded` CSS and the test are gone. The wire field stays in `RagAnswer`.
+- **Client deadline 35 s** (`RAG_QUERY_TIMEOUT_MS`, `rag-chat-core/src/errors.ts`). API Gateway's REST integration timeout is 29 s and cannot be raised on this edge-optimized API; the Lambda stops at 25 s. 35 s lets the server's own typed error arrive first. 45 s was rejected: about 16 s of spinner after the last possible response.
+- **`related` links (D-53) are not drawn yet.** `RagAnswer.related` is typed, but `toRagAnswer` does not parse it and no surface draws it. Open: a ticket must own parsing it in `toRagAnswer`, adding it to `toAnswerView` and drawing it on both surfaces.
+- Also corrected: "Live Jira" lane label is now "Live data" (D-47); page subtitles name GitLab and Confluence only; stale D-30 and "F6" cites; fitness-test headers name the rule they pin; `runtime-upgrade.fitness.test.ts` moved to `tests/fitness/`. Open owner decisions: the React peer floor of chat-core vs the plugin, hiding the lane badge while only `agentic` is reachable, and a lane-to-tier rename in the contract.
+*(Amended 2026-11-18: `related` parsing is still not built, and no ticket owns it yet (consistency lint row 2.18).)*
+
+<a id="d-88"></a>
+### D-88 🟢 Ingestion code-quality pass: dead hooks and test-only code deleted, adapter helpers shared *(2026-11-18, owner request, `.claude/reports/quality-ingestion.md`)*
+Behaviour changes (each with a failing test first):
+- The run summary's `ingest_triggered` reports what the KB trigger did. `KbSync.start_ingest()` returns `bool`: `BedrockKbSync` returns True when it started a job and False on `ConflictException`; `NoopKbSync` (wired when infra sets `TRIGGER_INGESTION=false`) returns False. Before, the summary said `true` on every run.
+- `engine.run_sync` raises `ValueError` before any write when the plan has exact-index work and no exact index was passed.
+- GitLab `read_file` treats a non-object file response as unread (D-61), not as a crash of the whole run.
+- The engine writes only `.md` and `.json` keys; `content_type_for` raises on any other suffix (the `mimetypes` fallback was unreachable).
+- Exact evidence is capped at 64 KiB per row (`MAX_EXACT_EVIDENCE_BYTES`), well under the 400 KiB DynamoDB item limit. Recorded here; it was only in a comment.
+
+Deleted (no production caller): `Changes.unread_keys`, `Document.body: bytes` and the bytes path, `SyncPlan.changed`, `common/ports.py` (a second `ObjectStore` and `KbSync`; `NoopKbSync` moved to `common/aws_adapters.py`), `common/hashing.py` (`content_sha` is now public in `common/engine.py`), `gitlab_export/sync.py`, `confluence_export/sync.py`, `manifest.plan_sync` and `build_next`, the GitLab copies of engine types (`SourceListing`, `DocPlan`, `SyncPlan`, `Manifest.get`), `GitLabEnumerationError` and `ManifestCorruptError`, the per-package `sidecar_key` copies, the re-exports of `content_sha`, `parse_epoch`, `typed_attributes`, `export_summary` and `snapshot_captured_at`, `Config.region` (both sources; `common/handler.py` reads `AWS_REGION`) and the unused Confluence `_bool`. `Manifest` and `ManifestEntry` moved from `gitlab_export/models.py` into `gitlab_export/manifest.py`.
+
+Shared in `common/` (one implementation): `common/config.py` (`required`, `csv`), `common/http.py` (`validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS`), `engine.fail_closed_when_every_scope_is_stale` with one `SourceUnavailable` error, `engine.encode_side_records` / `decode_side_records` with one `StateCorruptError` (persisted bytes unchanged), and `engine.utc_iso` (used by `lease.py`).
+
+Tests: assertions unchanged; only the entry point moved to `engine.run_sync` / `engine.plan_sync` (helpers `tests/fakes.sync_gitlab` and `read_listing`). Error types asserted are now `StateCorruptError` and `SourceUnavailable` (subclasses of the `RuntimeError` the tests asserted before). Deleted tests and their equivalents: `test_confluence_config.test_region_defaults_to_eu_west_1` and `test_region_is_overridable` are replaced by the same 2 tests in `test_engine.TestSharedHandler`, which assert the region `run_export` gives the boto3 session. `test_engine.test_one_snapshot_helper` (it asserted re-export identity) became `test_one_snapshot_and_summary_helper`: no source package defines `snapshot_captured_at`, `export_summary` or `run_sync`. Ingestion suite: 271 before, 276 after (5 new tests, 0 lost).
+
+Also: stale comments fixed (28-hour refusal, CIDR allowlist, "three sidecar builders", "unconditional" trigger, archived review IDs replaced by D-entries and ADRs), module docstrings match their files, `ingestion/README.md` is rewritten as a short map, and `docs/system/architecture.md` §3.2 describes the engine, 2 adapters and `common/`. Not done (Low, left for a later pass): renaming the Python "manifest" names (F3.17), splitting `run_sync` (F3.18), merging the duplicated test fakes (F6.5) and the `eval/` findings (ticket 12).
+
+<a id="d-87"></a>
+### D-87 🟢 Infra code-quality pass: decisions moved out of comments; fitness-test names cite rules *(2026-11-18, infra quality review)*
+Comments, names and dead options only; no behaviour change except 2 sync alarm description strings ("nightly" becomes "scheduled"). Decisions that lived only in code comments, now recorded here:
+- **One Guardrail version per grounding threshold, never `DRAFT`.** The version `Description` carries the threshold, so a threshold change cuts a new immutable version; `DRAFT` is mutable without a CloudFormation event, so the audit could not say which threshold answered (`query-api-construct.ts`, ADR-0008).
+- **The export alarm watches the Lambda `Errors` metric, not DLQ depth.** The sync workflow invokes each exporter synchronously, so nothing writes to the export DLQs in `RagIngestionStack`; the DLQs stay for the legacy async schedule (`python-export-lambda.ts`, see also D-40).
+- **The Budgets topic is unencrypted and confused-deputy conditioned.** SSE would silently stop Budgets notifications unless the KMS key policy also grants Budgets; `aws:SourceAccount` and `aws:SourceArn` (empty region, `ArnLike` wildcard) confine publishing to this account's budgets (`cost-control-construct.ts`, ADR-0007; the cite in that file is left to the ticket-04 agent).
+- 🔴 **Open owner decision:** `deploy-production.ts` checks only `GITLAB_CI`; refusing unless `CI_COMMIT_REF_PROTECTED` is `true` is one line and is not added (`deployment/README.md`).
+
+Fitness-test names changed (rule 9), assertions unchanged: `observability` "IngestionStack alarms every DLQ and owns the single shared ops topic" is now "alarms every exporter's errors and owns the single ops topic", and its describe cites D-76; `query-api-iam` describe cites ADR-0007, ADR-0008 (was "Codex full-review hardening"); `wiring` "disables the nightly schedule ... (Codex Low)" is now "disables the exporter schedule with no GitLab projects, enables it with them"; `max-agent-iteration` describe cites AGENTS.md rule 5, "defaults foundationModel to MANAGED" cites ADR-0006, and its `todo` no longer names "#7 gate"; `no-aws-in-core` describe cites AGENTS.md rule 3.
+Also: "invariant #N" cites in `infra/` now name the AGENTS.md rule; "Codex", F3/F4/F5, `docs/11` and "design Part N" cites now name D-27, D-28, D-40, D-22, D-76 or are dropped; the sync alarm descriptions say "scheduled", not "nightly"; dead construct options removed (`memorySize`, `scheduleId`, `alarmId`, `reservedConcurrency`, `throttle*Limit`, `scheduleHoursUtc`, `knowledgeBaseArn`, the managed-KB prefix default); one `assertEuWest1` (`infra/region.ts`) and one `ACCOUNT_ID` regex.
+
+<a id="d-86"></a>
+### D-86 🟢 `src/` quality pass: dead error kinds and types removed; a Legacy-model refusal is permanent *(2026-11-18, code-quality review of `src/`)*
+**Removed end to end.** `lookup/not-found` (never emitted: a missed identifier is omitted, D-53), `IngestionError` with `ingestion/source-unavailable` and `ingestion/write-failed` (no TypeScript code produced them since the ingestion port was deleted), `LiveContext` (Jira tier, D-47) and `RetrievalMode` with `QueryClassification.mode` (always `answer`, read by nothing, D-68). The error kinds leave `errors.ts` (`AppError`, `APP_ERROR_KINDS`), both switches in `modules/serving/handler.ts`, `contracts/query-response.contract.json` and `frontend/packages/rag-chat-core/src/types.ts` in one change; a client that receives one of them now reads it as `unknown_error`. **A provider access or Legacy-model refusal is `retrieval/permanent`.** The first dev deploy of the day got a 404 "Access denied. This Model is marked by provider as Legacy" through RetrieveAndGenerate, and `retrieval-error-map.ts` mapped it to `retrieval/invalid-query` ("our query bug"). It is config: the model ARN must change. The map now treats any error name containing `AccessDenied`, and a `ValidationException` whose message matches `marked by provider as Legacy`, as permanent. This is the one place the map reads a message. **Recorded here, cited in code.** The browser-origin policy (`lambda-handler.ts`, `entry.ts`): a request without `Origin` passes (the Backstage backend proxy), an untrusted browser origin gets 403 before any parsing or paid work, and the same-origin diagnostic console is allowed without configuration. Citation dedupe by content (source + title + text) in `AnswerPolicy`, because RetrieveAndGenerate lists one source under several response parts. The edge keeps 4,000 ms of the 25 s Lambda timeout ([[D-33]]) for serialisation and the required audit write. **Tests changed** (no fitness test changed; both contract tests pass unchanged against the smaller kind list): `retrieval-error-map.test.ts` gains 4 tests for the Legacy refusal; `classifier.test.ts` loses its 2 `mode` assertions and renames "defaults a plain multi-hop question to the agentic tier (v1 two-lane scope)" to "defaults a plain question to the agentic tier with no identifiers"; `router.test.ts` renames "blocks Exact Match before lookup when an urgent pause is latched" to "blocks before the exact lookup while the operator pause is on"; `s3-vectors-retrieval.test.ts` and `bedrock-retrieval.test.ts` rename one test each (D-37 and AGENTS.md rule cites); `src/adapters/dynamo/freshness-control-command.test.ts` moves to `tests/freshness-control.test.ts` (it tests the operator CLI). Also: `NoopFeedback` moves to `src/adapters/noop/` (a production adapter, not a fake, ADR-0012); the region and the one-attempt retry budget are defined once in `src/adapters/aws-client-config.ts`; both edges share one body parser; about 60 comments lose old "invariant #N", "ticket #N", "Codex" and "P2" ids, removed-lane wording, Haiku and `docs/10`/`docs/11` cites.
+
+<a id="d-85"></a>
+### D-85 🟢 The root `AGENTS.md` holds rules; each area holds its own navigation file *(2026-11-18, owner request, code-quality review criterion 5)*
+Docs-only; no code or test change. Six area files map their folder: `src/AGENTS.md`, `infra/AGENTS.md`, `ingestion/AGENTS.md`, `frontend/AGENTS.md`, `tests/AGENTS.md` and `eval/AGENTS.md`. Each has at most 40 lines in Simplified Technical English and lists what lives in the folder, the entry points, the seams, the tests that pin the rules and the gotchas. Each points to the root for rules in 1 line, "Rules: see the root AGENTS.md", so each rule has one source. Next to each, a 1-line `CLAUDE.md` holds `@AGENTS.md`, so Claude Code loads the area file when it works in that folder (the root pattern, [D-64](#d-64)). The root "Where to look" gets 1 pointer line per area; the path is now root → area file → source file. The area files state facts by D- or ADR number, never by status. `src/adapters/README.md` is deleted: it cited SDK 3.1073.0, "Pending (gate)" items and the superseded ADR-0009, and `src/AGENTS.md` now holds its live facts. A new rule goes in the root file; a new entry point, seam or gotcha goes in the area file.
+
+<a id="d-84"></a>
+### D-84 🟡 The monthly tag-scoped budget owns the automatic stop; the daily budget and an anomaly monitor only alert *(2026-11-18, ticket 04, plan row R2)*
+`CostControlConstruct` adds a monthly budget (context `monthlyBudgetUsd`, default 50 USD) filtered on `user:project$rag-system`, with ACTUAL 50/80 % and FORECASTED 100 % to OpsAlerts and ACTUAL 100 % to the existing circuit-breaker topic (a Budgets notification takes 1 SNS subscriber; the `KillSwitchEngaged` alarm tells OpsAlerts about the trip). The daily budget drops from 50 to 20 USD (context `dailyBudgetUsd`) and only alerts OpsAlerts. Cost Anomaly Detection: a customer-managed monitor on `project` = `rag-system` when context `organizationManagementAccount=true` (AWS allows tag monitors only in the management account), otherwise the AWS-services monitor; one `IMMEDIATE` subscription to OpsAlerts with `ThresholdExpression` total impact ≥ 10 USD. The OpsAlerts topic policy lets `budgets.amazonaws.com` and `costalerts.amazonaws.com` publish for this account only. The 3 context keys are optional in `deployment/production.json`. `tests/fitness/cost-controls.fitness.test.ts` gains 10 tests (monthly budget, its 4 notifications, tag filter, breaker wiring, alert-only daily budget, context, both monitor shapes, the subscription, the ops-topic policy). ADR-0007 and ADR-0018 amended (tag activation up to 48 h). Conditional: ticket 02 (owner checks in Cost Explorer that the tagged application inference profile's spend reaches the budget) is still open. Risk: an account holds 1 AWS-services monitor, so a member-account deploy fails if one already exists.
+
+
+*Amended 2026-11-18, first dev deploy:* the dev account already held its 1 allowed AWS-services anomaly monitor (`Default-Services-Monitor`), so `AWS::CE::AnomalyMonitor` failed with "Limit exceeded" and the retrieval stack rolled back. New context `anomalyMonitorArn`: when set, OpsAlerts subscribes to that existing monitor and no monitor is created (fitness test). The preflight and `deployment/README.md` tell the deployer to list monitors first (`aws ce get-anomaly-monitors`).
+
+*Amended 2026-11-18, final documentation sweep:* the legacy-stack test in `tests/fitness/wiring.fitness.test.ts` was renamed from "wires the cost backstop: daily budget → SNS → circuit-breaker" to "wires the legacy RagStack backstop: its daily budget → SNS → circuit-breaker (the target stacks stop on the monthly budget, D-84)". Assertions unchanged; the legacy `RagStack` keeps its daily-budget breaker until ticket 25 deletes it.
+
+<a id="d-83"></a>
+### D-83 🟢 Evaluation runs only through `/query`; the direct-Retrieve runner and the retrieval-parameters contract are deleted *(2026-11-18, ticket 12; ADR-0002 judge layer)*
+Evaluation now measures what users get. The live runner `eval/live-runner.mjs` (CLI `eval/run_live_eval.mjs`, `pnpm run eval:live`) sends each golden case to `/query` and scores Citation recall (the expected source is cited) or Refusal correctness, per category against `eval/bars.json`; exit 0 at bar, 1 below bar, 2 inconclusive. The old overall `EVAL_BAR` and the `expectAnswerContains` keyword check are gone: the LLM judge scores answer content. With `RAG_AUDIT_LOG_GROUP` set, the runner reads each audit record by `traceId` from CloudWatch Logs (`logs:FilterLogEvents`, IAM credentials; the public API never returns the trace). It attaches the record, with its `retrievalTrace` (D-76), to an observations document (`EVAL_OBSERVATIONS_OUT`). Ticket 16 can add retrieval recall@k from that trace without a runner change.
+- **Offline scorer** `eval/score.py` (pure logic in `eval/scoring.py`) re-scores an observations document and gates on the bars; it needs no AWS, so CI runs it. **LLM judge** `eval/judge.py`: faithfulness and relevance (0-1) from the question, the answer and the cited snippets. The model comes from `--judge-model-arn` / `EVAL_JUDGE_MODEL_ARN` and must be an `eu.` inference profile; Converse at temperature 0. An unreadable verdict is inconclusive, never 0. Judge means gate only where `bars.json` has a `judge` bar; none is set (bars stay owner inputs, ticket 13).
+- **Schedule**: `--context evalSchedule=<rate(...) or cron(...)>` adds `EvaluationScheduleConstruct` to `RagRetrievalStack`: an EventBridge rule (no retries) → runner Lambda → `/query`; it logs one `eval-run` line with the exit code and observations. Off by default, because each case spends one daily-cap unit. The judge does not run in the Lambda; score its logged observations with `score.py`. The 15-minute Lambda limit bounds a run at about 25 cases.
+- **CI**: new `eval-gate` validate job. It requires exit 1 from `score.py` on `eval/fixtures/observations-below-bar.json`, and scores `$EVAL_OBSERVATIONS` against the real golden set and bars when that variable names a run.
+- **Removed**: `eval/run_eval.py` (Bedrock `Retrieve` direct, plus a direct query-Lambda invoke), `eval/tests/test_retrieval_parameters.py`, `contracts/retrieval-parameters.contract.json` and `src/adapters/bedrock/retrieval-parameters.contract.test.ts`. Nothing reads the contract once the harness stops calling Retrieve itself. The ADR-0010 deprecation-filter assertions moved to `knowledge-base-retrieval.test.ts`: a default Retrieve request sends top-12 with the `deprecated != true` filter, and `deployment/production.json` keeps `suppressDeprecated: true` and `numberOfResults: 12`. RetrieveAndGenerate is already covered in `s3-vectors-retrieval.test.ts`. The contract's `managed-kb` flag constrained only the deleted harness and is dropped.
+- **Bedrock RAG evaluation in eu-west-1**: [VERIFY]. The knowledge-base evaluation page (https://docs.aws.amazon.com/bedrock/latest/userguide/evaluation-kb.html, read 2026-11-18) lists evaluator models and cross-Region profiles but no Region table. It refers Region availability to https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html. The old Regions page (`features-regions.html`) now points to per-model pages. Check the Bedrock console Evaluations page in eu-west-1 before choosing it over this judge.
+
+<a id="d-82"></a>
+### D-82 🟢 Final stale-claim audit of the current docs and code comments *(2026-11-18, owner request)*
+Docs and comments only; no code logic, test assertion or file move. Terms audited over every current doc (archive, ADRs, plans, this log and the review log excluded) and over comments in `src/`, `infra/`, `ingestion/`, `scripts/` and `tests/`: `Jira`, `allowlist`, `28 h` and `28-hour`, `RetrievalPort`, `npm`, `BDA`, `attachment`, `exact lane` and `exact tier`, `CLAUDE.md`, `Haiku 4.5`, `AgenticRetrieveStream`, `manifest`, `webhook`, and the sync schedule. Doc hits per term (lines): Jira 40, allowlist 41, 28-hour 6, `RetrievalPort` 7, `npm` 1, BDA 8, attachment 20, exact lane 6, exact tier 0, `CLAUDE.md` 12, Haiku 4.5 7, `AgenticRetrieveStream` 26, manifest 36, webhook 11, schedule 24. Classes: (a) history, "removed" notes, source allowlists, identifier kinds and the sync-state file: left. (b) stale claims stated as current: corrected in place (about 30 edits in docs, about 35 in comments). (c) whole sections that only described a removed feature: none left (the BDA section of `services.md` was already one line, D-80). The sync schedule is what `SYNC_SCHEDULE_HOURS_UTC` says: `[3, 15]`, so 03:00 and 15:00 UTC, one EventBridge rule per hour. It is twice a day, not nightly. Corrected docs: `IMPLEMENTATION_HANDOFF.md` (archived to `docs/archive/IMPLEMENTATION_HANDOFF.md`, D-110) (status paragraph, attachments and BDA, the 28-hour pause, `CLAUDE.md` as rules source), `ingestion/README.md` (status, layout, change-only sync, schedule, no webhook), `docs/13_connecting_data_sources.md` (the webhook is design only; next run is 03:00 or 15:00; cadence is `SYNC_SCHEDULE_HOURS_UTC`), `docs/00_README.md` (archived to `docs/archive/00_README.md`, D-110), `docs/12_production_deployment.md` (archived to `docs/archive/12_production_deployment.md`, D-110), `docs/01_architecture.md` (the second schedule is built), `docs/04_domain_model.md`, `CONTEXT.md`, `docs/CONTEXT.md`, `docs/17_secrets_and_tokens.md` (Sonnet 4.5 is Legacy), `docs/RUNBOOK.md` (sync-state version), `docs/system/services.md` (the `JIRA_*` variables are gone) and `docs/system/functional-requirements.md` (context keys are `gitlabProjects` and `confluenceSpaces`). Corrected comments: `CLAUDE.md` citations now name `AGENTS.md` rules (`result.ts`, `errors.ts`, `agentic-config.ts`); "exact tier" fail-soft wording (`errors.ts`, `retrieval-error-map.ts`, `dynamo-exact-lookup.ts`, `fake-exact-lookup.ts` and 2 tests); "nightly" and "28-hour" wording (`sync-workflow-construct.ts`, `common/lease.py`, `common/aws_adapters.py`, `gitlab_export/models.py`, 4 ingestion tests, `router.test.ts`); `gitlab_export/__init__.py` (stdlib client, engine in `common/`); `entities.ts`. Left on purpose: mentions the web-stack agent owns (CloudFront stack, `GET /` console), diagrams, alarm description strings that say "nightly" (changing them changes the template), fitness-test comments that say "npm projects", and the standalone legacy exporter rules that really are nightly (`ingestion-construct.ts`, `confluence-ingestion-construct.ts`, `python-export-lambda.ts`).
+
+<a id="d-81"></a>
+### D-81 🟢 Every diagram shows the system as merged on 2026-11-18 (D-80) *(2026-11-18, diagrams refresh, owner request)*
+Docs-only; no code, test or file move. Each diagram caption now reads "as of 2026-11-18, D-80". Removed from every diagram: the Jira tier (D-47), the exact lane and `routeExact` fail-soft (D-53), attachments and BDA (D-71), the IP allowlist and resource policy (D-48), the in-call guardrail (D-49), `RetrievalPort` (D-68), per-source sync code and manifests (D-50), the 28-hour refusal (D-75) and npm (D-46). The legacy `RagStack` stays where it still synthesizes, labelled legacy (ticket 25). What each now shows:
+- `docs/system/diagrams.md`: (1) context with the public API and change-only sources; (2) components with `AnswerGenerationPort`, `FreshnessGatePort` and the Converse adapter marked planned (ticket 16); (3) deployment with the engine as only writer of the source record, the observability construct, `apiProtection` `none`, the application inference profile and the legacy stack; (4) ingestion sequence: engine lease, change-only listing, quarantine, stale scope, `CommitSource` or `ReleaseLock`; (5) the Query pipeline with one outcome, audit record first, response with `index` and `related`; (6) a changed GitLab file to a citation, with quarantine and `related` links.
+- `docs/02_architecture_diagrams.md` (14 blocks, all current, legacy or planned): four planes; change-only source sync; the engine run; the Query pipeline; serving with 2 projections and the `rag-chat-core` view-model; context; ports and the Python engine; the sync workflow states of one branch; the legacy `RagStack` query path; the answer generation seam (current, planned Converse, legacy); cost control with the tagged profile; provisioning and the EU residency check at deploy; planned tickets 15, 16, 21, 25; the stack set before and after cutover. The old build-slice and phase graphs are replaced.
+- `docs/01_architecture.md`: the four-plane block names the Query pipeline.
+- `docs/aws-architecture.html`: service map without Jira and the allowlist; exporters as one engine with 2 adapters; workflow ending in `CommitSource` or `ReleaseLock`; public API with `apiProtection` `none`; `AnswerGenerationPort` on an `eu.` application inference profile; one grounding check; observability alarms.
+- `docs/architecture-diagram.html` (archived to `docs/archive/architecture-diagram.html`, D-110): redrawn SVG: the workflow invokes the exporters, the engine writes the source record, the Query pipeline reads it and generates from the Knowledge Base, one outcome becomes the audit record and the response; legacy lane dashed.
+- `docs/overview.html` (archived to `docs/archive/overview.html`, D-110): an 8-stage Query pipeline stepper, a one-lane table, current ports, ingestion and grounding prose, and a two-stack figure with a legacy lane.
+- `presentation/rag-system-overview.html`: the map's Jira node is replaced by audit and alarms, 9 walkthrough beats, the ingestion slide ends in commit or release, the lanes slide is the 5-step pipeline, the 28-hour card is replaced by pause, cap and index age; `presentation/README.md` prose follows.
+Open: the code comment in `infra/ingestion-stack.ts` above `SyncWorkflowConstruct` still describes the "28-hour fail-closed admission" (code, not a diagram).
+**Status 2026-11-18 (doc review B).** Closed: `infra/ingestion-stack.ts` no longer contains "28-hour" or "28 h".
+
+<a id="d-80"></a>
+### D-80 🟢 Historical docs move to `docs/archive/`; the current docs follow D-45 to D-79 *(2026-11-18, docs archive sweep)*
+Docs-only. 28 files moved with `mv`, names kept, each with a banner that says it is history: `HANDOFF`, `NEXT_AGENT_HANDOFF`, `PROJECT-PLAN`, `review-log`, `STEP0_CONSOLE_GATE`, docs `03`, `08`, `09`, `10`, `11`, `15`, `16`, `CLAUDE_CRITICAL_REVIEW_PROMPT`, `07_architecture_review_2026_07_12.html`, the 7 files of `architecture-review-2026-07-12/` (one is `styles.css`), and 7 plans from `docs/plans/` (to `docs/archive/plans/`). `docs/archive/index.md` lists each with its date. `docs/adr/`, this log, `docs/plans/README.md`, `docs/plans/architecture-review-2026-11-plan.md` and `.scratch/` stay. `mkdocs.yml` has one `Archive` nav section (strict mode needs every page listed). Inbound links were rewritten to the new paths, including the two plan links in this log.
+Tests that skip the folder: `HISTORICAL` in `tests/support/live-docs.ts` (`docs/archive/`) and the `history` exclude list in `tests/toolchain-pnpm.test.ts` (`docs/archive`). `tests/doc-drift.test.ts` read `docs/NEXT_AGENT_HANDOFF.md` to check that it names every `stage: validate` job; it now reads `docs/RUNBOOK.md`, which has that list under "Verify (smoke test)". No assertion was weakened.
+The progress board `docs/PROJECT-PLAN.md` is archived: `AGENTS.md` now says progress lives in the ticket `Status:` lines and this log. Current docs were corrected in place for the IP allowlist (D-48), Jira (D-47), attachments and BDA (D-71), the exact lane (D-53), the in-call guardrail (D-49), npm (D-46), the 28-hour refusal (D-75), `RetrievalPort` (D-68), the models (D-45, D-52), root dependency versions (D-66), the dev account id and live URLs, and `CLAUDE.md` as a fact source (D-64).
+Open: the diagram pages (`docs/system/diagrams.md`, `docs/02_architecture_diagrams.md`, `docs/*.html`) and `ingestion/README.md` (ticket 18) are untouched. `docs/plans/architecture-review-2026-11-plan.md` L32 and `IMPLEMENTATION_HANDOFF.md` (archived to `docs/archive/IMPLEMENTATION_HANDOFF.md`, D-110) still cite the board as live.
+**Status 2026-11-18 (doc review B).** The diagram pages are done ([D-81](#d-81)) and `ingestion/README.md` is corrected ([D-82](#d-82)). Still open: step 5 of "How to execute a row" in the plan still names `docs/PROJECT-PLAN.md`, and `IMPLEMENTATION_HANDOFF.md` (archived to `docs/archive/IMPLEMENTATION_HANDOFF.md`, D-110) still says "see the board" in its quoted history.
+
+<a id="d-79"></a>
+### D-79 🟢 The requirements docs follow the merged decisions; a removed requirement keeps its ID *(2026-11-18, ticket 46)*
+Docs-only. `docs/system/functional-requirements.md` and `non-functional-requirements.md` are corrected in place to D-45 through D-76. Removed requirements keep their ID and read "Removed (D-nn)": FR-RET-03 (exact fail-soft supplement, D-53), FR-RET-09 (live Jira status, D-47), NFR-LAT-03 (Jira time-box, D-47) and NFR-COST-08 (exact tier without generation spend, D-53). FR-RET-01, FR-RET-02 and FR-ANS-01 now describe one lane and one Answer policy. New: FR-ANS-11 and NFR-FRESH-05 (a stale index answers and warns, D-75, replacing the 28-hour refusal), and FR-EVAL-10, the answer-quality requirement, which names the `eval/bars.json` bars (`factual` 0.8, `exact-identifier` 0.9, `multi-hop` 0.6, `refusal` 1.0) and `EVAL_BAR` 0.8. The bars stay placeholders. Open, owner: calibrate them against the owner-curated golden set. NFR-OPS-05 is open, owner: choose the production model (D-52). NFR-SEC-16 is settled by D-45. Also corrected: the 28-hour claims in `architecture.md`, `services.md` and `RUNBOOK.md`; the Jira row in `services.md`; the `routeExact` and `routeWithMetadata` names; `CLAUDE.md` citations (now `AGENTS.md`, D-64); the Jira mention in `README.md`. Not touched: `docs/system/diagrams.md` and `docs/02_architecture_diagrams.md` (diagrams pass), and the archive candidates (archive pass).
+
+<a id="d-78"></a>
+### D-78 🟢 Every answer shows the index age; a stale or partial index shows a visible warning *(2026-11-18, ticket 10; builds on D-75, D-60)*
+`@rag/chat-core` parses `index` (`updatedAt`, `stale`, `partial`) on answers and on error bodies. The parse is all-or-nothing: an object missing a field, or with a wrong type, is dropped, and a backend from before D-75 sends none. `toAnswerView` and `toErrorView` (D-60) decide the wording once and return `index?: { age, warnings }`; the key is absent when there is no index. `age` reads "Index updated 3 hours ago" ("just now", minutes, hours, days), or "Index has not been updated yet" when `updatedAt` is null. `stale` adds "The index may be out of date. This answer could miss recent changes."; `partial` adds "Some sources could not be updated." No operator terms (watermark, threshold) reach the reader. `rag-chat-ui` and the Backstage plugin only draw it, on answers, Refusals and errors that carry an index (an `Alert` in the plugin, a styled notice in chat-ui). `toAnswerView` and `toErrorView` take an optional `now` for tests.
+
+<a id="d-77"></a>
+### D-77 🟢 Change-only nightly sync: GitLab compares HEAD SHAs, Confluence compares page versions *(2026-11-18, ticket 18)*
+The sources now report what changed; the exporters no longer download every document to hash it. **GitLab** (REST v4, `read_api`), per allowlisted project: `GET /projects/:id` gives `default_branch`, then `GET /projects/:id/repository/branches/:branch` gives the HEAD SHA. The same branch and SHA as the sync state means 2 calls and nothing fetched. A new SHA asks `GET /projects/:id/repository/compare?from=<stored>&to=<head>&straight=true`. A rename is judged on each path: the old path is Tombstoned if it was in scope, and the new path is fetched if it is in scope. The adapter walks the tree instead, and reads only files whose blob id changed, when no SHA is stored, when the default branch changed, when compare fails (404, any 4xx, or a 5xx or 429 after the [D-61](#d-61) retries), when compare reports `compare_timeout`, or while the exact-row rewrite window is open. Files are read at the HEAD SHA; citation URLs still name the branch. **Confluence** (REST v2), per allowlisted space: `GET /wiki/api/v2/spaces?keys=<key>` resolves the space id once. `GET /wiki/api/v2/spaces/<id>/pages?status=current&limit=250` lists pages without bodies and follows the `Link` cursor. A page is read with `GET /wiki/api/v2/pages/<id>?body-format=storage&include-labels=true` only when it has no entry under its key, or its version, parent id or title changed. The object key holds the space, so a page moved between configured spaces is fetched under its new key and its old object is Tombstoned. A stored page missing from every configured space's listing is Tombstoned. The base URL is the site (email and API token) or `https://api.atlassian.com/ex/confluence/<cloudId>` (scoped token); both use Basic auth and the same `/wiki/api/v2` paths. **Engine** ([D-50](#d-50)): `Changes.cursors` and `SyncState.cursors` hold one cursor per scope key prefix. The engine keeps a scope's old cursor while a document under it is unread, so an unread file holds back its project's SHA; a quarantined file does not. A quarantine the adapter reports as seen stays without a fetch. `StateEntry.parent` holds the Confluence parent id. `PermanentDocumentError` carries the blob id read with the file, because a compare lists paths only. The state object is written only when its bytes change. **Sync state** (same S3 keys): GitLab manifest version 4 = `projects` (project → `defaultBranch`, `sha`), entries with `blob_id`, body and sidecar SHAs and indexed identifiers, `quarantined` (blob id) and `stale` (reason, last good sync, [D-74](#d-74)). Confluence state version 2 = `spaces` (key → `spaceId`), `pages` (object key → `version`, `parentId`, `title`, `sha`, `sidecar_sha`), `quarantined` and `stale`. The per-document SHAs stay as the I1 write gate and the identifiers as exact-row ownership; they no longer decide what to fetch. A state written before D-77 loads. Its first run reads every document once and writes no unchanged object. StartIngestionJob still runs every run. Port changes: `GitLabSource` is `projects`, `in_scope`, `head`, `compare`, `list_tree`, `read_file` (`FileListing` removed); `ConfluenceSource` is `spaces`, `space_id`, `list_space`, `read_page` (`PageListing` removed). Tests changed under this entry: an unchanged run now fetches nothing, so `unchanged` is 0 (`test_sync`, `test_confluence_sync`); a force-push walk skips the unchanged good file (`test_error_policy`); the label test bumps the page version; HTTP fakes answer the branch, compare and v2 routes. No fitness test, env var or grant changed. No webhook.
+Open: [VERIFY at the first live run] that `compare_timeout` is set when compare truncates a large diff, and not only on timeout; Basic auth with a scoped service-account token on the gateway URL; the `Link` path form on the gateway; `_links.base` on a v2 page read (the citation site URL); `include-labels` on `GET /pages/{id}`. A label added without a page edit does not bump the version [VERIFY], so a `deprecated` label is seen at the page's next edit. `archived` and `visibility` from the project read are not used.
+*(Amended 2026-11-18: the sync is change-only and scheduled at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`). "Nightly" in the heading is the wording when this entry was written.)*
+
+<a id="d-76"></a>
+### D-76 🟢 Observability: audit-record metrics, one dashboard, throttle and Refusal-rate alarms, X-Ray, access logs, retrieval trace *(2026-11-18, ticket 22)*
+Each `/query` audit record now carries `retrievalTrace` (from the Draft through `QueryOutcome`, D-68, D-69: keys, `score` where the generation path has one, `cited`) and `latencyMs`. The public response does not carry the trace. On the RetrieveAndGenerate path the trace lists cited references only, without scores; the Converse path adds scores (ticket 16). No second Retrieve call is added. `ObservabilityConstruct` (`infra/constructs/observability-construct.ts`, RetrievalStack only) derives metrics in `RagSystem/Query` from the audit log by metric filters: `Latency`, `Answered`, `Refused`, `Errors`, `ContextUsagePercent`, `QueriesByTier`. It builds one dashboard and 3 alarms to the ops topic: Bedrock `InvocationThrottles` without the `ModelId` dimension (AWS says a dimensioned query undercounts), Refusal rate at or above 50% over 1 hour with at least 5 queries, and `AuditDeliveryFailed`. That last metric counts the `audit-delivery-failed` line the edge logs when a best-effort rejected-request audit write fails (ADR-0019); the response stays unchanged. `QueryApiConstruct` gains `tracingAndAccessLogs`: X-Ray on the query Lambda and the API stage, and JSON access logs to a bounded-retention group. It sets `cloudWatchRole: true`, which writes the Region's account-level API Gateway CloudWatch role. `tests/fitness/observability.fitness.test.ts` pins all of it.
+Open: [VERIFY] at the first dev deploy that throttled RetrieveAndGenerate generations appear in `AWS/Bedrock` `InvocationThrottles`; the docs list only the runtime operations. The throttle metric is Region-wide, so other projects in a shared account count too. Ask the deployer whether the target account already sets an API Gateway CloudWatch role. The index-age metric comes with ticket 09.
+**Status 2026-11-18 (doc review B).** Ticket 09 ([D-75](#d-75)) added no separate index-age metric. The per-source `SourceFreshnessAlarm-<source>` (`infra/constructs/sync-workflow-construct.ts`) still pages before the index turns stale. The `InvocationThrottles` `[VERIFY]` is still open.
+
+<a id="d-75"></a>
+### D-75 🟢 A stale index answers and warns; only the operator pause blocks *(2026-11-18, ticket 09; amends ADR-0002, supersedes the 28-hour refusal of D-26/D-27)*
+The freshness gate returns `available` or `blocked`, and only the operator pause gives `blocked` (503 `freshness/paused`, a fixed hard stop). A stale, never-synced or unreadable Source Watermark answers. Every answer and Refusal carries `index: { updatedAt, stale, partial }` (an error body carries it too whenever the gate read the index): `updatedAt` is the oldest watermark capture time across the configured sources, or `null` if any source has none; `stale` is true when `updatedAt` is `null` or older than the CDK context `indexWarnAfterHours` (default 48, env `INDEX_WARN_AFTER_HOURS`, optional key in the production deployment config); `partial` is true when any watermark has `partial: true` (D-70, ticket 07). Deleted: `DEFAULT_MAX_FRESHNESS_SECONDS`, the `MAX_FRESHNESS_SECONDS` env var and the `freshness/stale-or-unknown` error kind (backend, `contracts/query-response.contract.json`, `rag-chat-core`). Kept fail-closed: an invalid pause record still blocks, and a failed control read is still 503 `freshness/backend-unavailable`, because neither proves the pause is off. The per-source freshness alarm is unchanged except its description; fitness tests changed under this entry: `env-contract` (pins `INDEX_WARN_AFTER_HOURS`), `sync-cadence` (bounds now against the stale-index threshold), `sync-alarms` (the description must not claim answering closes), `query-response-contract` (pins `indexFields`). The UI rendering of `index` is ticket 10.
+
+<a id="d-74"></a>
+### D-74 🟢 One unreadable project or space goes stale; the run still completes with `partial = true` *(2026-11-18, ticket 07)*
+A GitLab project or Confluence space whose listing still fails after the [D-61](#d-61) retries (renamed, archived, access revoked, API error) contributes no files and is reported in `Changes.stale_scopes`. The adapter adds that scope's stored keys to `seen_keys`, so its documents, sync-state entries, quarantines and exact rows stay; nothing in it is Tombstoned. The engine records `SyncState.stale[<scope>]` (`reason`, `lastGoodSync`) in the manifest (the `stale` key is absent when empty, so existing manifests are unchanged) and writes one `RAG_INGEST_PROJECT_STALE` log line per stale scope per run, naming the source, scope, reason and last good sync. A metric filter per text exporter (`StaleProjects-<source>`) alarms through OpsAlerts. The run stays complete, so the Source Watermark advances; `export_summary` reports `stale`, and the commit writes `partial = quarantined > 0 or stale > 0`. The next run tries the scope again; once it lists, the stale record goes and the next commit clears `partial`. **Last good sync** is the Source Watermark's `snapshotCapturedAt` read at export start (`DynamoSourceLease.last_snapshot`, covered by the existing `GetItem` grant on `source#<source>`), recorded when the scope first fails and kept while it stays stale; it is `""` without a control table or before the first commit. A per-scope timestamp in the manifest was rejected: it would rewrite the manifest on every unchanged run, against I1. **Fail closed stays:** when every allowlisted project or space fails (a revoked token, an outage), the listing raises as before, the run fails and the watermark is withheld. The exact-row rewrite window ([D-50](#d-50), F5) stays open while a scope is stale. Port change: `ConfluenceSource.list_pages` returns `PageListing(pages, stale)`; `FileListing` gains `stale`. Fitness test changed under this entry: `sync-alarms` (new case 6).
+
+<a id="d-73"></a>
+### D-73 🟢 Docs state the current invariants; `CLAUDE.md` is no longer cited as a fact source *(2026-11-18, ticket 32)*
+Docs-only. `docs/system/architecture.md` cited the old `CLAUDE.md` about 20 times for facts D-64 moved. Each citation now points at the ADR, decision-log entry or AGENTS.md rule that holds the fact. Corrected in AGENTS.md, `CONTEXT.md` and `architecture.md`: (1) the binding sidecar metadata cap is 1 KB and 35 keys per vector (D-25 as amended, D-44); 2048 bytes filterable is the raw S3 Vectors limit only; (2) CloudFormation supports a Managed Knowledge Base natively (ADR-0011 amendment), so AGENTS.md rule 12 no longer implies a custom resource is the only path; (3) no IP allowlist or resource policy (D-48, ADR-0019); (4) one Router lane, exact hits are `related` links only, `degraded` is always `false` (D-53); (5) one grounding check, in the Answer policy (D-49); (6) no Jira tier, port, adapter or env var (D-47); (7) per-source sync code is one engine plus adapters (D-50); (8) the model is configuration and Sonnet 4.5 is Legacy (D-45). Historical items in section 8 of `architecture.md` stay as records and now say so. Not touched: `docs/system/diagrams.md` and other `docs/` pages, which may still show the old lanes.
+
+<a id="d-72"></a>
+### D-72 🟢 The new-account guide is a deployer runbook; a no-source deploy ends in 6 failed smoke checks *(2026-11-18, ticket 00e)*
+`docs/deploy-to-a-new-aws-account.md` is rewritten for a deployer agent: 15 steps, each with a command or a named human action and a "Worked when" check. The deployer edits no repository file; its settings are `expectedAccountId`, `opsAlertEmail`, `MODEL_ARN` (the tagged application inference profile, D-56), `MODEL_PROFILE_ID` (left at the default, Claude Sonnet 4.5), `dailyCap` and `AWS_PROFILE`. Human-only steps are marked: model access and the Anthropic use case, the security-change approval, the alert-email confirmation, the cost-tag activation. Deployer-side answers (conventions, alert destination, CI) are `DEPLOYER-FILL` placeholders.
+**The "502 vs well-formed refusal" contradiction is resolved against the code.** With no `gitlabProjects` and no `confluenceSpaces`, `freshnessSources` is empty, `createProductionApp` throws at cold start (`src/compose.ts`, D-35, tested in `src/compose.test.ts`), and API Gateway returns 502 on every `POST`. The console Lambda is separate: `GET /` returns 200. The one expected smoke result is therefore 1 PASS, 6 FAIL, 1 SKIP and `SMOKE FAILED (6 check(s))`. `tests/deploy-guide.test.ts` runs `scripts/smoke.mjs` against a stub with that behaviour and compares its output with the block in the guide. The same test checks that every step has a "Worked when" line, that the guide names the flags and variables `deploy-dev.sh` reads, and that README, DEPLOY.md, the guide and docs/17 carry no dev account id, live URL or old console path.
+Open: AGENTS.md still needs the builder and deployer roles in its first section (the guide states them); `docs/00_README.md` (archived to `docs/archive/00_README.md`, D-110), `docs/index.md`, `docs/RUNBOOK.md` and the history docs still carry the dev account id and URLs.
+**Status 2026-11-18 (doc review B).** Both open items are closed: `AGENTS.md` now opens with "Two roles", and a search for the dev account id finds none in `docs/00_README.md` (archived to `docs/archive/00_README.md`, D-110), `docs/index.md` or `docs/RUNBOOK.md`. The `MODEL_PROFILE_ID` default is now the `eu.` Haiku 4.5 profile, not Sonnet 4.5 (`scripts/deploy-dev.sh`, [D-45](#d-45) amendment).
+
+<a id="d-71"></a>
+### D-71 🟢 Attachment capture and BDA extraction are deleted *(owner, 2026-11-18, ticket 38)*
+Removed: the `ingestion/attachment_extract/` package, `AttachmentExtractConstruct`, the
+`captureAttachments` setting (stack props, CDK context, `deployment/production.json` and its parser),
+the `CAPTURE_ATTACHMENTS` Lambda variable, the `confluence-attachments/` and `bda-output/` prefixes
+and grants, the Confluence attachment listing, download and sidecar code, and the engine's attachment
+hooks (`Document.attachment`, `Changes.skipped`, the `attachments_written` and `skipped_attachments`
+summary fields). Reasons: the owner deferred attachments, and the feature was never switched on in
+any account. Confluence page-text export is unchanged. The Confluence manifest no longer writes an
+`"attachments"` section; a stored one is ignored when read. Re-adding attachments starts from a
+new ticket. `tests/no-attachment-extraction.test.ts` keeps it deleted. Page macros that render as
+an `[attachment: name]` placeholder stay: they are page text, not capture.
+
+<a id="d-70"></a>
+### D-70 🟢 The ingestion engine is the only writer of the source record *(2026-11-18, ticket 49)*
+The source record is the lease (`lock#<source>`) and the Source Watermark (`source#<source>`: `snapshotCapturedAt`, `indexedAt`, `jobId`, `partial`) on the control table. Only `ingestion/common/lease.py` writes it. The sync workflow writes no DynamoDB item: it invokes the exporter Lambda again with `action: commit` (`CommitSource-<n>`, after a `COMPLETE` job with zero document failures and a complete export) or `action: release` (every other path). The commit is one `TransactWriteItems`: `Put` `source#` and `Delete` `lock#` with `ConditionExpression leaseOwner = :me`; there is no separate `ConditionCheck`, because DynamoDB refuses two actions on one item in a transaction. A commit for a run that no longer owns the lease raises `LeaseLost`, writes nothing, and the branch alerts and fails. A retried commit that already landed finds its own `jobId` and writes nothing. `partial` is true while the run quarantined documents; the next commit with none clears it (ticket 07 adds stale projects). `indexedAt` is now the commit time in the Lambda, not `$$.State.EnteredTime`. Lease expiry is unchanged. Each exporter's IAM grant covers its own `lock#<source>` and `source#<source>` keys only. `contracts/source-record.contract.json` pins the item; `ingestion/tests/test_source_record.py` (writer) and `src/adapters/dynamo/source-record.contract.test.ts` (reader) test against it. Fitness tests changed under this entry: `stack-ownership`, `sync-alarms` (`MarkFresh-<n>` became `CommitSource-<n>`; the exporter grant now includes `source#<source>`) and the new `source-record.fitness.test.ts`. **[VERIFY at first live run]:** IAM authorizes `TransactWriteItems` per action (`PutItem`, `DeleteItem`), and botocore exposes `CancellationReasons` on the cancelled-transaction error.
+
+*Amended 2026-11-18 (review `caaf612..HEAD`):* (1) A retried commit that finds its own `jobId` is accepted only while `lock#<source>` is gone or still owned by the same run; a delayed retry after another run took the lease raises `LeaseLost` and writes nothing. (2) The commit keeps plain Python values in `TransactWriteItems`: the table comes from `session.resource("dynamodb").Table(...)`, and boto3 serializes AttributeValues on that resource's `meta.client` for every DynamoDB operation (`boto3/dynamodb/transform.py`). Pre-serializing with `TypeSerializer` would serialize twice. (3) `CancellationReasons` sits at the top of `exc.response`: botocore merges modeled error fields there (`botocore/endpoint.py`). Still to verify at the first live run: the IAM grant per action, and one real commit through the resource client.
+
+<a id="d-69"></a>
+### D-69 🟢 The Router is a Query pipeline with one outcome; response and audit record are two projections *(2026-11-18, ticket 48)*
+`Router.run(query, signal?)` classifies once, runs freshness gate → cost guard → exact lookup → generate → Answer policy, and returns one `QueryOutcome` (`tier`, `result`, `retrievedPassages`, `related`). It never throws: an aborted deadline becomes `retrieval/timeout` and an unexpected rejection `serving/unexpected`, both with the tier, so the handler no longer calls `classify()` again. In `src/modules/serving/handler.ts`, `toResponse` and `toAuditRecord` are the only builders of the response and the audit record; edge-rejected requests from `lambda-handler.ts` go through the same `toAuditRecord` via `auditRejected`. `AUDIT_FAILURE_POLICY` states the [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md) policy once: a request that reached the pipeline fails closed (also when the write throws), an edge rejection is best effort. `Router.route()` and `routeWithMetadata()` are removed, and the unused `degraded`/`degradationKind` audit fields (dead since [D-53](#d-53)) are deleted. Router tests run at the `handleQuery` seam. A new outcome field (freshness `index`, retrieval trace) is one edit to `QueryOutcome` plus the projection that reads it.
+
+<a id="d-68"></a>
+### D-68 🟢 Answer generation is its own seam; Evidence carries no generated text *(2026-11-18, ticket 47)*
+This is the slice [ADR-0012](adr/0012-split-adapter-rule-boundary-vs-real-seam.md) anticipated ("`GenerationPort` - deleted until a slice sets `generateResponse=false`"). `RetrievalPort` becomes `AnswerGenerationPort` (`src/modules/ports/answer-generation-port.ts`): `generate(query)` returns a **Draft** (generated text, Evidence, retrieval trace) or a `RetrievalError`. `Evidence.generatedAnswer` and the Router's `synthesise()` are deleted; the Router passes `draft.text` and `draft.evidence` to `AnswerPolicy.finalise`. Production adapters are unchanged in name: `S3VectorsRetrieval` (RetrieveAndGenerate) and the legacy `BedrockRetrieval` (deleted by ticket 25). Both pass one seam suite, `src/adapters/bedrock/answer-generation-seam.test.ts`, which replaces the D-37 parity suite; the Converse adapter (ticket 16) joins it. One in-process module, `src/adapters/bedrock/knowledge-base-retrieval.ts`, owns the vector search settings, the only Knowledge Base result-to-Passage mapping (it was in `s3-vectors-retrieval.ts` twice) and the plain `Retrieve` call. Passages now carry `key` (the S3 object key) and, where the API returns one, `score`. The retrieval trace lists each source the engine exposes with `cited`: RetrieveAndGenerate gives cited references only, without scores; `Retrieve` (Converse path) gives every result with its score; no second `Retrieve` call is added. Rerank stays a step inside the Converse adapter, not a port. Also: (1) the port takes no `mode`: no route sent `simple` after [D-53](#d-53), so both adapters' plain-`Retrieve` lanes and their tests are removed (the S3 Vectors `Retrieve` mapping and filter tests move to the module's tests; `retrieval-parameters.contract.test.ts` drives the module); `RetrievalMode` stays in the classifier for ticket 48. (2) The answerability judge now runs on every grounded answer when wired: its skip for answers without `generatedAnswer` served the exact tier, which D-53 removed; the test that pinned the skip is deleted. (3) Edge case: a RetrieveAndGenerate response with citations but empty output text used to answer with the top passage's text; it now refuses (empty Draft text). `tests/fitness/adapters.fitness.test.ts` changes with this entry (port and fake renamed only).
+
+<a id="d-67"></a>
+### D-67 🟢 `deploy-dev.sh --preflight` checks the account read-only; `--deploy` runs it first *(2026-11-18, ticket 00d)*
+`./scripts/deploy-dev.sh --preflight` prints one PASS, FAIL or WARN line per check, a `fix:` line under each FAIL, and exits 1 on any FAIL. Checks: caller account equals `expectedAccountId` (`--context expectedAccountId=` or `EXPECTED_ACCOUNT_ID`, same meaning as the production-config key); region is eu-west-1; the `CDKToolkit` stack exists; each configured model (`MODEL_ARN` or `MODEL_PROFILE_ID`, plus `ANSWERABILITY_MODEL_ARN`) resolves through `get-inference-profile`, then each base model passes `get-foundation-model-availability` with `authorizationStatus` AUTHORIZED, `entitlementAvailability` AVAILABLE and `agreementAvailability.status` AVAILABLE; Anthropic base models need `get-use-case-for-model-access` to succeed (fix: `put-use-case-for-model-access` or the console); `check_model_residency` ([D-56](#d-56)) runs once on the resolved ARNs; `opsAlertEmail` is set. `regionAvailability` is reported but never fails the check, because profile-only models can report it as not available while the `eu.` profile works. The `project` cost-allocation tag is a WARN only: AWS lists a tag only after tagged resources exist, and in an Organization only the management account can activate it. Only read calls run; `tests/deploy-preflight-cli.test.ts` uses a fake `aws`. `--deploy` stops before any CDK command when preflight fails. Consequence: `--deploy` now also needs `expectedAccountId` and `opsAlertEmail`.
+
+*Amended 2026-11-18 (first live dev deploy):* preflight reported `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` usable (availability AVAILABLE, use case on file), but the first `/query` got HTTP 404 from BedrockRuntime: "This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days". Availability does not prove a model can be invoked. Two checks are added per model: (1) `aws bedrock get-foundation-model` for each base model; `modelDetails.modelLifecycle.status` other than ACTIVE is a FAIL (not a WARN, because a Legacy model can be refused outright), fix "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>"; (2) 1 `aws bedrock-runtime converse` call with `maxTokens` 1 to the inference profile ARN, a FAIL with the service message when refused, about 1 output token per run. The probe is the only non-read call; `PREFLIGHT_SKIP_MODEL_PROBE=1` turns it into a WARN for accounts that forbid invocations.
+
+<a id="d-66"></a>
+### D-66 🟡 Root tooling on current majors, except TypeScript 6 not 7 *(2026-11-18, ticket 29)*
+Root workspace only, no code or config change; `frontend/` is left to a follow-up. Before to after: `@types/node` 22.20.0 to 24.19.2 (`^24`, pinned to the Node 24 Lambda and CI runtime, not the latest 26), `eslint` 9.39.4 to 10.15.0, `vitest` 2.1.9 to 5.1.1, `typescript` 5.9.3 to 6.0.3, `typescript-eslint` 8.61.1 to 8.73.0, `esbuild` 0.28.1 to 0.28.2, `tsx` 4.22.4 to 4.23.15. No `allowBuilds` change. **TypeScript 7 is blocked:** `tsc` 7.0.2 typechecks the repo clean, but `typescript-eslint` 8.73.0 declares `typescript >=4.8.4 <6.1.0` and `eslint .` fails with `Error: typescript-eslint does not support TS 7.0.`. **Reverses if:** a `typescript-eslint` release supports TypeScript 7; then move to 7.
+
+<a id="d-65"></a>
+### D-65 🟡 Shared agent settings deny every deploy entry point except `scripts/deploy-dev.sh` *(2026-11-18, ticket 00b)*
+`.claude/settings.json` is committed: allow list for the green checkpoint, `scripts/doctor.sh`, read-only
+git and `./scripts/deploy-dev.sh`; ask for `./scripts/deploy-dev.sh *--deploy*`; deny `cdk deploy`,
+`run deploy`, `deploy:production`, `deploy-production.ts deploy` and the secret files (`.env*`, `gl.json`,
+`cf.json`). A PreToolUse Bash hook, `scripts/block-non-dev-deploy.sh` (tested in
+`tests/block-non-dev-deploy-hook.test.ts`), blocks the same commands plus `GITLAB_CI=` and `env=prod`.
+`.claude/settings.local.json` is machine-local and ignored. The hook and deny rules see only the typed
+command, not what a package script expands to, so they are a convenience; production protection stays in CI
+and IAM. No Codex project config is added (Codex reads `AGENTS.md`; no repo-level rule format was
+adopted). **Pending:** the owner's approval of the rule set (status stays 🟡 until recorded here).
+
+<a id="d-64"></a>
+### D-64 🟢 `CLAUDE.md` imports `AGENTS.md`; the `docs/05` mirror is deleted *(2026-11-18, ticket 00a)*
+Claude Code reads `CLAUDE.md` and ignores `AGENTS.md` when both exist. The old 29.9 KB `CLAUDE.md` carried stale facts (old account, IP allowlist, Haiku, Managed KB as target). It is now `@AGENTS.md` plus one Claude-only note, so every agent reads one rulebook. The docs mirror and its nav entry are deleted; links point to `AGENTS.md`. The plan, spec and tickets were already committed (caaf612).
+Where the old facts went:
+- Moved to `AGENTS.md`: one answer gate and `maxAgentIteration` (rule 5), no per-team cost (6), shared engine and no ACL or Jira tier (7), audit fail-closed policy (8), fact-check and `[VERIFY]` (10), no new frameworks (11), `ManagedKbConstruct` only (12), the lint-versus-fitness layering gotcha, the iCloud timeout tell, progress pointer to `docs/PROJECT-PLAN.md`.
+- Already in `AGENTS.md`, `docs/adr/` or this log: the decision ledger (ADRs 0001-0019, D-#), EU only, models as configuration, SHA gate and tombstones, tests are author-owned, the green checkpoint, deploy rules.
+- Obsolete, dropped: the "Status" banner, "Resolved live (2026-06-23)", "Still open" and "The hinge" blocks (status; the board and `docs/STEP0_CONSOLE_GATE.md` hold it), IP allowlist text (ADR-0019), "Haiku is intended", `RETRIEVE_BACKEND` and cutover narrative (ADR-0017), the invariant-enforcer audit (the fitness tests are the record), the "no tests" incident story (one line kept), the four review habits (worked examples stay in `docs/review-log.md`).
+Known gap: `docs/system/architecture.md` and two source comments cite `CLAUDE.md` for facts it no longer holds; they point at ADRs in spirit and are left for a docs pass.
+
+<a id="d-63"></a>
+### D-63 🟡 API protection is a configuration switch with one mode, `none` *(2026-11-18, review ticket 52)*
+`apiProtection` is CDK context and an optional `context` key in the deployment config (default `none`). An unknown value fails synth, and config validation, with the allowed list. The modes live in one registry, `infra/api-protection.ts`; `QueryApiConstruct` spreads the chosen mode's `RestApi` props at the comment ticket 11 left above `new RestApi`, so adding a mode touches that one file. Only `none` exists: it keeps the API public as in [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md). Owner decision: the target account's pattern is unknown until the deployer-side answers arrive, so the second mode (and its own ADR and fitness-test change, as ADR-0019 requires) is a follow-up ticket. Conditional on that answer.
+*(Amended 2026-11-18: only `none` existed when this entry was written. [D-95](#d-95) added `secret-header`, so there are 2 modes, `none` and `secret-header`.)*
+
+<a id="d-62"></a>
+### D-62 🟢 Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
+The Confluence exporter used to flatten storage format to plain text. Table cells ran together
+(`payments-api` + `8443` became `payments-api8443`), code-macro bodies (CDATA) were dropped and
+link URLs were lost. `ingestion/confluence_export/storage_markdown.py` now converts storage
+format to Markdown with the standard library only: `#` heading levels, Markdown tables, fenced
+code with its language, `[text](url)` links and lists. Macro policy: code and noformat become
+fenced blocks; expand, info, note, warning, tip and panel become `Label: title` plus the body;
+include, excerpt-include, Jira, status, attachment macros and user mentions become a placeholder
+such as `[jira: PAY-123]`; any other macro becomes `[macro: name]` plus its body, so no macro body
+is dropped silently. An internal page link becomes
+`[title](<wiki>/display/<SPACE>/<Title+With+Plus>)`, or `viewpage.action?pageId=` when the link
+carries a page id. `[VERIFY]` that the display URL resolves on the target Confluence Cloud site.
+The conversion is deterministic, so an unchanged page keeps identical bytes. **Expected one-time
+re-index:** the first sync after this change rewrites and re-embeds every Confluence page once,
+because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
+Tests: `ingestion/tests/test_confluence_markdown.py`.
+
+<a id="d-61"></a>
+### D-61 🟢 Ingestion error policy: retries, then unread; permanent failures are quarantined *(ticket 06, 2026-11-18)*
+Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried for every source request
+by `ingestion/common/retry.py`: at most 4 attempts, full-jitter backoff from 1 s capped at 20 s
+per wait, `Retry-After` honoured up to 60 s, and at most 180 s of waiting per run. A document that
+still fails is unread: its object stays and the run is incomplete, so the watermark is withheld
+and the next run tries again (engine: D-50). A document that is not UTF-8 or is over 1 MiB is
+quarantined by the engine: the sync state records its path, GitLab blob id or Confluence page
+version, and reason, and the document is not fetched again until that token changes, also when
+the whole tree is walked. A quarantine does not make the run incomplete. Each quarantine writes one
+`RAG_INGEST_QUARANTINE` log line; a metric filter per text exporter alarms through OpsAlerts. To
+skip a quarantined file without downloading it, the GitLab client now lists the tree with blob ids
+and reads each file in `fetch`. Nothing is ever Tombstoned because it could not be read.
+Choices: `Retry-After` above 60 s is waited as 60 s, and only its seconds form is read.
+
+**Amendment (2026-11-18, failure mode D5.1): a sidecar over the KB metadata cap is quarantined.**
+A Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25 as amended,
+[D-44](#d-44)). S3 accepts a larger sidecar, but the ingestion job then fails for the whole
+source on every run. Before it writes anything for a fetched document, the engine now calls
+`check_sidecar_cap` (`ingestion/common/engine.py`). The check measures the whole sidecar as
+written, in UTF-8 bytes. This is an upper bound on its `metadataAttributes`. It also counts the
+keys in `metadataAttributes`. The budget keeps a margin for the metadata that Bedrock adds per
+vector: at most 921 bytes (90 % of 1,024) and 30 keys (35 - 5). A document over the budget is
+quarantined with reason `sidecar-over-cap` on the same path as not-UTF-8 and over-1-MiB documents:
+its stored body and sidecar stay, nothing is written, one `RAG_INGEST_QUARANTINE` line is logged,
+it counts in `quarantined`, and the commit sets `partial`. It is fetched again only when its
+version changes. `Document` gains `scope` and `path` (set by both adapters) for the quarantine
+record. The cap values `KB_METADATA_CAP_BYTES` and `KB_METADATA_CAP_KEYS` now live in the engine;
+`ingestion/tests/test_sidecar_size_budget.py` imports them (same values, 1,024 and 35). Realistic
+sidecars measure 717 to 762 bytes, and the seed corpus at most 552, so none is quarantined. Tests:
+`TestSidecarOverCap` in `ingestion/tests/test_error_policy.py`. No fitness test, alarm or grant
+changed: the existing `QuarantineAlarm` metric filter matches the new reason.
+
+<a id="d-60"></a>
+### D-60 🟢 `rag-chat-core` owns one answer view-model; each surface only renders it *(2026-11-18, ticket 50)*
+The standalone chat UI and the Backstage plugin each decided for themselves what a Refusal says,
+which badges show, how a citation reads and how a cap, pause or blocked network is worded.
+`packages/rag-chat-core/src/answer-view.ts` now holds those decisions: `toAnswerView(answer)`
+returns a refusal view or an answer view (body, numbered `CitationView` list, `BadgeView` list),
+and `toErrorView(error)` returns tone, title and message. Both surfaces draw the result; they keep
+only their own styling (CSS classes, Material UI components, the severity colour for a tone).
+A new display field (index age, `related` links) is added in `toAnswerView` once. The module is in
+the base `@rag/chat-core` entry point, so the plugin's vendoring is unchanged. This ticket adds no
+field to the response contract, so the stale-index, partial-index and related-links states are
+not modelled yet; tickets 10 and 43 add them.
+
+<a id="d-59"></a>
+### D-59 🟢 AWS dependencies moved to current minors; majors left to ticket 29 *(2026-11-18, ticket 28)*
+Minor and patch upgrades only, one pnpm install, no code change. Before to after: `aws-cdk-lib` 2.260.0 to 2.277.0, `aws-cdk` 2.1128.0 to 2.1148.1, `constructs` 10.6.0 to 10.8.1, all six `@aws-sdk/*` clients 3.1073.0 to 3.1170.0, and the local-only `ingestion/requirements.txt` boto3 pin 1.43.34 to 1.44.5 (the Lambda uses its runtime's boto3; the pin is for local parity). No `allowBuilds` change. Left behind: `@types/node` 22 to 26, `eslint` 9 to 10, `typescript` 5 to 7 and `vitest` 2 to 5 are majors (ticket 29); `esbuild` 0.28.1, `tsx` and `typescript-eslint` are not AWS packages and stay out of scope. `cdk synth` diff (before vs after) is asset hashes only, plus 3 real changes: the CDK `BucketDeployment` Lambda gains `Architectures: arm64` and `MemorySize: 1024` (new library defaults; replaces that function on deploy), and the daily `AWS::Budgets::Budget` gains `ResourceTags: project=rag-system` (CDK now tags the budget itself; the `user:project$rag-system` cost filter is unchanged). No `cdk.json` flag was needed. A new warning lists 84 unset feature flags (was 80).
+
+<a id="d-58"></a>
+### D-58 🟢 Custom generation prompts need both `$search_results$` and `$output_format_instructions$`; stay `off` *(2026-11-18, ticket 05)*
+AWS requires `$output_format_instructions$` in a custom `promptTemplate` for Citations to work. D-23 named only
+`$search_results$`, so a template with that alone passed validation and could still lose citations. Both
+`resolveGenerationPromptTemplate` (cold start) and `parseDeploymentConfig` now refuse a custom template
+missing either placeholder. The default stays `off` (Bedrock's own prompt). **Reverses if:** a live Citation proof
+shows a template with both placeholders returns populated `retrievedReferences`; only then may one be switched on.
+
+<a id="d-57"></a>
+### D-57 🟢 Generation temperature and max output tokens are CDK context *(2026-11-18, ticket 03)*
+`S3VectorsRetrieval` sends `generationConfiguration.inferenceConfig.textInferenceConfig` on
+`RetrieveAndGenerate`: `temperature` from context `generationTemperature` (0 to 1 inclusive,
+default 0.2) and `maxTokens` from `generationMaxTokens` (integer 64 to 4096, default 800).
+`topP` is never sent. Own parsers in `infra/config.ts` (the unit-interval parser rejects 0 on
+purpose). The stack always writes `GENERATION_TEMPERATURE` and `GENERATION_MAX_TOKENS` to the query
+Lambda. In `deployment/*.json` the keys are optional: `generationTemperature` and
+`generationMaxOutput` (renamed because the secret-key scan rejects any key containing "token").
+Unverified: whether `RetrieveAndGenerate` applies its own default when the config is absent.
+
+<a id="d-56"></a>
+### D-56 🟢 Model spend is tagged; every model destination is checked at deploy *(2026-11-18, ticket 01)*
+`modelArn` and `answerabilityModelArn` now accept an `application-inference-profile` ARN. The owner
+creates one profile per model with the tag `project=rag-system`, so model spend falls under the
+budget's `user:project$rag-system` filter ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
+An application profile has a random id, so the `eu.` prefix rule of [D-45](#d-45) cannot see where
+it routes. The deploy tooling now resolves every model ARN with `GetInferenceProfile` and refuses
+any destination region outside `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). The default set
+is the 8 European regions `eu.` profiles may route to; London and Zurich are outside the EU, and
+the owner can remove them. A foundation-model ARN must be in eu-west-1; a reranker ARN can be in
+any allowed region, because the EU has Rerank only in eu-central-1. The `eu.guardrail.v1:0`
+profile is checked against its documented destinations, because `GetInferenceProfile` cannot
+resolve it. `pnpm run deploy:review` and `scripts/deploy-dev.sh` run the check and print each
+model's destination regions. CDK synth stays AWS-free. Steps: `docs/17_secrets_and_tokens.md` §2.
+*(Amended 2026-11-18, [D-107](#d-107): CDK creates the tagged profile; the deployer passes only the `eu.` profile.)*
+
+<a id="d-54"></a>
+### D-54 🟢 The query construct has no fail-open defaults *(2026-11-18, review ticket 24)*
+`QueryApiConstruct` requires an explicit `backend` (`managed-kb` or `s3-vectors`) and an explicit `freshnessTable`. The old defaults (`managed-kb`, and the cost table as freshness table) are removed, and omitting either value throws at synth. The legacy `RagStack` now passes `backend: 'managed-kb'` and `freshnessTable: costTable` itself, so the legacy choice is visible at the call site. `freshnessSources` stays optional (empty means no source watermarks are required).
+
+---
+
+<a id="d-53"></a>
+### D-53 🟢 Every question is generated, grounded and capped; exact hits become `related` links *(2026-11-18, ticket 43)*
+The exact lane is removed. It answered any question that matched a loose identifier pattern with
+the top exact chunk and no model call. Ordinary questions matched: "read/write" and "ci/cd" as
+repos, "UTF-8" and "EU-WEST-1" as Jira keys. The grounding check compared that chunk with itself,
+and the lane skipped the daily cap. Now the Router runs one lane for every question: freshness gate,
+cost guard, exact lookup (only on detected identifiers), generate, Answer policy. Each answered
+question consumes one unit of the cap. An exact hit that the answer does not cite is returned in
+`related` as `{ title, url }`, never as a citation. RetrieveAndGenerate generates only from
+Knowledge Base retrieval and cannot take caller-supplied passages; supplying exact documents as
+Evidence is decided on the Converse path (ticket 16). An exact-lookup backend failure still stops
+the request with `lookup/backend-unavailable`. The exact fail-soft path is gone, so the response
+field `degraded` is always `false`.
+Changed pinned tests: `classifier-ambiguity.test.ts` (an error code is now a jira-key in the answer
+lane, not the exact lane), `classifier.test.ts`, `router.test.ts` (exact-lane and fail-soft cases
+replaced) and `tests/lane-reachability.test.ts` (`reachableLanes` is now `agentic` only).
+`contracts/query-response.contract.json` pins `relatedLinkFields`, checked by
+`tests/fitness/query-response-contract.fitness.test.ts` and the `rag-chat-core` contract test.
+
+Tests changed with this entry also include `src/adapters/bedrock/retrieval-error-map.test.ts`: the degrade/surface block read the Router's transient set, which no longer exists; it now pins that no degrade path returns, and the 3 transient SDK names map to `retrieval/backend-unavailable`.
+
+<a id="d-52"></a>
+### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
+AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
+[ADR-0011](adr/0011-aws-claims-require-implementation-verification.md) (CloudFormation now has
+Knowledge Base type `MANAGED`), [ADR-0015](adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)
+(KB hybrid works on RDS, OpenSearch Serverless and MongoDB, not S3 Vectors; 12 Managed KB connectors)
+and [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) (Sonnet 4.5 is Legacy; the
+Managed KB now has native CloudFormation, hybrid search and a reranker).
+The owner reconfirmed S3 Vectors for cost. This is a recorded trade-off, not a new engine decision.
+
+<a id="d-51"></a>
+### D-51 🟢 Static stacks are opt-in by context flag, not by a build folder *(2026-11-18, ticket 20)*
+`buildApp()` used to add `RagDocsStack` / `RagWebStack` when `site/` or
+`frontend/apps/standalone/dist` existed, so the same commit synthesized 3 or 5 stacks depending on
+local files (see the observation under D-21 below). Now `--context docsStack=true` and
+`--context webStack=true` are the only switch; a build folder alone changes nothing. A flag with no
+built assets fails at synth with the path and the build command. `buildApp(context?)` takes the
+same flags for tests (`tests/static-stacks.test.ts`). Not in this decision: removing the CloudFront
+chat stack and the dev-only `GET /` console route (other tickets).
+
+**Amendment (2026-11-18, ticket 20 finished; owner request: every service that is not needed is
+removed).** `RagWebStack` is gone: `buildWebStack`, `APP_DIST_PATH`, the `webStack` flag, the SPA
+rewrite option of `StaticSiteConstruct` and `scripts/deploy-web.sh` are deleted. The standalone Vite
+app stays as a local dev harness only (`pnpm --filter standalone run dev`), with no stack and no deploy
+script. `RagDocsStack` stays opt-in by `docsStack=true`. The `GET /` query console is dev only:
+`QueryApiConstruct` takes `queryConsole`, which `buildApp()` and `buildRetrievalStack()` set to
+`!isProd`, so the production template has no `GET` method and no `QueryApi/UiFn`
+(`tests/query-console.test.ts`). `scripts/smoke.mjs` no longer probes `GET /`, and the expected smoke
+block in `docs/deploy-to-a-new-aws-account.md` drops that line. Tests changed with this entry:
+`tests/static-stacks.test.ts` (the `webStack` test now asserts that no synth contains `RagWebStack`),
+`tests/doc-unsafe-commands.test.ts` (the `never` exemption names only `RagDocsStack`) and a comment
+in `tests/stack-namespace.test.ts`; no fitness test changed.
+
+<a id="d-50"></a>
+### D-50 🟢 One shared ingestion engine; each source is an adapter *(ticket 27, 2026-11-18)*
+GitLab and Confluence now run on one engine, `ingestion/common/engine.py`. It owns SHA-gated
+writes of bodies and sidecars, exact-index rows supplied by the adapter, Tombstones, fail-closed
+listing, completeness, saving the sync state, the unconditional ingestion trigger, the one
+`SyncResult` and the one run summary. An adapter has two operations: `list_changes(state)` and
+`fetch(ref)`. It also encodes its own persisted state, so the existing manifests stay readable
+until ticket 18 replaces them. `common/handler.py` (`run_export`) is the one handler body. It
+takes the source lease ([D-28](#d-28)) before the first write. There is one S3 store
+(`common/aws_adapters.py`), and no source package imports another; a test enforces this.
+Deployment is unchanged: the two Lambda handler strings, logical IDs, roles, grants, lease keys
+and alarms stay per source, pinned by `tests/ingestion-engine-synth.test.ts`. The handler strings
+stay because the fitness tests pin them. Rejected: a CDK loop over a single construct. It would
+churn the legacy stack and ticket 38's attachment grants, and gain nothing.
+
+<a id="d-49"></a>
+### D-49 🟢 One grounding check per answer, in the Answer policy *(2026-11-18, ticket 45)*
+Each answer was checked for contextual grounding twice: once by the guardrail attached in-call to
+`RetrieveAndGenerate` (and to `AgenticRetrieveStream` on `CUSTOM`), and again by `AnswerPolicy`
+through `ApplyGuardrail`. That guardrail holds only the grounding policy, so the in-call copy added
+a second guardrail charge and one more evaluation hop per answer, and decided nothing the Answer
+policy does not decide again. Both retrieval adapters now send no guardrail configuration
+(`S3VectorsRetrieval`, `BedrockRetrieval`; `src/compose.ts` no longer passes one). Contextual
+grounding runs once per answer, in `AnswerPolicy.finalise`, the single answer gate (AGENTS.md
+rule 5). Result: one guardrail charge and one fewer hop per answer. The guardrail resource, its
+version and the `bedrock:ApplyGuardrail` grant stay, because the Answer policy uses them.
+Ticket 15 later attaches a separate, non-grounding guardrail in-call (prompt attack and content
+filters on the question, PII masking on the answer); it must not hold a grounding policy. This
+amends [D-08](#d-08) and closes the `[VERIFY]` in [D-32](#d-32) about the in-call grounding source.
+
+<a id="d-48"></a>
+### D-48 🟢 The query API is public and unauthenticated; the IP allowlist is removed *(owner, 2026-11-18)*
+The owner chose to keep the API public. The resource policy, the `allowedCidrs` key and IP detection
+in `scripts/deploy-dev.sh` are deleted. This is a **confidentiality** risk as well as a cost risk:
+anyone who finds the URL can read the approved corpus through answers and Citations, and post
+feedback. Cost controls (reserved concurrency, throttling, daily cap) stay. Backstage is the intended
+route, not an enforced boundary. Audit policy: answered requests fail closed, rejected requests are
+logged best effort. Rejected for now: a secret header added by the Backstage proxy, and a private API
+Gateway endpoint through an `execute-api` VPC endpoint. Supersedes [D-15](#d-15) and ADR-0009; see
+[ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md).
+
+<a id="d-47"></a>
+### D-47 🟢 The Jira live tier is deleted *(owner, 2026-11-18)*
+Removed: the Jira adapters and client (`src/adapters/jira/`), `LiveDataPort` and `FakeLiveData`, the
+Router's live overlay, the `liveDegraded` audit field, the `live/timeout` and `live/unavailable`
+error kinds (errors, handler, frontend type, response contract) and the `JIRA_*` environment
+variables. Reasons: the owner deferred it, no deploy setting ever enabled it, and reading Jira
+through an unauthenticated API would bypass the employee-readable rule of
+[ADR-0010](adr/0010-index-only-employee-readable-corpus.md). Exact identifiers declared in GitLab
+front matter still resolve through the exact index; the `jira-key` identifier kind stays. The
+declared `live` lane stays in the `Tier` union and the contract (unreachable, as before). Re-adding
+a live tier starts from a new ticket. A test (`tests/no-live-tier.test.ts`) keeps the identifiers out.
+
+<a id="d-46"></a>
+### D-46 🟢 pnpm replaces npm; the toolchain is pinned and checked by `scripts/doctor.sh` *(owner, 2026-11-18, ticket 00c)*
+Owner rule: use pnpm 12 everywhere. `packageManager` in both `package.json` files pins the exact version
+(pnpm switches itself to it; no Corepack; install once with the standalone installer). Lock files are
+`pnpm-lock.yaml` (root, `frontend/`, and the Backstage plugin). `frontend/` is its own pnpm workspace; the
+plugin stays outside it, as its own pnpm root with its own `pnpm-workspace.yaml` and lock file. Each
+`pnpm-workspace.yaml` carries `allowBuilds`, a decision for every dependency build script (`esbuild` runs,
+`fsevents` does not), because the default `strictDepBuilds` fails the install otherwise. Docs and scripts call
+`pnpm run <name>`, since built-ins such as `pnpm deploy` win over same-named scripts. `tests/doc-unsafe-commands.test.ts`
+and `tests/deploy-script-cli.test.ts` pin the pnpm spelling. `.python-version` (3.14, the CI image),
+exact pins in `requirements-docs.txt` and `scripts/doctor.sh` close the rest of the toolchain gap. Node on a
+laptop may be newer than `.nvmrc`; the doctor reports it, and CI and the Lambdas stay on 24.
+
+<a id="d-45"></a>
+### D-45 🟢 Models are configuration; EU residency is a rule *(owner, 2026-11-18)*
+Owner rule: data must stay in the EU. Storage stays in eu-west-1; model calls may use `eu.`
+cross-region inference profiles, which keep prompts inside the EU geography. Any other
+geography-prefixed profile (`global.`, `us.`, `apac.` …) is refused at synth and in the reviewed
+production config (`assertEuModelArn`, `infra/config.ts`). The generation model stays `modelArn`;
+a new optional `answerabilityModelArn` (env `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN`) lets the
+yes/no judge run on a cheaper model. `scripts/deploy-dev.sh` takes `MODEL_PROFILE_ID` instead of a
+hard-coded Sonnet 4.5 lookup. The embedding model stays fixed on purpose: changing it replaces the
+index and the KB ([D-22](#d-22)). This tightens ADR-0017 risk 5 to an enforced rule.
+
+**Amendment (2026-11-18, dev account).** Live check: `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` is Legacy and Bedrock refuses it. `eu.anthropic.claude-haiku-4-5-20251001-v1:0` is Active and accepts calls. The 5.x Claude models are not available for this account. The `scripts/deploy-dev.sh` default `MODEL_PROFILE_ID` is now the Haiku 4.5 profile. Production still chooses its model by measurement (ticket 14).
 
 ## Pilot decisions (2026-09-22)
 
@@ -23,7 +679,599 @@ The owner selected an optional all-employee experimental trial with **GitLab and
 
 Fresh guarded attempts consume a new allowance, including retries; saved-answer replay is deferred and required audit stays fail-closed ([ADR-0007 amendment](adr/0007-cost-control-mechanism-query-count-cap.md)). The pilot has a **28-hour routine freshness target** and uses an **all-query pause for urgent withdrawal** until removal is verified. The cost kill switch alone is insufficient for this pause. Exceeding 28 hours also pauses all query paths. Pause propagation and in-flight behavior require implementation evidence, not a promise to recall delivered answers.
 
-The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the operator and alert recipient; recovery is tested manual restore/rebuild when available, without promised recovery time or out-of-hours response. Audit logs, operational logs and feedback are retained for **one month**. Hiba explicitly confirmed the complete plan and closed the owner decision interview; implementation and release evidence remain pending. See the [improvement plan](plans/final-improvements-plan.md).
+The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the operator and alert recipient; recovery is tested manual restore/rebuild when available, without promised recovery time or out-of-hours response. Audit logs, operational logs and feedback are retained for **one month**. Hiba explicitly confirmed the complete plan and closed the owner decision interview; implementation and release evidence remain pending. See the [improvement plan](archive/plans/final-improvements-plan.md).
+*(Amended 2026-11-18: "implementation pending" in the heading is stale. The 28-hour refusal was superseded by [D-75](#d-75): exceeding 28 hours no longer pauses query paths; a stale index answers and warns.)*
+
+---
+
+## Final-review repairs (2026-09-23)
+
+> The 2026-09-23 final implementation review found seven defects that green local checks could not
+> see. These entries record the contracts the repairs establish, so the rules survive the review
+> bundle. See `review-evidence/2026-09-23-final-check/README.md` in the repository (outside the docs site).
+>
+> **Why these are `D-#` entries and not ADRs.** The bar (`CLAUDE.md` working agreement) is
+> hard-to-reverse **and** surprising **and** a real trade-off. Each of these repairs an invariant
+> the system already claimed - "exactly one sync owner", "never cite a tombstoned doc", a verified
+> 28-hour watermark - rather than choosing a new architectural direction, and each is contained
+> enough to reverse by deleting the mechanism. They are recorded here with their rejected
+> alternatives. [[D-28]] is the closest call: it introduces a runtime concurrency contract and an
+> operational coupling (lease duration is derived from the workflow timeout) that is easy to break
+> silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
+> to an ADR if the destination drills change its shape.
+
+<a id="d-44"></a>
+### D-44 🟢 `repo` and `path` leave the sidecar — 252 bytes that were already inside `url` *(2026-09-24)*
+A Bedrock KB **on** S3 Vectors caps custom metadata at **1 KB / 35 keys per vector**
+([D-25](#d-25) as amended), and an over-cap vector fails the **ingestion job** — for the whole
+source, not the one document. Measured against the real builder, a realistic enterprise document
+(subgrouped repo, documentation tree, descriptive title) sat at **969 of 1024 bytes (95%)**, and one
+more directory level went **over at 1045**. Nothing bounded it. The failure is invisible to the
+existing safeguard: F3 reports documents the exporter could not *read*, whereas an oversized sidecar
+writes to S3 successfully and is rejected later at `StartIngestionJob` — so the watermark is
+withheld and the 28-hour freshness gate closes answering. **One badly-named file could stop the
+service.**
+
+`build_sidecar` no longer writes `repo` or `path`. They were not merely unread but **duplicated**:
+`url` is `{web_url}/-/blob/{ref}/{path}` and `web_url` embeds the repo, so both values remain in a
+field the serving path *does* consume. Nothing reads them — retrieval reads `title`, `url` and
+`modified_at`, plus `deprecated` as the filter key
+(`src/adapters/bedrock/s3-vectors-retrieval.ts`). Measured result: envelope **597 → 491**, the
+realistic document **969 → 717 (95% → 70%)**, and the path that used to exceed the cap **1045 →
+755**. Structurally, `path` is now charged **once** rather than twice, so deepening a path costs
+half what it did.
+
+**`commit` and `source` are kept deliberately.** `commit` is provenance the url may not carry — the
+url uses `ref`, which can be a branch name rather than the SHA the content was read at — and
+`source` is the obvious key for a future filter-by-source. Together ~154 bytes; taking them is a
+separate decision on its own merits, not part of this one.
+
+**Scope and honesty.** This is headroom, not a bound: a long enough path still tips over, and the
+behaviour when it does is unchanged. Option B in
+[`plans/sidecar-metadata-cap-plan.md`](archive/plans/sidecar-metadata-cap-plan.md) (skip the document and
+report it, the F3 shape) remains the real bound and still wants an ADR, because it quietly shrinks
+an ADR-0010-approved corpus. Below the ADR bar as a `D-#` because nothing is omitted, no citation
+changes and no consumer is touched. The DynamoDB exact-lookup index still stores `repo` and `path`
+in full (`aws_adapters.py`) — different store, no such cap.
+
+**One thing this surfaced.** `scripts/gen-seed-sidecars.mjs` reimplements the sidecar shape in
+JavaScript, and regenerating the seed corpus after the Python change silently reproduced the **old**
+shape — nothing compared the two. `ingestion/tests/test_sidecar_size_budget.py` now asserts the
+seeded key set equals what the real `build_sidecar` emits, which is the cross-language guard the
+pair never had. Mutation-checked both ways: re-adding `repo` to the Python builder fails four tests,
+and drifting the JS generator fails the seed guard by name.
+
+<a id="d-43"></a>
+### D-43 🟢 The eval harness sends the serving path's retrieval parameters, from a contract both sides read *(2026-09-24)*
+`eval/run_eval.py` called `Retrieve` with **no `retrievalConfiguration`**. That was correct when it
+was written, against the legacy `MANAGED` KB, which rejects `vectorSearchConfiguration` outright.
+It went quietly wrong when the S3 Vectors engine landed, because the serving adapter sends
+`numberOfResults: 12` **and** `filter: { notEquals: { key: 'deprecated', value: true } }`.
+
+So the harness scored a different system than the one users hit. The mild half of that is breadth.
+The serious half is the filter: **unfiltered retrieval can return a deprecated document, and the
+harness would count finding it as a PASS** - a document the serving path is built never to cite
+(slice 5, ADR-0010). An eval harness producing numbers that look like production and are not is
+worse than no harness, because the numbers get believed and recorded.
+
+**Decision.** The parameters live in `contracts/retrieval-parameters.contract.json`, with a test on
+each side of the language boundary. `--backend` is **required with no default**, mirroring [[D-33]]:
+the two engines take genuinely different requests, and guessing wrong is either a 400 (legacy KB,
+loud) or a silently different score (target engine, quiet) - the quiet one is the one worth
+designing against.
+
+**Why data and not a comment.** A comment was already tried. `run_eval.py` carried the line *"the
+production adapter likewise sends none and relies on the managed default"*, true the day it was
+written and false the day the target engine shipped, with nothing to notice. This is the same seam
+shape as `contracts/query-response.contract.json` and
+`ingestion/tests/fixtures/exact_index_contract.json`: two runtimes that cannot import each other, so
+the shared thing is data, and each side asserts against it.
+
+The TypeScript half deliberately **drives the real adapter with a recording client** and asserts the
+request that leaves the process, rather than reading `DEFAULT_NUMBER_OF_RESULTS`. A test against the
+constant stays green if the builder stops using it. Mutation-checked: dropping the filter, changing
+the breadth to 8, and editing the contract alone each turn the TypeScript suite red; making the
+harness stop sending the block turns the Python suite red.
+
+**Not taken:** having the harness read the deployed Lambda's environment. It would be closer to
+truth and needs live AWS to run, which would make the offline suite un-runnable - the harness's one
+real advantage over `run_live_eval.mjs`.
+
+**Scope.** This fixes what the harness *measures*. It does not curate the golden set, calibrate the
+bars, or add the LLM judge - ADR-0002 still parks those, and they still gate org-wide rollout.
+
+<a id="d-42"></a>
+### D-42 🟢 A new withdrawal never inherits the last one's verification *(2026-09-24)*
+The operator pause is the **only** lever for urgent withdrawal ([[D-26]]): answering stops until
+removal is verified. `resume` records that verification - `s3Verified`, `exactVerified`,
+`semanticVerified`, `resumeVerification`, `resumedAt`, `resumedBy` - and `pause` did not clear any
+of it. A second withdrawal therefore produced an item that read, simultaneously:
+
+```
+engaged: true,  reason: "withdraw runbook B",  engagedAt: <today>
+s3Verified: true,  exactVerified: true,  semanticVerified: true
+resumeVerification: "<reference from the PREVIOUS withdrawal>",  resumedAt: <last month>
+```
+
+An operator or auditor opening that item **mid-incident** sees an active pause that appears to have
+already been verified as removed - the exact inverse of what it means, on the one record whose job
+is to say truthfully whether removal has been checked.
+
+**Not a serving bug:** `DynamoFreshnessGate` reads only `engaged`, so admission was always correct.
+Nothing reads the verification fields programmatically at all - they exist to be read by a **human,
+during an incident**, which is precisely why being misleading is the whole of the harm.
+
+**Decision: `pause` REMOVEs the previous cycle's resume evidence.** The asymmetry with `resume`,
+which deliberately keeps `reason`, `engagedAt` and `operator`, is intentional and now stated: *who
+paused, when and why* is history worth carrying forward; *evidence of a completed check* is not.
+
+**Reverses if:** the control item ever needs to hold a full withdrawal history, in which case each
+cycle belongs in its own item rather than being overwritten in place.
+
+<a id="d-41"></a>
+### D-41 🟢 A quality bar of zero is not a quality bar *(2026-09-24)*
+The P8b general-use gate validates the *record of evidence* that would promote this from an
+experimental trial ([[D-26]]) to an endorsed service. It checked each category bar with a
+`[0, 1]` range test - which **accepted 0**. A record could therefore be `status: approved`,
+structurally complete, with every quality bar set to zero: an endorsement for general use carrying
+**no quality requirement at all**, passing the gate whose entire purpose is to make missing
+evidence fail closed.
+
+It got through because it arrived **wearing a number**. Every other absence in this record is a
+missing field or a placeholder string, and both are caught; a zero is none of those, and a range
+check has nothing to say about it.
+
+**Decision: a bar must be strictly greater than zero.** That is the minimal honest tightening - it
+rejects "no requirement" without inventing what the requirement should be. **Rejected:** *a floor
+like 0.5* - that would be this validator deciding the quality policy, which is the reviewers' job.
+**1.0 stays legal**: demanding perfection is implausible, but it is a real choice, and refusing it
+would be the same over-reach in the other direction.
+
+**The rest of the validator held up.** Probed for permissive gaps across nine dimensions and this
+was the only one: `exactKeys` rejects unknown *and* missing fields, placeholders are caught in
+every reference, the case set must be harvested from real queries with a valid digest, and
+raw-query retention is bounded by the [[D-26]] one-month window. Coverage went from 5 tests to 15,
+every new one asserting a refusal, all mutation-checked.
+
+**Reverses if:** the bars stop being unit-interval scores - a different scale would need its own
+floor.
+
+<a id="d-40"></a>
+### D-40 🟢 The freshness alarm window is derived from the cadence, not written down *(2026-09-24)*
+Changing the sync to twice a day ([[D-39]]) silently invalidated the alarm that warns before the
+gate closes. Its window was a hard-coded **26 h**, justified in a comment as *"longer than the
+24-hour nightly cadence plus a full 4-hour machine timeout"*. That premise became false and nothing
+failed: 26 h of silence now means **two** missed runs, so the page would have arrived roughly two
+hours before admission closed at 28 h. A warning that late is a notification.
+
+**Decision: derive it.** The bound that matters is the longest silence a *healthy* system can
+produce - a fast run followed by a slow one, i.e. one schedule gap plus one full machine timeout
+(12 + 4 = **16 h**). A 2-hour margin on top gives an **18 h** window against the 28 h gate, so
+roughly **ten hours** of warning instead of two.
+
+**Bounded on both sides, because only one bound is the obvious one.** Too late and the page lands
+as the service stops. **Too early** and it fires on a slow but entirely correct night, which trains
+people to ignore it - the more expensive failure, and the one a single-sided assertion would miss.
+The fitness test asserts both, plus a floor on how much warning counts as warning at all, so
+*"before the gate"* cannot quietly degrade into *"as the gate shuts"*.
+
+**Also corrected: three plan-board items that were stale.** Checked against the code rather than
+carried forward - the export alarm already watches `Errors` rather than DLQ depth (so the
+synchronous Step Functions path is covered), the sync alarms already include TimedOut and Aborted
+plus the heartbeat, and per-source freshness monitoring already exists. **A stale board is a
+production-readiness hazard in its own right:** it sends whoever picks this up next to re-fix
+things that are done, and buries the one item that is real.
+
+**Reverses if:** the cadence or the freshness ceiling changes - in which case the derivation moves
+with it, which is the point.
+
+<a id="d-39"></a>
+### D-39 🟢 The sync runs twice a day, so one bad night does not close the service *(2026-09-24)*
+Freshness is measured from the exporter's **capture** time, not from when the job finished
+([[D-27]]). With a single run at 03:00 the arithmetic was unforgiving: a Monday capture closed the
+gate at **07:00 on Tuesday**, and Tuesday's 03:00 run was the only chance to refresh it - so one
+failed sync shut answering **four hours later, the same working morning**, before anyone was
+reasonably going to notice, let alone fix it. Every individual number looked sensible; the defect
+was in how three of them multiplied.
+
+**Decision: two runs, 03:00 and 15:00 UTC.** After one missed run the watermark is at worst 24 h
+old against a 28 h ceiling, so answering survives. **Two consecutive failures still close it**, and
+should - at that point the ingestion path is genuinely broken and serving stale evidence is the
+worse answer. The [[D-26]] "no operator override" stance is untouched: this adds slack, it does not
+add an escape hatch.
+
+**The gap must exceed `SYNC_MACHINE_TIMEOUT`.** Each run leases its sources for the machine's whole
+timeout, so runs closer together than that would have the second exporting nothing and alerting
+every day, by design. 12 h against a 4 h timeout leaves a wide margin.
+
+**`tests/fitness/sync-cadence.fitness.test.ts` pins the RELATIONSHIP, not the numbers** - the three
+values live in three files and nothing else relates them. It reads the freshness ceiling off the
+synthesised Lambda rather than re-declaring it, because a constant copied into a test agrees with
+itself forever. It also asserts the exporters' own schedules stay **disabled**, since an exporter
+running on its own cron would contend for the lease the workflow takes.
+
+**A correction worth keeping.** The first version of that test asserted `smallest gap x 2 <
+window`. That measures the wrong thing: for `[3, 18]` it yields 18 h when the true worst case is
+24 h, so it **understated** and could have passed an unsafe schedule. Consecutive gaps always sum
+to a day, so with two or more runs the worst case after one miss is 24 h whatever the split. Found
+by a mutation that was expected to fail and didn't.
+
+**Accepted cost:** twice the ingestion runs. Sync is incremental - unchanged documents are not
+re-embedded - so the marginal cost is the listing and the manifest diff, not the corpus.
+**Reverses if:** the freshness window is ever widened enough that one run a day has real slack.
+
+<a id="d-38"></a>
+### D-38 🟢 An unexpected failure is a typed `serving/unexpected`, never a bare 502 *(2026-09-24)*
+`handleQuery`'s contract is that it **returns** a `QueryResponse`. It threw a raw `Error` when the
+Router rejected for a reason that was not the request deadline - and `makeApiGatewayHandler` does
+not wrap that call - so an unexpected exception anywhere below it (a `TypeError` in an adapter, an
+SDK response shaped differently from its types) propagated out of the Lambda as a **bare API
+Gateway 502: no body, no `traceId`, and no audit record.** [ADR-0009] requires every `/query`
+request to be logged, and this was the one path where an operator most needs the record. Both
+awaits leaked - the deadline branch and the no-deadline branch.
+
+**Decision: convert the rejection into a typed result and let the ordinary path run** - caller-safe
+copy, a `traceId`, an audit record with `errorKind` and `errorDetail`. The tier is recomputed with
+`classify`, which is pure and deterministic, so it is the same lane the Router would have used.
+
+**A new kind rather than a reused one.** `serving/unexpected` is distinct from
+`retrieval/backend-unavailable` because the audit record is read **during an incident**, and *"the
+retrieval backend is unavailable"* and *"we have a bug"* call for different responses.
+Mislabelling the second as the first sends whoever is on call to look at AWS. **Rejected:**
+*reusing an existing kind* - cheaper by four edits, and wrong in the log that matters most.
+
+**The contract machinery made this a guided change, which is the point of [[D-37]] and its two
+tracers.** Adding the union member produced a compile error at each exhaustive switch
+(`statusForError`, `messageForError`), then a red fitness test until
+`contracts/query-response.contract.json` learned the kind, then a red client test until the
+client's union and `errorTone` did. Four sites, none of them found by memory.
+
+**Accepted consequence:** a genuine bug now returns 502 with polite copy rather than crashing
+loudly. That is the right trade for a caller, and the loudness moves to where it belongs - the
+audit record and the alarm - but it does mean the `serving/unexpected` count is worth watching
+once there is traffic. **`[VERIFY]` at first destination run:** confirm the kind appears in the
+audit log and that nothing routine produces it.
+
+Mutation-checked: restoring the raw throw, dropping the no-deadline guard, and relabelling the
+failure as a timeout each turn the matching test red.
+
+<a id="d-37"></a>
+### D-37 🟢 An answer with zero references is a refusal, not a 502 - and both engines now say so *(2026-09-24)*
+`RetrievalPort` is the project's one real seam ([ADR-0012]) with two production adapters. On the
+**identical** upstream condition - the knowledge base returned a synthesised answer with **zero
+supporting passages** - they did opposite things, each with a comment defending its choice and
+neither referencing the other:
+
+| Engine | Behaviour | Caller sees |
+|---|---|---|
+| `BedrockRetrieval` (legacy managed KB) | `err('retrieval/backend-unavailable')` | **502** |
+| `S3VectorsRetrieval` ([ADR-0017] target) | `ok` + empty evidence + `rag-no-references` | **graceful refusal** |
+
+Both were pinned by their own unit tests, so **both suites were green while the implementations
+contradicted each other**. Because S3 Vectors is the cutover target, cutover would have silently
+converted a 502 into a refusal for an unchanged corpus - a user-visible behaviour change nobody
+had decided.
+
+**Decision: the S3 Vectors behaviour is correct; the legacy engine converges on it.** A 502 says
+*"we are broken"*. The service was not broken - it answered, and simply found nothing citable.
+[[C1]] forbids shipping an answer whose citations resolve to nothing, so the honest outcome is a
+refusal. The adapter drops `generatedAnswer`, `synthesise()` then yields `''`, and `AnswerPolicy`
+produces the refusal through its existing, already-tested gate.
+
+**The original rationale is retired, not overruled.** The 502 existed to stop *"a permissive
+grounding adapter"* shipping an ungrounded answer. `AnswerPolicy` now refuses on zero passages,
+zero resolvable citations, or empty answer text **before** it calls the grounding port at all - so
+no grounding adapter, permissive or otherwise, can see this case. The guard moved to a better
+place; the 502 was the vestige.
+
+**The durable fix is the contract, not the branch.** The rule now lives on `RetrievalPort` itself -
+answer-with-no-references is refusal-eligible empty evidence; *neither* answer *nor* passages is a
+backend failure - because an interface includes its error modes, and the absence of that sentence
+is what let two adapters diverge in good faith. A **parity suite**
+(`src/adapters/bedrock/retrieval-contract.test.ts`) drives BOTH adapters through the same
+situations; mutation-checked in both directions, so a future divergence fails even when both
+per-adapter suites pass.
+
+**One trap recorded so it is not re-introduced:** the engines speak different APIs, so *"a
+malformed response"* is not the same payload on both sides. For S3 Vectors it is a
+`RetrieveAndGenerate` body with no `output`; for the legacy engine it is a stream that ends with
+**no result event** - an event carrying an *empty* result set is the ordinary "found nothing" case
+and must stay a refusal. The first draft of the parity suite conflated these and reported a
+divergence that was an artefact of the harness. **Parity is asserted on the situation, never on a
+literal payload shape.**
+
+**Reverses if:** a future engine can distinguish "answered but deliberately withheld references"
+from "found nothing", which would deserve its own kind rather than either existing arm.
+
+<a id="d-36"></a>
+### D-36 🟢 `/query` error strings are caller-safe copy; the detail goes to the audit record *(2026-09-24)*
+`messageForError` returned `error.reason` / `error.message` verbatim, so two internal strings were
+public in the response body:
+
+- **`freshness/paused`** carries `answering is paused: <reason>`, where `<reason>` is **free text an
+  operator types at the CLI** when withdrawing a document ([[D-27]] pause control). An operator
+  pausing answering to pull a confidential runbook broadcast that sentence to every employee who
+  asked a question.
+- **`retrieval/permanent`** and every `*/backend-unavailable` carry the **raw AWS SDK message**. A
+  real `AccessDeniedException` reads `User: arn:aws:sts::<account>:assumed-role/... is not
+  authorized to perform: bedrock:RetrieveAndGenerate on resource: ...knowledge-base/<id>` - account
+  id, role ARN and knowledge-base id, rendered in the UI.
+
+**Decision: `messageForError` is an exhaustive switch over `AppError['kind']` returning caller-safe
+copy**, mirroring `statusForError` directly above it - no default data arm, so a newly added error
+kind is a **compile error** rather than a silent fall-through to a leaky default. Kinds that are
+genuinely caller-actionable keep real copy: `cost/over-cap` still says the daily allowance is used
+up (it is a budget, not a fault), and `lookup/not-found` still echoes the identifier, which is the
+user's own input.
+
+**Fixed at the serving boundary, not in the frontend.** The review that found this located it in
+`ragErrorMessage`, which passes the backend string through. That is where it was *rendered*, not
+where it was *disclosed*: sanitising there would have left the raw string in the HTTP response body,
+visible in devtools and to every other client of `/query` - the standalone SPA, the `/`-served
+console, and anything built later. The frontend passthrough is now correct, and its comment - which
+justified itself by claiming the backend's messages "are written for humans already" - has been
+corrected to name the invariant it actually depends on.
+
+**Accepted consequence: the caller loses diagnostic detail.** That is the point, and it is why the
+detail is not discarded - `operatorDetailForError` carries it into the audit record as
+`errorDetail`, where an operator can act on it, and every response still carries `traceId` as the
+key into that record. **Rejected:** *sanitising without preserving the detail* - it trades a privacy
+leak for a blind operator, and both leak tests assert the audit side precisely so nobody "fixes" a
+future leak that way. **Reverses if:** per-user identity arrives and a support surface can show
+detail to the right person.
+
+Mutation-checked: restoring the passthrough, dropping `errorDetail`, and flattening the cap message
+each turn exactly the matching test red.
+
+<a id="d-35"></a>
+### D-35 🟢 The freshness gate refuses to serve with nothing to enforce; the frontend gate can pass *(2026-09-23)*
+Two defects in the **verification layer itself**, found while reviewing a remediation plan rather
+than the code. Both were proven by execution, not inference.
+
+**The 28-hour rule was silently absent when no source was configured.** The gate enforces per
+configured source; with none, its loop runs zero times and it returns `available`. Executed against
+the real adapter: `[]` → `{"decision":"available"}`, while one source with no watermark correctly
+returns `blocked`. So it fails **open** on empty configuration and **closed** on missing evidence -
+the difference being only whether someone remembered to configure sources. `deploy-production.ts`
+already rejects empty source lists, but that is a check in a different program on one path; a raw
+`cdk deploy` bypasses it. A safety property that lives outside the serving application is not a
+control ([[D-33]]). `compose.ts` now refuses to build the target engine without sources.
+Scoped to `s3-vectors` because the legacy stack deliberately wires no freshness and is deleted at
+cutover.
+
+**The required `frontend` CI job could never have passed.** It ran `npm ci` → `typecheck` → `test`
+→ `build`, but the workspace packages resolve through `main`/`types` pointing at `dist/`, and
+`dist/` is gitignored. On a clean runner there is nothing to resolve. Reproduced in a pristine
+worktree: `TS2307 Cannot find module '@rag/chat-core'`. It looked green locally only because a
+developer tree carries a stale build, which also means earlier "frontend typecheck passed" evidence
+was recorded against a contaminated tree. Build now precedes typecheck; verified passing from an
+untouched checkout. The deeper fix is TypeScript project references, which would make the ordering
+unnecessary rather than merely correct.
+
+**Related observation, recorded rather than changed:** `buildApp()` adds `RagDocsStack` and
+`RagWebStack` only when their asset directories exist (`app.ts`), so the same commit synthesizes
+**5 stacks locally and 3 in CI** (measured). That is a documented, deliberate trade-off, not a
+defect - but it means those two stacks are synthesized only where nothing tests them and tested
+nowhere they are synthesized, and it is the mechanism by which the docs site can deploy itself.
+AWS's CDK guidance is that *"any given commit always yields the exact same AWS CloudFormation
+template ... This makes unit testing much more reliable"*, so this is worth an explicit decision.
+
+<a id="d-34"></a>
+### D-34 🟢 Each exporter leases only its own source; the export task stays unretried *(2026-09-23)*
+**Cross-source lease privilege.** Both exporters carried the identical `lock#*` condition, so the
+GitLab exporter could take, forge or delete the **Confluence** lease - defeating across sources the
+mutual exclusion [[D-28]] provides within one. Each is now scoped to its own exact key
+(`lock#gitlab` / `lock#confluence`), which the source name being known at synth time makes free.
+A `Null` condition closes the documented `ForAllValues` hazard (it evaluates **true** when the
+request carries no values for the key) so a later key-less operation cannot widen it silently.
+Note for anyone revisiting: `StringLike` **is** valid with `dynamodb:LeadingKeys` - AWS's own
+multi-tenancy guidance uses it. The change is about least privilege, not operator support; do not
+record it as "StringLike does not work" or a future prefix rule will be written as `StringEquals`
+and deny everything.
+
+**Why the export task is not retried.** A deliberate departure from AWS's documented default,
+which retries all four Lambda service exceptions. That advice assumes an idempotent function; this
+exporter writes S3 objects, exact rows and a manifest. The reason is **not** that three of those
+errors are safe and one is not - AWS states that on an invocation error the function "may be
+invoked multiple times" and its code "might have run completely, partially, or not at all", and
+`SdkClientException` specifically covers failing to parse a response the service already sent,
+meaning the function ran. And a retry would not help even when safe: the lease no longer
+self-matches, so the retry is refused, reports `sourceLocked`, and the branch is skipped -
+producing **no watermark** that night. With no slack in the freshness window a silent skip is worse
+than a loud failure.
+
+<a id="d-33"></a>
+### D-33 🟢 The retrieval engine is named explicitly; the query Lambda times out before API Gateway *(2026-09-23)*
+Two fail-open defaults on the serving path, both found by adversarial review of the remediation plan.
+
+**Engine selection defaulted to the weaker adapter.** `compose.ts` read
+`env.RETRIEVAL_BACKEND ?? 'managed-kb'`. That adapter sends no `retrievalConfiguration`, so the
+`deprecated != true` filter silently stops applying - an **ADR-0010 corpus-governance control** -
+and the answerability judge ([[D-24]]) is gated on `s3-vectors` so it disappears too. A dropped
+variable would have downgraded retrieval and weakened refusal **with no error and no alarm**.
+Severity was narrower than first reported: `retrieval-stack.ts` passes `backend: 's3-vectors'` as a
+hardcoded literal, so the trial could not have silently run the weak path. But a safety property
+resting on one literal with no assertion is not a control. The variable is now required, both
+stacks state their engine, and a fitness test pins it.
+
+**The query Lambda could outlive API Gateway.** Lambda was 30 s with no explicit integration
+timeout set, so the account default applies and the Lambda was not provably first to give up. When
+the integration times out first the caller gets an API Gateway 504 it cannot correlate, while the
+Lambda runs to completion and writes an audit record saying the query was **answered** - after the
+cost counter was incremented. That breaks ADR-0009's "every `/query` is audited" on the failure
+path users hit most, and bills for it twice over. Lambda is now 25 s, so the application times out
+first and returns its own typed error with a `traceId` and an audit record. The exact API Gateway
+integration timeout stays `[VERIFY]` until the first deploy - the fix holds regardless of its value.
+
+Also sets Lambda memory explicitly (512 MB, was the 128 MB default) because this function bundles
+the whole AWS SDK and cold-start CPU scales with memory; latency here becomes integration timeouts.
+Sized for startup, not throughput - steady state is I/O-bound on Bedrock. `[VERIFY]` with real
+measurements at the destination.
+
+<a id="d-32"></a>
+### D-32 🟢 Contextual-grounding inputs are clamped in the adapter, not rejected at the edge *(2026-09-23)*
+Bedrock documents hard maxima for the contextual-grounding policy - **50,000 characters grounding
+source *in eu-west-1*, 1,000 query, 5,000 response** - and the serving edge accepts questions up to **4,000**, four
+times the query maximum, with nothing shortening them in between. AWS does not document the
+behaviour on exceed; both possibilities are bad and one fix removes both. If it raises, the error
+maps to `grounding/backend-unavailable` → **502 after the caller has already paid** for
+`RetrieveAndGenerate`. If it silently truncates or skips, the RELEVANCE score that [ADR-0008]'s
+refusal gate depends on is quietly degraded - worse, because it is invisible.
+
+**Clamped in the adapter rather than rejected at the edge.** Retrieval still sees the whole
+question, so an engineer pasting a stack trace still gets an answer; only the guardrail's view is
+shortened. **Accepted consequence:** relevance is judged on the first 1,000 characters, so a
+question whose real intent sits in the tail scores low and is refused - the fail-closed direction,
+and recorded as a `grounding:input-truncated` trace event rather than left invisible.
+**Rejected:** *clamping `MAX_QUERY_CHARS` to 1,000 and returning 400* - it makes a legitimate long
+question a caller error and loses answers retrieval could have given; *leaving it* - relies on
+undocumented service behaviour on the one path whose whole purpose is honest refusal.
+The 5,000 response cap is clamped for the same reason.
+
+> **Amendment (2026-09-24): the grounding-source cap in eu-west-1 is 50,000 characters, not 100,000.**
+> This entry, and the adapter, took the figure from the user-guide prose page
+> ([guardrails-contextual-grounding-check](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)),
+> which states one number and never mentions that the real quota is **region-split**. The binding
+> figures are in the service quota table
+> ([general/gr/bedrock](https://docs.aws.amazon.com/general/latest/gr/bedrock.html), verified
+> 2026-09-24):
+>
+> | Quota | Default | Adjustable |
+> |---|---|---|
+> | Contextual grounding **source** length in text units | `us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50` | **No** |
+> | Contextual grounding query length in text units | Each supported Region: 1 | No |
+> | Contextual grounding response length in text units | Each supported Region: 5 | No |
+> | Contextual grounding policy maximum input size in text units | Each supported Region: 106 | Yes |
+>
+> 1 text unit = up to 1,000 characters, and the three inputs reconcile exactly against the
+> 106-unit policy maximum (100 + 1 + 5). **This system is eu-west-1 only**, which falls in "each of
+> the other supported Regions", so the ceiling is **50 text units = 50,000 characters - half what
+> the prose page advertises**.
+>
+> `GROUNDING_SOURCE_MAX_CHARS` was 100,000, and a unit test asserted that figure, so the adapter
+> would have clamped to a length the region cannot accept and then hit the very 502 this entry
+> exists to prevent. Corrected to 50,000 with a second test pinning the truncation direction; both
+> go red if the constant regresses (mutation-checked).
+>
+> **The "headroom today" claim is also wrong in kind, not just in number.** Headroom is not a
+> property of the corpus - `numberOfResults` x chunk size drives evidence length, and both are
+> configuration. At 512-token chunks the 50,000-character ceiling is reachable well inside the
+> documented `numberOfResults` range (max 100). Treat it as a live constraint on retrieval
+> breadth, not a distant one.
+>
+> **`[VERIFY]` at first destination run:** AWS does not document whether the *Knowledge Base* path
+> truncates or errors when the assembled grounding source exceeds the cap - the KB path takes only
+> `guardrailId`/`guardrailVersion` and gives no control over grounding-source assembly. Our clamp
+> protects the `ApplyGuardrail` call we make ourselves; it does not protect the in-call guardrail
+> attached to `RetrieveAndGenerate`. Measure that separately.
+
+<a id="d-31"></a>
+### D-31 🟢 The exact-lookup read is strongly consistent *(2026-09-23, audit finding beyond F1-F7)*
+Auditing F1/F2 across the repository rather than spot-fixing the two reported sites found the same
+read-consistency gap in the Exact Match lane: its `BatchGetItem` was eventually consistent. Exact
+rows are **deleted** when a document is withdrawn or turns deprecated, and this lane's passage is
+cited directly as evidence, so a stale replica could cite a tombstoned document - against hard
+invariant #10. The freshness gate only backstops withdrawals that latched an all-query pause; a
+per-document delete has no such backstop. **Trade-off accepted:** 2x the read-capacity cost, on the
+handful of keys the classifier detects per query - deliberately small, and the adapter's existing
+posture is already fail-closed (it errors on unprocessed keys, on unversioned rows and on rows
+missing text). **Rejected:** *relying on the pause* - it only covers withdrawals an operator
+latched, not routine deprecation; *accepting the window as tolerable* - a citation of withdrawn
+content is exactly the failure this system's corpus rules exist to prevent, and the fix is one
+flag. This is a policy call about whether per-document deletes must ride the pause: recorded here
+so it is visible rather than buried in a code comment.
+
+<a id="d-30"></a>
+### D-30 🟢 The Backstage plugin ships as a self-contained tarball, not a registry package *(2026-09-23, F6/F7)*
+The plugin is `private: true` with no internal registry, so "install it by version" was never
+available. The shared runtime `@rag/chat-core` is therefore **compiled into `dist/vendor/chat-core/`
+at build time** and the emitted specifiers rewritten to relative paths; it is a build-time
+dependency only. Source imports are unchanged - this is a packaging decision, not an architectural
+one. Chosen over publishing both packages (needs a registry and credentials that do not exist) and
+over a documented vendored layout (needs host instructions nobody would verify). The regression
+packs the real tarball, unpacks it outside the repository and fails if anything it ships imports
+something it does not carry; a separate required `backstage-plugin` CI job runs it, because the
+plugin is deliberately outside the frontend npm workspaces and the `frontend` job never touched it.
+A real Backstage host install remains unproven. See [[D-26]].
+
+<a id="d-29"></a>
+### D-29 🟢 The manifest version is the exact-index migration signal *(2026-09-23, F5)*
+Exact rows carry `exactEvidenceVersion: 1` and the reader refuses rows without it. Nothing
+migrated existing rows: identifier writes are diffed against the manifest, so an unedited document
+never emitted one, and a Bedrock re-index re-reads S3 without touching DynamoDB. Manifest
+**version 2 now means "the rows under this state predate the evidence contract"**, so the next sync
+rewrites every eligible identifier once, **without rewriting bodies** - migrating a projection must
+never re-embed the corpus - and persists the manifest at **version 3** so it happens once. Unknown
+versions still refuse to sync. This is an upgrade concern only; an empty destination account has no
+manifest. **An incomplete run (see [[D-27]]) does not advance the version**, because it
+necessarily skipped the identifiers of documents it could not read; closing the window after such a
+run would strand those rows at the legacy schema forever, since ordinary diffing never rewrites an
+unchanged document. One transient fetch failure on the upgrade night would have been enough.
+Verification against a real table holding legacy rows is still required.
+
+**Rejected:** *a standalone forced-rebuild script* (the review's other option) - it works, but it
+is a procedure an operator must know to run, on an upgrade path nobody exercises twice; making the
+next ordinary sync do it means the migration cannot be forgotten. *Bumping the manifest version
+without a compatibility list* - a v2 manifest would then hit the corrupt-state path and refuse to
+sync, turning every upgrade into an outage. *Having the reader accept unversioned rows during a
+grace period* - that is precisely the title-only-evidence behaviour P4 removed, and it would cite
+weak evidence silently rather than fail closed.
+
+<a id="d-28"></a>
+### D-28 🟢 A source is leased before its first write and through indexing *(2026-09-23, F4)*
+Overlap protection began at `StartIngestionJob`, after the exporter had already written S3 objects,
+exact rows and the manifest - so a manual run racing the nightly could let an older export land last
+and overwrite newer evidence, which a later `ConflictException` cannot undo. Each source is now
+leased as `lock#<source>` on the control table. **The exporter takes the lease as its first action**,
+in the same process that writes, and the branch holds it **through indexing**, releasing it only
+after the watermark decision and only if it still owns it. A run that cannot take the lease exports
+nothing, alerts, and skips that branch. Contention is reported as **returned data**
+(`sourceLocked`) and branched on with a Choice, not raised as an exception matched by name: AWS
+documents that unhandled Lambda errors "were historically reported only as `Lambda.Unknown`", so
+an `ErrorEquals` match on a Python exception class name would be runtime-dependent. **Lease duration and the workflow timeout come from one
+constant**, and the exporter's Lambda timeout is an order of magnitude shorter, so a lapsed lease
+proves the writer is dead rather than slow - that, not timing luck, is what makes transferring
+ownership safe. A fitness test pins the relationship. Supersedes the older "ClientToken
+single-flight" description, which is per-execution and never provided mutual exclusion.
+
+**Two holes found by adversarial review on the same day, both closed:** the lease condition
+originally allowed a run to re-acquire its *own* lease, which reads like harmless idempotence and
+is the opposite - a Step Functions task retry carries the same execution name, and
+`Lambda.ClientExecutionTimeoutException` means the SDK stopped waiting while the first invocation
+is still running, so the retry would have written alongside it. The self-match is gone and the
+export task's default service-exception retries are disabled; a fitness test pins both. Separately,
+a **direct** invocation (console test, DLQ redrive) had no workflow behind it to release the lease,
+so it sat locked until expiry - the handler now releases in that case, and only in that case:
+releasing on a workflow-driven run would drop ownership while indexing is still going.
+
+**Rejected:** *a Step Functions-level semaphore acquired before the export task* - it cannot close
+the gap it exists for, because the acquiring state and the writing process are different, so a
+crash between them strands the lease while a retry writes anyway; acquiring inside the writer has
+no such gap. *A short lease refreshed by a heartbeat* - more moving parts, and a missed heartbeat
+during a long Bedrock poll would hand ownership to a second writer while the first is still live.
+*A monotonic watermark condition alone* - the review already rules this out: it guards the
+watermark but not the S3, exact-row and manifest projections, which is where the lost update
+happens.
+
+<a id="d-27"></a>
+### D-27 🟢 Only a complete export may advance a source watermark *(2026-09-23, F3)*
+A listed file whose download fails is preserved rather than tombstoned (H1), but the export used to
+report plain success with a fresh snapshot. Bedrock then re-indexed the retained **old** object,
+reported zero document failures, and the watermark advanced - so repeated failures kept stale
+evidence apparently fresh past the **28-hour limit** in [[D-26]]. Completeness is now explicit and
+travels from the source adapter through the orchestrator into the exporter's returned
+`exportComplete`, which the sync branch gates on. An incomplete export **indexes what it could read,
+alerts ops, and leaves the watermark alone**, so the source ages out and query admission closes on
+its own. Deliberately not a hard failure: one source's unreadable file must not starve the other
+source of its own verified snapshot, and failing before indexing would let a single permanently
+broken file block every legitimate update.
+
+**Rejected:** *fail the export outright* (the review's other option) - it withholds the watermark
+correctly but also stops indexing documents that updated fine, so one permanently unreadable file
+would freeze the whole corpus. *Emit no snapshot timestamp when incomplete* - the branch would then
+fail on a missing JSONPath, which is fail-closed but opaque in the execution history; an explicit
+field is diagnosable. *Advance the watermark but shorten the freshness window* - it still asserts
+verification that did not happen.
 
 ---
 
@@ -51,6 +1299,7 @@ A ~30-question side-by-side cutover spot check decides cutover - **not** an accu
 ### D-04 🟢 RetrievalPort is a real seam - two production adapters (ADR-0012)
 `BedrockRetrieval` (legacy Managed KB) + `S3VectorsRetrieval` (target), selected by
 `RETRIEVAL_BACKEND`. `GenerationPort` was deleted (a fake never proves substitutability).
+*(Amended 2026-11-18, [D-68](#d-68), [D-100](#d-100), [D-109](#d-109): generation has its own port with 3 adapters; `BedrockRetrieval` has no deployed caller.)*
 
 <a id="d-05"></a>
 ### D-05 🟢 No monorepo migration *(new, 2026-07-28)*
@@ -66,6 +1315,7 @@ package split buys nothing pre-deploy and violates the "one slice, don't churn" 
 ### D-06 🟢 Provision the managed KB only via `ManagedKbConstruct` (ADR-0011, invariant 9)
 Lambda-backed custom resource (KB + its S3 data source), live-proven shapes. Never inline ad-hoc.
 Sync op is `StartIngestionJob`.
+*(Superseded 2026-11-18, [D-109](#d-109): `ManagedKbConstruct` and its custom resource are deleted. Status now ⚪ superseded; the 🟢 above is the status when this entry was written.)*
 
 <a id="d-07"></a>
 ### D-07 🟢 `maxAgentIteration` always bounded, min 2, use 2–3 (invariant 5)
@@ -77,6 +1327,8 @@ Contextual grounding is block/allow with a moderate-high threshold (0.7, uncalib
 **Live-corrected:** the in-call agentic guardrail works **only on `CUSTOM`** (rejected on `MANAGED`);
 on `MANAGED`, grounding runs post-retrieval. Contextual grounding needs all three inputs
 (`grounding_source` + `query` + `guard_content`). `AnswerPolicy` is the real cross-path gate.
+*(Amended 2026-11-18, [D-49](#d-49): no adapter attaches the grounding guardrail in-call any more;
+grounding runs only in `AnswerPolicy`.)*
 
 <a id="d-09"></a>
 ### D-09 🟢 No reranker in eu-west-1 - accepted handicap (ADR-0015 amendment)
@@ -101,6 +1353,7 @@ removed/changed docs; never cite a tombstoned doc (invariant 10, ADR-0010 corpus
 Custom Confluence-to-S3 exporter + standalone Bedrock Data Automation attachment extraction. BDA is
 **OFF** until a real `bdaProfileArn` is supplied (never invented). The classic Confluence connector
 skips multimodal; verify the Managed KB's native connector before relying on it. 🟡
+*(Superseded 2026-11-18, [D-71](#d-71): attachment capture and BDA extraction are deleted. Status now ⚪ superseded; the 🟢 above is the status when this entry was written.)*
 
 <a id="d-13"></a>
 ### D-13 🟢 Sync state machine is **Standard** Step Functions (ADR-0016 amendment)
@@ -112,14 +1365,16 @@ Express's 5-minute cap cannot cover ingestion-job polling.
 
 <a id="d-14"></a>
 ### D-14 🟢 Cost control is org-wide query-count cap only (ADR-0005/0007)
-~2,000/day + kill-switch + Budgets alarm. **Never** reintroduce per-team logic (invariant 8).
+Historical planning target: ~2,000/day + kill-switch + Budgets alarm. The day-one deployment
+default is now 10 agentic queries per UTC day while token costs are measured. **Never** reintroduce per-team logic (invariant 8).
 Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([[D-18]]).
 *(Amended 2026-09-11, ADR-0018: "org-wide" = **this project**, not the shared account. The daily
 Budget is filtered to `user:project$rag-system` so project-agent ([[D-21]]) cannot trip our
 kill-switch. Inert until `project` is activated as a cost-allocation tag in the Billing console.)*
+*(Amended 2026-11-18, [D-84](#d-84): a monthly tag-scoped budget now owns the automatic stop; the query-count cap stays the real-time limit.)*
 
 <a id="d-15"></a>
-### D-15 🟢 `/query` access = REST API + resource-policy IP allowlist (ADR-0009)
+### D-15 ⚪ `/query` access = REST API + resource-policy IP allowlist (ADR-0009) *(superseded by [D-48](#d-48), 2026-11-18)*
 No SSO/per-user auth for MVP. Do not use HTTP API + WAF for the IP gate. Real office/VPN CIDRs
 required before launch. **Reverses if:** [[S2]] (SSO/authz) is picked up - needs a new ADR.
 
@@ -146,9 +1401,10 @@ bill after the first deploy. Blocked on a live deploy.
 ### D-19 🔴 Eval harness gates org-wide rollout, not the pilot (ADR-0002)
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
+*(Amended 2026-11-18: the judge layer is built, [D-83](#d-83). Still open: the owner golden set and the calibrated bars (ticket 13).)*
 
 <a id="d-25"></a>
-### D-25 🟢 Corrected S3 Vectors metadata caps (the "1 KB / 35-key" figure was wrong) *(fact-check, 2026-07-28)*
+### D-25 🟡 S3 Vectors metadata caps - binding cap is **1 KB / 35 keys** via Bedrock Knowledge Bases *(fact-check 2026-07-28; **corrected by the amendment below, 2026-09-24**)*
 Earlier docs repeated a **1 KB / 35-key** custom-metadata cap. That is wrong. Per AWS
 ([S3 Vectors limitations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html))
 and confirmed by our own live finding ([[d-22]], STEP0: 2048 bytes filterable): the real per-vector
@@ -158,6 +1414,34 @@ non-filterable keys**. **Consequence:** the roadmap ([[d-19]] context, `docs/14`
 non-filterable (D-22), so it doesn't consume the 2 KB filterable budget, making R4 **more feasible**
 than the roadmap assumed. Historical "2026-07-13 fact-check" notes across the docs keep the old figure
 for provenance; this entry is the authoritative correction. **Reverses if:** AWS changes the S3 Vectors limits.
+
+> **Amendment (2026-09-24): D-25 cited the wrong scope, and its R4 conclusion is inverted.**
+> Both figures are real, at different scopes, and this entry conflated them:
+>
+> - **Raw S3 Vectors service** - 2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable. This
+>   is what D-25 cites, and it is correct *for the service*.
+> - **Bedrock Knowledge Base *on* S3 Vectors** - AWS states verbatim: *"When using Amazon S3 Vectors
+>   with Amazon Bedrock Knowledge Bases, you can attach up to **1 KB of custom metadata (including
+>   both filterable and non-filterable metadata) and 35 metadata keys per vector**"*, and *"If the
+>   metadata exceeds these limits, the ingestion job will throw an exception"*
+>   ([knowledge-base-setup](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html)).
+>
+> **This system is the second case**, so the binding cap is **1 KB / 35 keys** - tighter than
+> recorded, and D-25 declared exactly that figure "wrong". The error runs in the dangerous
+> direction: it claims headroom the architecture does not have. The live D-22 observation (2048
+> bytes filterable) is consistent with the *service* cap and does not validate dismissing the KB cap.
+>
+> **R4 (hierarchical chunking) should be struck, not promoted.** D-25 argues it is "more feasible"
+> because chunk text is non-filterable - but the KB cap counts filterable **and** non-filterable
+> together, and AWS warns specifically that *"when using very high token counts with hierarchical
+> chunking ... you can exceed the maximum metadata size limits as parent-child chunk relationships
+> and hierarchical context are stored as non-filterable metadata"*. The chunking guide separately
+> says hierarchical chunking *"is not recommended when using S3 vector bucket as your vector store"*.
+>
+> Found by four independent reviews agreeing against the repo's own record, then settled against the
+> primary source rather than by majority. **`[VERIFY]` at first destination ingest:** measure actual
+> per-vector metadata against the 1 KB ceiling with real titles and URLs, which are the fields that
+> grow.
 
 <a id="d-24"></a>
 ### D-24 🟢 Deterministic refusal via an answerability judge, not a retrieval-score gate *(2026-07-28, roadmap R1, ADR-0008 amendment)*
@@ -178,7 +1462,8 @@ with **empty `retrievedReferences`** - Bedrock's built-in prompt returns them po
 app requires a citable reference per answer (C1), the custom template made **every** grounded query
 refuse. **Fix:** `resolveGenerationPromptTemplate` now defaults to `undefined` (Bedrock's own prompt);
 the custom template is retained but unwired and must not be used until a citation-preserving one is
-found. Also found: RetrieveAndGenerate with an `eu.` inference-profile ARN needs
+found. *(Corrected 2026-11-18, [D-58](#d-58): a custom template must contain both `$search_results$` and
+`$output_format_instructions$`, and stays off until a live Citation proof.)* Also found: RetrieveAndGenerate with an `eu.` inference-profile ARN needs
 `bedrock:GetInferenceProfile`. `/query` grounded-answer + honest-refusal both live-verified.
 **Related:** Claude **Haiku 4.5 model access is not enabled**, so generation runs on the enabled
 **Sonnet 4.5** until the owner enables Haiku (then swap `MODEL_ARN`). **Reverses if:** AWS fixes
@@ -222,20 +1507,23 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 
 | ADR | Title | Log |
 |---|---|---|
-| 0001 | Early eval is the risk control, not a self-managed fallback | [[D-19]] |
-| 0002 | Defer eval harness; keep week-one smoke test | [[D-19]] |
-| 0004 | FM chosen by measured accuracy/cost comparison | [[D-03]] |
+| 0001 | Early eval is the risk control, not a self-managed fallback (amended 2026-11-18: port renamed, engine) | [[D-19]] [[D-68]] [[D-83]] |
+| 0002 | Defer eval harness; keep week-one smoke test (amended 2026-11-18: a stale index answers and warns; evaluation only through `/query`) | [[D-19]] [[D-75]] [[D-83]] |
+| 0003 | Flat-pricing claim retracted (superseded by 0006) | - |
+| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration) | [[D-03]] [[D-45]] [[D-53]] |
 | 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
-| 0006 | Pricing: MANAGED flat / CUSTOM token-metered | [[D-14]] [[D-18]] |
-| 0007 | Cost control = query-count cap | [[D-14]] |
-| 0008 | Grounding: graceful refusal, provisional threshold | [[D-08]] |
-| 0009 | No SSO; IP allowlist for `/query` | [[D-15]] |
-| 0010 | Index only employee-readable corpus | [[D-16]] |
-| 0011 | AWS claims require implementation verification | [[D-06]] |
-| 0012 | Split adapter rule: boundary vs real seam | [[D-04]] |
+| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded) | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
+| 0007 | Cost control = query-count cap (amended 2026-11-18: the monthly budget owns the automatic stop) | [[D-14]] [[D-84]] |
+| 0008 | Grounding: graceful refusal, provisional threshold (amended 2026-11-18: guardrail tier, input-output guardrail) | [[D-08]] [[D-24]] [[D-99]] [[D-106]] |
+| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019) | [[D-15]] |
+| 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [[D-16]] [[D-48]] [[D-95]] |
+| 0011 | AWS claims require implementation verification (amended 2026-11-18: CloudFormation covers the Managed KB) | [[D-06]] [[D-52]] |
+| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file, `AnswerGenerationPort`) | [[D-04]] [[D-50]] [[D-68]] [[D-88]] |
 | 0013 | Allow AWS-free skeleton before bake-off gate | - |
-| 0014 | Library strategy: hand-roll only the `Result` core | [[D-17]] |
-| 0015 | Challenger: classic KB + S3 Vectors | [[D-01]] [[D-09]] [[D-10]] |
-| 0016 | Split RagStack into Ingestion + Retrieval stacks | [[D-02]] [[D-13]] |
-| 0017 | Owner selects S3 Vectors two-stack target | [[D-01]] [[D-03]] |
-| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) | [[D-14]] [[D-21]] |
+| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval, Converse experiment) | [[D-17]] [[D-46]] [[D-66]] [[D-100]] |
+| 0015 | Challenger: classic KB + S3 Vectors (amended 2026-11-18: hybrid-search stores, connectors, eu-central-1 rerank) | [[D-01]] [[D-09]] [[D-10]] [[D-52]] [[D-100]] |
+| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync, legacy stack opt-in) | [[D-02]] [[D-13]] [[D-48]] [[D-77]] [[D-105]] |
+| 0017 | Owner selects S3 Vectors two-stack target (amended 2026-11-18: AWS facts, no allowlist, rerank experiment) | [[D-01]] [[D-03]] [[D-52]] [[D-100]] [[D-105]] |
+| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) (amended 2026-11-18: monthly budget, anomaly monitor) | [[D-14]] [[D-21]] [[D-84]] |
+| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009; amended by 0020; no Jira) | [[D-47]] [[D-48]] [[D-95]] |
+| 0020 | API protection modes: none and secret-header | [[D-95]] |

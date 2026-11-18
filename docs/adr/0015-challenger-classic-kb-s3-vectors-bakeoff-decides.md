@@ -1,33 +1,72 @@
 # Challenger architecture: classic vector KB + S3 Vectors measured against the Managed Knowledge Base path
 
-**Status: accepted 2026-07-12 (architecture rethink session). Pre-implementation.**
+> **STATUS: the DECIDER below is SUPERSEDED by [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md). The technical shape of the S3 Vectors arm is KEPT.** ADR-0017 records that the
+> owner *chose* S3 Vectors. A measured comparison of two arms did not decide it. ADR-0017 lists "no
+> measured comparison happened" as accepted risk 6. So the decision below, *"do not bet - measure"*,
+> is no longer how we settle the architecture. The remaining gate is a spot check of about 30 questions
+> at cutover. **"Pre-implementation" is also out of date.** We built the S3 Vectors arm, deployed it to
+> dev and verified it live on 2026-07-28 (`STEP0_CONSOLE_GATE.md`). ADR-0017 declared this supersession,
+> but this file never recorded it. So a direct reader would think that the bake-off was still live and
+> undecided. The rest of this page still stands. That covers the rejected candidates, the technical
+> shape of the arm, and the handicaps that we accepted in the amendment of 2026-07-13.
 
-A rethink driven by three concerns - cost fear (a `CUSTOM`-mode result breaks the £600 budget), accuracy doubt (unproven on a real corpus), and simplification (the Lambda-backed custom resource, the port surface) - examined replacing the retrieval core. Candidates considered and **rejected**: edge/Outposts self-hosting (no residency need beyond eu-west-1, which stays the invariant; ~20× budget), Aurora pgvector (cost floor + ops burden for semantic-only search), whole-corpus-in-context (viable only while the corpus is tiny; unproven at real-corpus scale), fully custom Step-Functions-to-S3-Vectors pipeline (maximum owned code, re-opens every solved problem), App Runner/Fargate serving (Lambda-sufficient volume), HTTP API Gateway (no resource-policy support - breaks the ADR-0009 IP-allowlist access model).
+**Status: accepted 2026-07-12 (architecture rethink session). ~~Pre-implementation.~~ Built and
+deployed to dev on 2026-07-28. ADR-0017 superseded the decider. See the banner above.**
 
-**Decision:** do not bet - measure. Keep the live **Managed Knowledge Base path** and stand up a **S3 Vectors challenger**: a classic `VECTOR`-type Bedrock Knowledge Base backed by **Amazon S3 Vectors**. AWS documentation confirms S3 Vectors integration with Bedrock Knowledge Bases; release timing and target-region availability must be checked in the target account before implementation. The side-by-side comparison (ADR-0004's principle, now with two architectures rather than two FMs) compares measured accuracy and **real bills** on the same corpus and the same real queries. The losing retrieval path's constructs get deleted.
+We started a rethink because of three concerns:
 
-**S3 Vectors challenger shape:**
-- Provisioned **natively in CloudFormation/CDK** - `CfnKnowledgeBase` with `S3VectorsConfiguration` + `AWS::S3Vectors` bucket/index L1s. No custom resource: if the challenger wins, `ManagedKbConstruct` and the Lambda custom resource are deleted (amends invariant #9's scope - the custom-resource rule applies to the *managed*-type KB only).
-- Embeddings: **Titan Text Embeddings V2** (the boring default; revisit only on measured failure).
-- Answering: **`RetrieveAndGenerate`** with a cheap `eu.` Haiku-class inference profile - one call returns answer + native citations, mirroring the Managed Knowledge Base path's `generateResponse=true` shape, so **no `GenerationPort` resurrection** (ADR-0012 holds) and the challenger adapter stays thin. A Sonnet-class variant may run as a third data point.
-- Grounding: **the same `AnswerPolicy`/`ApplyGuardrail` gate as the Managed Knowledge Base path** - the comparison must measure retrieval backends, not policy differences.
-- Both adapters log full request/response + token counts from day one.
+- fear of cost (a result in `CUSTOM` mode breaks the £600 budget);
+- doubt about accuracy (it is unproven on a real corpus);
+- the wish to simplify (the Lambda-backed custom resource and the number of ports).
 
-**Known risk, stated up front:** S3 Vectors is **semantic-only** - no hybrid/keyword search, the exact gap that originally justified going managed (`01_architecture §1`). The challenger is expected to be weaker on exact-identifier and rare-term queries; the DynamoDB exact-lookup tier partially compensates. This is precisely what the side-by-side test measures rather than assumes.
+The rethink examined a replacement of the retrieval core. We considered these candidates and **rejected** them:
+
+- Self-hosting at the edge or on Outposts: we have no need for residency beyond eu-west-1, which stays the invariant. It also costs about 20 times the budget.
+- Aurora pgvector: it has a cost floor and a burden of operations, for search that is only semantic.
+- Putting the whole corpus into the model context: this works only while the corpus is tiny. It is unproven at the scale of a real corpus.
+- A fully custom pipeline from Step Functions to S3 Vectors: it means the most code that we own, and it re-opens every problem that is already solved.
+- Serving with App Runner or Fargate: Lambda is enough for our volume.
+- HTTP API Gateway: it has no support for resource policies. That breaks the IP-allowlist access model of ADR-0009.
+
+**Decision:** do not bet - measure. We keep the live **Managed Knowledge Base path**. We also stand up an **S3 Vectors challenger**. It is a classic `VECTOR`-type Bedrock Knowledge Base on **Amazon S3 Vectors**, the AWS service that stores vectors in S3. A vector is a list of numbers that captures the meaning of a piece of text. AWS documentation confirms that S3 Vectors works with Bedrock Knowledge Bases. But we must check the release timing and the availability in the target region in the target account before we implement. The comparison is side by side. It follows the principle of ADR-0004, now with two architectures instead of two foundation models. It compares measured accuracy and **real bills** on the same corpus and the same real queries. We delete the constructs of the retrieval path that loses.
+
+**Shape of the S3 Vectors challenger:**
+- We provision it **natively in CloudFormation/CDK**. That means `CfnKnowledgeBase` with `S3VectorsConfiguration`, plus the `AWS::S3Vectors` bucket and index L1s. (L1 constructs map one to one onto CloudFormation resources.) There is no custom resource. If the challenger wins, we delete `ManagedKbConstruct` and the Lambda custom resource. This changes the scope of invariant #9: the rule for custom resources applies only to the *managed*-type KB.
+- Embeddings: **Titan Text Embeddings V2**. It is the plain default. We revisit it only if measurements show a failure.
+- Answering: **`RetrieveAndGenerate`** with a cheap `eu.` inference profile of Haiku class. One call returns the answer with native citations. This matches the `generateResponse=true` shape of the Managed Knowledge Base path. So we do **not** bring back a `GenerationPort` (ADR-0012 holds), and the challenger adapter stays thin. A variant of Sonnet class may run as a third data point.
+- Grounding: **the same `AnswerPolicy`/`ApplyGuardrail` gate as the Managed Knowledge Base path.** The comparison must measure the retrieval backends. It must not measure differences in policy.
+- Both adapters log the full request, the full response and the token counts from day one.
+
+**Known risk, stated up front:** S3 Vectors is **semantic-only**. It has no hybrid or keyword search. That is the exact gap that first made us go managed (`01_architecture §1`). We expect the challenger to be weaker on queries with exact identifiers and rare terms. The DynamoDB exact-lookup tier makes up for part of this. The side-by-side test measures this. We do not assume it.
 
 **Consequences:**
-- `RetrievalPort` gains its **second production adapter**, making it an honest "real seam" under ADR-0012 for the first time.
-- Cost triangle to be settled by measurement: A ≈ `$0.006/query` only if `MANAGED` averages about two underlying retrieves; B ≈ `$0.001` retrieve + Haiku tokens (`~$0.005–0.01/query`) + storage; either is expected to beat the Sonnet-class `CUSTOM` estimate (`~$0.068/query`) that motivated the cost fear, but real bills decide.
-- The side-by-side test needs an instrument before it can bind - see the ADR-0002 amendment (judge over real queries; hybrid manual and judge sequencing).
-- The stack restructuring that hosts both retrieval candidates is ADR-0016.
+- `RetrievalPort` gets its **second production adapter**. For the first time it is an honest "real seam" under ADR-0012.
+- Measurement settles the triangle of cost:
+    - A is about `$0.006/query`. This holds only if `MANAGED` averages about two underlying retrieves.
+    - B is about `$0.001` for retrieval, plus tokens for Haiku (`~$0.005–0.01/query`), plus storage.
+    - We expect both to beat the estimate for `CUSTOM` of Sonnet class (`~$0.068/query`) that caused the fear of cost. But real bills decide.
+- The side-by-side test needs an instrument before it can bind. See the ADR-0002 amendment (a judge over real queries, with a mix of manual review and judge in sequence).
+- ADR-0016 covers the restructuring of the stacks that hosts both retrieval candidates.
 
 ## Amendment - 2026-07-13 fact-check against current AWS documentation
 
-Verified before implementation (AWS docs / What's New, checked 2026-07-13; sources recorded in `docs/01_architecture.md` §12):
+We verified these points before implementation. The sources are AWS docs and What's New, checked on 2026-07-13. They are recorded in `docs/01_architecture.md` §12.
 
-- **Region caveat resolved:** S3 Vectors is **GA in eu-west-1** (the 2025-12 GA launch included Ireland; 17 further regions were added 2026-03). The remaining proof is the live create/update/delete lifecycle in the target account, not availability.
-- **Native provisioning confirmed on the docs side:** CloudFormation `AWS::Bedrock::KnowledgeBase` accepts `Type: S3_VECTORS` + `S3VectorsConfiguration`, and the `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0 (already installed in this repo). The no-custom-resource shape stands.
-- **Challenger constraints (Bedrock KB on S3 Vectors), now documented facts:** semantic-only search confirmed (hybrid search is available only with OpenSearch Serverless); **1 KB custom metadata + 35 metadata keys per vector** (tighter than raw S3 Vectors' 2 KB/50 - Bedrock stores chunk text and hierarchical-chunking context as non-filterable metadata); no `startsWith`/`stringContains` retrieval filters; float32 embeddings only (Titan V2 binary mode unavailable).
-- **Accepted handicap - no reranking in eu-west-1:** Bedrock reranker models (Amazon Rerank 1.0, Cohere Rerank 3.5) are **not available in eu-west-1**, while the Managed Knowledge Base includes a built-in managed reranker at no extra cost. The challenger therefore competes as raw semantic retrieval + the DynamoDB exact-lookup tier. Reranking via eu-central-1 would breach invariant #1 (eu-west-1 only) and is **not** the default; revisit only as an explicit decision if the challenger loses narrowly on ranking quality.
-- **Residency note on the `eu.` Haiku profile:** cross-region inference profiles route requests (and abuse-detection storage) across EU destination regions - data leaves eu-west-1 while staying in the EU geography. Before implementation, decide whether that satisfies invariant #1's intent, or verify in-region Haiku 4.5 invocation in eu-west-1 instead (Phase 0 item, `docs/09`).
-- **Managed-KB Confluence connector (affects ticket #12, not this comparison):** AWS now documents **7 native Managed KB connectors including Confluence with a built-in multimodal parser**. This does not change this ADR - the challenger ingests via S3, so the shared S3 evidence spine remains required for a fair comparison - but the managed Confluence connector's multimodal behavior must be verified before anyone builds a custom Confluence exporter.
+- **The caveat about the region is resolved.** S3 Vectors is **generally available (GA) in eu-west-1**. The GA launch in 2025-12 included Ireland, and 17 more regions were added in 2026-03. What remains to prove is the full live cycle of create, update and delete in the target account. Availability is no longer in question.
+- **Native provisioning is confirmed on the docs side.** CloudFormation `AWS::Bedrock::KnowledgeBase` accepts `Type: S3_VECTORS` and `S3VectorsConfiguration`. The `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0, which this repo already has installed. The shape with no custom resource stands.
+- **Constraints of the challenger (a Bedrock KB on S3 Vectors) are now documented facts:**
+    - Search is semantic-only. Hybrid search is available only with OpenSearch Serverless.
+    - The limit is **1 KB of custom metadata and 35 metadata keys per vector**. This is tighter than the 2 KB and 50 keys of raw S3 Vectors. Bedrock stores the chunk text and the context of hierarchical chunking as metadata that we cannot filter on.
+    - There are no `startsWith` or `stringContains` filters for retrieval.
+    - Only float32 embeddings work. The binary mode of Titan V2 is not available.
+- **Accepted handicap - no reranking in eu-west-1.** A reranker reorders search hits by relevance. The Bedrock reranker models (Amazon Rerank 1.0, Cohere Rerank 3.5) are **not available in eu-west-1**. The Managed Knowledge Base has a built-in managed reranker at no extra cost. So the challenger competes as raw semantic retrieval plus the DynamoDB exact-lookup tier. Reranking through eu-central-1 would breach invariant #1 (eu-west-1 only). It is **not** the default. We revisit it only as an explicit decision, if the challenger loses narrowly on the quality of its ranking.
+- **Note on residency for the `eu.` Haiku profile.** Cross-region inference profiles send requests (and the storage for abuse detection) across several EU regions. The data leaves eu-west-1 but stays in the EU geography. Before implementation, we must decide whether this meets the intent of invariant #1. The other option is to verify that Haiku 4.5 runs inside eu-west-1 (Phase 0 item, `docs/09`).
+- **The Confluence connector of the Managed KB (this affects ticket #12, not this comparison).** AWS now documents **7 native Managed KB connectors, including Confluence with a built-in multimodal parser**. This does not change this ADR. The challenger ingests through S3, so we still need the shared S3 evidence spine for a fair comparison. But before anyone builds a custom Confluence exporter, we must verify how the multimodal parser of the managed Confluence connector behaves.
+
+## Amendment - 2026-11-18 - hybrid-search stores and connector count
+
+Two statements in the amendment of 2026-07-13 are out of date. The text above stays as written.
+
+- **Hybrid search.** The statement "Hybrid search is available only with OpenSearch Serverless" is wrong. AWS documents hybrid search for Knowledge Bases on these vector stores, when they hold a text field that we can filter on: Amazon RDS, OpenSearch Serverless and MongoDB. S3 Vectors is not on the list. So a Knowledge Base on S3 Vectors is still semantic-only. Source: [Knowledge Base search configuration](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html), fetched 2026-11-18. Raw S3 Vectors also has native full-text and hybrid search on `ENHANCED` indexes. But the Knowledge Base does not use it. Source: [S3 Vectors hybrid search](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-hybrid-search.html), fetched 2026-11-18.
+- **Connectors of the Managed Knowledge Base.** "7 native Managed KB connectors" is now 12. They are S3, Box, Confluence Cloud, Confluence Data Center, SharePoint Online, Google Drive, OneDrive, Salesforce, ServiceNow, Zendesk, Web Crawler and Custom. Source: [Create a Managed Knowledge Base](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-create.html), fetched 2026-11-18.
+- **Update (2026-11-18, doc review): reranking through eu-central-1 is now an explicit decision.** The 2026-07-13 text says that reranking through eu-central-1 "would breach invariant #1" and needs an explicit decision. The owner made it: Frankfurt (eu-central-1) counts as EU (plan owner decision OD1). The Converse experiment can call Bedrock Rerank there (D-100), and `infra/model-residency.ts` accepts a reranker ARN in eu-central-1. It is off by default (`generationPath` and `rerankerModelArn` unset). The A/B measurement is ticket 21, still open.

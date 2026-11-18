@@ -1,0 +1,69 @@
+{
+  "_comment": [
+    "The query Lambda environment contract (ticket 26, D-104). One list, two readers:",
+    "",
+    "- infra/constructs/query-api-construct.ts writes the Lambda environment by iterating this list.",
+    "  A variable that is not listed here fails synth.",
+    "- src/compose.ts reads the environment only through readConfig(), which is built from this list.",
+    "  A missing `required` variable fails at cold start and names it; an unlisted variable in the",
+    "  environment is ignored; reading an unlisted name is a programming error and throws.",
+    "",
+    "presence: `required` = the Lambda cannot start without it. `optional` = may be absent; some are",
+    "required only on one path (the s3-vectors engine, secret-header mode), and compose checks that.",
+    "default: the value compose uses when the variable is absent or empty (null = no default).",
+    "readBy: the adapter or file that consumes the value. contextKey: the CDK context key that sets it",
+    "(null = set by the stacks themselves, not by an operator).",
+    "",
+    "Pinned by tests/fitness/env-contract.fitness.test.ts: the synthesised key set equals this list."
+  ],
+
+  "variables": [
+    { "name": "KNOWLEDGE_BASE_ID", "presence": "required", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration, BedrockRetrieval", "contextKey": null },
+    { "name": "RETRIEVAL_BACKEND", "presence": "required", "default": null, "readBy": "compose (engine selection, ADR-0017)", "contextKey": null },
+    { "name": "EXACT_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoExactLookup", "contextKey": null },
+    { "name": "COST_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoCostGuard", "contextKey": null },
+    { "name": "DAILY_CAP", "presence": "required", "default": null, "readBy": "DynamoCostGuard", "contextKey": "dailyCap" },
+    { "name": "FRESHNESS_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoFreshnessGate", "contextKey": null },
+    { "name": "FRESHNESS_REQUIRED_SOURCES", "presence": "optional", "default": "", "readBy": "DynamoFreshnessGate (non-empty on s3-vectors)", "contextKey": "gitlabProjects, confluenceSpaces" },
+    { "name": "INDEX_WARN_AFTER_HOURS", "presence": "required", "default": null, "readBy": "DynamoFreshnessGate (D-75)", "contextKey": "indexWarnAfterHours" },
+    { "name": "FEEDBACK_TABLE_NAME", "presence": "optional", "default": null, "readBy": "DynamoFeedback (absent = NoopFeedback)", "contextKey": null },
+    { "name": "TRUSTED_ORIGINS", "presence": "optional", "default": "", "readBy": "src/adapters/serving/entry.ts (browser origin check)", "contextKey": "allowedOrigins" },
+    { "name": "GUARDRAIL_ID", "presence": "required", "default": null, "readBy": "GuardrailsGrounding", "contextKey": null },
+    { "name": "GUARDRAIL_VERSION", "presence": "required", "default": null, "readBy": "GuardrailsGrounding", "contextKey": "groundingThreshold, guardrailTier" },
+    { "name": "IO_GUARDRAIL_ID", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval (required on s3-vectors, D-99)", "contextKey": null },
+    { "name": "IO_GUARDRAIL_VERSION", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval (required on s3-vectors, D-99)", "contextKey": "guardrailTier" },
+    { "name": "AUDIT_LOG_GROUP", "presence": "required", "default": null, "readBy": "CloudWatchAuditLog", "contextKey": null },
+    { "name": "AUDIT_LOG_STREAM", "presence": "required", "default": null, "readBy": "CloudWatchAuditLog", "contextKey": null },
+    { "name": "MODEL_ARN", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration, BedrockAnswerability (required on s3-vectors). The value is the ARN of the stack's tagged application inference profile, copied from context modelArn; an application profile ARN in modelArn passes through as it is (D-107)", "contextKey": "modelArn" },
+    { "name": "ANSWERABILITY_MODEL_ARN", "presence": "optional", "default": null, "readBy": "BedrockAnswerability (absent = MODEL_ARN). A different model gets its own tagged copy, as MODEL_ARN does (D-107)", "contextKey": "answerabilityModelArn" },
+    { "name": "ANSWERABILITY_CHECK", "presence": "optional", "default": "on", "readBy": "BedrockAnswerability (`off` removes the judge; ticket 42 decides its future)", "contextKey": "answerabilityCheck" },
+    { "name": "NUMBER_OF_RESULTS", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration", "contextKey": "numberOfResults" },
+    { "name": "SUPPRESS_DEPRECATED", "presence": "optional", "default": "true", "readBy": "S3VectorsRetrieval, ConverseGeneration", "contextKey": "suppressDeprecated" },
+    { "name": "QUERY_DECOMPOSITION", "presence": "optional", "default": "off", "readBy": "S3VectorsRetrieval", "contextKey": "queryDecomposition" },
+    { "name": "GENERATION_PROMPT_TEMPLATE", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval (absent = built-in prompt, D-58)", "contextKey": "generationPromptTemplate" },
+    { "name": "GENERATION_TEMPERATURE", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration (D-57)", "contextKey": "generationTemperature" },
+    { "name": "GENERATION_MAX_TOKENS", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration (D-57)", "contextKey": "generationMaxTokens" },
+    { "name": "GENERATION_PATH", "presence": "optional", "default": "retrieve-and-generate", "readBy": "compose (S3VectorsRetrieval or ConverseGeneration, D-100)", "contextKey": "generationPath" },
+    { "name": "RERANKER_MODEL_ARN", "presence": "optional", "default": null, "readBy": "ConverseGeneration (absent = no Rerank step, D-100)", "contextKey": "rerankerModelArn" },
+    { "name": "API_PROTECTION", "presence": "optional", "default": "none", "readBy": "compose (ADR-0020, D-95)", "contextKey": "apiProtection" },
+    { "name": "API_PROTECTION_SECRET_ARN", "presence": "optional", "default": null, "readBy": "extensionSecret (required in secret-header mode)", "contextKey": "apiProtection" }
+  ],
+
+  "_platformComment": [
+    "Variables this project does not write. CDK's `paramsAndSecrets` option writes the extension layer's",
+    "settings (secret-header mode only, ADR-0020); the Lambda runtime sets AWS_SESSION_TOKEN.",
+    "extensionSecret reads 2 of them at request time; compose reads none of them."
+  ],
+  "platform": [
+    { "name": "PARAMETERS_SECRETS_EXTENSION_CACHE_ENABLED", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "PARAMETERS_SECRETS_EXTENSION_CACHE_SIZE", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "PARAMETERS_SECRETS_EXTENSION_HTTP_PORT", "writer": "paramsAndSecrets", "readBy": "the extension layer, extensionSecret" },
+    { "name": "PARAMETERS_SECRETS_EXTENSION_LOG_LEVEL", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "PARAMETERS_SECRETS_EXTENSION_MAX_CONNECTIONS", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "SECRETS_MANAGER_TIMEOUT_MILLIS", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "SECRETS_MANAGER_TTL", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "SSM_PARAMETER_STORE_TIMEOUT_MILLIS", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "SSM_PARAMETER_STORE_TTL", "writer": "paramsAndSecrets", "readBy": "the extension layer" },
+    { "name": "AWS_SESSION_TOKEN", "writer": "lambda-runtime", "readBy": "extensionSecret" }
+  ]
+}

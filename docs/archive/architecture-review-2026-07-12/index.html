@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net">
+    <link rel="stylesheet" href="styles.css">
+    <title>RAG Architecture Review - Home</title>
+  </head>
+  <body>
+<p style="margin:0;padding:10px 16px;background:#fff4d6;color:#4a3b00;border-bottom:1px solid #e0c96a;font:14px/1.4 sans-serif"><strong>Archived 2026-11-18.</strong> Historical record; it describes the system as it was on 2026-07-12. Current facts: AGENTS.md, docs/decision-log.md, docs/system/.</p>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="index.html" aria-current="page">
+          <strong>RAG Architecture Review</strong>
+          <span>2026-07-12 rethink</span>
+        </a>
+        <nav class="top-nav" aria-label="Report pages">
+          <a href="../index.html">Docs Home</a>
+          <a href="planes.html">Four Planes</a>
+          <a href="current.html">Current State</a>
+          <a href="options.html">Architecture Options</a>
+          <a href="target.html">Target State</a>
+          <a href="technology.html">Technology Review</a>
+          <a href="sources.html">Sources</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero" aria-labelledby="home-title">
+        <div class="hero-text">
+          <p class="eyebrow">Architecture thesis</p>
+          <h1 class="page-title" id="home-title">The RAG system is four planes, not one stack.</h1>
+          <div role="note" style="margin:0 0 1.2rem;padding:0.8rem 1.05rem;border:1px solid #d9a441;border-left:4px solid #b47814;border-radius:8px;background:#fbf1dc;color:#5a3f0e;font-size:0.86rem;line-height:1.55;">
+            <strong style="color:#7a3d0a;">⚠ Historical snapshot - 2026-07-12.</strong> This review predates <strong style="color:#7a3d0a;">ADR-0017</strong> (2026-07-14) and frames the S3 Vectors path as a <em>measured challenger</em> to be decided by a bake-off. That was superseded: the owner <strong style="color:#7a3d0a;">chose</strong> the S3 Vectors engine as the target (a ~30-question cutover spot check decides, not a measured comparison), and the two-stack split is now <strong style="color:#7a3d0a;">built in code</strong>, not yet deployed. For current state see <code>CLAUDE.md</code>, <code>docs/10_next_phase_vertical_slices.md</code>, and the <a href="../../overview.html" style="color:#8a4a0a;text-decoration:underline;">guided walkthrough</a>. Kept intact as a point-in-time record.
+          </div>
+          <p class="lead">The current system proves the Bedrock path. The proposed target separates source sync, document processing, retrieval strategy, and serving. Historic pre-gate plans and earlier architecture drafts are background only.</p>
+          <div class="chip-row" aria-label="Core decisions">
+            <span class="chip">GitLab + Confluence-to-S3</span>
+            <span class="chip">AWS CDK required</span>
+            <span class="chip">S3 evidence spine</span>
+            <span class="chip">Jira live lookup</span>
+          </div>
+        </div>
+        <aside class="evidence-spine" aria-label="Evidence spine">
+          <div class="spine-node">
+            <strong>Approved Sources</strong>
+            <span>GitLab, custom Confluence-to-S3 exports, and curated Jira snapshots only when stable.</span>
+          </div>
+          <div class="spine-node">
+            <strong>S3 Evidence Spine</strong>
+            <span>Raw files, normalized text, extracted multimodal content, manifests, and metadata.</span>
+          </div>
+          <div class="spine-node">
+            <strong>Retrieval Strategy</strong>
+            <span>Exact lookup, semantic or hybrid retrieval, reranking, freshness, deprecation, and citations.</span>
+          </div>
+          <div class="spine-node">
+            <strong>Controlled API</strong>
+            <span>Frontend calls one query API; the browser never talks directly to Bedrock.</span>
+          </div>
+        </aside>
+      </section>
+
+      <section class="section" aria-labelledby="status-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Architecture status</p>
+            <h2 id="status-title">Current, Proposed, Historic, Excluded, Still Verify</h2>
+          </div>
+        </div>
+        <div class="grid four">
+          <article class="panel warn">
+            <h3>Current Deployed Proof</h3>
+            <p class="muted">One deployed <code>RagStack</code>. It proves the Bedrock path works, but it is not the recommended final architecture.</p>
+          </article>
+          <article class="panel good">
+            <h3>Proposed Target</h3>
+            <p class="muted">A two-stack, four-plane architecture: <code>IngestionStack</code> for evidence and index sync; <code>RetrievalStack</code> for query serving.</p>
+          </article>
+          <article class="panel historic">
+            <h3>Historic / Superseded</h3>
+            <p class="muted">Old pre-gate plans, earlier architecture drafts, and stale connector assumptions are kept for context only. Do not implement from them unless reconciled with current docs and ADRs.</p>
+          </article>
+          <article class="panel risk">
+            <h3>Excluded For Cost</h3>
+            <p class="muted">OpenSearch and other high standing-cost search platforms are not proposed for this target unless later evidence changes the budget decision.</p>
+          </article>
+          <article class="panel info">
+            <h3>Still Verify</h3>
+            <p class="muted">Confluence behavior, S3 Vectors target-account behavior, Bedrock Data Automation quality, CDK coverage, pricing, and real-query quality.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="recommendation-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Recommendation</p>
+            <h2 id="recommendation-title">Build An S3-First Multimodal RAG System</h2>
+          </div>
+        </div>
+        <div class="grid three">
+          <article class="panel good">
+            <h3>Recommended Default</h3>
+            <p class="muted">Use the GitLab exporter and custom Confluence-to-S3 export for diagram-heavy or multimodal spaces to create a replayable S3 evidence spine, process multimodal content before indexing, and keep Bedrock Knowledge Bases behind a retrieval adapter.</p>
+          </article>
+          <article class="panel">
+            <h3>Measured Challenger</h3>
+            <p class="muted">Keep the Managed Knowledge Base path as the baseline and measure a classic Knowledge Base backed by S3 Vectors on the same corpus, metadata, answer policy, and real questions.</p>
+          </article>
+          <article class="panel warn">
+            <h3>Keep The Cost Floor Low</h3>
+            <p class="muted">Do not introduce a self-managed search platform for this target. The proposal should stay on managed Bedrock, S3, DynamoDB, Lambda, and Step Functions unless measured evidence changes the economics.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="next-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">What to do next</p>
+            <h2 id="next-title">Confirm Decisions, Then Build The First Slice</h2>
+          </div>
+          <a href="../09_implementation_action_plan.html">Open Action Plan</a>
+        </div>
+        <div class="grid three">
+          <article class="panel">
+            <h3>Read In This Order</h3>
+            <ol class="muted flow-steps">
+              <li><a href="planes.html">Four Planes</a>.</li>
+              <li><a href="target.html">Target State</a>.</li>
+              <li><a href="options.html">Architecture Options</a>.</li>
+              <li><a href="../09_implementation_action_plan.html">Implementation Action Plan</a>.</li>
+            </ol>
+          </article>
+          <article class="panel warn">
+            <h3>Decisions Before Code</h3>
+            <ul class="muted">
+              <li>Accept the four-plane model.</li>
+              <li>Keep OpenSearch out because of cost.</li>
+              <li>Use Managed KB as baseline and S3 Vectors as measured challenger.</li>
+              <li>Choose one GitLab repo and one diagram-heavy Confluence space for the first custom-to-S3 slice, or label native text Confluence as a shortcut.</li>
+              <li>Keep Jira live lookup for changing tickets.</li>
+            </ul>
+          </article>
+          <article class="panel good">
+            <h3>First Vertical Slice</h3>
+            <ol class="muted flow-steps">
+              <li>Create <code>IngestionStack</code> and <code>RetrievalStack</code>.</li>
+              <li>Ingest one GitLab repo and one diagram-heavy Confluence space into S3 through the custom export path.</li>
+              <li>Normalize text and metadata, then sync Managed KB.</li>
+              <li>Expose <code>/query</code> and return cited answers.</li>
+              <li>Add S3 Vectors after the baseline works end to end.</li>
+            </ol>
+          </article>
+        </div>
+        <div class="callout warn">
+          <strong>Scope control:</strong>
+          <span>Do not start with the full multimodal system. Build the text-first path end to end, measure it, then add Bedrock Data Automation for images, diagrams, PDFs, audio, and video.</span>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="state-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Current vs proposed</p>
+            <h2 id="state-title">Know What Exists And What Is Recommended</h2>
+          </div>
+        </div>
+        <div class="grid two">
+          <article class="panel warn">
+            <h3>Current Architecture</h3>
+            <p class="muted">A deployed single <code>RagStack</code> proves the Bedrock route: Managed Knowledge Base, S3 data source, GitLab export, DynamoDB exact lookup and cost guard, API Gateway REST, Query Lambda, CloudWatch audit, and Jira live adapter.</p>
+          </article>
+          <article class="panel good">
+            <h3>Proposed Architecture</h3>
+            <p class="muted">Split the system into <code>IngestionStack</code> and <code>RetrievalStack</code>. Use an S3 evidence spine for GitLab plus custom Confluence-to-S3 export for diagram-heavy or multimodal spaces, process multimodal content before indexing, keep Managed KB as baseline, and measure the S3 Vectors challenger. Native text-heavy Confluence is proof-only while its documented path requires OpenSearch Serverless.</p>
+          </article>
+        </div>
+        <div class="callout">
+          <strong>Fact-check boundary:</strong>
+          <span>AWS docs confirm S3/custom is the right path for multimodal sources, S3 Vectors has Bedrock Knowledge Bases integration, and current CloudFormation has more Bedrock data-source support than the original proof used. The deployed proof is a local/live-account claim and should stay tied to deployment evidence.</span>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="proposed-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Proposed architecture</p>
+            <h2 id="proposed-title">Two Stacks Across Four Planes</h2>
+          </div>
+          <a href="target.html">Open Target State</a>
+        </div>
+        <div class="diagram-shell" role="img" aria-label="Proposed architecture summary">
+          <pre class="mermaid">
+flowchart LR
+  subgraph Ingest["IngestionStack"]
+    P1[Source sync: GitLab + Confluence]
+    S3[(S3 evidence spine)]
+    P2[Processing: BDA + metadata]
+    DDB[(DynamoDB manifests + exact index)]
+    KB1[Managed KB baseline]
+    KB2[S3 Vectors challenger]
+    P1 --> S3 --> P2
+    P2 --> DDB
+    P2 --> KB1
+    P2 --> KB2
+  end
+
+  subgraph Retrieval["RetrievalStack"]
+    UI[Frontend]
+    API[API Gateway REST /query]
+    QL[Query Lambda]
+    STRAT[Retrieval strategy]
+    AP[AnswerPolicy + citations]
+    UI --> API --> QL --> STRAT --> AP
+  end
+
+  DDB -.exact + freshness.-> STRAT
+  KB1 -.baseline.-> STRAT
+  KB2 -.measured challenger.-> STRAT
+  AP --> QL
+          </pre>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="verification-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Open verification gates</p>
+            <h2 id="verification-title">Do Not Treat These As Proven Yet</h2>
+          </div>
+        </div>
+        <div class="grid four">
+          <article class="panel">
+            <h3>S3 Vectors In Target Account</h3>
+            <p class="muted">AWS documents S3 Vectors and Bedrock Knowledge Bases integration. Still confirm CDK library support, pricing behavior, quotas, delete semantics, and bakeoff quality before making it the default.</p>
+          </article>
+          <article class="panel">
+            <h3>Confluence Configuration</h3>
+            <p class="muted">Verify selected spaces, auth, attachments, deletes, and whether native connector behavior is good enough for text-only spaces. Diagram-heavy spaces should use custom Confluence-to-S3 export.</p>
+          </article>
+          <article class="panel">
+            <h3>Real-Query Evaluation</h3>
+            <p class="muted">Use real questions, expected evidence, LLM-judge checks, human review, citation scoring, refusal scoring, latency, and measured cost.</p>
+          </article>
+          <article class="panel">
+            <h3>Model And Billing Evidence</h3>
+            <p class="muted">Record exact model IDs, inference profiles, first bill or Cost Explorer data, Guardrails cost, and the final monthly budget buffer.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="map-title">
+        <div class="section-header">
+          <div>
+            <p class="kicker">Report map</p>
+            <h2 id="map-title">Read By Decision Area</h2>
+          </div>
+        </div>
+        <div class="link-grid">
+          <a class="nav-card" href="planes.html">
+            <strong>Four Planes</strong>
+            <span>Source sync, processing, retrieval, and serving shown separately and together.</span>
+          </a>
+          <a class="nav-card" href="current.html">
+            <strong>Current State</strong>
+            <span>Where the deployed single-stack system helps, and where it creates friction.</span>
+          </a>
+          <a class="nav-card" href="options.html">
+            <strong>Architecture Options</strong>
+            <span>Managed Knowledge Base path, S3-first path, S3 Vectors challenger, and rejected high-ownership alternatives.</span>
+          </a>
+          <a class="nav-card" href="target.html">
+            <strong>Target State</strong>
+            <span>The recommended IngestionStack and RetrievalStack split, with data flow diagrams.</span>
+          </a>
+          <a class="nav-card" href="technology.html">
+            <strong>Technology Review</strong>
+            <span>Fit review for DynamoDB, S3, S3 Vectors, Bedrock, Lambda, Fargate, App Runner, Step Functions, LangChain, Strands, and CDK.</span>
+          </a>
+          <a class="nav-card" href="sources.html">
+            <strong>Sources</strong>
+            <span>AWS sources and local repository docs linked from the report.</span>
+          </a>
+          <a class="nav-card" href="../09_implementation_action_plan.html">
+            <strong>Implementation Action Plan</strong>
+            <span>Saved later-build plan for implementing the proposed IngestionStack and RetrievalStack.</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Use this page as the entry point: <code>docs/architecture-review-2026-07-12/index.html</code>.</p>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+      mermaid.initialize({ startOnLoad: true, securityLevel: "loose", theme: "base" });
+    </script>
+  </body>
+</html>

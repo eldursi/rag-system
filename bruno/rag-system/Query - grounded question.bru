@@ -1,0 +1,57 @@
+meta {
+  name: Query - grounded question
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}query
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "text": "What is the incident response process and who owns it?",
+    "idempotencyKey": "{{idempotencyKey}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+}
+
+vars:post-response {
+  traceId: res.body.traceId
+}
+
+assert {
+  res.status: eq 200
+  res.body.refused: eq false
+  res.body.citations.length: gte 1
+  res.body.index: isDefined
+  res.body.traceId: isString
+  res.body.related: isArray
+}
+
+tests {
+  test("index carries the contract fields", function () {
+    const index = res.getBody().index;
+    expect(index).to.have.property("updatedAt");
+    expect(index).to.have.property("stale");
+    expect(index).to.have.property("partial");
+  });
+  test("lookupFault and trace never appear in the body", function () {
+    expect(res.getBody()).to.not.have.property("lookupFault");
+    expect(res.getBody()).to.not.have.property("trace");
+  });
+}
+
+docs {
+  Proves a normal question gets a cited answer. related can be [] (D-98): a lookup fault, or no identifier
+  in the question, gives an empty list, so this request only checks that it is an array.
+}

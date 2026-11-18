@@ -1,15 +1,11 @@
 // GuardrailsGrounding: the production GroundingPort adapter over Bedrock Guardrails contextual
-// grounding (ApplyGuardrail). AnswerPolicy calls this on the non-agentic answer paths so no path
-// ships ungrounded (docs/01 §10, ADR-0008).
-//
-// Current proof: this adapter is wired to the deployed Guardrail through the single RagStack and
-// uses the verified shipped SDK shapes (@aws-sdk/client-bedrock-runtime 3.1073.0). The grounding
-// threshold still needs calibration with the eval harness (ADR-0002); this adapter just calls the
-// guardrail it is given.
+// grounding (ApplyGuardrail). AnswerPolicy calls this once per answer, on every answer (D-49).
+// The grounding threshold still needs calibration with the eval harness (ADR-0002); this adapter
+// just calls the guardrail it is given.
 //
 // ADR-0008 stance encoded here: BLOCK-only (MASK unsupported). Any guardrail intervention is
 // treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal - never a block
-// page. Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no
+// page. AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no
 // throwing across the boundary - failures become a typed GroundingError in a Result).
 //
 // CONTEXTUAL GROUNDING REQUIRES ALL THREE inputs (confirmed live 2026-06-23): grounding_source
@@ -37,8 +33,28 @@ export interface GuardrailsGroundingConfig {
   readonly guardrailVersion: string;
 }
 
-// Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ticket #10
-// "log every block with its traceEvent") without leaking SDK types past the boundary.
+// Maxima for the contextual-grounding policy's three inputs, from the Bedrock service quota table
+// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html, verified 2026-09-24): in eu-west-1
+// the source is 50 text units (not the 100 the user guide quotes), the query 1, the response 5;
+// 1 text unit = 1,000 characters, none adjustable. The edge accepts 4,000-character questions
+// (D-32), so each input is clamped here, not rejected: retrieval still sees the whole question, and
+// the trace records the clamp. AWS does not document the behaviour on exceed. A clamped answer
+// is refused, because its tail was never checked (review M2, D-105).
+const GROUNDING_SOURCE_MAX_CHARS = 50_000;
+const QUERY_MAX_CHARS = 1_000;
+const GUARD_CONTENT_MAX_CHARS = 5_000;
+
+interface Clamped {
+  readonly text: string;
+  readonly truncated: boolean;
+}
+
+function clamp(text: string, max: number): Clamped {
+  return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
+}
+
+// Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ADR-0008:
+// log every block with its trace) without leaking SDK types past the boundary.
 function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number): TraceEvent {
   return {
     step,
@@ -62,6 +78,15 @@ export class GuardrailsGrounding implements GroundingPort {
     answerText: string,
     evidenceText: string,
   ): Promise<Result<GroundingDecision, GroundingError>> {
+    const evidence = clamp(evidenceText, GROUNDING_SOURCE_MAX_CHARS);
+    const question = clamp(query, QUERY_MAX_CHARS);
+    const answer = clamp(answerText, GUARD_CONTENT_MAX_CHARS);
+    const truncated = [
+      evidence.truncated ? 'grounding_source' : '',
+      question.truncated ? 'query' : '',
+      answer.truncated ? 'guard_content' : '',
+    ].filter(Boolean);
+
     try {
       const resp = (await this.client.send(
         new ApplyGuardrailCommand({
@@ -70,10 +95,11 @@ export class GuardrailsGrounding implements GroundingPort {
           source: 'OUTPUT', // we are assessing the generated answer, not user input
           content: [
             // All three are REQUIRED by the contextual-grounding policy: evidence (grounding
-            // source), the original query, and the answer (guarded content).
-            { text: { text: evidenceText, qualifiers: ['grounding_source'] } },
-            { text: { text: query, qualifiers: ['query'] } },
-            { text: { text: answerText, qualifiers: ['guard_content'] } },
+            // source), the original query, and the answer (guarded content). Each is clamped to
+            // its documented maximum above.
+            { text: { text: evidence.text, qualifiers: ['grounding_source'] } },
+            { text: { text: question.text, qualifiers: ['query'] } },
+            { text: { text: answer.text, qualifiers: ['guard_content'] } },
           ],
         }),
       )) as ApplyGuardrailResponse;
@@ -82,15 +108,22 @@ export class GuardrailsGrounding implements GroundingPort {
       const filters =
         resp.assessments?.flatMap((a) => a.contextualGroundingPolicy?.filters ?? []) ?? [];
       const trace = filters.map((f, i) => filterToTrace(f, i));
+      // A check run on shortened input must never look like a check run on the whole thing - the
+      // refusal path is exactly where an operator asks what the guardrail actually saw.
+      if (truncated.length > 0) {
+        trace.push({
+          step: trace.length,
+          type: 'grounding:input-truncated',
+          detail: `clamped to documented maxima: ${truncated.join(', ')}`,
+        });
+      }
 
       if (resp.action === 'GUARDRAIL_INTERVENED') {
         // Any intervention → not grounded → AnswerPolicy graceful refusal (ADR-0008 BLOCK-only).
         return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
-      // FAIL CLOSED: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. We
-      // require the GROUNDING type specifically (not just any contextual filter): this port has no
-      // query, so it cannot drive RELEVANCE, and a guardrail returning only RELEVANCE would
-      // otherwise be accepted as "grounded" without ever proving support (Codex full review, High).
+      // FAIL CLOSED: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. The
+      // guardrail configures no RELEVANCE filter, so a RELEVANCE-only response proves nothing.
       // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query -
       // the safe failure mode for the honest-refusal launch gate (grounding never fail-softs).
       const groundingFilters = filters.filter((f) => f.type === 'GROUNDING');
@@ -100,7 +133,7 @@ export class GuardrailsGrounding implements GroundingPort {
           message: 'contextual grounding (GROUNDING filter) did not run - check the guardrail id/version',
         });
       }
-      // DEFENSE IN DEPTH (Codex full review H3): do NOT trust the top-level action alone. If the
+      // DEFENSE IN DEPTH: do NOT trust the top-level action alone. If the
       // GROUNDING filter ITSELF reports the answer is ungrounded - detected=true, action=BLOCKED,
       // or score below its threshold - refuse, even if the guardrail's configured filter action is
       // NONE (detect-but-don't-block) so the top-level action stayed 'NONE'. This makes grounding
@@ -112,15 +145,16 @@ export class GuardrailsGrounding implements GroundingPort {
           f.action === 'BLOCKED' ||
           (typeof f.score === 'number' && typeof f.threshold === 'number' && f.score < f.threshold),
       );
-      if (ungrounded) {
+      // FAIL CLOSED on a clamped answer (review M2): the guardrail checked only the first
+      // GUARD_CONTENT_MAX_CHARS characters, so the rest is unchecked and the answer must not ship.
+      if (ungrounded || answer.truncated) {
         return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
     } catch (e) {
       // Only one GroundingError kind exists; a Guardrails failure must not throw across the port.
-      // FOLLOW-UP (Codex Low, deferred - not a correctness bug): grounding never fail-softs, so the
-      // kind doesn't change behaviour, but production should split permanent config/IAM/id failures
-      // (AccessDenied / ResourceNotFound / bad guardrail id) from transient ones, like RetrievalError.
+      // Grounding never fails soft, so the kind does not change behaviour. A permanent/transient
+      // split like RetrievalError's would help the operator; it is not done.
       return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });
     }
   }

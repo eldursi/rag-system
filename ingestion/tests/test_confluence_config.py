@@ -60,28 +60,12 @@ class TestConfluenceConfigOptional(unittest.TestCase):
     def test_confluence_spaces_defaults_empty(self):
         cfg = Config.from_env(_FULL_ENV)
         self.assertEqual(cfg.spaces, ())
-        self.assertFalse(cfg.capture_attachments)
-
-    def test_capture_attachments_requires_explicit_true(self):
-        cfg = Config.from_env(dict(_FULL_ENV, CAPTURE_ATTACHMENTS="true"))
-        self.assertTrue(cfg.capture_attachments)
-
-    def test_invalid_capture_attachments_value_fails_fast(self):
-        with self.assertRaisesRegex(RuntimeError, "CAPTURE_ATTACHMENTS must be true or false"):
-            Config.from_env(dict(_FULL_ENV, CAPTURE_ATTACHMENTS="yes"))
 
     def test_confluence_spaces_parses_csv(self):
         env = dict(_FULL_ENV, CONFLUENCE_SPACES="ENG, DOCS ,OPS")
         cfg = Config.from_env(env)
         self.assertEqual(cfg.spaces, ("ENG", "DOCS", "OPS"))
 
-    def test_region_defaults_to_eu_west_1(self):
-        cfg = Config.from_env(_FULL_ENV)
-        self.assertEqual(cfg.region, "eu-west-1")
-
-    def test_region_is_overridable(self):
-        env = dict(_FULL_ENV, AWS_REGION="eu-central-1")
-        self.assertEqual(Config.from_env(env).region, "eu-central-1")
 
 
 if __name__ == "__main__":

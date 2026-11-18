@@ -1,10 +1,10 @@
 // AnswerPolicy tests: prove grounding/refusal behavior is centralized and independent of
-// Bedrock Guardrails before the real GroundingPort adapter exists.
+// Bedrock Guardrails (AGENTS.md rule 5).
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
-import { ok } from '../../core/result/result.js';
+import { err, ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
 
@@ -84,7 +84,7 @@ describe('AnswerPolicy', () => {
 
   // Verifies ungrounded answers become graceful refusals, because ADR-0008 forbids returning
   // confident guesses or block pages.
-  it('refuses gracefully (not a block) when ungrounded (invariant R1/G1)', async () => {
+  it('refuses gracefully (not a block) when ungrounded (ADR-0008)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(false));
     const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
@@ -128,7 +128,7 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.refused).toBe(true);
   });
 
-  // Verifies refusal traces are preserved for audit logging, because ticket #10 requires every
+  // Verifies refusal traces are preserved for audit logging, because ADR-0008 requires every
   // grounding block to be logged with its trace event for threshold tuning.
   it('carries grounding trace on graceful refusal for audit logging', async () => {
     const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
@@ -141,14 +141,13 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // Answerability judge (roadmap R1 / ADR-0008 amendment). Only runs on MODEL-GENERATED answers
-  // (evidence.generatedAnswer set) - the exact tier is deterministic passage text and stays LLM-free.
-  const generatedEvidence: Evidence = { ...evidence, generatedAnswer: 'a model-written answer' };
+  // Answerability judge (roadmap R1 / ADR-0008 amendment). Every answer comes from answer
+  // generation since D-53, so the judge runs on every grounded answer when it is wired (D-68).
 
   it('refuses when grounded but the answerability judge says a model answer is a non-answer', async () => {
     const trace = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, trace));
-    const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', generatedEvidence);
+    const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
@@ -160,14 +159,39 @@ describe('AnswerPolicy', () => {
 
   it('answers when a model answer is grounded AND the judge says it is answerable', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true));
-    const res = await policy.finalise('the user question', 'Retention is 90 days.', generatedEvidence);
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
   });
 
+  // The GROUNDING backend must fail CLOSED - the opposite of the judge directly below, and the
+  // asymmetry is the whole point. The judge answers "is this a soft refusal?", so losing it costs
+  // a nicety and availability wins. Guardrails answers "is this answer supported by the evidence?",
+  // which is the question the system exists to answer; losing it means we cannot tell, and shipping
+  // an answer we cannot vouch for is exactly what ADR-0008 and AGENTS.md rule 5 forbid.
+  //
+  // This had NO test. Deleting `if (!checked.ok) return checked;` left the whole suite green, so a
+  // Guardrails outage would have shipped unverified answers as grounded, silently. The risk is not
+  // hypothetical: the two behaviours sit five lines apart in one file, and the fail-OPEN one is the
+  // documented one - someone making them "consistent" would flip this with nothing going red.
+  it('fails CLOSED: surfaces the error when the GROUNDING backend fails, never an answer', async () => {
+    let checks = 0;
+    const brokenGrounding: GroundingPort = {
+      async check() {
+        checks += 1;
+        return err({ kind: 'grounding/backend-unavailable', message: 'ApplyGuardrail timed out' });
+      },
+    };
+    const res = await new AnswerPolicy(brokenGrounding).finalise('the user question', 'Retention is 90 days.', evidence);
+
+    expect(checks).toBe(1); // it really did reach the grounding call
+    expect(res.ok).toBe(false); // a typed error, NOT ok({ refused: true }) and NOT an answer
+    if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
+  });
+
   it('fails OPEN: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
-    const res = await policy.finalise('the user question', 'Retention is 90 days.', generatedEvidence);
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(false);
@@ -175,15 +199,16 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  it('does NOT run the judge on the exact tier (no generatedAnswer) - keeps that tier LLM-free (D3)', async () => {
-    // A judge that would REFUSE (answerable=false) is wired, but the answer is exact-tier passage text
-    // (no generatedAnswer), so the judge must be skipped and the answer ships.
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false));
-    const res = await policy.finalise('AUTH-4031?', 'Retention is 90 days.', evidence);
+  // Review L4: failing open must not be silent. The shipped answer carries an
+  // `answerability/backend-unavailable` trace event, which the audit record keeps.
+  it('fails open with an answerability/backend-unavailable trace event for the audit record', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
+    const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.value.refused).toBe(false);
-      expect(res.value.citations).toHaveLength(1);
-    }
+    if (!res.ok) return;
+    expect(res.value.refused).toBe(false);
+    expect(res.value.trace).toEqual([
+      { step: 0, type: 'answerability/backend-unavailable', detail: 'fake judge outage' },
+    ]);
   });
 });

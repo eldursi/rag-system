@@ -4,11 +4,11 @@
 // deterministic graceful refusal. This is the classification a top-1 retrieval-score gate can't do
 // on this corpus (in/out scores overlap - docs/14 R1).
 //
-// Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no throwing across
-// the boundary - failures become a typed AnswerabilityError in a Result). FAILS OPEN: a judge error
-// returns the typed error, and AnswerPolicy ships the (already grounded) answer rather than refusing
-// on a judge outage. Uses the SAME model as generation (MODEL_ARN); a cheaper model (Haiku) is ideal
-// once its access is enabled.
+// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
+// across the boundary - failures become a typed AnswerabilityError in a Result). FAILS OPEN: a judge
+// error returns the typed error, and AnswerPolicy ships the (already grounded) answer rather than
+// refusing on a judge outage. Model: `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN` (D-45,
+// `answerabilityModelArn` in compose.ts).
 import { ConverseCommand, type ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { TraceEvent } from '../../core/entities/entities.js';

@@ -1,9 +1,8 @@
-// Fitness test file: tracks the ADR-0012 boundary-vs-real-seam rule for the current deployed
-// proof and the ADR-0015 challenger target.
+// Fitness test file: tracks the ADR-0012 boundary-vs-real-seam rule for the current ports: every
+// port has a fake, and AnswerGenerationPort is a real seam with 2 production adapters.
 import { describe, it, expect } from 'vitest';
-import { FakeRetrieval } from '../../src/adapters/fake/fake-retrieval.js';
+import { FakeAnswerGeneration } from '../../src/adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../src/adapters/fake/fake-exact-lookup.js';
-import { FakeLiveData } from '../../src/adapters/fake/fake-live-data.js';
 import { FakeCostGuard } from '../../src/adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../src/adapters/fake/fake-grounding.js';
 import { FakeAnswerability } from '../../src/adapters/fake/fake-answerability.js';
@@ -17,21 +16,20 @@ import { GuardrailsGrounding, type GuardrailClient } from '../../src/adapters/be
 import { DynamoExactLookup, type DocClient as ExactDocClient } from '../../src/adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard, type DocClient as CostDocClient } from '../../src/adapters/dynamo/dynamo-cost-guard.js';
 import { CloudWatchAuditLog, type LogsClient } from '../../src/adapters/cloudwatch/cloudwatch-audit-log.js';
-import { JiraLiveData } from '../../src/adapters/jira/jira-live-data.js';
-import type { JiraHttp } from '../../src/adapters/jira/client.js';
 
 // FITNESS (ADR-0012, author-owned): the SPLIT adapter rule.
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
-// Boundary ports keep one production adapter + one fake. RetrievalPort now has TWO production
-// adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real seam - enforced below (ADR-0017).
+// Boundary ports keep one production adapter + one fake. AnswerGenerationPort (was RetrievalPort
+// until D-68) has THREE production adapters (S3VectorsRetrieval, ConverseGeneration from ticket 16 /
+// D-100, and the legacy BedrockRetrieval), so it IS a real seam - enforced below (ADR-0017). No stack
+// deploys BedrockRetrieval since D-109 deleted RagStack; deleting it is a D-109 follow-up.
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.
   it('every port has a fake test double', () => {
-    expect(new FakeRetrieval()).toBeInstanceOf(FakeRetrieval);
+    expect(new FakeAnswerGeneration()).toBeInstanceOf(FakeAnswerGeneration);
     expect(new FakeExactLookup()).toBeInstanceOf(FakeExactLookup);
-    expect(new FakeLiveData()).toBeInstanceOf(FakeLiveData);
     expect(new FakeCostGuard()).toBeInstanceOf(FakeCostGuard);
     expect(new FakeGrounding()).toBeInstanceOf(FakeGrounding);
     expect(new FakeAnswerability()).toBeInstanceOf(FakeAnswerability);
@@ -45,11 +43,6 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     const docClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies ExactDocClient &
       CostDocClient;
     const logsClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies LogsClient;
-    const jiraHttp = {
-      async get(_path: string, _signal: AbortSignal) {
-        return { status: 404, json: async () => ({}) };
-      },
-    } satisfies JiraHttp;
 
     expect(new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-test' })).toBeInstanceOf(BedrockRetrieval);
     expect(
@@ -62,13 +55,13 @@ describe('fitness: adapter rule (ADR-0012)', () => {
     expect(new DynamoCostGuard(docClient, { tableName: 'cost-test', dailyCap: 1 })).toBeInstanceOf(DynamoCostGuard);
     expect(new CloudWatchAuditLog(logsClient, { logGroupName: 'audit-test', logStreamName: 'stream-test' }))
       .toBeInstanceOf(CloudWatchAuditLog);
-    expect(new JiraLiveData(jiraHttp)).toBeInstanceOf(JiraLiveData);
   });
 
-  // Real-seam rule satisfied (ADR-0012/0017): RetrievalPort has TWO production adapters - the
-  // Managed KB engine (BedrockRetrieval) and the S3 Vectors engine (S3VectorsRetrieval). Both
-  // constructible against the same port with injected clients (zero AWS calls).
-  it('RetrievalPort is a real seam: 2 production adapters', () => {
+  // Real-seam rule satisfied (ADR-0012/0017, D-68): AnswerGenerationPort has TWO production
+  // adapters - the Managed KB engine (BedrockRetrieval) and the S3 Vectors engine
+  // (S3VectorsRetrieval). Both constructible against the same port with injected clients (zero AWS
+  // calls); both pass src/adapters/bedrock/answer-generation-seam.test.ts.
+  it('AnswerGenerationPort is a real seam: 2 production adapters', () => {
     const runtimeClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
     const managed = new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-a' });
     const s3Vectors = new S3VectorsRetrieval(runtimeClient, {

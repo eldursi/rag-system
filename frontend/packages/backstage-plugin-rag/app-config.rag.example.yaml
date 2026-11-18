@@ -2,25 +2,35 @@
 # runnable configuration: every replace-me value is deliberately non-routable. Never copy the
 # `dangerously-allow-unauthenticated` credential mode into a trial host.
 #
-# This template assumes Backstage's current proxy-backend. Confirm the destination Backstage
-# version mounts `@backstage/plugin-proxy-backend` and that its effective configuration does not
-# set backend.auth.dangerouslyDisableDefaultAuthPolicy=true.
+# Default route (D-90, D-91): the browser calls the rag backend plugin (@internal/plugin-rag-backend)
+# at /api/rag with the user's Backstage sign-in, and the backend plugin forwards to the RAG API.
+# ADR-0019: Backstage is the intended route, not an enforced boundary.
 backend:
   auth:
     dangerouslyDisableDefaultAuthPolicy: false
 
-proxy:
-  endpoints:
-    '/rag':
-      # QueryApiEndpoint from the reviewed RagRetrievalStack deployment. Keep the /prod stage;
-      # the proxy removes only /api/proxy/rag and preserves /query or /feedback.
-      target: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
-      # Explicit even though current Backstage defaults to require. Do not forward the Backstage
-      # credential to API Gateway: RAG admission is its source-IP resource policy.
-      credentials: require
-      # The plugin only issues POST /query and POST /feedback. No broad proxy tunnel.
-      allowedMethods: [POST]
-
 rag:
-  # The browser reaches Backstage, never the API Gateway URL directly.
-  apiBaseUrl: /api/proxy/rag
+  # Read by the backend plugin only; it never reaches the browser. QueryApiEndpoint from the
+  # reviewed RagRetrievalStack deployment, with the /prod stage.
+  apiBaseUrl: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
+  # Only when the API is deployed with apiProtection secret-header (ADR-0020): the value of its
+  # ProxySecret, from the environment. Never commit the value.
+  # proxySecret: ${RAG_PROXY_SECRET}
+  # Frontend: how the browser reaches Ask the docs. `backend` (the default) or `proxy`.
+  # transport: backend
+
+# FALLBACK only, with `rag.transport: proxy`: the browser calls the Backstage proxy at
+# /api/proxy/rag instead of the backend plugin.
+# proxy:
+#   # Both requests are POSTs with JSON bodies. Where a host middleware has already consumed the
+#   # body, the proxied request reaches API Gateway empty unless this is true.
+#   # https://backstage.io/docs/plugins/proxying/#passing-post-request-body
+#   reviveConsumedRequestBodies: true
+#   endpoints:
+#     '/rag':
+#       target: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
+#       credentials: require
+#       allowedMethods: [POST]
+#       # Only with apiProtection secret-header (ADR-0020):
+#       # headers:
+#       #   x-rag-proxy-secret: ${RAG_PROXY_SECRET}

@@ -1,60 +1,56 @@
-// LIVE end-to-end eval: runs the golden set against a DEPLOYED /query endpoint (the real user path
-// - router + RetrieveAndGenerate + grounding + AnswerPolicy), not just Retrieve. Complements
-// run_eval.py (boto3, retrieval-only scoring): this scores what a user actually gets back.
+// LIVE end-to-end evaluation CLI (D-83): runs the golden set against a DEPLOYED /query endpoint (the
+// real user path - router + RetrieveAndGenerate + Answer policy). The runner itself is
+// `live-runner.mjs`; the scheduled runner Lambda uses the same module.
 //
-// Scores three deterministic signals per case (the LLM-judge answer-quality layer is still parked -
-// ADR-0002 / Epic E): retrieval (expectSource cited), refusal (refused matches shouldRefuse),
-// and a keyword hook (expectAnswerContains). Exits non-zero if overall pass-rate < BAR as a useful
-// starter regression signal. It cannot gate deployment or P8b general use: its sample cases and
-// bar are uncalibrated and it has no LLM-judge/human-calibration evidence. Node stdlib only; run
-// from an ALLOWLISTED IP.
+// Reports Citation recall and Refusal correctness per category against `bars.json` and exits
+// 0 (at bar), 1 (a category below its bar) or 2 (inconclusive or usage). With
+// RAG_AUDIT_LOG_GROUP set it reads each request's audit record by traceId from CloudWatch Logs with
+// the caller's IAM credentials (`logs:FilterLogEvents`). With EVAL_OBSERVATIONS_OUT set it writes
+// the observations document for the offline scorer and LLM judge (`python3 score.py`).
 //
-// Usage:  RAG_BASE_URL=".../prod/" node eval/run_live_eval.mjs
-import { readFileSync } from 'node:fs';
+// COST: every case is a real /query and counts against the org-wide daily cap (default 10), so a
+// run can consume most of the day; once the cap is gone the remaining cases come back 429, which
+// is reported as INCONCLUSIVE, never as a retrieval regression.
+//
+// Usage:  RAG_BASE_URL=".../prod/" [RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval] \
+//         [EVAL_OBSERVATIONS_OUT=run.json] node eval/run_live_eval.mjs
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { cloudWatchAuditReader, runLiveEval } from './live-runner.mjs';
 
-const BAR = Number(process.env.EVAL_BAR ?? '0.8'); // overall pass-rate floor
-const base = (process.env.RAG_BASE_URL ?? '').replace(/\/?$/, '/');
-if (!base) {
-  console.error('RAG_BASE_URL is required (the /query REST API base)');
+// Validate the RAW value, then parse: `''.replace(/\/?$/, '/')` is '/', which is truthy, so a guard
+// on the normalised value could never fire (the same defect was fixed in scripts/smoke.mjs).
+const rawBase = (process.env.RAG_BASE_URL ?? '').trim();
+if (!rawBase) {
+  console.error('RAG_BASE_URL is required (the /query REST API base, e.g. https://xxxx.execute-api.eu-west-1.amazonaws.com/prod/)');
   process.exit(2);
 }
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-const golden = JSON.parse(readFileSync(HERE + 'golden_set.json', 'utf8'));
-
-let pass = 0;
-const byCat = {};
-for (const c of golden.cases) {
-  const res = await fetch(base + 'query', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: c.query, idempotencyKey: `live-eval-${c.id}-${Date.now()}` }),
-  });
-  const b = await res.json().catch(() => ({}));
-  const why = [];
-  if (c.shouldRefuse) {
-    if (b.refused !== true) why.push('expected refusal, got an answer');
-  } else {
-    if (b.refused) why.push('refused an answerable question');
-    if (c.expectSource && !(b.citations || []).some((x) => (x.sourceUri || '').endsWith(c.expectSource))) {
-      why.push(`expected source ${c.expectSource} not cited`);
-    }
-    if (c.expectAnswerContains && !(b.answer || '').toLowerCase().includes(c.expectAnswerContains.toLowerCase())) {
-      why.push(`answer missing "${c.expectAnswerContains}"`);
-    }
-  }
-  const ok = why.length === 0;
-  byCat[c.category] ??= { p: 0, t: 0 };
-  byCat[c.category].t += 1;
-  if (ok) {
-    pass += 1;
-    byCat[c.category].p += 1;
-  }
-  console.log(`${ok ? 'PASS' : 'FAIL'}  [${c.category}] ${c.id}: ${c.query.slice(0, 55)}${ok ? '' : '  <- ' + why.join('; ')}`);
+let baseUrl;
+try {
+  baseUrl = new URL(rawBase).toString().replace(/\/?$/, '/');
+} catch {
+  console.error(`RAG_BASE_URL is not a valid URL: ${rawBase}`);
+  process.exit(2);
 }
 
-console.log('\nBY CATEGORY:');
-for (const [k, v] of Object.entries(byCat)) console.log(`  ${k}: ${v.p}/${v.t}`);
-const rate = pass / golden.cases.length;
-console.log(`\nOVERALL: ${pass}/${golden.cases.length} (${Math.round(100 * rate)}%)  bar=${Math.round(100 * BAR)}%`);
-process.exit(rate >= BAR ? 0 : 1);
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const golden = JSON.parse(readFileSync(HERE + 'golden_set.json', 'utf8'));
+const bars = JSON.parse(readFileSync(HERE + 'bars.json', 'utf8'));
+
+let readAuditRecord;
+const auditLogGroup = (process.env.RAG_AUDIT_LOG_GROUP ?? '').trim();
+if (auditLogGroup) {
+  const { CloudWatchLogsClient, FilterLogEventsCommand } = await import('@aws-sdk/client-cloudwatch-logs');
+  const client = new CloudWatchLogsClient({ region: process.env.AWS_REGION ?? 'eu-west-1' });
+  readAuditRecord = cloudWatchAuditReader((params) => client.send(new FilterLogEventsCommand(params)), auditLogGroup, {
+    startTime: Date.now() - 60_000,
+  });
+}
+
+const { exitCode, observations } = await runLiveEval({ baseUrl, cases: golden.cases, bars, readAuditRecord });
+const out = (process.env.EVAL_OBSERVATIONS_OUT ?? '').trim();
+if (out) {
+  writeFileSync(out, JSON.stringify(observations, null, 2));
+  console.log(`observations written to ${out} - score them with: python3 eval/score.py --observations ${out}`);
+}
+process.exit(exitCode);

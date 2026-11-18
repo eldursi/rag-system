@@ -1,5 +1,5 @@
-// Fitness test file: enforces the eu-west-1-only invariant for all CDK stacks so the service
-// cannot drift into an unsupported or non-approved AWS region.
+// Pins AGENTS.md rule 1 (EU only): every CDK stack deploys to eu-west-1, so the service cannot
+// drift into a non-approved AWS region.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { buildApp } from '../../infra/app.js';

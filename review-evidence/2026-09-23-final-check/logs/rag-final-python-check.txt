@@ -1,0 +1,10 @@
+.........................................................................................failed to read team/repo:x.md; preserving prior state
+Traceback (most recent call last):
+  File "/Users/hibaeldursi/Library/Mobile Documents/com~apple~CloudDocs/Desktop/Work/AI Projects/rag-system/ingestion/gitlab_export/gitlab_client.py", line 147, in _fetch_doc
+    raise ValueError(f"file {path} response has no string content")
+ValueError: file x.md response has no string content
+........................................
+----------------------------------------------------------------------
+Ran 129 tests in 0.007s
+
+OK

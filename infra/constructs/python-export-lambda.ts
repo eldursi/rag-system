@@ -1,28 +1,20 @@
-// PythonExportLambda: the shared bundle behind the three Python export constructs
-// (ingestion-construct.ts, confluence-ingestion-construct.ts, attachment-extract-construct.ts) -
-// a 14-day SQS DLQ, a PYTHON_3_14 Lambda built from the same `ingestion/` asset (same exclude
-// list), a bounded-retention opsLogGroup, a nightly EventBridge Rule targeting the Lambda (with
-// the DLQ wired for failed async invocations), the verbatim `bedrock:StartIngestionJob` grant, and
-// a DLQ-not-empty ops alarm. Three copies of this bundle used to drift independently.
-//
-// Deliberately a plain helper FUNCTION, not an L3 Construct subclass (Codex High review, Commit
-// 4): a child construct inserts a new construct-path segment, which changes every nested
-// resource's CloudFormation logical ID - CloudFormation would then delete+recreate the DLQ and
-// log group, both of which are STATEFUL (in-flight failed messages / log history). Calling this
-// helper with the CALLER's OWN `this` as `scope`, and the SAME construct IDs the three
-// constructs already used, keeps every logical ID byte-identical. Verified: `cdk synth`
-// before/after this refactor shows zero logical-ID adds/deletes for the DLQs/Lambdas/log
-// groups/rules/alarms it touches.
-//
-// Each construct's DISTINCT IAM (Confluence's Secrets Manager read, attachment's BDA grants +
-// prefixes) stays OUT of this helper - added by the caller after invoking it. The helper owns
-// only what is truly shared across all three.
+// PythonExportLambda: the shared bundle behind the two Python export constructs
+// (ingestion-construct.ts, confluence-ingestion-construct.ts; two since D-71 deleted the third):
+// a 14-day SQS DLQ, a PYTHON_3_14 Lambda from the `ingestion/` asset, a bounded-retention log group,
+// an EventBridge rule (with the DLQ for async failures), the `bedrock:StartIngestionJob` grant, and
+// an ops alarm on the Lambda's `Errors` metric, not on DLQ depth: the sync workflow invokes the
+// exporter synchronously, so no message reaches the DLQ in RagIngestionStack (D-87).
+// Must not become an L3 Construct: a child construct adds a construct-path segment, which changes
+// every nested logical ID and replaces the stateful DLQ and log group. Callers pass their own
+// `this` as `scope` and their pre-refactor construct IDs.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
@@ -38,29 +30,33 @@ export interface PythonExportLambdaProps {
   readonly dlqId: string;
   readonly fnId: string;
   readonly handler: string;
-  readonly timeout: Duration;
-  readonly memorySize?: number; // default 512 (all three today)
   readonly environment: Record<string, string>;
   readonly schedule: Schedule;
   readonly scheduleEnabled: boolean;
-  readonly scheduleId?: string; // default 'NightlySchedule' (all three today)
   // Bedrock StartIngestionJob grant target (the KB this exporter's data source belongs to).
   readonly knowledgeBaseId: string;
-  // Ops-alerts topic (design Part 4). When provided, a DLQ-not-empty alarm publishes here.
+  // Ops-alerts topic (D-76). When provided, an invocation-Errors alarm publishes here.
   readonly opsTopic?: ITopic;
-  readonly alarmId?: string; // default 'DlqAlarm' (all three today)
+  // What stopped working, e.g. "GitLab export failed". The helper appends how the alarm fires.
   readonly alarmDescription: string;
 }
 
 export interface PythonExportLambdaResult {
   readonly fn: LambdaFunction;
-  readonly dlq: Queue;
 }
+
+// Both exporters have always run at 512 MB; no caller ever overrode it.
+const EXPORT_MEMORY_MB = 512;
+// D-96: the Lambda maximum (was 10 minutes). The engine starts no new scope with less than 90 s
+// left (BUDGET_RESERVE_MS in ingestion/common/engine.py) and saves the state after each scope, so
+// a corpus too large for 1 run resumes on the next run. SOURCE_LEASE_SECONDS (4 hours) stays at
+// least 10 times this (tests/fitness/stack-ownership.fitness.test.ts).
+const EXPORT_TIMEOUT = Duration.minutes(15);
 
 export function addPythonExportLambda(scope: Construct, props: PythonExportLambdaProps): PythonExportLambdaResult {
   const stack = Stack.of(scope);
 
-  // DLQ for failed async invocations - a failed nightly run lands here for inspection/retry
+  // DLQ for failed async invocations - a failed scheduled run lands here for inspection/retry
   // rather than vanishing.
   const dlq = new Queue(scope, props.dlqId, { retentionPeriod: Duration.days(14) });
 
@@ -69,10 +65,10 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     runtime: Runtime.PYTHON_3_14,
     code: Code.fromAsset(ASSET, { exclude: ASSET_EXCLUDE }),
     handler: props.handler,
-    timeout: props.timeout,
-    memorySize: props.memorySize ?? 512,
+    timeout: EXPORT_TIMEOUT,
+    memorySize: EXPORT_MEMORY_MB,
     deadLetterQueue: dlq,
-    logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention (design Part 3)
+    logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
     environment: props.environment,
   });
 
@@ -86,22 +82,137 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     }),
   );
 
-  // Nightly schedule - created always, ENABLED only when the caller says so.
-  new Rule(scope, props.scheduleId ?? 'NightlySchedule', {
+  // The exporter's own schedule - created always, ENABLED only when the caller says so (only the
+  // deleted legacy RagStack did, D-109). The ID stays 'NightlySchedule' so the logical ID does not move.
+  new Rule(scope, 'NightlySchedule', {
     schedule: props.schedule,
     enabled: props.scheduleEnabled,
     targets: [new LambdaTarget(fn, { deadLetterQueue: dlq })],
   });
 
-  // A message in the DLQ = a failed export run → the corpus/index stopped updating. Alarm on it.
+  // A failed export run = the corpus/index stopped updating. `Errors` is the one metric that moves
+  // for BOTH invocation styles - the synchronous Step Functions `LambdaInvoke` that actually runs
+  // this function today, and the asynchronous EventBridge schedule when it is enabled. DLQ depth
+  // moves for neither in RagIngestionStack (see the file header).
   if (props.opsTopic) {
-    opsAlarm(scope, props.alarmId ?? 'DlqAlarm', {
+    opsAlarm(scope, 'ExportErrorsAlarm', {
       topic: props.opsTopic,
-      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      metric: fn.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }),
       threshold: 1,
-      alarmDescription: props.alarmDescription,
+      alarmDescription: `${props.alarmDescription} - the export Lambda reported invocation errors`,
     });
   }
 
-  return { fn, dlq };
+  return { fn };
+}
+
+
+// addQuarantineAlarm (ticket 06, D-61): a document the engine quarantines (not UTF-8, over 1 MB)
+// does not fail the run, so neither the Errors alarm above nor the freshness alarm moves. The
+// engine writes one `RAG_INGEST_QUARANTINE` log line per quarantine (ingestion/common/engine.py,
+// QUARANTINE_LOG_EVENT); this filter counts those lines and the alarm pages OpsAlerts. Both
+// exporters run on the engine.
+export function addQuarantineAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'Quarantine',
+    event: 'RAG_INGEST_QUARANTINE',
+    metricName: `QuarantinedDocuments-${source}`,
+    alarmDescription: `${source} export quarantined a document - see RAG_INGEST_QUARANTINE in its log`,
+  });
+}
+
+// addStaleProjectAlarm (ticket 07, D-74): a GitLab project or Confluence space that cannot be
+// listed after retries keeps its documents and is marked stale, and the run still completes, so
+// neither the Errors alarm nor the freshness alarm moves. The engine writes one
+// `RAG_INGEST_PROJECT_STALE` line per stale project per run (STALE_LOG_EVENT), naming the project
+// and its last good sync; this filter counts those lines and the alarm pages OpsAlerts.
+export function addStaleProjectAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'StaleProject',
+    event: 'RAG_INGEST_PROJECT_STALE',
+    metricName: `StaleProjects-${source}`,
+    alarmDescription: `${source} export could not read a project or space - see RAG_INGEST_PROJECT_STALE in its log for which`,
+  });
+}
+
+// addBudgetStopAlarm (D-96): a run that nears the Lambda timeout starts no new project or space and
+// reports the export incomplete, so the workflow withholds the watermark and the next run resumes.
+// The freshness alarm moves only hours later. The engine writes one `RAG_INGEST_BUDGET_STOP` line
+// naming the scopes left (BUDGET_STOP_LOG_EVENT); this alarm tells the operator that the corpus is
+// too large for 1 run. Repeated stops on unchanged scopes point at the per-scope fan-out (ticket 35).
+export function addBudgetStopAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  source: 'gitlab' | 'confluence',
+): void {
+  addLogEventAlarm(scope, fn, opsTopic, {
+    id: 'BudgetStop',
+    event: 'RAG_INGEST_BUDGET_STOP',
+    metricName: `BudgetStops-${source}`,
+    alarmDescription: `${source} export stopped before the Lambda timeout and left scopes for the next run - see RAG_INGEST_BUDGET_STOP in its log; the corpus is too large for 1 run (fan-out: ticket 35)`,
+  });
+}
+
+// One metric filter that counts one structured log event, and an alarm on any occurrence.
+function addLogEventAlarm(
+  scope: Construct,
+  fn: LambdaFunction,
+  opsTopic: ITopic,
+  props: { id: string; event: string; metricName: string; alarmDescription: string },
+): void {
+  const filter = new MetricFilter(scope, `${props.id}Filter`, {
+    logGroup: fn.logGroup,
+    filterPattern: FilterPattern.literal(`"${props.event}"`),
+    metricNamespace: 'RagIngestion',
+    metricName: props.metricName,
+    metricValue: '1',
+  });
+  opsAlarm(scope, `${props.id}Alarm`, {
+    topic: opsTopic,
+    metric: filter.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
+    threshold: 1,
+    alarmDescription: props.alarmDescription,
+  });
+}
+
+// grantSourceLease: the source-ownership lease (D-28, D-34). One definition for both exporters;
+// the `source` union makes a mistyped key a compile error. Each exporter gets only its OWN
+// source's keys, never a `lock#*` wildcard that would let it take or delete the other's lease.
+//
+// Scoped to this exporter's OWN source record - `lock#<source>` and, since D-70 (ticket 49),
+// `source#<source>`, because the engine in this Lambda is the only writer of both (the commit puts
+// the watermark and deletes the lease in one TransactWriteItems, which DynamoDB authorizes per
+// action as PutItem and DeleteItem [VERIFY at first live run]). NOT the whole control table: it
+// also holds the urgent-withdrawal `pause` item and the OTHER source's record. A blanket
+// grantReadWriteData would let an exporter bug clear an operator's withdrawal pause.
+export function grantSourceLease(
+  fn: LambdaFunction,
+  controlTable: ITable,
+  source: 'gitlab' | 'confluence',
+): void {
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+      resources: [controlTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#${source}`, `source#${source}`] },
+        // ForAllValues evaluates TRUE when the request carries no values for the key at all, which
+        // AWS explicitly warns about on an Allow. The three actions granted here always populate
+        // LeadingKeys, so this is closed today - this makes it closed by construction if a key-less
+        // operation (Scan, PartiQL) is ever added to the action list.
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
+    }),
+  );
 }

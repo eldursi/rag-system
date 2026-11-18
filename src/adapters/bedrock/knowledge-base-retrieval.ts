@@ -1,0 +1,93 @@
+// Knowledge Base retrieval module (ticket 47, D-68): the in-process module both answer-generation
+// adapters on the S3 Vectors Knowledge Base build on. It owns three things, each in one place:
+//   - the vector search configuration (top-k and the `deprecated` filter, slice 5);
+//   - the mapping from a Knowledge Base result to a Passage, with its object key and, where the API
+//     returns one, its score. A `Retrieve` result and a RetrieveAndGenerate cited reference have
+//     the same content/location/metadata shape, so one mapping serves both;
+//   - the plain `Retrieve` call, the first step of the Converse path (ticket 16).
+// It is not a port: nothing varies behind it, so it has no seam of its own. AWS types stay here.
+import { RetrieveCommand, type KnowledgeBaseRetrievalResult } from '@aws-sdk/client-bedrock-agent-runtime';
+import { ok, err, type Result } from '../../core/result/result.js';
+import type { Passage, Query } from '../../core/entities/entities.js';
+import type { RetrievalError } from '../../core/errors/errors.js';
+import { toRetrievalError } from './retrieval-error-map.js';
+import type { AwsSendClient } from '../aws-send-client.js';
+
+export interface KnowledgeBaseSettings {
+  readonly knowledgeBaseId: string;
+  // Retrieval breadth ("top-k"). Default 12; range [VERIFY expected 1–100].
+  readonly numberOfResults?: number;
+  // Freshness (slice 5): drop documents whose sidecar says `deprecated: true`. Default ON.
+  // Ingestion writes `deprecated` on EVERY indexed document, so `notEquals` keeps live ones.
+  readonly suppressDeprecated?: boolean;
+}
+
+// A Retrieve result or a RetrieveAndGenerate retrieved reference: same fields, score only on the first.
+export type KnowledgeBaseResult = Partial<Pick<KnowledgeBaseRetrievalResult, 'content' | 'location' | 'metadata' | 'score'>>;
+
+const DEFAULT_NUMBER_OF_RESULTS = 12; // top-k 12 (D-43)
+
+// One builder, so Retrieve and RetrieveAndGenerate filter identically.
+export function vectorSearchConfiguration(
+  settings: KnowledgeBaseSettings,
+): { numberOfResults: number; filter?: { notEquals: { key: string; value: boolean } } } {
+  const numberOfResults = settings.numberOfResults ?? DEFAULT_NUMBER_OF_RESULTS;
+  if (settings.suppressDeprecated === false) return { numberOfResults };
+  return { numberOfResults, filter: { notEquals: { key: 'deprecated', value: true } } };
+}
+
+// The S3 object key of an `s3://bucket/key` URI; any other URI is its own key.
+export function objectKey(uri: string): string {
+  const match = /^s3:\/\/[^/]+\/(.+)$/.exec(uri);
+  return match ? match[1]! : uri;
+}
+
+// Location-first: `location` is the API-guaranteed source; sidecar metadata keys
+// are the fallback for the URI and the only source for title and modified date.
+export function toPassage(result: KnowledgeBaseResult): Passage {
+  const meta = (result.metadata ?? {}) as Record<string, unknown>;
+  const sourceUri =
+    result.location?.s3Location?.uri ?? asString(meta['x-amz-bedrock-kb-source-uri']) ?? asString(meta.url);
+  const title = asString(meta.title);
+  const modifiedAt = asNumber(meta.modified_at);
+  return {
+    text: result.content?.text ?? '',
+    ...(sourceUri ? { sourceUri, key: objectKey(sourceUri) } : {}),
+    ...(title ? { title } : {}),
+    ...(modifiedAt !== undefined ? { modifiedAt } : {}),
+    ...(typeof result.score === 'number' ? { score: result.score } : {}),
+  };
+}
+
+// Plain `Retrieve`: every result, ranked, with its score. Only the first page is read: top-k is
+// what generation wants. An empty result list is no evidence, not an error.
+export async function retrieve(
+  client: AwsSendClient,
+  settings: KnowledgeBaseSettings,
+  query: Query,
+): Promise<Result<Passage[], RetrievalError>> {
+  try {
+    const out = (await client.send(
+      new RetrieveCommand({
+        knowledgeBaseId: settings.knowledgeBaseId,
+        retrievalQuery: { text: query.text },
+        retrievalConfiguration: { vectorSearchConfiguration: vectorSearchConfiguration(settings) },
+      }),
+    )) as { retrievalResults?: KnowledgeBaseRetrievalResult[] };
+    return ok((out.retrievalResults ?? []).map(toPassage));
+  } catch (e) {
+    return err(toRetrievalError(e));
+  }
+}
+
+function asString(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+// Tolerant numeric coercion for the modified_at metadata: KB metadata may surface a NUMBER as a
+// number or a numeric string. Anything non-numeric -> undefined (the field is simply absent).
+function asNumber(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return undefined;
+}

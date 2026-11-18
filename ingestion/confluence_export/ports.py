@@ -1,27 +1,31 @@
-"""Injected boundary Protocols - the seams that keep ``sync.py`` AWS-free and testable.
+"""The Confluence source port - the seam that keeps the adapter testable without network calls.
 
-Mirrors gitlab_export/ports.py: the orchestrator depends only on these Protocols; real
-implementations (boto3 S3, urllib Confluence client, Bedrock StartIngestionJob) live in
-aws_adapters.py / confluence_client.py and are wired in handler.py. ``KbSync``/``ObjectStore``
-are the shared, source-agnostic Protocols from common.ports (identical to attachment_extract's
-and, for KbSync, gitlab_export's); ``ConfluenceSource`` is source-specific and stays local.
+The real implementation is ``confluence_client.ConfluenceHttpSource``. The store and KB ports are
+the engine's (``common.engine``).
 """
 from __future__ import annotations
 
 from typing import Protocol
 
-from common.ports import KbSync, ObjectStore  # shared, source-agnostic (slice-cleanup Commit 2)
+from .models import ConfluencePage, PageSummary
 
-from .models import ConfluenceAttachment, ConfluencePage
-
-__all__ = ["ConfluenceSource", "KbSync", "ObjectStore"]
+__all__ = ["ConfluenceSource"]
 
 
 class ConfluenceSource(Protocol):
-    def list_pages(self) -> list[ConfluencePage]:
-        """All pages in the allowlisted spaces. MUST raise on any listing failure (fail closed)."""
+    spaces: tuple[str, ...]  # the allowlisted space keys (ADR-0010)
+
+    def space_id(self, space: str) -> str:
+        """The id of the space with this key. Raises ``SpaceUnreadable`` after retries."""
         ...
 
-    def list_attachments(self, page: ConfluencePage) -> list[ConfluenceAttachment]: ...
+    def list_space(self, space: str, space_id: str) -> list[PageSummary]:
+        """Every current page of the space, without bodies, each with its ``deprecated`` label
+        (D-101). Never a partial set: raises ``SpaceUnreadable`` when any listing page, or the
+        label listing, fails after retries (ticket 07)."""
+        ...
 
-    def download_attachment(self, att: ConfluenceAttachment) -> bytes: ...
+    def read_page(self, page: PageSummary) -> ConfluencePage | None:
+        """One page with its storage body. ``None`` when it could not be read after retries
+        (unread: its old object is kept and the export is incomplete)."""
+        ...

@@ -1,0 +1,37 @@
+meta {
+  name: Query - identifier
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}query
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "text": "What does error code AUTH-4031 mean?",
+    "idempotencyKey": "{{idempotencyKey}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+}
+
+assert {
+  res.status: eq 200
+  res.body.related: isArray
+}
+
+docs {
+  Proves a question with an identifier (an error code) gets a 200, an answer or a refusal. The service looks
+  the identifier up in the exact index and may add links in related. related can be [] (D-98): the answer
+  does not depend on it, and a failed lookup never changes the status or shows in the body.
+}

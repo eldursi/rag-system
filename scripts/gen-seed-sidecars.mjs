@@ -11,12 +11,12 @@
 // Run:  node scripts/gen-seed-sidecars.mjs   (writes *.md.metadata.json next to each sample .md)
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CORPUS = join(ROOT, 'sample-corpus');
-// The seed deploys sample-corpus/<path> to s3://.../gitlab/<REPO>/<path>, so the sidecar's repo/url
-// mirror that layout (see infra SeedCorpus BucketDeployment + the gitlab/ inclusion prefix).
+// The seed deploys sample-corpus/<path> to s3://.../gitlab/<REPO>/<path>, so the sidecar `url`
+// mirrors that layout (see infra SeedCorpus BucketDeployment + the gitlab/ inclusion prefix).
 const REPO = 'meridian/handbook';
 const SEED_COMMIT = 'seed0000000000000000000000000000000000000';
 
@@ -51,7 +51,18 @@ function seededModifiedAt(relPath) {
 
 // Typed metadataAttributes envelope, byte-identical to common/metadata.py serialize_sidecar
 // (sorted keys, no spaces; None/undefined dropped; bool→BOOLEAN, number→NUMBER, else STRING).
-function serializeSidecar(attrs) {
+//
+// "Sorted keys" means EVERY level, as Python's json.dumps(sort_keys=True) does: the sidecar SHA
+// gates re-embedding, so the bytes must match, not only the JSON.
+function sortDeep(value) {
+  if (Array.isArray(value)) return value.map(sortDeep);
+  if (value === null || typeof value !== 'object') return value;
+  const out = {};
+  for (const k of Object.keys(value).sort()) out[k] = sortDeep(value[k]);
+  return out;
+}
+
+export function serializeSidecar(attrs) {
   const typed = {};
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === null) continue;
@@ -59,31 +70,48 @@ function serializeSidecar(attrs) {
     else if (typeof v === 'number') typed[k] = { value: { type: 'NUMBER', numberValue: v } };
     else typed[k] = { value: { type: 'STRING', stringValue: String(v) } };
   }
-  const sortedKeys = Object.keys(typed).sort();
-  const ordered = {};
-  for (const k of sortedKeys) ordered[k] = typed[k];
-  return JSON.stringify({ metadataAttributes: ordered });
+  return JSON.stringify(sortDeep({ metadataAttributes: typed }));
 }
 
-let count = 0;
-for (const file of walk(CORPUS)) {
-  if (!file.endsWith('.md')) continue;
-  const md = readFileSync(file, 'utf8');
+/**
+ * The sidecar attributes for one sample document. Pure: no filesystem writes.
+ *
+ * This is a SECOND implementation of a shape `ingestion/gitlab_export/content.py::build_sidecar`
+ * also owns, and the two have drifted before: when D-44 dropped `repo` and `path` from the Python
+ * builder, regenerating the seed corpus here silently reproduced the OLD shape, because nothing
+ * compared them. `ingestion/tests/test_sidecar_size_budget.py` now asserts the seeded key set
+ * equals what the real builder emits, so the next divergence fails instead of shipping.
+ *
+ * `repo` and `path` are absent by D-44: both are already inside `url`, nothing reads them, and the
+ * 1 KB per-vector cap fails the whole ingestion job rather than one document.
+ */
+export function sidecarAttributes(relPath, md) {
   const fm = parseFrontMatter(md);
-  const relPath = relative(CORPUS, file);
-  const deprecated = (fm.deprecated ?? '').toLowerCase() === 'true' || (fm.status ?? '').toLowerCase() === 'deprecated';
-  const title = fm.title ?? relPath.replace(/\.md$/, '').split('/').pop();
-  const attrs = {
+  return {
     source: 'gitlab',
-    repo: REPO,
-    path: relPath,
     commit: SEED_COMMIT,
     url: `https://gitlab.example.com/${REPO}/-/blob/main/${relPath}`,
-    title,
-    deprecated,
+    title: fm.title ?? relPath.replace(/\.md$/, '').split('/').pop(),
+    deprecated:
+      (fm.deprecated ?? '').toLowerCase() === 'true' || (fm.status ?? '').toLowerCase() === 'deprecated',
     modified_at: seededModifiedAt(relPath),
   };
-  writeFileSync(`${file}.metadata.json`, serializeSidecar(attrs));
-  count += 1;
 }
-console.log(`wrote ${count} sidecars under sample-corpus/`);
+
+function main() {
+  let count = 0;
+  for (const file of walk(CORPUS)) {
+    if (!file.endsWith('.md')) continue;
+    const relPath = relative(CORPUS, file);
+    const attrs = sidecarAttributes(relPath, readFileSync(file, 'utf8'));
+    writeFileSync(`${file}.metadata.json`, serializeSidecar(attrs));
+    count += 1;
+  }
+  console.log(`wrote ${count} sidecars under sample-corpus/`);
+}
+
+// Entry guard: importing this module (a test wants `serializeSidecar`) must not rewrite every
+// sidecar under sample-corpus/.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

@@ -1,17 +1,16 @@
 // Ubiquitous-language types (docs/04_domain_model.md + CONTEXT.md). No AWS types here -
-// the managed backend's shapes never leak into core (invariant #2). Several concepts that
+// the managed backend's shapes never leak into core (AGENTS.md rule 3). Several concepts that
 // were "ours" in the self-managed design (chunking, merge, sufficiency) are now managed,
 // so this models routing, evidence handling, and answer policy - not retrieval internals.
 
-export type Tier = 'simple' | 'exact' | 'agentic' | 'live';
-// 'answer' (was 'agentic'): dispatches to a generation call. On the legacy Managed KB adapter that
-// is `AgenticRetrieveStream` (managed multi-hop); on the ADR-0017 S3 Vectors adapter it is a
-// single-pass `RetrieveAndGenerate` - no multi-hop loop there. 'agentic' was a misnomer once the
-// second engine existed (ADR-0012/0017); Tier keeps its own separate 'agentic' arm (routing tier
-// name, unaffected by this rename).
-export type RetrievalMode = 'simple' | 'answer';
-
-// Identifiers the exact-lookup tier resolves deterministically (semantic search is weak here).
+// Runtime-first, type derived. A bare type union is invisible at runtime, so nothing could check
+// it against the client's copy of the same list - and the client had widened `lane` to `string`,
+// silently discarding the union at the HTTP seam. Deriving `Tier` from `TIERS` keeps one source
+// of truth here, and `contracts/query-response.contract.json` pins it against the client's.
+export const TIERS = ['simple', 'exact', 'agentic', 'live'] as const;
+export type Tier = (typeof TIERS)[number];
+// Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
+// becomes a `related` link on the answer (D-53).
 export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';
 export interface Identifier {
   readonly kind: IdentifierKind;
@@ -20,7 +19,7 @@ export interface Identifier {
 
 export interface Query {
   readonly text: string;
-  // Logged for the IP-allowlist audit control (ADR-0009); no per-user identity in MVP.
+  // Logged for the audit control (ADR-0009, restated in ADR-0019); no per-user identity in MVP.
   readonly sourceIp?: string;
   readonly filters?: Readonly<Record<string, string>>;
   // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).
@@ -29,7 +28,6 @@ export interface Query {
 
 export interface QueryClassification {
   readonly tier: Tier;
-  readonly mode: RetrievalMode;
   readonly identifiers: readonly Identifier[];
 }
 
@@ -42,6 +40,11 @@ export interface Passage {
   // Source last-modified as epoch SECONDS (from the `modified_at` metadata sidecar, slice 5/6).
   // Surfaced so the answer/citation can say WHEN a fact is from; absent when the source carried no date.
   readonly modifiedAt?: number;
+  // Knowledge Base results only (ticket 47): the source's S3 object key (the URI itself for a
+  // non-S3 source) and, where the API returns one, the relevance score. `Retrieve` returns a score
+  // for every result; RetrieveAndGenerate's cited references carry none.
+  readonly key?: string;
+  readonly score?: number;
 }
 
 // Thin INTERNAL pointer: managed citations are index spans into the returned results. Used inside
@@ -76,31 +79,38 @@ export interface Evidence {
   readonly passages: readonly Passage[];
   readonly citations: readonly Citation[];
   readonly trace?: readonly TraceEvent[];
-  // The managed agentic answer, synthesised over `passages` when the agentic runtime is called
-  // with generateResponse=true. Absent on the simple/exact paths (which return raw passages).
-  // The Router's synthesise() prefers it when present, else falls back to the top passage. This
-  // keeps managed generation in the evidence path so AnswerPolicy stays the single grounding
-  // gate - there is no separate GenerationPort (ADR-0012).
-  readonly generatedAnswer?: string;
+}
+
+// One retrieved source as the audit log will record it (ticket 22 reads it): its key, its score
+// where the generation path has one, and whether the answer cited it. RetrieveAndGenerate exposes
+// only its cited references, without scores; `Retrieve` (the Converse path) exposes every result.
+export interface RetrievalTraceEntry {
+  readonly key: string;
+  readonly score?: number;
+  readonly cited: boolean;
+}
+
+// What answer generation hands the Answer policy (ticket 47, D-68): the generated text, the
+// Evidence it rests on, and the retrieval trace. Evidence carries no generated text any more.
+// An empty `text` is refusal-eligible: the Answer policy refuses it before any grounding call.
+export interface Draft {
+  readonly text: string;
+  readonly evidence: Evidence;
+  readonly retrievalTrace: readonly RetrievalTraceEntry[];
 }
 
 export interface Answer {
   readonly text: string;
   // Resolved, caller-facing citations (provenance), NOT internal index pointers.
   readonly citations: readonly ResponseCitation[];
-  // Graceful refusal when evidence is insufficient/ungrounded (invariants R1/G1, ADR-0008).
+  // Graceful refusal when evidence is insufficient/ungrounded (AGENTS.md rule 5, ADR-0008).
   readonly refused: boolean;
-  // Internal diagnostic trace for refusals; not returned to callers, but logged for tuning.
+  // Internal diagnostic trace for refusals (and a fail-open judge outage, D-105); not returned to
+  // callers, but logged for tuning.
   readonly trace?: readonly TraceEvent[];
 }
 
 export interface ExactMatch {
   readonly identifier: Identifier;
   readonly passage: Passage;
-}
-
-export interface LiveContext {
-  readonly issueKey: string;
-  readonly summary: string;
-  readonly status: string;
 }

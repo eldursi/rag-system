@@ -1,54 +1,42 @@
-"""Injected boundary Protocols - the seams that keep ``sync.py`` AWS-free and testable.
+"""The GitLab source port - the seam that keeps the adapter testable without network calls.
 
-Mirrors the hexagonal discipline of the TS side (ports/adapters, ADR-0012): the orchestrator
-depends only on these Protocols; real implementations (boto3 S3/DynamoDB, python-gitlab,
-Bedrock StartIngestionJob) live in aws_adapters.py / gitlab_client.py and are wired in handler.py.
-Tests pass in-memory fakes (tests/fakes.py) so the I1 logic runs with zero AWS calls (ADR-0013).
+The real implementation is ``gitlab_client.GitLabHttpSource``; tests pass fakes
+(``tests/fakes.FakeGitLab``, ``tests/test_change_only_sync.FakeGitLab``). The store, exact-index and
+KB ports are the engine's (``common.engine``).
 """
 from __future__ import annotations
 
 from typing import Protocol
 
-from common.ports import KbSync  # shared, source-agnostic (slice-cleanup Commit 2)
+from .models import Diff, GitLabFile, ProjectHead, SourceDoc
 
-from .models import Identifier, SourceDoc, SourceListing
-
-__all__ = ["ExactIndex", "GitLabSource", "KbSync", "ObjectStore"]
+__all__ = ["GitLabSource"]
 
 
 class GitLabSource(Protocol):
-    def list_documents(self) -> SourceListing:
-        """Enumerate every employee-readable, org-wide-approved Markdown doc (ADR-0010), returning
-        the fetched docs plus ``seen_keys`` (s3_keys of all docs proven to exist). The adapter owns
-        allowlist scoping - restricted repos/paths must never reach the orchestrator.
+    projects: tuple[str, ...]  # the allowlisted projects (ADR-0010)
 
-        MUST raise (not return a partial listing) if it cannot enumerate an allowlisted repo -
-        otherwise the missing docs would be tombstoned as deletions (Codex H1). It MAY omit a
-        single file whose content fetch failed, provided that file's key stays in ``seen_keys``."""
+    def in_scope(self, path: str) -> bool:
+        """True for a ``.md`` file under an allowed path prefix. Restricted paths must never reach
+        the engine."""
         ...
 
-
-class ObjectStore(Protocol):
-    def get_text(self, key: str) -> str | None:
-        """Return the object body as text, or None if it does not exist (e.g. first-run manifest)."""
+    def head(self, project: str) -> ProjectHead:
+        """The default branch and its HEAD SHA. Raises ``ProjectUnreadable`` after retries."""
         ...
 
-    def put_text(self, key: str, body: str, content_type: str) -> None: ...
-
-    def delete(self, key: str) -> None:
-        """Idempotent delete - deleting a missing key is not an error (tombstone re-runs)."""
+    def compare(self, project: str, from_sha: str, to_sha: str) -> tuple[Diff, ...] | None:
+        """Every path changed between the commits (``straight=true``), or ``None`` when the diff
+        could not be had complete (compare failed or ``compare_timeout``): walk the tree."""
         ...
 
-
-class ExactIndex(Protocol):
-    def put_identifier(self, identifier: Identifier, doc: SourceDoc) -> None:
-        """Upsert an exact-lookup row keyed by ``identifier.key`` (``kind#value``) with the
-        passage text/title/sourceUri the DynamoExactLookup adapter reads."""
+    def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
+        """Every in-scope ``.md`` file at ``head`` with its blob id. MUST NOT return a partial
+        tree - missing files would be Tombstoned (D-50); raises ``ProjectUnreadable``."""
         ...
 
-    def delete_identifier(self, identifier: Identifier) -> None:
-        """Idempotent delete of an exact-lookup row (identifier removed from a doc, or doc gone)."""
+    def read_file(self, file: GitLabFile) -> SourceDoc | None:
+        """Read one file. ``None`` when it could not be read after retries (unread: its old
+        object is kept and the export is incomplete, F3). Raises
+        ``common.engine.PermanentDocumentError`` when it is not UTF-8 or over 1 MB (D-61)."""
         ...
-
-
-# KbSync is imported from common.ports (shared across all three exporters) - see import above.

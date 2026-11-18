@@ -26,7 +26,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@rag/chat-core": "^0.1.0",
+    "@rag/chat-core": "workspace:*",
     "react-markdown": "^10.1.0"
   },
   "peerDependencies": {

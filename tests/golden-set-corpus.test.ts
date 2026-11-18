@@ -1,0 +1,67 @@
+// The golden set points at the seeded corpus. Nothing checked that it still hits.
+//
+// Each case in `eval/golden_set.json` names an `expectSource` (a path into `sample-corpus/`) and
+// the text the answer must contain. The eval harness compares a live answer against both. If a
+// corpus document is renamed, or the sentence carrying the expected phrase is reworded, the case
+// does not error - it simply starts failing, and it fails against a DEPLOYED system over real
+// Bedrock calls. That is the worst possible moment and the most misleading possible signal: it
+// reads as "the RAG system got the answer wrong" when the truth is "the question no longer matches
+// the corpus it was written for".
+//
+// Cheap to check offline, so it is checked offline. The eval harness itself is parked by ADR-0002;
+// this keeps its inputs honest in the meantime, so the day someone runs it to unblock that gate,
+// a failure means what it says.
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { repoPath } from './support/live-docs.js';
+
+const CORPUS = repoPath(join('sample-corpus'));
+
+type Case = { id: string; category: string; query: string; expectSource?: string; expectAnswerContains?: string };
+
+const cases: Case[] = (() => {
+  const raw = JSON.parse(readFileSync(repoPath(join('eval', 'golden_set.json')), 'utf8')) as
+    | Case[]
+    | { cases: Case[] };
+  const list = Array.isArray(raw) ? raw : raw.cases;
+  // An empty set would make every assertion below vacuously true.
+  expect(list.length, 'golden_set.json parsed to no cases - it changed shape').toBeGreaterThan(0);
+  return list;
+})();
+
+const sourced = cases.filter((c) => c.expectSource);
+
+describe('every golden case still matches the corpus it was written against', () => {
+  it('has sourced cases to check', () => {
+    expect(sourced.length).toBeGreaterThan(0);
+  });
+
+  it.each(sourced.map((c) => [c.id, c] as const))('%s cites a document that exists', (_id, c) => {
+    expect(
+      () => readFileSync(join(CORPUS, c.expectSource!), 'utf8'),
+      `${c.id} expects ${c.expectSource}, which is not in sample-corpus/`,
+    ).not.toThrow();
+  });
+
+  it.each(sourced.filter((c) => c.expectAnswerContains).map((c) => [c.id, c] as const))(
+    '%s expects text the cited document actually contains',
+    (_id, c) => {
+      const body = readFileSync(join(CORPUS, c.expectSource!), 'utf8').replace(/\s+/g, ' ');
+      expect(
+        body.toLowerCase(),
+        `${c.id} expects the answer to contain ${JSON.stringify(c.expectAnswerContains)}, but ` +
+          `${c.expectSource} no longer says it. Either the corpus changed or the case is stale - ` +
+          `fix it here, not after a live eval blames the retriever.`,
+      ).toContain(c.expectAnswerContains!.toLowerCase());
+    },
+  );
+
+  // Refusal cases are the control group: they exist to prove the system declines, so a citation
+  // would defeat their purpose. Asserted so nobody "helpfully" gives them a source.
+  it('keeps refusal cases sourceless', () => {
+    for (const c of cases.filter((c) => c.category === 'refusal')) {
+      expect(c.expectSource, `${c.id} is a refusal case and must not cite a source`).toBeUndefined();
+    }
+  });
+});

@@ -1,0 +1,14 @@
+# pnpm settings for the backend and CDK project at the repo root. `frontend/` is its own pnpm
+# workspace (frontend/pnpm-workspace.yaml) with its own lock file.
+#
+# Under the default `strictDepBuilds`, an install fails with ERR_PNPM_IGNORED_BUILDS for any
+# dependency whose build script nobody has ruled on. Each one below is a decision.
+allowBuilds:
+  # CDK's NodejsFunction bundles the Lambdas with the local esbuild binary its postinstall verifies.
+  esbuild: true
+  # Optional macOS file watcher; vitest and vite fall back to polling without it.
+  fsevents: false
+minimumReleaseAgeExclude:
+  - '@vitest/mocker@5.1.1'
+  - '@vitest/spy@5.1.1'
+  - vitest@5.1.1

@@ -1,25 +1,20 @@
-"""Lambda entry point for the nightly GitLab export (EventBridge Scheduler → this handler).
+"""Lambda entry point for the GitLab export: the composition root that wires the GitLab adapter.
 
-The composition root for ingestion: the ONE place that names boto3 / python-gitlab and wires the
-real adapters behind the ports, then delegates to the AWS-free orchestrator (sync.run_sync).
-Building clients here has no network side effects; the sync does the I/O.
+Everything a run does - lease, engine, summary - is the shared ``common.handler.run_export``.
+Building clients here has no network side effects except reading the token secret.
 """
 from __future__ import annotations
 
 import json
-import logging
 import os
-from datetime import datetime, timezone
 
-from common.ports import NoopKbSync  # shared, source-agnostic (slice-cleanup Commit 2)
+from common.aws_adapters import S3ObjectStore, kb_sync
+from common.handler import Wiring, run_export
 
-from .aws_adapters import BedrockKbSync, DynamoExactIndex, S3ObjectStore
+from .adapter import GitLabAdapter
+from .aws_adapters import DynamoExactIndex
 from .config import Config
 from .gitlab_client import GitLabHttpSource
-from .sync import run_sync
-
-log = logging.getLogger()
-log.setLevel(logging.INFO)
 
 
 def _gitlab_token(secrets_client, secret_arn: str) -> str:
@@ -35,47 +30,22 @@ def _gitlab_token(secrets_client, secret_arn: str) -> str:
     return secret
 
 
-def snapshot_captured_at(now: datetime | None = None) -> str:
-    """UTC source-listing start marker retained until the matching KB job verifies it."""
-    captured = now or datetime.now(timezone.utc)
-    return captured.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
-    import boto3  # lazy import keeps unit tests boto3-free
-
+def _build(session) -> Wiring:
     cfg = Config.from_env()
-    session = boto3.session.Session(region_name=cfg.region)  # invariant #1: pinned region
-
     token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)
-    gitlab = GitLabHttpSource(
+    source = GitLabHttpSource(
         base_url=cfg.gitlab_base_url,
         token=token,
         allowed_projects=cfg.allowed_projects,
         allowed_path_prefixes=cfg.allowed_path_prefixes,
     )
-    store = S3ObjectStore(session.client("s3"), cfg.s3_bucket)
-    exact = DynamoExactIndex(session.resource("dynamodb").Table(cfg.exact_table))
-    if os.environ.get("TRIGGER_INGESTION", "true").lower() == "false":
-        kb = NoopKbSync()
-    else:
-        kb = BedrockKbSync(session.client("bedrock-agent"), cfg.knowledge_base_id, cfg.data_source_id)
+    return Wiring(
+        adapter=GitLabAdapter(source),
+        store=S3ObjectStore(session.client("s3"), cfg.s3_bucket),
+        exact=DynamoExactIndex(session.resource("dynamodb").Table(cfg.exact_table)),
+        kb=kb_sync(session, os.environ, cfg.knowledge_base_id, cfg.data_source_id),
+    )
 
-    # This is deliberately taken before the source inventory begins. Step Functions records it
-    # only after its own data-source job completes without document failures, so completion time
-    # cannot make an old/incomplete snapshot look fresh.
-    captured_at = snapshot_captured_at()
-    result = run_sync(gitlab=gitlab, store=store, exact=exact, kb=kb)
-    summary = {
-        "written": result.written,
-        "sidecars_written": result.sidecars_written,
-        "tombstoned": result.tombstoned,
-        "unchanged": result.unchanged,
-        "identifiers_written": result.identifiers_written,
-        "identifiers_removed": result.identifiers_removed,
-        "conflicts": result.conflicts,
-        "ingest_triggered": result.ingest_triggered,
-        "snapshotCapturedAt": captured_at,
-    }
-    log.info("gitlab export sync complete: %s", json.dumps(summary))
-    return summary
+
+def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
+    return run_export(event, context, _build)

@@ -1,13 +1,11 @@
-"""Unit tests for the shared common/ primitives (slice-cleanup Commit 2) - the I1 SHA gate and
-the load-bearing sidecar serialization now live in exactly ONE place, used by all three
-exporters. These lock the byte-for-byte contract the per-package content.py/sync.py modules
-re-export."""
+"""Pins the shared I1 SHA gate (``engine.content_sha``) and the sidecar byte contract (D-44),
+each defined once in ``common/`` for every source (D-50)."""
 from __future__ import annotations
 
 import json
 import unittest
 
-from common.hashing import content_sha
+from common.engine import content_sha
 from common.metadata import serialize_sidecar
 
 

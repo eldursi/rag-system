@@ -1,0 +1,64 @@
+// The Bruno collection (bruno/rag-system) must stay in step with the serving handler: every request
+// targets a real route, every JSON body parses, and every public route has a request.
+import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const DIR = join(__dirname, '..', 'bruno', 'rag-system');
+const requestFiles = readdirSync(DIR).filter((f) => f.endsWith('.bru') && f !== 'collection.bru');
+
+// Returns the body of a top-level `name { ... }` block (closing brace alone at column 0).
+function block(text: string, name: string): string | undefined {
+  const m = new RegExp(`^${name} \\{\\n([\\s\\S]*?)^\\}`, 'm').exec(text);
+  return m?.[1];
+}
+function urlOf(text: string): string {
+  const m = /^(?:get|post) \{\n\s+url: (.+)$/m.exec(text);
+  return m?.[1]?.trim() ?? '';
+}
+
+describe('bruno collection', () => {
+  const texts = requestFiles.map((f) => ({ f, text: readFileSync(join(DIR, f), 'utf8') }));
+
+  it('finds the 8 requests', () => {
+    expect(requestFiles).toHaveLength(8);
+  });
+
+  it('uses only the public paths', () => {
+    for (const { f, text } of texts) {
+      expect(['{{baseUrl}}query', '{{baseUrl}}feedback', '{{baseUrl}}'], f).toContain(urlOf(text));
+    }
+  });
+
+  it('has valid JSON in every body:json block after {{var}} substitution', () => {
+    for (const { f, text } of texts) {
+      const body = block(text, 'body:json');
+      if (body === undefined) continue;
+      expect(() => JSON.parse(body.replace(/\{\{\w+\}\}/g, 'x')), f).not.toThrow();
+    }
+  });
+
+  it('names every public route of the serving handler', () => {
+    const handler = readFileSync(join(__dirname, '..', 'src/adapters/serving/lambda-handler.ts'), 'utf8');
+    const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
+    const urls = texts.map(({ text }) => urlOf(text));
+    for (const route of ['/query', '/feedback']) {
+      expect(handler, route).toContain(`'${route}'`);
+      expect(collection, route).toContain(route.slice(1));
+      expect(urls, route).toContain(`{{baseUrl}}${route.slice(1)}`);
+    }
+    expect(urls).toContain('{{baseUrl}}');
+  });
+
+  it('sends the proxy secret header from an environment variable that is empty by default (D-95)', () => {
+    const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
+    expect(collection).toContain('x-rag-proxy-secret: {{proxySecret}}');
+    const env = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');
+    expect(env).toMatch(/^\s*proxySecret:\s*$/m);
+  });
+
+  it('declares the dev environment base URL with a trailing slash', () => {
+    const dev = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');
+    expect(dev).toMatch(/baseUrl: https:\/\/\S+\/prod\/\n/);
+  });
+});

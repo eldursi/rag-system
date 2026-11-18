@@ -1,6 +1,9 @@
-// Shared ops-alarm helper (design Part 4: "alarms carried into CDK, not left to later"). Wires a
+// Shared ops-alarm helper: alarms are carried in CDK, not added by hand later (D-76). Wires a
 // CloudWatch alarm to the ops-alerts SNS topic - separate from the cost/Budgets topic so their
-// subscriptions can differ. The topic ships with no subscriptions; the owner adds email/Slack.
+// subscriptions can differ. A production deployment REQUIRES `opsAlertEmail` (`deployment-config.ts`
+// validates it and rejects placeholders), which `RagIngestionStack` turns into an email subscription
+// - but AWS delivers nothing until the recipient CONFIRMS it, so a green deploy does not prove an
+// alarm reaches anyone. The P6b drill in the runbook is what proves it.
 import { Alarm, ComparisonOperator, TreatMissingData, type IMetric } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -14,7 +17,13 @@ export interface OpsAlarmProps {
   readonly comparisonOperator?: ComparisonOperator; // default GREATER_THAN_OR_EQUAL_TO_THRESHOLD
   readonly alarmDescription: string;
   // Missing data is not-breaching by default: a quiet metric (zero errors/5xx) must not pin the
-  // alarm in ALARM. Override for metrics where absence itself is bad.
+  // alarm in ALARM.
+  //
+  // MUST be overridden with BREACHING for any alarm whose SUBJECT IS SILENCE - a heartbeat, a
+  // liveness signal, anything published only on success. The default is the right one for the
+  // error-count alarms that dominate this stack, and exactly the wrong one there: an alarm meant
+  // to catch a silent failure would itself sit in OK through the silence. See the
+  // SourceFreshnessAlarm in sync-workflow-construct.ts, which is the reason this note exists.
   readonly treatMissingData?: TreatMissingData;
 }
 

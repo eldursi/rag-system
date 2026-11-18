@@ -1,28 +1,51 @@
-"""Stdlib-only Confluence Cloud REST client (urllib - same no-Docker/no-bundling rule as the
-GitLab client). Read-only. Fail-closed: ANY listing failure raises, so the sync aborts before
-tombstoning (an API hiccup must never mass-delete the corpus).
+"""Stdlib-only Confluence Cloud REST v2 client (urllib - same no-Docker/no-bundling rule as the
+GitLab client). Read-only (ticket 18, D-77):
 
-[VERIFY at first live run - docs/10 slice]: pagination against the real tenant, attachment
-download redirects, and whether the selected spaces need extra expansions. Auth is Confluence
-Cloud Basic auth (email + API token).
+- ``space_id``: ``GET /wiki/api/v2/spaces?keys=<key>`` (once per space; the adapter keeps the id);
+- ``list_space``: ``GET /wiki/api/v2/spaces/<id>/pages?status=current&limit=250``, no bodies,
+  following the cursor in the ``Link`` header; never a partial set (raises ``SpaceUnreadable``).
+  Then the space's labels, ``GET /wiki/api/v2/spaces/<id>/content/labels`` (1 call), and, only
+  when a ``deprecated`` label is in use there, ``GET /wiki/api/v2/labels/<label id>/pages?space-id=<id>``
+  (1 more): each listed page carries its ``deprecated`` label, because adding a label does not
+  bump the page version (D-101). The v2 page listing has no ``include-labels`` parameter (checked
+  against the v2 OpenAPI spec, 2026-11-18). Scopes: ``read:space:confluence``, ``read:page:confluence``;
+- ``read_page``: ``GET /wiki/api/v2/pages/<id>?body-format=storage&include-labels=true`` (labels
+  give the ``deprecated`` flag).
+
+Base URL, either form, with Basic auth (email + API token):
+- the site, ``https://<site>.atlassian.net`` (a trailing ``/wiki`` is tolerated);
+- the API gateway, ``https://api.atlassian.com/ex/confluence/<cloudId>``, for a scoped token.
+
+[VERIFY at first live run]: Basic auth with a scoped service-account token on the gateway form;
+the ``Link`` header path form on the gateway; ``_links.base`` on a page read (the site URL used
+for citations); that adding a label does not bump the page version (the label listing above
+covers either case); that ``content/labels`` returns global labels such as ``deprecated``.
 """
 from __future__ import annotations
 
 import base64
-import json
+import logging
+import re
 import urllib.parse
-import urllib.request
 
-from .models import ConfluenceAttachment, ConfluencePage
+from common.http import READ_ERRORS, get_json, validated_https_base
+from common.retry import RetryPolicy
 
-_PAGE_LIMIT = 50
-_MAX_PAGES = 10_000  # loop guard: a runaway pagination bug must not spin forever
+from .models import ConfluencePage, PageSummary, SpaceUnreadable
+
+log = logging.getLogger(__name__)
+
+_PAGE_LIMIT = 250  # the v2 maximum per listing page
+_MAX_PAGES = 100_000  # loop guard: a runaway pagination bug must not spin forever
+# A malformed listing raises RuntimeError below; it is a read failure like any other.
+_READ_ERRORS = READ_ERRORS + (RuntimeError,)
+_NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
 
 
 def _require_results(payload: dict, what: str) -> list:
     """A listing response without a well-formed `results` list is MALFORMED, not empty. Treating
-    it as empty would silently produce a partial listing and tombstone real pages (fail closed -
-    Codex review 019f609c, Medium #4)."""
+    it as empty would silently produce a partial listing and tombstone real pages (fail closed,
+    D-50)."""
     results = payload.get("results")
     if not isinstance(results, list):
         raise RuntimeError(f"malformed Confluence response for {what}: missing 'results' list")
@@ -30,107 +53,133 @@ def _require_results(payload: dict, what: str) -> list:
 
 
 class ConfluenceHttpSource:
-    def __init__(self, *, base_url: str, email: str, api_token: str, spaces: list[str]) -> None:
+    """ConfluenceSource over the REST v2 API, read-only, for the allowlisted spaces (ADR-0010)."""
+
+    def __init__(
+        self, *, base_url: str, email: str, api_token: str, spaces: list[str], retry: RetryPolicy | None = None
+    ) -> None:
+        self._retry = retry or RetryPolicy()  # one policy per run: it holds the run's retry budget
         if not spaces:
             raise ValueError("Confluence export requires at least one allowlisted space (ADR-0010: closed by default)")
         base = base_url.rstrip("/")
         # Tolerate a base URL configured WITH the /wiki suffix - paths below add /wiki themselves,
-        # and a double /wiki/wiki 404s every call (Codex review 019f609c, Low #6).
+        # and a double /wiki/wiki 404s every call.
         if base.endswith("/wiki"):
             base = base[: -len("/wiki")]
+        parsed = validated_https_base(base, "CONFLUENCE_BASE_URL")
         self._base = base
+        self._origin = f"{parsed.scheme}://{parsed.netloc}"
+        self._base_path = parsed.path  # "" for a site, "/ex/confluence/<cloudId>" for the gateway
         self._auth = base64.b64encode(f"{email}:{api_token}".encode("utf-8")).decode("ascii")
-        self._spaces = spaces
+        self.spaces = tuple(spaces)
 
     # -- ConfluenceSource protocol -------------------------------------------------------------
-    def list_pages(self) -> list[ConfluencePage]:
-        pages: list[ConfluencePage] = []
-        for space in self._spaces:
-            start = 0
-            for _ in range(_MAX_PAGES // _PAGE_LIMIT):
-                params = urllib.parse.urlencode(
-                    {
-                        "type": "page",
-                        "spaceKey": space,
-                        "status": "current",
-                        # metadata.labels added for freshness (slice 5): the 'deprecated' label +
-                        # version.when come back inline, so no extra per-page request.
-                        "expand": "body.storage,version,metadata.labels",
-                        "limit": _PAGE_LIMIT,
-                        "start": start,
-                    }
-                )
-                payload = self._get_json(f"/wiki/rest/api/content?{params}")
-                results = _require_results(payload, f"page listing for space {space}")
-                for item in results:
-                    web = ((item.get("_links") or {}).get("webui")) or ""
-                    version = item.get("version") or {}
-                    labels = (((item.get("metadata") or {}).get("labels") or {}).get("results")) or []
-                    deprecated = any(str((lbl or {}).get("name", "")).lower() == "deprecated" for lbl in labels)
-                    pages.append(
-                        ConfluencePage(
-                            space=space,
-                            page_id=str(item["id"]),
-                            title=str(item.get("title", "")),
-                            version=int(version.get("number") or 0),
-                            url=f"{self._base}/wiki{web}" if web else f"{self._base}/wiki/pages/{item['id']}",
-                            body_html=str((((item.get("body") or {}).get("storage") or {}).get("value")) or ""),
-                            updated_at=str(version.get("when") or ""),
-                            deprecated=deprecated,
-                        )
-                    )
-                if len(results) < _PAGE_LIMIT:
-                    break
-                start += _PAGE_LIMIT
-            else:
-                # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it
-                # would tombstone every page beyond the guard - fail closed instead (Codex #4).
-                raise RuntimeError(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
-        return pages
+    def space_id(self, space: str) -> str:
+        try:
+            payload, _ = self._get_json(f"{self._base}/wiki/api/v2/spaces?{urllib.parse.urlencode({'keys': space})}")
+            results = _require_results(payload, f"space {space}")
+            if len(results) != 1:
+                raise RuntimeError(f"space key {space} matched {len(results)} spaces")
+            return str(results[0]["id"])
+        except _READ_ERRORS as exc:
+            log.error("cannot resolve Confluence space %s after retries: %s", space, exc)
+            raise SpaceUnreadable(str(exc)) from exc
 
-    def list_attachments(self, page: ConfluencePage) -> list[ConfluenceAttachment]:
-        attachments: list[ConfluenceAttachment] = []
-        start = 0
+    def list_space(self, space: str, space_id: str) -> list[PageSummary]:
+        """Every current page of one space, without bodies, each with its ``deprecated`` label, or
+        raise: never a partial set."""
+        sid = urllib.parse.quote(space_id, safe="")
+        query = urllib.parse.urlencode({"status": "current", "limit": _PAGE_LIMIT})
+        try:
+            items = self._all(f"{self._base}/wiki/api/v2/spaces/{sid}/pages?{query}", f"space {space}")
+            deprecated = self._deprecated_ids(space, sid)
+            return [
+                PageSummary(
+                    space=space,
+                    page_id=str(item["id"]),
+                    version=int(item["version"]["number"]),
+                    parent_id=str(item.get("parentId") or ""),
+                    title=str(item.get("title", "")),
+                    deprecated=str(item["id"]) in deprecated,
+                )
+                for item in items
+            ]
+        except _READ_ERRORS as exc:
+            log.error("cannot list Confluence space %s after retries: %s", space, exc)
+            raise SpaceUnreadable(str(exc)) from exc
+
+    def _deprecated_ids(self, space: str, sid: str) -> frozenset[str]:
+        """The ids of the space's pages labelled ``deprecated`` (D-101): the space's content labels
+        (1 call), then that label's pages in the space (1 more call, only when the label is used)."""
+        limit = urllib.parse.urlencode({"limit": _PAGE_LIMIT})
+        labels = self._all(f"{self._base}/wiki/api/v2/spaces/{sid}/content/labels?{limit}", f"labels of space {space}")
+        ids = [str(lbl["id"]) for lbl in labels if str(lbl.get("name", "")).lower() == "deprecated"]
+        pages: set[str] = set()
+        for label_id in ids:
+            query = urllib.parse.urlencode({"space-id": sid, "limit": _PAGE_LIMIT})
+            url = f"{self._base}/wiki/api/v2/labels/{urllib.parse.quote(label_id, safe='')}/pages?{query}"
+            pages |= {str(item["id"]) for item in self._all(url, f"deprecated pages of space {space}")}
+        return frozenset(pages)
+
+    def _all(self, url: str | None, what: str) -> list:
+        """Every result of a paginated v2 listing, following the ``Link`` header, or raise."""
+        items: list = []
         for _ in range(_MAX_PAGES // _PAGE_LIMIT):
-            params = urllib.parse.urlencode({"expand": "version", "limit": _PAGE_LIMIT, "start": start})
-            payload = self._get_json(f"/wiki/rest/api/content/{page.page_id}/child/attachment?{params}")
-            results = _require_results(payload, f"attachment listing for page {page.page_id}")
-            for item in results:
-                download = ((item.get("_links") or {}).get("download")) or ""
-                attachments.append(
-                    ConfluenceAttachment(
-                        space=page.space,
-                        page_id=page.page_id,
-                        attachment_id=str(item["id"]),
-                        filename=str(item.get("title", "attachment")),
-                        media_type=str(((item.get("metadata") or {}).get("mediaType")) or (item.get("extensions") or {}).get("mediaType") or ""),
-                        version=int(((item.get("version") or {}).get("number")) or 0),
-                        download_path=download,
-                    )
-                )
-            if len(results) < _PAGE_LIMIT:
-                break
-            start += _PAGE_LIMIT
-        else:
-            raise RuntimeError(f"page {page.page_id} exceeded the attachment pagination guard; refusing a partial listing")
-        return attachments
+            payload, headers = self._get_json(url)
+            items.extend(_require_results(payload, what))
+            url = self._next(headers.get("Link"))
+            if url is None:
+                return items
+        # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it would
+        # tombstone every page beyond the guard - fail closed instead (D-50).
+        raise RuntimeError(f"{what} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
 
-    def download_attachment(self, att: ConfluenceAttachment) -> bytes:
-        if not att.download_path:
-            raise RuntimeError(f"attachment {att.attachment_id} has no download link")
-        return self._get_bytes(f"/wiki{att.download_path}" if not att.download_path.startswith("/wiki") else att.download_path)
+    def read_page(self, page: PageSummary) -> ConfluencePage | None:
+        query = urllib.parse.urlencode({"body-format": "storage", "include-labels": "true"})
+        try:
+            item, _ = self._get_json(
+                f"{self._base}/wiki/api/v2/pages/{urllib.parse.quote(page.page_id, safe='')}?{query}"
+            )
+            body = item["body"]["storage"]["value"]
+            if not isinstance(body, str):
+                raise ValueError(f"page {page.page_id} has no storage body")
+            version = item.get("version") or {}
+            links = item.get("_links") or {}
+            labels = ((item.get("labels") or {}).get("results")) or []
+            site = str(links.get("base") or f"{self._base}/wiki")
+            web = str(links.get("webui") or f"/pages/{page.page_id}")
+            return ConfluencePage(
+                space=page.space,
+                page_id=page.page_id,
+                title=str(item.get("title", page.title)),
+                version=int(version.get("number") or page.version),
+                url=f"{site}{web}",
+                body_html=body,
+                updated_at=str(version.get("createdAt") or ""),
+                deprecated=any(str((lbl or {}).get("name", "")).lower() == "deprecated" for lbl in labels),
+                parent_id=str(item.get("parentId") or ""),
+            )
+        except _READ_ERRORS:
+            # One unreadable page is unread: its object is kept and the run is incomplete.
+            log.exception("failed to read Confluence page %s; preserving prior state", page.page_id)
+            return None
 
     # -- HTTP ------------------------------------------------------------------------------------
-    def _request(self, path: str) -> urllib.request.Request:
-        return urllib.request.Request(
-            f"{self._base}{path}",
-            headers={"Authorization": f"Basic {self._auth}", "Accept": "application/json"},
-        )
+    def _next(self, link_header: str | None) -> str | None:
+        """The absolute URL of the ``rel="next"`` link, or None on the last page. The link is
+        relative to the site (``/wiki/api/v2/...``) or, on the gateway, may carry its path."""
+        match = _NEXT_LINK.search(link_header or "")
+        if not match:
+            return None
+        link = match.group(1)
+        if link.startswith("https://"):
+            if urllib.parse.urlparse(link).netloc != urllib.parse.urlparse(self._origin).netloc:
+                raise RuntimeError(f"next link leaves the Confluence host: {link}")
+            return link
+        if self._base_path and link.startswith(self._base_path + "/"):
+            return f"{self._origin}{link}"
+        return f"{self._base}{link}"
 
-    def _get_json(self, path: str) -> dict:
-        with urllib.request.urlopen(self._request(path), timeout=30) as resp:  # noqa: S310 - https API
-            return json.loads(resp.read().decode("utf-8"))
-
-    def _get_bytes(self, path: str) -> bytes:
-        with urllib.request.urlopen(self._request(path), timeout=60) as resp:  # noqa: S310 - https API
-            return resp.read()
+    def _get_json(self, url: str):
+        # Transient errors (5xx, 429, timeouts, resets) are retried first (D-61).
+        return get_json(url, {"Authorization": f"Basic {self._auth}"}, self._retry)

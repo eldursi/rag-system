@@ -1,3 +1,4 @@
+// The standalone page: a header and `<RagChat>`. A local dev harness, not hosted (D-51).
 import { RagChat } from '@rag/chat-ui';
 import '@rag/chat-ui/styles.css';
 
@@ -9,7 +10,7 @@ export function App(): React.JSX.Element {
   return (
     <main className="app-shell">
       <h1>Ask the docs</h1>
-      <p className="app-shell__subtitle">Internal RAG over GitLab, Confluence, and Jira.</p>
+      <p className="app-shell__subtitle">Internal RAG over GitLab and Confluence.</p>
       <RagChat apiBaseUrl={RAG_API_BASE_URL} />
     </main>
   );

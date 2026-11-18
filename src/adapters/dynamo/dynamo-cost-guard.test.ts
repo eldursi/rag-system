@@ -17,6 +17,13 @@ function cancelAt(index: number): Error {
   return Object.assign(new Error('cancelled'), { name: 'TransactionCanceledException', CancellationReasons: reasons });
 }
 
+function conflict(): Error {
+  return Object.assign(new Error('cancelled'), {
+    name: 'TransactionCanceledException',
+    CancellationReasons: [{ Code: 'None' }, { Code: 'TransactionConflict' }],
+  });
+}
+
 describe('DynamoCostGuard (mock client, no AWS calls)', () => {
   // A clean transaction => allowed, and it carries only the kill-switch and daily-counter checks.
   it('allows and atomically records a call', async () => {
@@ -81,7 +88,7 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     expect(results.map((result) => result.ok && result.value.decision).sort()).toEqual(['allowed', 'blocked']);
   });
 
-  // dailyCap <= 0 blocks BEFORE any write, closing the missing-counter off-by-one (Codex H2).
+  // dailyCap <= 0 blocks BEFORE any write, closing the missing-counter off-by-one.
   it('blocks immediately for a non-positive cap without calling DynamoDB', async () => {
     const client = okClient();
     const res = await new DynamoCostGuard(client, { ...CFG, dailyCap: 0 }).authorizeAgenticCall();
@@ -89,6 +96,31 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     if (res.ok && res.value.decision === 'blocked') expect(res.value.cause).toBe('cap');
     else expect.fail('expected blocked');
     expect(client.inputs).toHaveLength(0); // no write attempted
+  });
+
+  // Review M1: a TransactionConflict cancellation wrote nothing, so the guard retries it (at most 2
+  // more times) instead of failing the query with a 502.
+  it('retries a TransactionConflict cancellation and then allows', async () => {
+    let calls = 0;
+    const client: DocClient = {
+      async send() {
+        calls += 1;
+        if (calls === 1) throw conflict();
+        return {};
+      },
+    };
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    expect(calls).toBe(2);
+    expect(res.ok && res.value.decision).toBe('allowed');
+  });
+
+  it('gives up after 3 TransactionConflict cancellations with cost/backend-unavailable', async () => {
+    let calls = 0;
+    const client: DocClient = { async send() { calls += 1; throw conflict(); } };
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    expect(calls).toBe(3);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.kind).toBe('cost/backend-unavailable');
   });
 
   // Invariant #4: a non-transaction failure becomes a typed CostGuardError, never throws.

@@ -1,14 +1,19 @@
-"""Unit tests for the Confluence export sync - in-memory fakes, zero AWS/network calls.
-Covers: I1 idempotency (unchanged pages never rewritten), attachment capture with media-type
-allowlist, F1 tombstones for removed pages/attachments, fail-closed listing, image markers in
-extracted text, and the unconditional KB trigger."""
+"""Confluence through ``engine.run_sync`` with in-memory fakes, zero AWS/network calls.
+Pins AGENTS.md rule 7 for Confluence: I1 (unchanged pages never rewritten) and F1 Tombstones for
+removed pages (D-50), plus fail-closed listing, image markers and the KB trigger on every run."""
 from __future__ import annotations
 
 import unittest
 
+from common import engine
 from confluence_export import content
-from confluence_export.models import ConfluenceAttachment, ConfluencePage
-from confluence_export.sync import run_sync
+from confluence_export.adapter import ConfluenceAdapter
+from confluence_export.models import ConfluencePage, PageSummary, SpaceUnreadable
+
+
+def run_sync(*, source, store, kb):
+    """One engine run with the Confluence adapter; Confluence has no exact index."""
+    return engine.run_sync(ConfluenceAdapter(source), store, None, kb)
 
 
 def page(page_id="1", title="Runbook", body="<p>Restart the pod.</p>", version=1, space="ENG"):
@@ -22,39 +27,26 @@ def page(page_id="1", title="Runbook", body="<p>Restart the pod.</p>", version=1
     )
 
 
-def attachment(page_id="1", att_id="a1", filename="diagram.png", media_type="image/png", version=1):
-    return ConfluenceAttachment(
-        space="ENG",
-        page_id=page_id,
-        attachment_id=att_id,
-        filename=filename,
-        media_type=media_type,
-        version=version,
-        download_path=f"/download/attachments/{page_id}/{filename}",
-    )
-
-
 class FakeSource:
-    def __init__(self, pages=None, attachments=None, fail_listing=False):
+    """One space (ENG). ``pages`` are its current pages; the listing reports them without bodies
+    and ``read_page`` returns the full page (REST v2, D-77)."""
+
+    spaces = ("ENG",)
+
+    def __init__(self, pages=None, fail_listing=False):
         self.pages = pages or []
-        self.attachments = attachments or {}
         self.fail_listing = fail_listing
-        self.downloads = []
-        self.attachment_list_calls = []
 
-    def list_pages(self):
+    def space_id(self, space):
+        return "1"
+
+    def list_space(self, space, space_id):
         if self.fail_listing:
-            raise RuntimeError("Confluence API 500")
-        return self.pages
+            raise SpaceUnreadable("Confluence API 500")
+        return [PageSummary(p.space, p.page_id, p.version, p.parent_id, p.title) for p in self.pages]
 
-    def list_attachments(self, p):
-        self.attachment_list_calls.append(p.page_id)
-        return self.attachments.get(p.page_id, [])
-
-    def download_attachment(self, att):
-        self.downloads.append(att.attachment_id)
-        return b"\x89PNG fake bytes"
-
+    def read_page(self, summary):
+        return next(p for p in self.pages if p.page_id == summary.page_id)
 
 class FakeStore:
     def __init__(self):
@@ -80,100 +72,50 @@ class FakeKb:
 
     def start_ingest(self):
         self.calls += 1
+        return True
 
 
 class TestConfluenceSync(unittest.TestCase):
-    def test_first_run_writes_page_sidecar_and_attachment(self):
-        source = FakeSource(pages=[page()], attachments={"1": [attachment()]})
+    def test_first_run_writes_page_and_sidecar(self):
+        source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
+        result = run_sync(source=source, store=store, kb=kb)
         self.assertEqual(result.written, 1)
         self.assertEqual(result.sidecars_written, 1)
-        self.assertEqual(result.attachments_written, 1)
         self.assertIn("confluence/ENG/1.md", store.objects)
         self.assertIn("confluence/ENG/1.md.metadata.json", store.objects)
-        self.assertIn("confluence-attachments/ENG/1/a1-diagram.png", store.objects)
         self.assertTrue(result.ingest_triggered)
         self.assertEqual(kb.calls, 1)
 
     def test_second_identical_run_writes_nothing_but_still_triggers_ingest(self):
-        source = FakeSource(pages=[page()], attachments={"1": [attachment()]})
+        source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb, capture_attachments=True)
+        run_sync(source=source, store=store, kb=kb)
         store.put_calls.clear()
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
+        result = run_sync(source=source, store=store, kb=kb)
         self.assertEqual(result.written, 0)
-        self.assertEqual(result.attachments_written, 0)
-        self.assertEqual(result.unchanged, 1)
+        self.assertEqual(result.unchanged, 0)  # not even fetched: the version is unchanged (D-77)
         self.assertEqual(store.put_calls, [])  # I1: no rewrite, not even the manifest
-        self.assertEqual(kb.calls, 2)  # trigger stays unconditional
+        self.assertEqual(kb.calls, 2)  # the trigger is called every run
 
     def test_changed_page_body_rewrites_only_that_page(self):
         source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb, capture_attachments=True)
+        run_sync(source=source, store=store, kb=kb)
         source.pages = [page(body="<p>Restart the pod TWICE.</p>", version=2)]
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
+        result = run_sync(source=source, store=store, kb=kb)
         self.assertEqual(result.written, 1)
         self.assertIn(b"TWICE", store.objects["confluence/ENG/1.md"])
 
-    def test_attachment_version_bump_redownloads(self):
-        source = FakeSource(pages=[page()], attachments={"1": [attachment(version=1)]})
+    def test_removed_page_tombstones_page_and_sidecar(self):
+        source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-        source.attachments = {"1": [attachment(version=2)]}
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-        self.assertEqual(result.attachments_written, 1)
-        self.assertEqual(source.downloads, ["a1", "a1"])
-
-    def test_non_captured_media_type_is_skipped(self):
-        source = FakeSource(pages=[page()], attachments={"1": [attachment(filename="x.zip", media_type="application/zip")]})
-        store, kb = FakeStore(), FakeKb()
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-        self.assertEqual(result.attachments_written, 0)
-        self.assertEqual(result.skipped_attachments, ["x.zip"])
-
-    def test_text_only_capture_off_never_lists_downloads_or_writes_attachments(self):
-        # P3-text / E10: disabling BDA is insufficient. The source attachment endpoint and binary
-        # download must be unreachable from a text-only run, even for capturable image/PDF types.
-        source = FakeSource(pages=[page()], attachments={"1": [attachment()]})
-        store, kb = FakeStore(), FakeKb()
-
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=False)
-
-        self.assertEqual(source.attachment_list_calls, [])
-        self.assertEqual(source.downloads, [])
-        self.assertEqual(result.attachments_written, 0)
-        self.assertFalse(any(key.startswith("confluence-attachments/") for key in store.objects))
-        self.assertIn("confluence/ENG/1.md", store.objects)  # page text still indexes normally
-
-    def test_text_only_mode_preserves_prior_attachment_deletion_ownership(self):
-        # A text-only run must not infer that existing binary evidence was deleted. Keep that
-        # manifest ownership intact for the later attachment-cleanup state machine.
-        source = FakeSource(pages=[page()], attachments={"1": [attachment()]})
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-
-        source.pages, source.attachments = [], {}
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=False)
-
-        attachment_key = "confluence-attachments/ENG/1/a1-diagram.png"
-        self.assertEqual(source.attachment_list_calls, ["1"])
-        self.assertEqual(result.tombstoned, 1)  # only the removed page; attachment is preserved
-        self.assertIn(attachment_key, store.objects)
-        self.assertIn(b'"attachments"', store.objects[content.MANIFEST_KEY])
-        self.assertIn(b"a1-diagram.png", store.objects[content.MANIFEST_KEY])
-
-    def test_removed_page_tombstones_page_and_its_attachments(self):
-        source = FakeSource(pages=[page()], attachments={"1": [attachment()]})
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-        source.pages, source.attachments = [], {}
-        result = run_sync(source=source, store=store, kb=kb, capture_attachments=True)
-        self.assertEqual(result.tombstoned, 2)  # the page (+sidecar) and the attachment (+sidecar)
+        run_sync(source=source, store=store, kb=kb)
+        source.pages = []
+        result = run_sync(source=source, store=store, kb=kb)
+        self.assertEqual(result.tombstoned, 1)  # the page (+ its sidecar)
         self.assertNotIn("confluence/ENG/1.md", store.objects)
         self.assertNotIn("confluence/ENG/1.md.metadata.json", store.objects)
-        self.assertNotIn("confluence-attachments/ENG/1/a1-diagram.png", store.objects)
 
     def test_listing_failure_aborts_before_tombstoning(self):
         source = FakeSource(pages=[page()])
@@ -192,7 +134,7 @@ class TestConfluenceSync(unittest.TestCase):
         self.assertIn("# Runbook", text)
 
     def test_corrupt_manifest_aborts_run_and_deletes_nothing(self):
-        # Codex 019f609c Medium #3: a corrupt manifest treated as empty would forget every
+        # Fail closed (D-50): a corrupt manifest treated as empty would forget every
         # tracked object - removed pages would linger and keep being cited. Must fail closed.
         source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
@@ -205,7 +147,7 @@ class TestConfluenceSync(unittest.TestCase):
     def test_wrong_shaped_manifest_aborts_run(self):
         source = FakeSource(pages=[page()])
         store, kb = FakeStore(), FakeKb()
-        store.objects[content.MANIFEST_KEY] = b'{"pages": "not-a-dict", "attachments": {}}'
+        store.objects[content.MANIFEST_KEY] = b'{"pages": "not-a-dict"}'
         with self.assertRaises(RuntimeError):
             run_sync(source=source, store=store, kb=kb)
 
@@ -223,11 +165,11 @@ if __name__ == "__main__":
 
 
 class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
-    """Codex High: a page LABELLED deprecated with no body edit must still rewrite the sidecar."""
+    """A page LABELLED deprecated with no body edit must still rewrite the sidecar."""
 
-    def _page(self, deprecated):
+    def _page(self, deprecated, version=1):
         return ConfluencePage(
-            space="ENG", page_id="1", title="Runbook", version=1,
+            space="ENG", page_id="1", title="Runbook", version=version,
             url="https://x/wiki/1", body_html="<p>Restart the pod.</p>",
             updated_at="2024-01-01T00:00:00Z", deprecated=deprecated,
         )
@@ -236,8 +178,9 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
         store, kb = FakeStore(), FakeKb()
         run_sync(source=FakeSource(pages=[self._page(False)]), store=store, kb=kb)
         store.put_calls.clear()
-        # Same body, now deprecated (label added, no body edit).
-        result = run_sync(source=FakeSource(pages=[self._page(True)]), store=store, kb=kb)
+        # Same body, now deprecated (label added, no body edit). Since D-77 a page is fetched only
+        # when its version, parent or title changes, so the label is read with the next version.
+        result = run_sync(source=FakeSource(pages=[self._page(True, version=2)]), store=store, kb=kb)
         body_key = "confluence/ENG/1.md"
         sidecar_key = body_key + ".metadata.json"
         self.assertNotIn(body_key, store.put_calls)  # body unchanged → not rewritten (no re-embed)
@@ -248,7 +191,7 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
 
 
 class TestPageFreshnessSidecar(unittest.TestCase):
-    """Slice 5: the page sidecar carries deprecated (always) + modified_at (from version.when)."""
+    """The page sidecar carries deprecated (always) + modified_at (from the version's createdAt)."""
 
     def test_sidecar_always_carries_deprecated_false(self):
         sidecar = content.build_page_sidecar(page())
@@ -267,7 +210,3 @@ class TestPageFreshnessSidecar(unittest.TestCase):
             url="https://x/wiki/1", body_html="<p>x</p>", updated_at="2024-06-01T00:00:00.000Z",
         )
         self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_page_sidecar(p))
-
-    def test_attachment_provenance_inherits_page_deprecation(self):
-        sidecar = content.build_attachment_sidecar(attachment(), "https://x/wiki/1", deprecated=True)
-        self.assertIn('"deprecated":true', sidecar)  # compact separators (provenance payload)

@@ -3,6 +3,7 @@
 // Live guardrail provisioning + threshold calibration are gate/eval-blocked and not tested here.
 import { describe, it, expect } from 'vitest';
 import { GuardrailsGrounding, type GuardrailClient } from './guardrails-grounding.js';
+import { AnswerPolicy, REFUSAL_TEXT } from '../../modules/answering/answer-policy.js';
 
 function mockClient(handler: (input: any) => unknown): GuardrailClient & { inputs: any[] } {
   const inputs: any[] = [];
@@ -43,7 +44,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
-  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ticket #10).
+  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ADR-0008).
   it('returns grounded=false with trace when the guardrail intervenes', async () => {
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',
@@ -66,7 +67,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     }
   });
 
-  // DEFENSE IN DEPTH (Codex full-review H3): the top-level action stayed NONE because the filter is
+  // DEFENSE IN DEPTH: the top-level action stayed NONE because the filter is
   // configured to detect-but-not-block, but the GROUNDING filter itself flags detected=true - the
   // adapter must still refuse, independent of the configured filter action.
   it('returns grounded=false when the GROUNDING filter detected ungroundedness despite action=NONE', async () => {
@@ -91,7 +92,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // FAIL CLOSED: action='NONE' but NO contextual-grounding filter ran (misprovisioned guardrail)
-  // must NOT be reported as grounded - it surfaces a config error instead of failing open (Codex High).
+  // must NOT be reported as grounded - it surfaces a config error instead of failing open.
   it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {
     const client = mockClient(() => ({ action: 'NONE', assessments: [] }));
     const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
@@ -100,7 +101,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // A guardrail returning only a RELEVANCE filter (no GROUNDING) must NOT be accepted as grounded -
-  // this port can't drive RELEVANCE, so GROUNDING must have actually run (Codex full review).
+  // the guardrail configures no RELEVANCE filter, so GROUNDING must have actually run.
   it('fails closed when only a RELEVANCE filter ran (no GROUNDING)', async () => {
     const client = mockClient(() => ({
       action: 'NONE',
@@ -121,5 +122,143 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     const res = await new GuardrailsGrounding(client, CFG).check('the user question','a', 'e');
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
+  });
+});
+
+/**
+ * Bedrock's contextual grounding policy documents hard input maxima:
+ * "a maximum of 100,000 characters for grounding source, 1,000 characters for query, and 5,000
+ * characters for response."
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
+ *
+ * That prose page is REGION-BLIND. The binding limits are in the service quota table
+ * (https://docs.aws.amazon.com/general/latest/gr/bedrock.html), which splits the grounding-source
+ * ceiling by region - "us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"
+ * text units, not adjustable. eu-west-1 is in the 50 bucket, so our real ceiling is 50,000
+ * characters. The query (1 unit) and response (5 units) limits are uniform across regions.
+ *
+ * The serving handler accepts questions up to 4,000 characters - four times the query maximum -
+ * and nothing between there and here shortened them. AWS does NOT document what happens on
+ * exceed, and both possibilities are bad: an exception becomes `grounding/backend-unavailable`
+ * -> 502 AFTER the caller has already paid for RetrieveAndGenerate; a silent truncation or skip
+ * quietly degrades the RELEVANCE score that ADR-0008's refusal gate depends on, invisibly.
+ *
+ * So the adapter clamps to the documented maxima rather than letting a caller's length choice
+ * reach a service limit. Clamping here rather than rejecting at the edge keeps long questions
+ * usable - retrieval still sees the whole question, and an engineer pasting a stack trace is a
+ * legitimate query, not a malformed one.
+ */
+describe('contextual-grounding input limits', () => {
+  const okResponse = () => ({
+    action: 'NONE',
+    assessments: [
+      { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.95, action: 'NONE', detected: false }] } },
+    ],
+  });
+  const sent = (client: any) => ({
+    evidence: client.inputs[0].content[0].text.text as string,
+    query: client.inputs[0].content[1].text.text as string,
+    answer: client.inputs[0].content[2].text.text as string,
+  });
+
+  it('clamps an over-long query to the documented 1,000-character maximum', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(sent(client).query).toHaveLength(1000);
+  });
+
+  it('clamps an over-long answer to the documented 5,000-character maximum', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q', 'a'.repeat(9000), 'evidence');
+    expect(sent(client).answer).toHaveLength(5000);
+  });
+
+  // REGION-SPECIFIC, and the number the user-guide prose page quotes is the WRONG one for us.
+  // The service quota table (https://docs.aws.amazon.com/general/latest/gr/bedrock.html, verified
+  // 2026-09-24) splits this limit by region and is NOT adjustable:
+  //   "Contextual grounding source length in text units
+  //      -> us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"
+  // 1 text unit = up to 1,000 characters. This system is eu-west-1 only, so the ceiling is
+  // 50,000 characters - half the 100,000 the prose page advertises without mentioning the split.
+  //
+  // This assertion previously demanded 100,000, which would have let the adapter ship a request
+  // the region cannot accept. `numberOfResults` x chunk size reaches this with ordinary config.
+  it('clamps over-long evidence to the eu-west-1 50,000-character maximum, not the 100,000 the prose page quotes', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('q', 'answer', 'e'.repeat(120000));
+    expect(sent(client).evidence).toHaveLength(50000);
+  });
+
+  // Guards the direction of the mistake specifically: evidence between the eu-west-1 ceiling and
+  // the prose figure must be TRUNCATED, not passed through. A regression back to 100_000 leaves
+  // the test above green only if it also re-breaks this one.
+  it('truncates evidence sized between the eu-west-1 ceiling and the advertised 100,000', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q', 'answer', 'e'.repeat(80000));
+    expect(sent(client).evidence).toHaveLength(50000);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+      expect(truncation?.detail).toContain('grounding_source');
+    }
+  });
+
+  it('leaves inputs within the limits untouched', async () => {
+    const client = mockClient(okResponse);
+    await new GuardrailsGrounding(client, CFG).check('question', 'answer', 'evidence');
+    expect(sent(client)).toEqual({ evidence: 'evidence', query: 'question', answer: 'answer' });
+  });
+
+  it('records the truncation in the trace so a weakened check is never silent', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const trace = res.value.trace ?? [];
+    const truncation = trace.find((t) => t.type === 'grounding:input-truncated');
+    expect(truncation).toBeDefined();
+    expect(truncation?.detail).toContain('query');
+  });
+
+  it('reports truncation even when the guardrail intervenes', async () => {
+    // The refusal path is exactly where an operator asks "why?" - the trace must say the query
+    // the check actually saw was shortened.
+    const client = mockClient(() => ({
+      action: 'GUARDRAIL_INTERVENED',
+      assessments: [
+        { contextualGroundingPolicy: { filters: [{ type: 'GROUNDING', threshold: 0.8, score: 0.2, action: 'BLOCKED', detected: true }] } },
+      ],
+    }));
+    const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
+  });
+
+  // Review M2: the guardrail saw only the first 5,000 characters of the answer, so the rest was
+  // never checked. A partly checked answer must not ship: it refuses, and the refusal keeps the
+  // input-truncated trace for the audit record.
+  it('refuses an answer longer than the checked 5,000 characters even when the checked part is grounded', async () => {
+    const client = mockClient(okResponse);
+    const res = await new GuardrailsGrounding(client, CFG).check('q', 'a'.repeat(5001), 'evidence');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.grounded).toBe(false);
+    const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+    expect(truncation?.detail).toContain('guard_content');
+  });
+
+  it('AnswerPolicy refuses guard content over 5,000 characters and keeps the truncation trace', async () => {
+    const policy = new AnswerPolicy(new GuardrailsGrounding(mockClient(okResponse), CFG));
+    const evidence = {
+      passages: [{ text: 'evidence', sourceUri: 's3://b/doc.md' }],
+      citations: [{ passageRef: 0 }],
+    };
+    const res = await policy.finalise('q', 'a'.repeat(6000), evidence as any);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.refused).toBe(true);
+    expect(res.value.text).toBe(REFUSAL_TEXT);
+    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
   });
 });

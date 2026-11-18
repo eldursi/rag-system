@@ -1,30 +1,39 @@
+// Builds the `RagClient` both the widget and the page use (D-90, D-91). By default it calls the
+// rag backend plugin (`/api/rag/query`, `/api/rag/feedback`), which forwards to the RAG API.
+// ADR-0019: Backstage is the intended route, not an enforced boundary.
 import { useMemo } from 'react';
-import { configApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
+import { configApiRef, discoveryApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
 import { RagClient } from '@rag/chat-core';
 
-/** Default `apiBaseUrl` — Backstage's built-in `proxy-backend` path (see README for `app-config.yaml`). */
-export const DEFAULT_RAG_API_BASE_URL = '/api/proxy/rag';
+/** The plugin id of the rag backend plugin, and the Backstage proxy endpoint name for the fallback. */
+export const RAG_PLUGIN_ID = 'rag';
 
 /**
- * Builds a `RagClient` wired to Backstage config + Backstage's `fetchApi`.
+ * Builds a `RagClient` wired to Backstage's own APIs.
  *
- * - `apiBaseUrl` is read from `config.getOptionalString('rag.apiBaseUrl')`,
- *   defaulting to the Backstage proxy path so the plugin works out of the
- *   box for any app that follows the README's `app-config.yaml` snippet.
- * - `fetchApi.fetch` (not the bare global `fetch`) is passed as `fetchImpl`
- *   so requests carry whatever auth/identity Backstage's fetch wrapper
- *   injects (e.g. for authenticated proxy calls) — see
- *   https://backstage.io/docs/reference/core-plugin-api.fetchapi/ (`FetchApi.fetch` is
- *   typed as `typeof fetch`, the exact shape `RagClient` accepts, so no adapter is needed).
+ * - `discoveryApi.getBaseUrl('rag')` finds the rag backend plugin, also when the app and the
+ *   backend are served from different origins. It is async, so `RagClient` takes a resolver and
+ *   resolves the URL per request.
+ * - `rag.transport: 'proxy'` (frontend config, see `config.d.ts`) is the documented fallback: the
+ *   Backstage proxy endpoint `/api/proxy/rag`. Any other value, or none, means the backend plugin.
+ * - `fetchApi.fetch` carries the user's Backstage identity token, which the backend plugin
+ *   requires. It is wrapped rather than passed by reference: a detached method loses its `this`.
  */
 export function useRagClient(): RagClient {
   const configApi = useApi(configApiRef);
+  const discoveryApi = useApi(discoveryApiRef);
   const fetchApi = useApi(fetchApiRef);
 
-  const apiBaseUrl = configApi.getOptionalString('rag.apiBaseUrl') ?? DEFAULT_RAG_API_BASE_URL;
+  const viaProxy = configApi.getOptionalString('rag.transport') === 'proxy';
 
   return useMemo(
-    () => new RagClient({ apiBaseUrl, fetchImpl: fetchApi.fetch }),
-    [apiBaseUrl, fetchApi]
+    () =>
+      new RagClient({
+        apiBaseUrl: viaProxy
+          ? async () => `${await discoveryApi.getBaseUrl('proxy')}/${RAG_PLUGIN_ID}`
+          : () => discoveryApi.getBaseUrl(RAG_PLUGIN_ID),
+        fetchImpl: (input, init) => fetchApi.fetch(input, init),
+      }),
+    [viaProxy, discoveryApi, fetchApi]
   );
 }

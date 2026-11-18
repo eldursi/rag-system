@@ -1,8 +1,8 @@
-"""Custom Confluence-to-S3 export (docs/09 Phase 3, ADR-0017 multimodal capture).
+"""Confluence adapter for the shared engine (D-50, D-77). Entry: ``handler.lambda_handler``.
+Seam: ``adapter.ConfluenceAdapter``; the network sits behind ``ports.ConfluenceSource``.
 
-Why custom: the classic Confluence connector is preview, Cloud-only, skips multimodal files, and
-its documented path requires OpenSearch Serverless (excluded on cost) - and multimodal ingestion
-is only supported through S3/custom sources. So pages AND attachments are exported into the S3
-evidence spine: page text is indexed by both retrieval engines; attachments (images, PDFs) are
-captured raw for the Bedrock Data Automation text-extraction slice that follows.
+Why custom: the classic Confluence connector is preview and Cloud-only, and its documented path
+needs OpenSearch Serverless, excluded on cost. Page text only (D-71), converted to Markdown (D-62),
+is exported to the S3 spine; the KB on S3 Vectors indexes it (ADR-0017), and so does the legacy
+managed KB until cutover (AGENTS.md rule 12).
 """

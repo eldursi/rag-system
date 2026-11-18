@@ -1,10 +1,10 @@
 // Feedback handler module: transport-agnostic /feedback logic (AWS-free). Validates a user's verdict
 // on an answer and records it through FeedbackPort for the eval-harvesting loop (ADR-0002). The
-// API Gateway Lambda adapter owns HTTP parsing + the IP allowlist (ADR-0009); this owns validation
-// + response shaping. No AWS types here (invariant #2).
+// API Gateway Lambda adapter owns HTTP parsing (ADR-0019: no IP allowlist); this owns validation
+// + response shaping. No AWS types here (AGENTS.md rule 3).
 import type { FeedbackPort, FeedbackVerdict } from '../ports/feedback-port.js';
 
-// Bound on the optional comment: defence-in-depth on the no-auth, IP-allowlisted endpoint (a huge
+// Bound on the optional comment: defence-in-depth on the no-auth, public endpoint (a huge
 // body would flow into DynamoDB). Generous for a real note, well under the DynamoDB 400 KB item cap.
 const MAX_COMMENT_CHARS = 2000;
 

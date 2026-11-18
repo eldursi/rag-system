@@ -1,11 +1,12 @@
-// IngestionStack (ADR-0016/0017): owns the evidence - corpus bucket, GitLab export, exact-lookup
-// table, the S3 Vectors Knowledge Base + data source, and (until the Step Functions sync slice
-// lands) the export Lambda's own StartIngestionJob trigger. Fresh resources by design (docs/11
-// D1): nothing is migrated out of the legacy RagStack, which keeps serving until cutover.
+// IngestionStack (ADR-0016/0017), synthesized as `RagIngestionStack` (D-21): owns the evidence -
+// corpus bucket, GitLab export, exact-lookup table, the S3 Vectors Knowledge Base + data source,
+// and the Standard Step Functions sync workflow (export -> StartIngestionJob -> poll). Fresh
+// resources by design (ADR-0016): nothing was migrated out of the legacy RagStack (deleted, D-109).
 //
-// Cross-stack surface (docs/11 Part 1, trimmed per Codex review): knowledgeBaseId, dataSourceId,
-// and the exact-lookup table. RetrievalStack must not reach deeper into ingestion internals.
-import { App, Stack, RemovalPolicy, Token, type StackProps } from 'aws-cdk-lib';
+// Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
+// freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
+// ingestion-internal, consumed by the sync workflow. RetrievalStack must not reach deeper.
+import { App, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
@@ -18,9 +19,9 @@ import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
-import { AttachmentExtractConstruct } from './constructs/attachment-extract-construct.js';
-import { SyncWorkflowConstruct, type SyncBranch } from './constructs/sync-workflow-construct.js';
-import { CORPUS_PREFIX, INDEXED_PREFIXES, parseBoolean, parseCsv } from './config.js';
+import { SyncWorkflowConstruct, SOURCE_LEASE_SECONDS, type SyncBranch } from './constructs/sync-workflow-construct.js';
+import { CONFLUENCE_PREFIX, CORPUS_PREFIX, ENV, INDEXED_PREFIXES, parseCsv } from './config.js';
+import { assertEuWest1 } from './region.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
 
@@ -29,8 +30,6 @@ export interface IngestionStackProps extends StackProps {
   readonly removalPolicy?: RemovalPolicy;
   readonly allowedProjects?: readonly string[];
   readonly gitlabBaseUrl?: string;
-  // Binary attachment capture stays off for the text-only trial unless explicitly enabled.
-  readonly captureAttachments?: boolean;
   // Seed sample-corpus/ so a dev KB has content without GitLab. Defaults to true only in dev
   // (DESTROY) with no real projects configured - never auto-seed a prod corpus.
   readonly seedSampleCorpus?: boolean;
@@ -43,15 +42,13 @@ export class IngestionStack extends Stack {
   readonly exactTable: Table;
   readonly freshnessTable: Table;
   readonly freshnessSources: readonly string[];
-  // The one shared ops-alerts topic (design Part 4). RetrievalStack imports it so its API/Lambda
-  // alarms land in the same place as the ingestion DLQ / sync-failure alarms. Separate from cost.
+  // The one shared ops-alerts topic (D-76). RetrievalStack imports it so its API/Lambda alarms
+  // land in the same place as the exporter and sync-failure alarms. Separate from cost.
   readonly opsTopic: ITopic;
 
   constructor(scope: Construct, id: string, props?: IngestionStackProps) {
     super(scope, id, props);
-    if (!Token.isUnresolved(this.region) && this.region !== 'eu-west-1') {
-      throw new Error(`RagIngestionStack must deploy to eu-west-1 (invariant #1); got ${this.region}`);
-    }
+    assertEuWest1(this);
     const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
     const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
 
@@ -72,6 +69,10 @@ export class IngestionStack extends Stack {
       encryption: BucketEncryption.S3_MANAGED,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
+      // Review L2 (D-105): versioning keeps the previous sync manifest under ingestion-state/, so a
+      // lost or overwritten manifest cannot strand orphans. Old versions expire after 30 days.
+      versioned: true,
+      lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(30) }],
       removalPolicy,
       autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
     });
@@ -85,9 +86,12 @@ export class IngestionStack extends Stack {
     // Source freshness and the latched all-query withdrawal pause are evidence controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
+    // D-115: point-in-time recovery in production only (RETAIN), because the pause and the
+    // watermarks cannot be rebuilt from the sources. Dev tables are disposable.
     this.freshnessTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
 
@@ -96,14 +100,14 @@ export class IngestionStack extends Stack {
       corpusBucket,
       inclusionPrefixes: [...INDEXED_PREFIXES],
       removalPolicy,
-      opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm (improvement #1)
+      opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm
     });
     this.knowledgeBaseId = kb.knowledgeBaseId;
     this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];
-    this.confluenceDataSourceId = kb.dataSourceIds['confluence/'];
+    this.confluenceDataSourceId = kb.dataSourceIds[CONFLUENCE_PREFIX];
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
-    // Same rules as RagStack: dev only, and only while no real projects are configured.
+    // Dev only, and only while no real projects are configured.
     if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
       new BucketDeployment(this, 'SeedCorpus', {
         sources: [Source.asset(SAMPLE_CORPUS_DIR)],
@@ -114,20 +118,20 @@ export class IngestionStack extends Stack {
       });
     }
 
-    // GitLab token for ingestion - new secret owned by THIS stack (docs/11 Part 1): populated
-    // manually by the owner, manual rotation. The RagStack secret is not shared or migrated.
+    // GitLab token for ingestion - new secret owned by THIS stack (ADR-0016): populated
+    // manually by the owner, manual rotation.
     const gitlabToken = new Secret(this, 'GitlabToken', {
-      description: 'GitLab personal access token (read_repository) for the export Lambda (IngestionStack)',
+      description: 'GitLab personal access token (read_api) for the export Lambda (IngestionStack)',
+      // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,
+      // not a re-sync. It follows the same removalPolicy as every other stateful resource here.
+      removalPolicy,
     });
 
-    // Sync ownership (docs/11 Part 2): when ANY exporter is configured, the Standard Step
+    // Sync ownership (D-13, D-28): when ANY exporter is configured, the Standard Step
     // Functions workflow is the ONE sync owner - it runs the exporters and their ingestion
     // jobs, so the Lambdas' own schedules stay off and their in-Lambda trigger is disabled.
     // Unconfigured exporters keep the pre-workflow defaults (everything off anyway).
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
-    const captureAttachments = parseBoolean(
-      props?.captureAttachments ?? this.node.tryGetContext('captureAttachments'), false,
-    );
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
       ...(allowedProjects.length > 0 ? ['gitlab'] : []),
@@ -145,12 +149,15 @@ export class IngestionStack extends Stack {
       scheduleEnabled: false, // the workflow (or nothing) drives the export - never a second owner
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
+      // D-28: exclusive source ownership, taken before the first write and held through indexing.
+      controlTable: this.freshnessTable,
+      leaseSeconds: SOURCE_LEASE_SECONDS,
     });
 
-    // Confluence page text is indexed under confluence/. Attachment capture is deliberately OFF
-    // for the text-only trial, and requires an explicit captureAttachments opt-in.
+    // Confluence page text is indexed under confluence/.
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
+      removalPolicy,
     });
     const confluenceIngestion = new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
       corpusBucket,
@@ -159,15 +166,23 @@ export class IngestionStack extends Stack {
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
-      captureAttachments,
       scheduleEnabled: false, // the workflow (or nothing) drives the export
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
+      // D-28: exclusive source ownership, taken before the first write and held through indexing.
+      controlTable: this.freshnessTable,
+      leaseSeconds: SOURCE_LEASE_SECONDS,
     });
 
     // The Standard sync workflow: export → StartIngestionJob (deterministic ClientToken) → poll
     // the SAME job to verified terminal completion → source watermark; overlap conflicts fail and
     // alert instead of attaching to another run. Created only with an enabled source.
+    //
+    // It also owns the freshness ALARMS (D-40), and they are only meaningful here: `freshnessTable`
+    // watermarks are what RetrievalStack reads for `index.updatedAt` and the stale warning (D-75:
+    // a stale index answers and warns; only the operator pause blocks). With no configured source
+    // there is no sync, no watermark and nothing to alarm on; every answer then reports
+    // `index.stale = true`, which is the intended behavior.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
@@ -180,20 +195,6 @@ export class IngestionStack extends Stack {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
         opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
-        freshnessTable: this.freshnessTable,
-      });
-    }
-
-    // BDA extraction is not provisioned for text-only operation. The later attachment slice
-    // owns its configuration and cleanup semantics, after captureAttachments is opted in.
-    if (captureAttachments) {
-      new AttachmentExtractConstruct(this, 'AttachmentExtract', {
-        corpusBucket,
-        knowledgeBaseId: kb.knowledgeBaseId,
-        dataSourceId: this.confluenceDataSourceId,
-        bdaProfileArn: this.node.tryGetContext('bdaProfileArn'),
-        bdaProjectArn: this.node.tryGetContext('bdaProjectArn'),
-        opsTopic: this.opsTopic,
       });
     }
   }
@@ -206,7 +207,7 @@ export function buildIngestionStack(app: App, isProd: boolean): IngestionStack {
   // name project-agent already owns live. rag-system and project-agent are independent projects that
   // happen to share the account (decision-log D-21). Class name stays IngestionStack (internal).
   return new IngestionStack(app, 'RagIngestionStack', {
-    env: { region: 'eu-west-1' },
+    env: ENV,
     terminationProtection: isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
   });

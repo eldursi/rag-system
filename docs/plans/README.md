@@ -1,6 +1,6 @@
 # Plans - "proposal, not yet built" docs
 
-Each significant feature (a backlog `S#` item in `docs/PROJECT-PLAN.md`, or anything crossing an
+Each significant feature (a backlog item, or anything crossing an
 invariant) gets a self-contained plan doc **here, reviewed, before any code is written**. Inspired
 by `project-agent`'s `*-plan.md` convention.
 
@@ -20,15 +20,19 @@ Then: problem statement · design (ports/adapters/constructs touched, staying in
 
 **Rules**
 - A plan doc changes **no source code, deploys nothing, commits nothing** except itself.
-- If the feature crosses a hard invariant (`CLAUDE.md`) - e.g. per-user auth (ADR-0009), non-`.md`
+- If the feature crosses a hard invariant (`AGENTS.md` Rules) - e.g. per-user auth (ADR-0009), non-`.md`
   GitLab (D-11), per-team cost - the plan must call for a **new ADR first**, not smuggle the change.
-- When a plan is picked up, its `S#` row in `PROJECT-PLAN.md` moves to `IN PROGRESS` and the plan's
+- When a plan is picked up, its tickets go under `.scratch/<feature>/issues/` and the plan's
   status flips from "proposal" to "in build".
 
 ## Current plans
-- `final-improvements-plan.md` — correctness, Clean Architecture and destination-account deployment. *Final owner-confirmed proposal; implementation pending. Start with the repository-root `IMPLEMENTATION_HANDOFF.md`.*
-- `multi-turn-chat-plan.md` (S1) - conversational follow-ups. *Proposal.*
-- `shadcn-query-console-plan.md` (S3) - shadcn/AI-Elements query console (Vite SPA + CloudFront). *Proposal.*
+- `architecture-review-2026-11-plan.md` - the 2026-11 review: rows R1-R25, owner decisions, one ticket per row under `.scratch/architecture-review-2026-11/`.
+
+## Archived plans (2026-11-18, D-80)
+The earlier plans are history and live in `docs/archive/plans/`: `final-improvements-plan.md`,
+`post-review-remediation-plan.md`, `frontend-chat-architecture-plan.md`, `multi-turn-chat-plan.md` (unbuilt),
+`shadcn-query-console-plan.md` (unbuilt), `sidecar-metadata-cap-plan.md`, `features-today.md`.
+See [the archive index](../archive/index.md).
 
 For retrieval/answer-quality improvements (score-gate refusal fix, query reformulation, wide-retrieve,
 hierarchical chunking, RAGAS eval), see `docs/14_rag_quality_roadmap.md`.

@@ -1,22 +1,31 @@
 # No SSO for MVP; `/query` gated by REST API IP allowlist
 
-The original docs put **company SSO** in front of `/query`. Its stated job was *"caller identity for cost/rate-limiting"* - i.e. per-team cost attribution. **ADR-0005 removed per-team cost** (org-wide cap only), and **ADR-0010 requires the indexed corpus to be employee-readable**, so there is **no MVP doc-level ACL** need. Both original SSO justifications are therefore gone for the MVP.
+> **Superseded by [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) (2026-11-18).** The IP allowlist is removed. This page stays as history.
 
-**Decision:** MVP has **no per-user authentication** on `/query`. Access is gated by an **IP allowlist** (office / VPN CIDR ranges) at the edge. No IdP integration, no user management.
+The original docs put **company SSO** (single sign-on, one company login) in front of `/query`. Its stated job was *"caller identity for cost/rate-limiting"*. In other words, it supported cost attribution for each team. **ADR-0005 removed cost for each team** (an org-wide cap only). **ADR-0010 requires the indexed corpus to be readable by employees.** So the MVP needs **no ACL for single documents** (ACL: access-control list, the rules about who may read what). Both reasons that the original docs gave for SSO are therefore gone for the MVP.
 
-**Mechanism (corrected):** use an API Gateway **REST API** with an API Gateway **resource policy** that allows only the office/VPN CIDR ranges (for example, an explicit deny with `NotIpAddress` on `aws:SourceIp`, including IPv6 ranges if clients can use IPv6). Do **not** use the prior `HTTP API + WAF IP-set` design: HTTP APIs do not support resource policies, and AWS WAF support applies to API Gateway REST APIs, not HTTP APIs. No WAF is required for the MVP IP gate.
+**Decision:** the MVP has **no authentication of single users** on `/query`. Access is gated by an **IP allowlist** at the edge. The list holds the CIDR ranges (blocks of IP addresses) of the office and the VPN. There is no integration with an identity provider and no user management.
 
-**Why not public:** the system answers from the **internal** corpus (GitLab, Confluence, Jira - including runbooks and security/compliance docs). A public unauthenticated endpoint would let anyone on the internet extract internal company information with grounded citations - invalidating the "all docs shared" assumption (which meant *shared among employees*, not the world) and that exposure is not reversible once content is cached/indexed externally. An IP allowlist keeps the corpus internal without any per-user login.
+**Mechanism (corrected):** we use an API Gateway **REST API** with an API Gateway **resource policy**. The policy allows only the CIDR ranges of the office and the VPN. For example, it can use an explicit deny with `NotIpAddress` on `aws:SourceIp`. It must include IPv6 ranges if clients can use IPv6. We do **not** use the earlier design of an `HTTP API + WAF IP-set`. HTTP APIs do not support resource policies. AWS WAF (the AWS web application firewall) works with API Gateway REST APIs, not with HTTP APIs. The MVP IP gate does not need WAF.
 
-**Accepted MVP risk (explicit):** IP allowlisting is a network gate, **not authentication**. For MVP we accept the residual risks: no per-user audit trail, no per-user revocation, no per-user throttling or abuse attribution, and no ability to pass a real user identity into `userContext` for document-level ACL filtering. This is acceptable only while the indexed corpus is confirmed to be broadly employee-readable. If restricted spaces/repos enter scope, add identity and permission-aware retrieval before indexing them.
+**Why not public:** the system answers from the **internal** corpus (GitLab, Confluence, Jira). That includes runbooks and security and compliance documents. A public endpoint with no authentication would let anyone on the internet extract internal company information, complete with grounded citations. That breaks the assumption "all docs shared", which meant *shared among employees*, not with the world. We also cannot undo this exposure once content is cached or indexed outside the company. An IP allowlist keeps the corpus internal without a login for each user.
 
-**Why not SSO in MVP:** with per-team cost removed and restricted-document ACLs out of scope for MVP, SSO is deferred to keep the first slice small. This is a conscious risk acceptance, not a claim that identity has no security value.
+**Accepted MVP risk (explicit):** an IP allowlist is a network gate. It is **not authentication**. For the MVP we accept the risks that remain:
 
-**Secondary benefit:** keeps internet bots/scrapers off the org-wide query-count cap (~2,000/day, sized for ~100 internal users - ADR-0007), so abuse can't deny service to colleagues.
+- there is no audit trail for each user;
+- we cannot revoke access for one user;
+- we cannot throttle one user or trace abuse to one user;
+- we cannot pass a real user identity into `userContext` to filter documents by ACL.
 
-**Required MVP control - request logging (confirmed 2026-06-21):** every `/query` request is logged with **source IP + timestamp + the query text** (and the routed Tier + outcome). This is cheap audit without identity: it gives "what happened" visibility for incident response and lets abuse be attributed to a source IP/CIDR (coarse, but the only allowlisted clients are office/VPN ranges). It does **not** replace per-user audit - it is the accepted MVP substitute.
+This is acceptable only while we confirm that employees can broadly read the indexed corpus. If restricted spaces or repos come into scope, we must add identity and permission-aware retrieval before we index them.
+
+**Why not SSO in the MVP:** the MVP has no cost tracking for each team, and ACLs for restricted documents are out of scope. So we defer SSO to keep the first slice small. We accept the risk on purpose. We do not claim that identity has no security value.
+
+**Secondary benefit:** the allowlist keeps internet bots and scrapers away from the org-wide cap on agentic queries. The day-one default is 10 per UTC day. The historical sizing of about 2,000 a day is superseded in ADR-0007. So abuse cannot deny service to colleagues.
+
+**Required MVP control - request logging (confirmed 2026-06-21):** we log every `/query` request with the **source IP, a timestamp and the query text**. We also log the routed Tier and the outcome. This is a cheap audit without identity. It shows what happened during an incident. It lets us trace abuse to a source IP or CIDR. That is coarse, but the only clients on the allowlist are on the office or VPN ranges. It does **not** replace an audit for each user. It is the MVP substitute that we accept.
 
 **Consequences:**
-- The `/query` tracer bullet uses **API Gateway REST API + resource-policy IP allowlist**, and **logs every request (IP + timestamp + query)**; no IdP/SSO work in MVP.
-- HTTP API is deferred unless/until a later auth design makes it preferable.
-- **SSO is deferred, not cancelled** - add it later if per-user rate-limiting, audit-by-user, restricted-document ACL, or stronger revocation is needed (the KB's `userContext` is ready for that).
+- The `/query` tracer bullet (the first thin working version, end to end) uses an **API Gateway REST API with an IP allowlist in a resource policy**. It **logs every request (IP + timestamp + query)**. The MVP has no IdP or SSO work.
+- We defer the HTTP API, unless a later authentication design makes it the better choice.
+- **SSO is deferred, not cancelled.** We add it later if we need rate limits for each user, an audit for each user, ACLs for restricted documents, or stronger revocation. The `userContext` of the Knowledge Base (KB) is ready for that.

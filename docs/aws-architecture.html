@@ -39,6 +39,7 @@
   .svc .t{font-weight:700;font-size:.82rem;line-height:1.2}
   .svc .d{color:var(--muted);font-size:.72rem;margin-top:.15rem}
   .flow{text-align:center;color:var(--muted);font-size:1.3rem;line-height:1;margin:.15rem 0}
+  .flow .fl{font-size:.72rem;vertical-align:middle;margin:0 .3rem}
   .legend{display:flex;flex-wrap:wrap;gap:.6rem 1.1rem;margin:1.4rem 0 0;font-size:.72rem;color:var(--muted)}
   .legend b{display:inline-flex;align-items:center;gap:.35rem;font-weight:600;color:var(--ink)}
   .dot{width:.7rem;height:.7rem;border-radius:3px;display:inline-block}
@@ -50,10 +51,11 @@
 <body>
 <div class="diagram">
   <h1>RAG System &mdash; AWS Architecture (S3 Vectors engine)</h1>
-  <p class="sub">The deployed two-stack target (ADR-0017), eu-west-1. Ingestion is split from
-  retrieval; both feed one Amazon Bedrock Knowledge Base on Amazon S3 Vectors. Icon colours follow
-  AWS service categories. Companion to <code>01_architecture.md</code> and
-  <code>16_aws_architecture_review.md</code>.</p>
+  <p class="sub">The two-stack target (ADR-0017) in eu-west-1, <b>as of 2026-11-18, D-80</b> (refreshed by D-81).
+  Ingestion is split from retrieval; both meet at one Amazon Bedrock Knowledge Base on Amazon S3 Vectors
+  and the DynamoDB control table. This is a code-grounded architecture diagram, not deployment proof.
+  Icon colours follow AWS service categories. Companion to <code>01_architecture.md</code> and
+  <code>system/diagrams.md</code>.</p>
 
   <!-- SOURCES -->
   <div class="zone">
@@ -61,17 +63,14 @@
     <div class="row">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#FC6D26"/><path d="M20 8l7 5-2.6 14H15.6L13 13z" fill="#fff"/><path d="M20 8l3 9h-6z" fill="#E24329"/></svg>
-      </span><span><div class="t">GitLab</div><div class="d">Markdown (.md) docs, read-only PAT</div></span></div>
+      </span><span><div class="t">GitLab</div><div class="d">Markdown in allowlisted projects; changed files only (HEAD SHA, compare)</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#1868DB"/><path d="M11 25c4-7 9-8 15-3-3 6-8 7-15 3z" fill="#fff"/><path d="M29 15c-4 7-9 8-15 3 3-6 8-7 15-3z" fill="#9CC7FF"/></svg>
-      </span><span><div class="t">Confluence</div><div class="d">pages + images (multimodal)</div></span></div>
-      <div class="svc"><span class="ic">
-        <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#1868DB"/><path d="M20 9l6 6-6 6-6-6z" fill="#fff"/><path d="M26 21l5 5-5 5-5-5z" fill="#9CC7FF"/></svg>
-      </span><span><div class="t">Jira</div><div class="d">live issue status (not indexed)</div></span></div>
+      </span><span><div class="t">Confluence</div><div class="d">page text in allowlisted spaces; changed pages only (page versions)</div></span></div>
     </div>
   </div>
 
-  <div class="flow">&darr;</div>
+  <div class="flow">&darr; <span class="fl">read only, changed documents</span></div>
 
   <!-- INGESTION STACK -->
   <div class="zone">
@@ -81,19 +80,19 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><path d="M14 12l6 8-6 8h4l6-8-6-8z" fill="#fff"/></svg>
-          </span><span><div class="t">Export Lambdas</div><div class="d">GitLab / Confluence / BDA (Python, stdlib)</div></span></div>
+          </span><span><div class="t">2 exporter Lambdas</div><div class="d">one engine, 2 adapters (Python 3.14): lease, SHA-gated writes, Tombstones, quarantine, stale projects</div></span></div>
         </div>
-        <div class="flow">&darr;</div>
+        <div class="flow">&darr; <span class="fl">writes changed bodies</span></div>
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--storage)"/><path d="M12 15c0-2 4-3 8-3s8 1 8 3v10c0 2-4 3-8 3s-8-1-8-3z" fill="#fff"/><ellipse cx="20" cy="15" rx="8" ry="3" fill="#cfe6a8"/></svg>
-          </span><span><div class="t">Corpus S3 bucket</div><div class="d">clean .md + typed .metadata.json sidecars</div></span></div>
+          </span><span><div class="t">Corpus S3 bucket</div><div class="d">Markdown bodies + typed .metadata.json sidecars + sync state</div></span></div>
         </div>
-        <div class="flow">&darr;</div>
+        <div class="flow">&uarr; <span class="fl">invokes export, commit, release</span></div>
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><circle cx="14" cy="14" r="3" fill="#fff"/><circle cx="26" cy="14" r="3" fill="#fff"/><circle cx="20" cy="26" r="3" fill="#fff"/><path d="M14 14h12M20 14v12" stroke="#fff" stroke-width="2"/></svg>
-          </span><span><div class="t">Step Functions sync</div><div class="d">StartIngestionJob, poll-to-terminal (Standard)</div></span></div>
+          </span><span><div class="t">Step Functions sync</div><div class="d">03:00 and 15:00 UTC: Export &rarr; StartIngestionJob, poll &rarr; CommitSource or ReleaseLock (Standard)</div></span></div>
         </div>
       </div>
       <div class="stackgrid">
@@ -110,7 +109,7 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--database)"/><ellipse cx="20" cy="14" rx="8" ry="3.2" fill="#fff"/><path d="M12 14v12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V14" stroke="#fff" stroke-width="2" fill="none"/></svg>
-          </span><span><div class="t">DynamoDB</div><div class="d">exact-identifier lookup table</div></span></div>
+          </span><span><div class="t">DynamoDB</div><div class="d">exact rows + control table: source record (lease, watermark, partial), pause. Only the engine writes the source record</div></span></div>
         </div>
         <div class="row">
           <div class="svc"><span class="ic">
@@ -122,11 +121,11 @@
     <div class="row" style="margin-top:.6rem">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><path d="M12 16h16l-8 9z" fill="#fff"/></svg>
-      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: 5xx, DLQ, Lambda errors, sync failures</div></span></div>
+      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: sync failed, timed out, aborted, no watermark heartbeat; quarantine and stale project per source; KB ingestion failures; API, Lambda and observability alarms</div></span></div>
     </div>
   </div>
 
-  <div class="flow">&darr; &nbsp; KB ID exported (one-way dependency) &nbsp; &darr;</div>
+  <div class="flow">&darr; <span class="fl">exports KB ID, exact table, control table, source list, ops topic (one-way)</span> &darr;</div>
 
   <!-- RETRIEVAL STACK -->
   <div class="zone">
@@ -134,24 +133,24 @@
     <div class="row">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--ext)"/><circle cx="20" cy="15" r="5" fill="#fff"/><path d="M11 30c1.5-5 16.5-5 18 0z" fill="#fff"/></svg>
-      </span><span><div class="t">Colleague</div><div class="d">office / VPN network</div></span></div>
+      </span><span><div class="t">Colleague</div><div class="d">via Backstage, chat SPA or console</div></span></div>
       <div class="flow" style="flex:0 0 auto;align-self:center">&rarr;</div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--network)"/><circle cx="20" cy="20" r="8" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 20h16M20 12v16" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">API Gateway (REST)</div><div class="d">/query + resource-policy IP allowlist (ADR-0009)</div></span></div>
+      </span><span><div class="t">API Gateway (REST)</div><div class="d">/query, /feedback; public, <code>apiProtection</code> none (ADR-0019); throttle 20/s, X-Ray, access logs</div></span></div>
       <div class="flow" style="flex:0 0 auto;align-self:center">&rarr;</div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><path d="M14 12l6 8-6 8h4l6-8-6-8z" fill="#fff"/></svg>
-      </span><span><div class="t">Query Lambda</div><div class="d">router: exact tier + RAG tier</div></span></div>
+      </span><span><div class="t">Query Lambda</div><div class="d">Query pipeline: freshness gate &rarr; cost guard &rarr; exact lookup &rarr; generate &rarr; Answer policy; audit record, then response with <code>index</code></div></span></div>
     </div>
     <div class="flow">&darr;</div>
     <div class="row">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--ml)"/><path d="M20 9a5 5 0 015 5 5 5 0 010 12 5 5 0 01-10 0 5 5 0 010-12 5 5 0 015-5z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="20" cy="20" r="2.4" fill="#fff"/></svg>
-      </span><span><div class="t">Bedrock RetrieveAndGenerate</div><div class="d">KB retrieve + eu. Claude (Sonnet 4.5 / Haiku)</div></span></div>
+      </span><span><div class="t">Bedrock RetrieveAndGenerate</div><div class="d"><code>AnswerGenerationPort</code> adapter; <code>eu.</code> application inference profile from <code>modelArn</code>, EU residency checked at deploy. Converse adapter planned (ticket 16)</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--security)"/><path d="M20 9l9 4v6c0 6-4 9-9 12-5-3-9-6-9-12v-6z" fill="none" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">Guardrail + Answerability</div><div class="d">contextual grounding + non-answer judge (R1)</div></span></div>
+      </span><span><div class="t">Guardrail + Answerability</div><div class="d">one <code>ApplyGuardrail</code> grounding check in the Answer policy (D-49) + optional judge</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--database)"/><ellipse cx="20" cy="14" rx="8" ry="3.2" fill="#fff"/><path d="M12 14v12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V14" stroke="#fff" stroke-width="2" fill="none"/></svg>
       </span><span><div class="t">DynamoDB cost table</div><div class="d">org-wide daily cap + kill-switch (ADR-0007)</div></span></div>
@@ -159,13 +158,13 @@
     <div class="row" style="margin-top:.6rem">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--mgmt)"/><path d="M11 24l4-6 4 4 5-9 5 11" stroke="#fff" stroke-width="2" fill="none"/></svg>
-      </span><span><div class="t">CloudWatch</div><div class="d">audit log (/rag/audit-retrieval) + alarms</div></span></div>
+      </span><span><div class="t">CloudWatch</div><div class="d">audit log with retrieval trace; Observability: dashboard, throttle, Refusal-rate and audit-delivery alarms</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><circle cx="20" cy="20" r="8" fill="none" stroke="#fff" stroke-width="2"/><path d="M20 14v6l4 2" stroke="#fff" stroke-width="2" fill="none"/></svg>
       </span><span><div class="t">Circuit breaker Lambda</div><div class="d">Budgets alarm &rarr; engages kill-switch</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--network)"/><rect x="12" y="12" width="16" height="12" rx="2" fill="#fff"/><path d="M12 27h16" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">Query console (UI)</div><div class="d">framework-free static page at GET / (shadcn planned)</div></span></div>
+      </span><span><div class="t">Query console (UI)</div><div class="d">framework-free same-origin page at GET /; separate SPA and Backstage plugin exist</div></span></div>
     </div>
   </div>
 
@@ -180,10 +179,9 @@
     <b><span class="dot" style="background:var(--mgmt)"></span>Management (CloudWatch)</b>
   </div>
 
-  <p class="note"><b>Legacy path (being retired):</b> a single <code>RagStack</code> using a Bedrock
-  <em>Managed</em> Knowledge Base + agentic retrieval also runs, in parallel, until the ~30-question
-  cutover spot check passes (ADR-0017), then it is deleted. <b>Not shown:</b> the KMS CMK,
-  VPC/PrivateLink, and KB observability logs recommended by the AWS review (<code>16_aws_architecture_review.md</code>)
+  <p class="note"><b>Legacy, not drawn:</b> the single <code>RagStack</code> with a Bedrock <em>Managed</em>
+  Knowledge Base still synthesizes for the ADR-0017 cutover; ticket 25 deletes it. <b>Not shown:</b> the KMS CMK
+  and VPC/PrivateLink recommended by the AWS review (<a href="archive/16_aws_architecture_review.html">archived</a>)
   as production-hardening follow-ups. Icons are simplified AWS-category-coloured glyphs (offline-safe),
   not the official AWS Architecture Icon assets.</p>
 </div>

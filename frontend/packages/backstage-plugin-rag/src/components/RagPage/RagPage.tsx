@@ -1,5 +1,7 @@
+// The routable "Ask the docs" page: Backstage header and layout around the themed `<RagChat>`.
+// The secondary export; the widget is the primary one (D-90).
 import { Content, ContentHeader, Header, Page, SupportButton } from '@backstage/core-components';
-import { AskDocs } from '../AskDocs/index.js';
+import { ThemedRagChat } from '../ThemedRagChat/index.js';
 
 /**
  * The "Ask the docs" page. Wired as a routable extension in `plugin.ts` —
@@ -10,7 +12,7 @@ export function RagPage(): React.JSX.Element {
     <Page themeId="tool">
       <Header
         title="Ask the docs"
-        subtitle="Ask questions answered from the indexed internal corpus (GitLab, Confluence, Jira)."
+        subtitle="Ask questions answered from the indexed internal corpus (GitLab and Confluence)."
       />
       <Content>
         <ContentHeader title="Ask a question">
@@ -20,7 +22,7 @@ export function RagPage(): React.JSX.Element {
             answer to flag a problem.
           </SupportButton>
         </ContentHeader>
-        <AskDocs />
+        <ThemedRagChat />
       </Content>
     </Page>
   );

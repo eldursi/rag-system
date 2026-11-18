@@ -1,49 +1,145 @@
 # AGENTS.md - RAG System
 
-Ambient rules for AI coding agents. `CLAUDE.md` is the detailed session guide. ADRs in `docs/adr/` override prose when they conflict. Root `CONTEXT.md` is the canonical glossary; `docs/CONTEXT.md` is the MkDocs-visible glossary summary.
+Internal question-answering over approved GitLab Markdown and Confluence pages, on AWS Bedrock
+(Knowledge Base on S3 Vectors) in eu-west-1. Claude Code reads this file through `CLAUDE.md`. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
+Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
-## Current Status
+## Two roles
+- The **builder** implements tickets on this repo, tests them, and commits.
+- The **deployer** only configures and deploys. Start at `DEPLOYER.md` (1 page: what you deploy,
+  what to have first, the settings you may change, the GitLab CI steps, how to prove it works).
+  Change only the settings that page lists (`deployment/production.json` and the CI variables),
+  and stop and report when code would need to change.
 
-- **Owner decision (ADR-0017, 2026-07-14):** the **S3 Vectors path IS the production target** - no measured bake-off gate; a ~30-question cutover spot check decides. Legacy Managed KB serves until then, then is deleted.
-- **ADR-0017 target BUILT IN CODE (2026-07-16, `feat/pre-gate-implementation`):** `cdk synth`-clean, green through `npm run check` + Python tests, and **deployed to dev (2026-07-28, live-verified)**. Three stacks synthesize: legacy `RagStack` (kept for cutover) + `RagIngestionStack` + `RagRetrievalStack`.
-- **Current repo shape:** `src/` ports/adapters (now incl. `S3VectorsRetrieval` alongside `BedrockRetrieval`, `RETRIEVAL_BACKEND`-selected; Jira live tier WIRED); `infra/` synthesizes `RagStack` + `IngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal + BDA attachment extraction, exact table, S3 Vectors KB, Standard Step Functions sync, `OpsAlerts` SNS) + `RetrievalStack` (`/query` REST + allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console UI); Python ingestion.
-- **Built hardening (docs/10):** ops alarms + log retention, response v2, query console UI, `modified_at` freshness + deprecation suppression, chunk-metadata-in-prompt, wired Jira live tier.
-- **Legacy deployed proof:** one single `RagStack`, live-verified 2026-06-23 in `eu-west-1` (still running).
-- **2026-07-13 fact-check (ADR-0015/0016 amendments, still valid):** S3 Vectors is GA in eu-west-1 with native CFN/CDK shapes (aws-cdk-lib ≥ 2.260.0); KB-on-S3-Vectors is semantic-only with a 2 KB-filterable / 50-key custom-metadata cap (D-25 corrected the "1 KB / 35-key" figure quoted in the original 2026-07-13 note); no Bedrock reranker in eu-west-1 (accepted handicap); the sync workflow is Standard Step Functions, not Express.
-- **Open gate / still pre-launch:** the first dev DEPLOY of the S3 Vectors engine is **DONE** (2026-07-28, live-verified; KB lifecycle, sidecar-vs-metadata-cap resolved - `docs/STEP0_CONSOLE_GATE.md`). The remaining gate is the ~30-question cutover spot check; plus Haiku 4.5 model access (**generation currently runs on Sonnet 4.5**, not the documented Haiku), real office/VPN CIDRs, real GitLab token/projects, selected Confluence proof, and the parked eval harness (gates org-wide rollout).
+## Where to look
+- **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
+  numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
+  `Blocked by` tickets are done; its **Done when** list is the completion check. Rationale per ticket:
+  `docs/plans/architecture-review-2026-11-plan.md` (row IDs R1-R25).
+- **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
+  `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
+  `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
+  In a `done` ticket, the dated Comments entry is the record; its **Done when** boxes may stay unticked.
+- **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. The old board
+  is archived (`docs/archive/PROJECT-PLAN.md`, 2026-11-18, D-80). This file holds rules, not status.
+- **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
+- **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
+  are being amended (plan row R24); the owner decisions in the plan override them until then.
+  Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
+  Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
+  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109.
+- **Finding code** → `docs/system/architecture.md` (cites files by symbol).
+- **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
+- **Infra and deploy scripts** → `infra/AGENTS.md`
+- **Ingestion exporters** → `ingestion/AGENTS.md`
+- **Chat UIs** → `frontend/AGENTS.md`
+- **Repo tests and fitness tests** → `tests/AGENTS.md`
+- **Eval harness** → `eval/AGENTS.md`
+- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it saves the state per
+  scope and stops on a time budget, D-96); one adapter per source in `ingestion/<source>_export/adapter.py`;
+  HTTP, config and retries in `ingestion/common/{http,config,retry}.py`. Per-source Lambdas and alarms:
+  `infra/constructs/ingestion-construct.ts` (GitLab) and `confluence-ingestion-construct.ts`.
+  A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`) and a data
+  source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
+  Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
+  `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
+- **Alarms** → defined in 6 files in `infra/constructs/`: `observability-construct.ts`,
+  `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
+  `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts`. Full table:
+  `docs/system/architecture.md`, "CloudWatch alarms". `tests/fitness/alarm-names.fitness.test.ts` pins
+  the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
+- **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
+- **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-to-a-new-aws-account.md` (laptop, dev account only).
+  What the first dev deploy proved (dated record): `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
+  `frontend/packages/backstage-plugin-rag/README.md`.
+- **CI pipeline** → `docs/ci-pipeline.md` (jobs, gates, variables, local checks; D-103).
+- **Personal data and retention** → `docs/system/data-flow-inventory.md`.
+- **Operating** → `docs/RUNBOOK.md` (each alarm, its meaning and first action); what can fail and what
+  catches it: `docs/system/failure-modes.md`.
+- **Calling the API by hand** → the Bruno collection, `bruno/README.md`.
 
-## Hard Invariants
+## Rules
+1. **EU only.** Stacks deploy to eu-west-1. Model calls use `eu.` inference profiles;
+   `assertEuModelArn` (`infra/config.ts`) refuses other geographies.
+2. **Models are configuration.** Read model ARNs from CDK context (`modelArn`,
+   `answerabilityModelArn`, `embeddingModelArn`, `rerankerModelArn`); write no model ID into code.
+   Where to set them: dev = env `MODEL_ARN` for `scripts/deploy-dev.sh`; production = `context.modelArn`
+   in `deployment/production.json`. Validators: `parseDeploymentConfig` (`infra/deployment-config.ts`)
+   and `assertEuModelArn` (`infra/config.ts`). `./scripts/deploy-dev.sh --preflight` and
+   `pnpm run deploy:review` run the model Region check (`infra/model-residency.ts`).
+3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
+   nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
+4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
+5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
+   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. The code-only agentic path
+   (managed-kb, ticket 61) sets `maxAgentIteration` to 2 or 3.
+6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
+   filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
+   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 `TransactWriteItems`). `statusForError`
+   (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/kill-switch` to 429. The cap
+   value: context `dailyCap` → env `DAILY_CAP` (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
+7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
+   content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
+   `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.
+8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` has 2 modes
+   (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019) and
+   `secret-header` (the API accepts only requests with the shared `x-rag-proxy-secret`, ADR-0020). Answered requests fail closed on the audit write;
+   rejected requests log best effort. There is no IP allowlist. In mode `none`, Backstage is the
+   intended route, not an enforced boundary: anyone with the URL can read the corpus.
+9. **Tests are author-owned.** Make code meet the tests; `*.fitness.test.ts` encode architecture
+   rules and change only with an ADR.
+10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven
+    claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
+11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
+12. **No custom-resource KB.** The legacy `RagStack` and its managed-KB custom resource were deleted
+    (D-109). Declare every Bedrock KB as a native CloudFormation resource. A future Managed KB uses
+    `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED` (ADR-0011 amendment), never a new custom resource.
 
-1. **Region:** `eu-west-1` only.
-2. **Dependency direction:** no AWS SDK imports in `src/core/**` or `src/modules/**`; AWS/SaaS calls live in `src/adapters/**` or `infra/**`.
-3. **Ports:** external boundaries have one production adapter plus one fake. A port is a real seam only with at least two production adapters. `RetrievalPort` **is now a real seam (2026-07-16): `BedrockRetrieval` + `S3VectorsRetrieval`, `RETRIEVAL_BACKEND`-selected** (proven in code/synth; S3 Vectors deployed to dev (2026-07-28, live-verified)).
-4. **Errors:** return typed `Result` errors across module boundaries; do not throw through ports.
-5. **Managed KB:** provision the current Managed Knowledge Base path only through `ManagedKbConstruct`.
-6. **Retrieval:** route through `RetrievalPort`; core/modules never call Bedrock directly.
-7. **Agentic calls:** always set `maxAgentIteration`; default `foundationModelType` is `MANAGED` unless a slice pins a `modelArn`.
-8. **Grounding:** `AnswerPolicy` is the cross-path grounding/refusal gate. In-call agentic guardrails are only for a verified `CUSTOM` path; the live `MANAGED` path uses post-retrieval `ApplyGuardrail`.
-9. **Access:** MVP `/query` is API Gateway REST plus IP allowlist. Do not add SSO, per-user auth, `userContext`, or document ACL mirroring unless ADR-0009/0010 changes.
-10. **Corpus:** index only employee-readable, source-owner-approved content.
-11. **Confluence:** diagram-heavy or multimodal spaces use custom Confluence-to-S3 export. The classic (customer-managed) connector is proof-only while its documented path depends on OpenSearch Serverless. The Managed KB's native Confluence connector (documented 2026-07-13 with a built-in multimodal parser) needs target-account proof before it replaces custom export.
-12. **Jira:** changing tickets stay live lookup. Ingest only curated stable Jira postmortems or runbooks.
-13. **Cost:** org-wide query-count cap, kill switch, and Budgets circuit breaker. No per-team cost logic. The daily Budget MUST keep its `user:project$rag-system` cost filter (ADR-0018): `project-agent` shares this AWS account, and an unfiltered budget lets its spend trip our kill-switch. The filter is inert until `project` is activated as a cost-allocation tag in the Billing console (`DEPLOY.md` prereq 3).
-14. **Tests:** do not weaken tests to pass. Treat `*.fitness.test.ts` as architecture guardrails.
+## One-way doors (replacement, not configuration)
+- KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:
+  changing any replaces the data source or index; the fixed KB name then fails with a 409 (D-22).
+- Sidecar metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per
+  vector, not the raw S3 Vectors 2 KB filterable and 50 keys. An over-cap vector fails the whole
+  ingestion job (D-25, D-44).
+- A custom generation prompt must contain `$search_results$` and `$output_format_instructions$`,
+  or citations come back empty and every answer refuses.
 
-## Verification Rule
+## Workflow for a plan row
+1. Write a failing test that encodes the row's **Done when**. Done: it fails for the intended reason.
+2. Implement the smallest change inside the row. Done: the new test passes.
+3. Run the green checkpoint below. Done: all 4 exit 0, with test counts recorded. A frontend change
+   also runs the frontend line under Commands.
+4. Record it: a `docs/decision-log.md` entry, the ticket's `Status:` line, and the ADR
+   amendment the row names. Done: `mkdocs build --strict` exits 0.
 
-Ground every code or doc change in local command output, an ADR/internal source, official AWS/source documentation, or explicitly labeled user-provided console evidence. Keep unproven claims marked `[VERIFY]`.
-
-## Green Checkpoint
-
-For code changes, run the narrow relevant test first, then the full checkpoint when practical:
-
+## Commands
+Start on a new machine with the toolchain check. It prints one PASS or FAIL line per tool, with the fix:
 ```bash
-npm run check
-cd ingestion && python3 -m unittest discover -s tests -t .
+./scripts/doctor.sh
 ```
+Local install of the docs packages: `python3 -m pip install -r requirements-docs.txt` (Python version in
+`.python-version`). The package manager is pnpm, pinned by `packageManager` in `package.json`. Call scripts
+as `pnpm run <name>`, because built-ins such as `pnpm deploy` win over same-named scripts.
 
-For docs-only changes, run:
-
+Green checkpoint, all 4, one at a time (the suite is not parallel-safe):
 ```bash
-.venv-docs/bin/mkdocs build --clean --strict
+pnpm run check                                        # tsc, eslint, vitest, eval gate, cdk synth
+cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
+cd eval && python3 -m unittest discover -s tests -t . && cd ..
+mkdocs build --strict                                # the only check of documentation links
 ```
+Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`.
+For the Backstage plugins, run `pnpm run backstage:install` once, then `pnpm run backstage:check`.
+The 2 plugins are their own pnpm roots with their own lock files, so the check fails with
+"Cannot find module '@backstage/backend-plugin-api'" until the install has run. A build folder (`site/`,
+`frontend/apps/standalone/dist`) does not change `cdk synth`: `RagDocsStack` needs
+`--context docsStack=true` (D-51). There is no chat-app stack; the standalone app is a local dev harness.
+
+Gotchas:
+- Read the vitest **test count**. "no tests" is a broken install (`pnpm install --frozen-lockfile` fixes it), not a pass.
+- The shell is zsh: `$var` does not word-split; use arrays or `${=var}`.
+- A vitest run with a timeout in a file you did not touch, or a huge `collect` time, is iCloud I/O: re-run that file alone.
+- Layering has 2 enforcers: lint blocks `@aws-sdk` in `src/core` and `src/modules`; the modules-to-adapters direction is caught only by `tests/fitness/no-aws-in-core.fitness.test.ts`. Run `pnpm run check`, not `pnpm run lint`.
+- `tests/no-nul-bytes.test.ts` keeps NUL bytes out of source files (D-62-era fix, ticket 40).
+- Deploys: laptop → dev only, via `./scripts/deploy-dev.sh` (preview without `--deploy`).
+  Production runs only in GitLab CI behind the reviewed diff.

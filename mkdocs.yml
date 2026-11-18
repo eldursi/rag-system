@@ -62,52 +62,40 @@ extra_javascript:
 
 nav:
   - Home: index.md
-  - Documentation Index: 00_README.md
+  - Requirements: requirements.md
+  - Owner checklist: owner-checklist.md
   - Architecture:
       - Core Architecture: 01_architecture.md
       - System Architecture (code-grounded): system/architecture.md
       - System Diagrams: system/diagrams.md
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
-      - AWS Architecture Review (best practices): 16_aws_architecture_review.md
-      - Visual Architecture Review: architecture-review-2026-07-12/index.html
   - System Reference:
       - Functional Requirements: system/functional-requirements.md
       - Non-Functional Requirements: system/non-functional-requirements.md
       - Dependencies: system/dependencies.md
       - Services: system/services.md
+      - Failure Modes: system/failure-modes.md
+      - Data-Flow Inventory (draft): system/data-flow-inventory.md
   - Planning & Status:
-      - Production Readiness Plan: 15_production_readiness.md
-      - Project Plan (progress board): PROJECT-PLAN.md
       - Decision Log: decision-log.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
-      - Features Today: plans/features-today.md
       - Feature Plans: plans/README.md
-      - Final Improvements (proposal): plans/final-improvements-plan.md
-      - Frontend Chat Architecture: plans/frontend-chat-architecture-plan.md
-      - Multi-turn Chat Plan: plans/multi-turn-chat-plan.md
-      - shadcn Query Console Plan: plans/shadcn-query-console-plan.md
-  - Design & Build:
-      - Build Plan: 03_build_plan.md
-      - Implementation Tickets: 08_tickets.md
-      - Implementation Action Plan: 09_implementation_action_plan.md
-      - Next-Phase Vertical Slices: 10_next_phase_vertical_slices.md
-      - S3 Vectors Build Design: 11_s3_vectors_build_design.md
+      - Architecture Review 2026-11 (proposal): plans/architecture-review-2026-11-plan.md
   - Domain:
       - Glossary: CONTEXT.md
       - Domain Model: 04_domain_model.md
-      - Agents Rules: 05_agents_md.md
-      - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
+      - Deploy to a New AWS Account (start here): deploy-to-a-new-aws-account.md
+      - Live Proof 2026-11-18: live-proof-2026-11-18.md
+      - Live verification of deploy 8 (2026-11-18): verification-2026-11-18.md
       - Deploy Guide: DEPLOY.md
-      - Human CDK Deployment Guide: manual-cdk-deployment.md
-      - Production Deployment (separate account): 12_production_deployment.md
+      - Production Path & Launch Gate: manual-cdk-deployment.md
+      - GitLab CI Pipeline: ci-pipeline.md
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md
       - Operations Runbook: RUNBOOK.md
-      - Step 0 Console Gate: STEP0_CONSOLE_GATE.md
-      - Handoff: HANDOFF.md
-      - Claude Critical Review Prompt: CLAUDE_CRITICAL_REVIEW_PROMPT.md
+      - AWS Best Practices Check (2026-11-18): aws-best-practices-2026-11-18.md
   - ADRs:
       - ADR 0001: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
       - ADR 0002: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
@@ -127,6 +115,59 @@ nav:
       - ADR 0016: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
       - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
       - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
+      - ADR 0019: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
+      - ADR 0020: adr/0020-api-protection-modes-none-and-secret-header.md
+  - Archive:
+      - Archive Index: archive/index.md
+      - Handoff (2026-06-23): archive/HANDOFF.md
+      - Next-Agent Handoff (2026-09-28): archive/NEXT_AGENT_HANDOFF.md
+      - Project Plan (2026-09-24): archive/PROJECT-PLAN.md
+      - Review Log: archive/review-log.md
+      - Step 0 Console Gate: archive/STEP0_CONSOLE_GATE.md
+      - Build Plan: archive/03_build_plan.md
+      - Implementation Tickets: archive/08_tickets.md
+      - Implementation Action Plan: archive/09_implementation_action_plan.md
+      - Next-Phase Vertical Slices: archive/10_next_phase_vertical_slices.md
+      - S3 Vectors Build Design: archive/11_s3_vectors_build_design.md
+      - Production Readiness Plan: archive/15_production_readiness.md
+      - AWS Architecture Review: archive/16_aws_architecture_review.md
+      - Claude Critical Review Prompt: archive/CLAUDE_CRITICAL_REVIEW_PROMPT.md
+      - Features Today: archive/plans/features-today.md
+      - Final Improvements: archive/plans/final-improvements-plan.md
+      - Post-review Remediation: archive/plans/post-review-remediation-plan.md
+      - Frontend Chat Architecture: archive/plans/frontend-chat-architecture-plan.md
+      - Multi-turn Chat Plan: archive/plans/multi-turn-chat-plan.md
+      - shadcn Query Console Plan: archive/plans/shadcn-query-console-plan.md
+      - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
+      - Visual Architecture Review (2026-07-12): archive/architecture-review-2026-07-12/index.html
+      - Documentation Index (2026-11-18): archive/00_README.md
+      - Prompting Playbook: archive/06_prompting_playbook.md
+      - Production Deployment (2026-11-18): archive/12_production_deployment.md
+      - Implementation Handoff (2026-09-22): archive/IMPLEMENTATION_HANDOFF.md
+      - Fragment, Cost Controls (2026-09-23): archive/fragments/cost-controls.md
+      - Fragment, Frontend Abort (2026-09-23): archive/fragments/frontend-abort.md
+      - Fragment, Guardrail Version (2026-09-23): archive/fragments/guardrail-version.md
+      - Fragment, Sync Alarms (2026-09-23): archive/fragments/sync-alarms.md
+      - Design 57 v1 (2026-11-18): archive/designs/design-57-gitlab-group-discovery.md
+  - Research:
+      - GitLab discovery API facts (2026-11-18): research/gitlab-discovery-api-2026-11-18.md
+      - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
+      - Confluence labels and the cost allocation tag (2026-11-18): research/confluence-labels-and-cost-tag-2026-11-18.md
+      - Managed-services review (2026-11-18): research/managed-services-review-2026-11-18.md
+      - Presentation diagram with AWS icons (2026-11-18): diagrams/README.md
+      - HTML presentation tools compared (2026-11-18): research/presentation-tools-2026-11-18.md
+      - Presenting an architecture, best practices (2026-11-18): research/architecture-presentation-practices-2026-11-18.md
+
+# iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
+# the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
+# the docs directory, but not included in the nav" - a build break caused by a file nobody wrote.
+# CI never sees them (it clones from git), so without this a LOCAL strict build is stricter than
+# the gate it is meant to mirror, and the failure looks like a docs error rather than a sync
+# artefact. Paired with a .gitignore rule so one can never be committed into CI's view.
+exclude_docs: |
+  * 2.md
+  * 3.md
+  * [0-9].md
 
 validation:
   nav:

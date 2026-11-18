@@ -2,7 +2,7 @@
   "name": "standalone",
   "version": "0.1.0",
   "private": true,
-  "description": "Standalone Vite + React SPA mounting <RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />. The 'standalone app' leg of docs/plans/frontend-chat-architecture-plan.md; ships static to S3 + CloudFront (RagWebStack, not yet built).",
+  "description": "Standalone Vite + React SPA mounting <RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />. The standalone surface (docs/archive/plans/frontend-chat-architecture-plan.md); a local dev harness only (ticket 20, D-51), not hosted.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@rag/chat-ui": "^0.1.0",
+    "@rag/chat-ui": "workspace:*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

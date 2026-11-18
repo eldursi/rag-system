@@ -2,7 +2,7 @@
   "name": "@internal/plugin-rag",
   "version": "0.1.0",
   "private": true,
-  "description": "Backstage frontend plugin: an 'Ask the docs' RAG chat page (Material-UI) on @rag/chat-core, routed through the Backstage proxy so only Backstage's egress IP needs the RAG allowlist and Backstage SSO gates users.",
+  "description": "Backstage frontend plugin: the 'Ask the docs' floating widget and page. Renders @rag/chat-ui's <RagChat> in the host's Material-UI theme and calls the RAG API through the rag backend plugin (Backstage sign-in; ADR-0019: the intended route, not an enforced boundary).",
   "backstage": {
     "role": "frontend-plugin"
   },
@@ -13,27 +13,32 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "configSchema": "config.d.ts",
   "files": [
     "dist",
+    "config.d.ts",
     "app-config.rag.example.yaml"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepack": "npm run build",
-    "pack:check": "npm pack --dry-run"
+    "build": "tsc -p tsconfig.json && node scripts/vendor-shared.mjs",
+    "pack:check": "pnpm pack --dry-run",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@backstage/core-components": "^0.18.12",
     "@backstage/core-plugin-api": "^1.12.8",
-    "@backstage/theme": "^0.7.3",
     "@material-ui/core": "^4.12.4",
     "@material-ui/icons": "^4.11.3",
     "@material-ui/lab": "4.0.0-alpha.61",
-    "@rag/chat-core": "file:../rag-chat-core"
+    "react-markdown": "10.1.0"
   },
   "peerDependencies": {
     "react": "^17.0.0 || ^18.0.0",
@@ -41,11 +46,17 @@
     "react-router-dom": "^6.30.2"
   },
   "devDependencies": {
+    "@rag/chat-core": "file:../rag-chat-core",
+    "@rag/chat-ui": "file:../rag-chat-ui",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.7",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "jsdom": "^25.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.9"
   }
 }

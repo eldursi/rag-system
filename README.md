@@ -1,68 +1,101 @@
 # RAG System
 
-Internal, org-wide, high-accuracy RAG over internal docs (GitLab, Confluence, Jira) on AWS **eu-west-1**. Colleagues ask natural-language questions and get grounded answers with citations. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
+Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions in Backstage (a chat widget plus a backend plugin) and get grounded answers with citations, or a refusal. A Bedrock Knowledge Base on S3 Vectors answers; a twice-daily sync exports changed Markdown and page text, and resumes a large first sync across runs. An org-wide daily question cap, monthly budget kill-switch and OpsAlerts alarms limit cost and failure. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
-> **Status (2026-07-28):** the target **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) is **deployed and live-verified in dev**. The legacy single-stack Managed KB (`RagStack`, live since 2026-06-23) keeps serving until a ~30-question side-by-side cutover spot check passes, then it is deleted. Full status lives in [`CLAUDE.md`](CLAUDE.md) and [`docs/00_README.md`](docs/00_README.md).
+> **Status:** read [`docs/decision-log.md`](docs/decision-log.md) and the ticket `Status:` lines under `.scratch/`. This file does not hold status.
 
-## Live endpoints (dev)
+## Dev endpoints
 
-Shared dev account `284455008985`, eu-west-1. `/query` is **IP-allowlisted** (ADR-0009) - a non-allowlisted IP gets `403`. IDs change on each recreate; read them live from stack outputs.
+In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to the company account, follow [`DEPLOYER.md`](DEPLOYER.md). For a dev account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
 
-| Surface | URL |
-|---|---|
-| `/query` API (`RagRetrievalStack`) | `https://zciuki7m21.execute-api.eu-west-1.amazonaws.com/prod/` |
-| Docs site (`RagDocsStack`) | https://dmrk48kaxes01.cloudfront.net/ |
-| Standalone chat app (`RagWebStack`) | https://d2d74m9yuabw9c.cloudfront.net/ |
-
-Generation currently runs on Claude Sonnet 4.5 (Haiku 4.5 model access not yet enabled). Live deploy evidence: [`docs/STEP0_CONSOLE_GATE.md`](docs/STEP0_CONSOLE_GATE.md).
+The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
 ## Architecture at a glance
 
-- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence multimodal export + BDA attachment extraction, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST + IP allowlist, cost guard, Guardrail/`AnswerPolicy`, audit, query console UI). One-way dependency via exported IDs.
-- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (Titan V2 embeddings, `RetrieveAndGenerate` + `eu.` Claude) behind `RetrievalPort`, alongside the legacy Managed KB adapter; `RETRIEVAL_BACKEND` selects.
-- **Access:** MVP `/query` is API Gateway REST + resource-policy IP allowlist. No per-user SSO yet.
+- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
+- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68), `RETRIEVAL_BACKEND` selects the engine. The `managed-kb` value is code only, deployed by no stack (ticket 61 decides its removal). An in-call input-output guardrail blocks prompt attacks and masks personal data; grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
+- **Legacy stack:** the old single `RagStack`, its managed-KB custom resource and the `legacyStack` flag are deleted (D-109).
+- **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin.
+- **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, then forward to the API) (D-90 to D-93).
+- **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), state saved per project or space and a 15-minute exporter with a time budget (D-96).
+- **Cost and alerts:** org-wide daily question cap, monthly tag-scoped budget that trips the kill-switch, alert-only daily budget (D-84), and OpsAlerts alarms including `CapReached`, `PermanentRetrievalErrors`, `BreakerUnrecognised` and per-exporter budget stops (D-94, D-96, D-97).
 - **Corpus rule:** index only content approved for org-wide employee retrieval.
 
 ## Repository layout
 
 | Path | What |
 |---|---|
-| `infra/` | AWS CDK app - the three stacks + constructs |
+| `infra/` | AWS CDK app - the stacks (`infra/app.ts`) + constructs |
 | `src/` | Application layer (core / modules / adapters), TypeScript |
-| `ingestion/` | Python exporters (GitLab, Confluence, attachment extraction) |
-| `eval/` | Eval harness scaffold (golden set, scoring) |
-| `frontend/` | Headless chat core + standalone app + Backstage plugin |
+| `ingestion/` | Python exporters (GitLab, Confluence) |
+| `eval/` | Answer and refusal regression harness through `/query` (D-83) |
+| `frontend/` | Headless chat core + chat UI + Backstage frontend and backend plugins + standalone app (local dev harness only) |
+| `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
+| `contracts/` | The wire contract, the source-record contract and the query Lambda env contract (`query-lambda-env.contract.json`, D-104), shared by code and tests |
+| `deployment/` | The reviewed production context (`production.json`, no secrets) |
+| `presentation/` | The 20-minute architecture talk - one self-contained HTML file, opens offline |
 | `sample-corpus/` | Seed docs used for dev deploys |
-| `docs/` | Full documentation set (start at [`docs/00_README.md`](docs/00_README.md)) |
-| `scripts/` | `deploy-dev.sh`, `deploy-web.sh`, `smoke.mjs`, seed sidecar gen |
+| `docs/` | Full documentation set (start at [`docs/index.md`](docs/index.md)) |
+| `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
 
 ## Quick start
 
 ```bash
-npm ci
-npm run check   # tsc -> eslint -> vitest (unit + fitness) -> cdk synth
-cd ingestion && python3 -m unittest discover -s tests -t .
+pnpm install --frozen-lockfile
+pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> eval gate -> cdk synth
+(cd ingestion && python3 -m unittest discover -s tests -t .)
+(cd eval      && python3 -m unittest discover -s tests -t .)
+mkdocs build --strict                                          # the ONLY check on documentation links
+(cd frontend  && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test)
+(cd frontend  && pnpm run backstage:install && pnpm run backstage:check)   # install first: the 2 plugins have their own lock files
 ```
+
+**`pnpm run check` alone is not "the repo is green".** It does not touch the frontend (separate
+workspace, its own lockfile) or the documentation build - a broken doc link kept CI red for nine
+commits before anyone ran `mkdocs`. The commands above are what CI runs. The subshells are
+deliberate: each returns you to the repository root. Run `backstage:install` before
+`backstage:check`: without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
+
+**Read the test count, not just the exit code.** A truncated `node_modules` can make `pnpm run check`
+exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Compare
+the count with the last green checkpoint, not with a number written here.
 
 ## Deploy
 
-- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live, auto-detects your IP).
-- **Fresh production account:** [`docs/12_production_deployment.md`](docs/12_production_deployment.md).
+- **Deploying to the company account (start here):** [`DEPLOYER.md`](DEPLOYER.md), the 1-page deployer handbook.
+- **New dev account from a laptop:** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+- **What the first dev deploy proved (dated record):** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
+- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
+- **Production:** [`DEPLOYER.md`](DEPLOYER.md). [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) holds the launch gate and the stop conditions.
+- **Backstage install (both plugins):** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
 - **Operations (kill-switch, alarms, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+- **What can fail and what catches it:** [`docs/system/failure-modes.md`](docs/system/failure-modes.md).
+- **Try the API by hand:** Bruno collection in `bruno/rag-system/` (see `bruno/README.md`).
 
-> Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` and `--context allowedCidrs=<office/VPN CIDRs>` on every deploy; both defaults are safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
+> Deploys are **eu-west-1 only** (hard invariant). `RagRetrievalStack` needs `--context modelArn=<eu. inference-profile ARN>` on every deploy; the default is safe-but-closed. Laptop deploys dev only; prod goes through CI behind a manual-approval gate.
 
 ## Documentation
 
-Start at [`docs/00_README.md`](docs/00_README.md) (index + 30-second summary). Key entry points:
+Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, what is live, and the reading map). Key entry points:
 
-- [`CLAUDE.md`](CLAUDE.md) - front door + decision ledger + hard invariants.
-- [`docs/PROJECT-PLAN.md`](docs/PROJECT-PLAN.md) - execution board (single source of truth for progress).
+- [`docs/requirements.md`](docs/requirements.md) - the functional and non-functional requirements, each with its evidence.
+- [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
+- [`docs/decision-log.md`](docs/decision-log.md) - the numbered decisions; current status lives here and in the tickets under `.scratch/`.
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
-- [`docs/adr/`](docs/adr/) - the 17 architecture decision records (authoritative when they conflict with prose).
-- [`docs/15_production_readiness.md`](docs/15_production_readiness.md) - "what's left to launch."
+- [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
+- [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
+- System Map (interactive, 8 tabs): https://claude.ai/artifact/4DnxH4NHz5iebwBUKVoEhC (source `.claude/reports/rag-system-map.html`, kept outside git; ask the owner for access)
+- [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
+- [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
+  (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
+  top (archived 2026-11-18): for *current* status read the decision log.**
+- [`presentation/rag-system-overview.html`](presentation/rag-system-overview.html) - the 20-minute
+  talk on what RAG is, how this system works, and the wider RAG landscape. Open it in any browser;
+  no network, no build step. Press `N` for speaker notes, which carry the actual explanation - the
+  slides deliberately do not. [`presentation/README.md`](presentation/README.md) is the presenter's
+  guide and the record of what has been verified against the code.
 
 ## CI
 
-The current CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml) (validate-only: `npm run check`). Note: this repo is hosted on GitHub, which does **not** run `.gitlab-ci.yml` - there is no active CI here yet. Adding a `.github/workflows/` mirror is a pending task.
+The CI config is [`.gitlab-ci.yml`](.gitlab-ci.yml). [`docs/ci-pipeline.md`](docs/ci-pipeline.md) explains each job and gate. The production jobs run only when `DEPLOYMENT_ENABLED` is set, and never on a merge request (D-103). The pipeline has not run in GitLab yet. GitHub does not run `.gitlab-ci.yml`. CI status is in [`docs/decision-log.md`](docs/decision-log.md).
