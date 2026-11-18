@@ -43,6 +43,16 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
 
+<a id="d-52"></a>
+### D-52 🟡 ADR AWS facts refreshed; S3 Vectors reconfirmed for cost *(owner, 2026-11-18)*
+AWS facts re-checked on 2026-11-18 and added as dated amendments (no history rewritten):
+[ADR-0011](adr/0011-aws-claims-require-implementation-verification.md) (CloudFormation now has
+Knowledge Base type `MANAGED`), [ADR-0015](adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)
+(KB hybrid works on RDS, OpenSearch Serverless and MongoDB, not S3 Vectors; 12 Managed KB connectors)
+and [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) (Sonnet 4.5 is Legacy; the
+Managed KB now has native CloudFormation, hybrid search and a reranker).
+The owner reconfirmed S3 Vectors for cost. This is a recorded trade-off, not a new engine decision.
+
 <a id="d-47"></a>
 ### D-47 🟢 The Jira live tier is deleted *(owner, 2026-11-18)*
 Removed: the Jira adapters and client (`src/adapters/jira/`), `LiveDataPort` and `FakeLiveData`, the

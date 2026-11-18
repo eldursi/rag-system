@@ -22,3 +22,22 @@ verification this ADR demanded has now happened against a live account, not just
 - Ticket #2 records measured cost from the measured comparison.
 - Ticket #5 should implement `ManagedKbConstruct` as a Lambda-backed SDK custom resource because latest CDK/CloudFormation still exposes only `VECTOR | KENDRA | SQL` for `AWS::Bedrock::KnowledgeBase`; `AwsCustomResource`/native `CfnKnowledgeBase` is not the right managed-KB path yet.
 - Do not write an ADR switching to `RetrieveAndGenerate`: current SDK/docs say `RetrieveAndGenerate` and `RetrieveAndGenerateStream` cannot be used with managed knowledge bases. Use `Retrieve` for the simple baseline and `AgenticRetrieveStream` for agentic retrieval.
+
+## Amendment - 2026-11-18 - CloudFormation now covers the Managed Knowledge Base
+
+The consequence above, "latest CDK/CloudFormation still exposes only `VECTOR | KENDRA | SQL`", is no
+longer true. The history above stays as written.
+
+- CloudFormation `AWS::Bedrock::KnowledgeBase` now accepts `KnowledgeBaseConfiguration.Type: MANAGED`
+  (alongside `VECTOR | KENDRA | SQL`), with a `ManagedKnowledgeBaseConfiguration` block. Source:
+  [AWS CloudFormation template reference, KnowledgeBaseConfiguration](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-knowledgebase-knowledgebaseconfiguration.html),
+  fetched 2026-11-18.
+- `AWS::Bedrock::DataSource` now accepts `MANAGED_KNOWLEDGE_BASE_CONNECTOR`. Source:
+  [DataSourceConfiguration](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-datasource-datasourceconfiguration.html),
+  fetched 2026-11-18.
+- So a Lambda-backed custom resource is no longer the only path to a Managed Knowledge Base. This
+  ADR does not choose a path; [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md) holds
+  the engine decision.
+- The installed `aws-cdk-lib` 2.260.0 does not yet have the L1 properties. A CDK upgrade is
+  required before native CloudFormation can be used. The first CDK version that has them is not
+  verified.

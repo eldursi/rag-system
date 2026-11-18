@@ -1,6 +1,6 @@
 # 30 — ADRs: refresh AWS facts (0011, 0015, 0017)
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: R24a
 Spec: ../spec.md
@@ -20,3 +20,5 @@ Docs build.
 Evidence: the plan doc and the artifact's Review & plan tab.
 
 ## Comments
+
+- 2026-11-18 (D-52): amended ADR-0011, 0015, 0017 with dated paragraphs citing AWS sources, plus D-52 in the decision log. Docs-only: `mkdocs build --strict` exit 0 (no warnings). `npm run check` and both Python suites not run (docs-only, per the brief). ADR-0009 status untouched. The ticket text "R14 measures..." line in ADR-0017 comes from plan OD7.
