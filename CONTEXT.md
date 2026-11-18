@@ -1,6 +1,6 @@
 # RAG System
 
-Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence, Jira), built on Amazon Bedrock Managed Knowledge Base. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](./docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](./docs/04_domain_model.md).
+Internal, org-wide, high-accuracy retrieval-augmented question answering over internal docs (GitLab, Confluence), built on an Amazon Bedrock Knowledge Base on S3 Vectors. This is the ubiquitous language for the project - a glossary only. Decisions live in [`docs/adr/`](./docs/adr/); the domain model with owners and invariants lives in [`docs/04_domain_model.md`](./docs/04_domain_model.md).
 
 ## Language
 
@@ -15,7 +15,7 @@ The ADR-0015/0016 architecture that splits the system into `IngestionStack` and 
 _Avoid_: current deployment, deployed split
 
 **Historic / superseded**:
-Older pre-gate plans, earlier architecture drafts, and stale implementation notes kept for context only. They are not build instructions unless reconciled with the current docs, active ADRs, `CLAUDE.md`, and `AGENTS.md`.
+Older pre-gate plans, earlier architecture drafts, and stale implementation notes kept for context only. They are not build instructions unless reconciled with the current docs, active ADRs and `AGENTS.md` (which `CLAUDE.md` imports).
 _Avoid_: current plan, implementation source of truth
 
 **Four planes**:
@@ -27,13 +27,13 @@ The replayable S3 record of raw source files, normalized evidence, attachments, 
 _Avoid_: bucket dump, vector store
 
 **Source sync plane**:
-The part that gets approved content from GitLab and custom Confluence-to-S3 exports. Jira changing tickets stay live and are fetched at query time.
+The part that gets approved content from GitLab and custom Confluence-to-S3 exports. There is no Jira source (D-47).
 _Avoid_: ingestion plane when talking only about source fetch
 
 ### Retrieval core
 
 **Knowledge Base**:
-The Bedrock-managed retrieval core that owns parsing, chunking, embedding, hybrid search, and reranking. We treat it as one managed unit behind a port.
+The Bedrock-managed retrieval core that owns parsing, chunking and embedding; on S3 Vectors it has no hybrid search or reranker (ADR-0017, D-52). We treat it as one managed unit behind a port.
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
@@ -41,7 +41,7 @@ Multi-hop retrieval that decomposes a query into sub-queries, retrieves, judges 
 _Avoid_: multi-hop search, agent loop
 
 **Simple Retrieval**:
-A single-pass hybrid retrieve, no decomposition. The `Retrieve` path.
+A single-pass retrieve, no decomposition. The `Retrieve` path.
 _Avoid_: vanilla RAG, basic search
 
 **Managed mode / Custom mode**:
@@ -64,22 +64,22 @@ A per-step record emitted by the agentic loop (planning, retrieval, expansion, s
 ### Query routing
 
 **Query**:
-A colleague's raw request: question text plus source network metadata and optional filters. MVP has no per-user identity (ADR-0009/0019 accepted risk).
+A colleague's raw request: question text plus optional filters. MVP has no per-user identity (ADR-0009/0019 accepted risk).
 
 **QueryClassification**:
 The decision of which Tier a Query takes, plus any extracted Identifiers.
 _Avoid_: routing decision, intent
 
 **Tier**:
-A retrieval path a Query is routed to: Simple, Exact, Agentic, or Live.
+A retrieval path a Query is routed to. Every Query takes the one Agentic (answer) lane (D-53); the `Tier` union still names Simple, Exact and Live, but nothing reaches them.
 _Avoid_: lane, route, mode
 
 **Exact Match**:
-A deterministic Identifier-to-document hit, used where semantic search is weak on exact strings.
+A deterministic Identifier-to-document hit from the exact index. It never answers a Query: an Exact Match the answer does not cite is returned as a `related` link (D-53).
 _Avoid_: keyword hit, lookup result
 
 **Identifier**:
-An exact string that names a thing: a Jira key, error code, feature-flag name, route, or service/repo name.
+An exact string that names a thing: a Jira-style key, error code, feature-flag name, route, or service/repo name. The classifier matches loosely, so a false match costs one lookup that misses.
 
 ### Answering
 

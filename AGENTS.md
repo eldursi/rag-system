@@ -49,11 +49,16 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven
     claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
 11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
-12. **Legacy path.** Provision the managed KB only through `ManagedKbConstruct` (deleted at cutover).
+12. **Legacy path.** The legacy managed KB comes only from `ManagedKbConstruct`, a custom resource
+    deleted at cutover. CloudFormation now supports a Managed KB natively (`Type: MANAGED`, ADR-0011
+    amendment), so new managed-KB work uses the native type, not a new custom resource.
 
 ## One-way doors (replacement, not configuration)
 - KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:
   changing any replaces the data source or index; the fixed KB name then fails with a 409 (D-22).
+- Sidecar metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per
+  vector, not the raw S3 Vectors 2 KB filterable and 50 keys. An over-cap vector fails the whole
+  ingestion job (D-25, D-44).
 - A custom generation prompt must contain `$search_results$` and `$output_format_instructions$`,
   or citations come back empty and every answer refuses.
 

@@ -1,6 +1,6 @@
 # 32 — Correct CLAUDE.md and make AGENTS.md the single source
 
-Status: ready-for-agent
+Status: done
 Blocked by: 11, 00a
 Plan row: R24c
 Spec: ../spec.md
@@ -16,3 +16,5 @@ After ticket 00a has moved CLAUDE.md content (invariants 9 and 12 and the 2048 B
 Docs build.
 
 ## Comments
+
+2026-11-18 (implementer): Docs only; D-73. Corrected AGENTS.md (rule 12 native CFN, metadata cap line), CONTEXT.md and `docs/system/architecture.md` (Jira, exact lane, allowlist, in-call guardrail, model, per-source sync, about 20 `CLAUDE.md` citations repointed). Most invariants had already been fixed by 00a, 11, 43, 45 and 27. Not touched: `docs/system/diagrams.md`, `docs/system/functional-requirements.md` (FR-RET-09 Jira, FR-OPS-09 cites `CLAUDE.md`), `docs/system/services.md` unchecked.
