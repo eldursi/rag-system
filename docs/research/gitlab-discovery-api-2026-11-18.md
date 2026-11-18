@@ -1,6 +1,10 @@
 # GitLab discovery API and Backstage annotation facts for design 57
 
-Read on 2026-11-18, from primary sources only (docs.gitlab.com, backstage.io). Pages were read through a fetch tool that summarises each page, so quotes are as the tool returned them. Re-check a quote against the page before you cite it in an ADR. Nothing here was tested against a live GitLab. Impact labels: **confirms**, **changes**, **blocks**.
+We read these sources on 2026-11-18. They are primary sources only (docs.gitlab.com, backstage.io).
+We read the pages through a fetch tool that summarises each page. So each quote is as the tool returned it.
+Check a quote against the page before you cite it in an ADR (an architecture decision record).
+We did not test anything against a live GitLab.
+The impact labels are **confirms**, **changes** and **blocks**.
 
 Design under test: `.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery.md`.
 

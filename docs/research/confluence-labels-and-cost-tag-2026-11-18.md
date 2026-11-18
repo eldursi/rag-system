@@ -1,11 +1,12 @@
 # Confluence Cloud v2 labels and cost allocation tag activation
 
-Date read: 2026-11-18 for every source below. Not listed in `mkdocs.yml`.
+We read every source below on 2026-11-18. This page is not listed in `mkdocs.yml`.
+A Confluence label is a tag on a page, for example `deprecated`. A cost allocation tag is an AWS tag that you switch on, so that it shows in cost reports.
 
 Primary source for part 1 is the Confluence Cloud REST v2 OpenAPI spec,
 `https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json` (`info.version` 2.0.0). The
-developer.atlassian.com pages render the same spec; the web fetch tool truncated them, so the spec JSON was
-read directly. Quotes are the `summary` and `description` fields.
+developer.atlassian.com pages show the same spec. The web fetch tool cut them short, so we read the spec JSON directly.
+The quotes are the `summary` and `description` fields.
 
 ## Part 1. Confluence labels (ticket 54, D-101)
 
@@ -59,4 +60,10 @@ No path in the client is absent from the spec.
 - `aws organizations describe-organization`: succeeded. Organization `o-ni3kwpjevy`, `FeatureSet` `ALL`, `MasterAccountId` `284455008985`. This account is the management account, not a standalone account and not a member. The call is allowed here, so no AccessDenied.
   Impact: the activation can run from this account; the member-account restriction (fact 14) does not apply to this account, but applies to any other member account the stack is deployed into.
 
-Next check (not run, because it would write): after the first dev deploy tags a resource, wait up to 24 hours, run `list-cost-allocation-tags --status Inactive --tag-keys project`, then run the update command from fact 11 and confirm `Errors` is empty.
+Next check (not run, because it would write). Do these steps:
+
+1. Deploy to dev, so that a resource gets the tag.
+2. Wait up to 24 hours.
+3. Run `list-cost-allocation-tags --status Inactive --tag-keys project`.
+4. Run the update command from fact 11.
+5. Confirm that `Errors` is empty.

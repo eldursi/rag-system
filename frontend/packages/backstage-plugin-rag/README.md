@@ -1,17 +1,18 @@
 # Ask the docs for Backstage
 
 This guide is for the person who installs "Ask the docs" in the company Backstage app.
-It covers 2 private packages. Neither package is on a registry, so you install them from tarballs.
+"Ask the docs" lets people ask a question and get an answer with sources from the company documents.
+The guide covers 2 private packages. Neither package is on a package registry, so you install each one from a tarball (a single `.tgz` file that holds the package).
 
 | Package | Role | What it does |
 |---|---|---|
 | `@internal/plugin-rag` | frontend plugin | A floating "Ask the docs" widget on every page, and an optional full page. |
-| `@internal/plugin-rag-backend` | backend plugin | Receives the question at `/api/rag`, checks the Backstage sign-in, and calls the RAG API. |
+| `@internal/plugin-rag-backend` | backend plugin | Receives the question at `/api/rag`, checks the Backstage sign-in, and calls the RAG API. RAG means retrieval-augmented generation: the system finds the right passages first, then writes the answer from them. |
 
 The browser never calls the RAG API itself.
-The backend plugin forwards the question and sends a hashed user id in the `x-rag-user` header.
+The backend plugin forwards the question. It also sends a hashed user id (a scrambled id that hides the real name) in the `x-rag-user` header.
 It never forwards `Origin`, `Cookie` or `Authorization`.
-ADR-0019: Backstage is the intended route, not an enforced boundary.
+ADR-0019 says Backstage is the intended route to the API. It is not a barrier that the API enforces.
 
 ## 1. Build the 2 tarballs
 
@@ -23,9 +24,9 @@ Run these steps in the RAG repository, in the `frontend/` folder.
 4. `cd packages/backstage-plugin-rag && pnpm pack`
 5. `cd ../backstage-plugin-rag-backend && pnpm pack`
 
-Step 3 runs typecheck, tests and a pack check for both packages, then the portability check.
+Step 3 runs the type check, the tests and a pack check for both packages. Then it runs the portability check, which proves the packages work outside this repository.
 Steps 4 and 5 write `internal-plugin-rag-0.1.0.tgz` and `internal-plugin-rag-backend-0.1.0.tgz`.
-Each tarball carries what it needs. The host needs no other repository.
+Each tarball holds everything it needs. The Backstage repository (the host) needs no other repository.
 
 ## 2. Add the packages to the Backstage repository
 
@@ -34,7 +35,7 @@ Each tarball carries what it needs. The host needs no other repository.
 3. `yarn --cwd packages/backend add ../../vendor/internal-plugin-rag-backend-0.1.0.tgz`
 
 Yarn writes the `file:` dependency into each `package.json` for you.
-Do not type a version range for these packages. They are private, so a registry install fails with a 404.
+Do not type a version range for these packages. They are private, so an install from a registry fails with a 404 error.
 
 ## 3. Edit the host files
 
@@ -53,7 +54,7 @@ Mount the widget in `app.createRoot(...)`, right after `<SignalsDisplay />`:
 <RagChatWidget />
 ```
 
-Optional full page: add a route inside `<FlatRoutes>`:
+You can also add a full page. To do this, add a route inside `<FlatRoutes>`:
 
 ```tsx
 <Route path="/ask-docs" element={<RagPage />} />
@@ -61,7 +62,7 @@ Optional full page: add a route inside `<FlatRoutes>`:
 
 ### `packages/app/src/components/Root/index.tsx` (optional)
 
-Add a sidebar item. `to="ask-docs"` must match the route path above.
+Add a sidebar item. The value `to="ask-docs"` must match the route path above.
 
 ```tsx
 import ChatIcon from '@material-ui/icons/Chat';
@@ -90,28 +91,29 @@ rag:
   # proxySecret: ${RAG_PROXY_SECRET}
 ```
 
-The backend reads `rag.apiBaseUrl`. It never reaches the browser.
+The backend reads `rag.apiBaseUrl`. The browser never sees it.
 
 ### The API's secret-header mode (optional)
 
-When the RAG API is deployed with `apiProtection: secret-header` (ADR-0020, D-95), it refuses a
-request without the header `x-rag-proxy-secret` (403 `request/forbidden`). Do these 2 steps:
+You can deploy the RAG API with `apiProtection: secret-header` (ADR-0020, D-95). In this mode the API refuses
+a request that lacks the header `x-rag-proxy-secret`. It answers 403 `request/forbidden`. Do these 2 steps:
 
-1. In AWS, set the secret. `RagRetrievalStack` creates it; its logical ID contains `ProxySecret`.
-   Keep the random value CDK generated, or set your own through a file, never as a command
-   argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
+1. In AWS, set the secret. `RagRetrievalStack` creates it, and its logical ID contains `ProxySecret`.
+   You can keep the random value that CDK generated. Or you can set your own value through a file.
+   Never pass the value as a command argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
    `docs/RUNBOOK.md` ("API protection secret") has the command that reads the secret ARN.
-   To read the generated value: `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`.
-   The file holds the bare value with no trailing newline; delete it afterwards.
-2. In Backstage, give the backend the same value as `rag.proxySecret`, from the environment
+   To read the value that CDK generated, run: `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`.
+   The file must hold only the value, with no newline at the end. Delete the file afterwards.
+2. In Backstage, give the backend the same value as `rag.proxySecret`. Read it from the environment
    (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
    sends the header on every call. Never commit the value.
 
-The query Lambda reads the secret once per cold start, so a warm Lambda keeps the old value after a
-rotation. Expect 403s until both sides hold the same value. AWS states no maximum life for a warm Lambda
-[VERIFY], so plan a rotation as a short outage of the chat.
+The query Lambda (the AWS function that answers questions) reads the secret once each time it starts from cold.
+So a running (warm) Lambda keeps the old value after you change the secret.
+Expect 403 errors until both sides hold the same value.
+AWS states no maximum life for a warm Lambda [VERIFY]. So plan a change of the secret as a short outage of the chat.
 
-With mode `none` there are no production secrets: the API has no key or token to store.
+With mode `none`, the API has no key or token to store, so there are no production secrets.
 Keep `backend.auth.dangerouslyDisableDefaultAuthPolicy` at `false`.
 The file `app-config.rag.example.yaml` in the frontend tarball shows the same keys.
 
@@ -119,23 +121,24 @@ The file `app-config.rag.example.yaml` in the frontend tarball shows the same ke
 
 Use this only if you cannot add the backend plugin.
 Set `rag.transport: proxy` in `app-config.yaml`. The widget then calls `/api/proxy/rag`.
-Add the proxy block from `app-config.rag.example.yaml`: an endpoint `/rag` with
+Add the proxy block from `app-config.rag.example.yaml`. It is an endpoint `/rag` with
 `credentials: require`, `allowedMethods: [POST]` and `proxy.reviveConsumedRequestBodies: true`.
-With the API's secret-header mode, also give that endpoint `headers: { x-rag-proxy-secret: ${RAG_PROXY_SECRET} }`.
+If the API runs in secret-header mode, also give that endpoint `headers: { x-rag-proxy-secret: ${RAG_PROXY_SECRET} }`.
 
 ## 5. Smoke test
 
-Do this through the real Backstage, after you sign in.
+Do this test in the real Backstage, after you sign in.
 
 1. Open any page. Select the "Ask the docs" button at the bottom right.
 2. Ask: `How do I roll back a deployment?`
-3. Expect an answer with at least 1 numbered citation, and an index line "Index updated ...".
+3. Expect an answer with at least 1 numbered citation (a link to a source), and an index line "Index updated ...".
 
 The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
-If a source is connected but does not hold that page, expect a Refusal "Couldn't find a grounded answer"
-instead. That result still proves the route works: sign-in, backend plugin and API all answered.
-With no source connected, the API fails every question with 502 (see "What a no-source deploy gives you"
-in `docs/deploy-to-a-new-aws-account.md`). Connect a source before this test.
+A source can be connected but not hold that page. Then you get a refusal, "Couldn't find a grounded answer", instead.
+That result still proves the route works, because sign-in, the backend plugin and the API all answered.
+If no source is connected, the API fails every question with a 502 error.
+See "What a no-source deploy gives you" in `docs/deploy-to-a-new-aws-account.md`.
+Connect a source before this test.
 
 ## 6. Troubleshooting
 
