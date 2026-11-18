@@ -85,6 +85,7 @@ nav:
       - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
       - Deploy to a New AWS Account (start here): deploy-to-a-new-aws-account.md
+      - Live Proof 2026-11-18: live-proof-2026-11-18.md
       - Deploy Guide: DEPLOY.md
       - Production Path & Launch Gate: manual-cdk-deployment.md
       - Production Deployment (separate account): 12_production_deployment.md
