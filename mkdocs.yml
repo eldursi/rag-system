@@ -63,7 +63,6 @@ extra_javascript:
 nav:
   - Home: index.md
   - Requirements: requirements.md
-  - Documentation Index: 00_README.md
   - Architecture:
       - Core Architecture: 01_architecture.md
       - System Architecture (code-grounded): system/architecture.md
@@ -85,7 +84,6 @@ nav:
   - Domain:
       - Glossary: CONTEXT.md
       - Domain Model: 04_domain_model.md
-      - Prompting Playbook: 06_prompting_playbook.md
   - Operations:
       - Deploy to a New AWS Account (start here): deploy-to-a-new-aws-account.md
       - Live Proof 2026-11-18: live-proof-2026-11-18.md
@@ -93,7 +91,6 @@ nav:
       - Deploy Guide: DEPLOY.md
       - Production Path & Launch Gate: manual-cdk-deployment.md
       - GitLab CI Pipeline: ci-pipeline.md
-      - Production Deployment (separate account): 12_production_deployment.md
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
       - Connecting Data Sources: 13_connecting_data_sources.md
       - Operations Runbook: RUNBOOK.md
@@ -141,6 +138,15 @@ nav:
       - shadcn Query Console Plan: archive/plans/shadcn-query-console-plan.md
       - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
       - Visual Architecture Review (2026-07-12): archive/architecture-review-2026-07-12/index.html
+      - Documentation Index (2026-11-18): archive/00_README.md
+      - Prompting Playbook: archive/06_prompting_playbook.md
+      - Production Deployment (2026-11-18): archive/12_production_deployment.md
+      - Implementation Handoff (2026-09-22): archive/IMPLEMENTATION_HANDOFF.md
+      - Fragment, Cost Controls (2026-09-23): archive/fragments/cost-controls.md
+      - Fragment, Frontend Abort (2026-09-23): archive/fragments/frontend-abort.md
+      - Fragment, Guardrail Version (2026-09-23): archive/fragments/guardrail-version.md
+      - Fragment, Sync Alarms (2026-09-23): archive/fragments/sync-alarms.md
+      - Design 57 v1 (2026-11-18): archive/designs/design-57-gitlab-group-discovery.md
   - Research:
       - GitLab discovery API facts (2026-11-18): research/gitlab-discovery-api-2026-11-18.md
       - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md

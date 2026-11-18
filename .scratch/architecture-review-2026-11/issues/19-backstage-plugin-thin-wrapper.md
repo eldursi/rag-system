@@ -18,7 +18,7 @@ The plugin renders the shared chat component with a Backstage-aware client and a
 Frontend (plugin tests, `backstage:check`).
 
 ## Notes
-Needs info: which Backstage frontend system the company uses (ask the deployer-side agent; see `../deployer-questions.md`). Once known, decide here whether the plugin can absorb `@rag/chat-core` and `@rag/chat-ui` and use the Backstage plugin dev harness instead of the standalone app: one consumer needs one package.
+Needs info: which Backstage frontend system the company uses (ask the deployer-side agent; see `deployment/deployer-questions.md`, moved there in D-110). Once known, decide here whether the plugin can absorb `@rag/chat-core` and `@rag/chat-ui` and use the Backstage plugin dev harness instead of the standalone app: one consumer needs one package.
 
 ## Comments
 - 2026-11-18 (chief of staff): needs-info resolved by the owner's Backstage host brief (`../backstage-host-brief.md`): classic frontend system, MUI v4, React 18, RR6, new backend system, Azure AD SSO. The UI work (floating widget + panel, backend plugin with Backstage auth) is coordinated by a UI supervisor agent; D-90..D-93 reserved.

@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: an unfiled decision draft from 2026-09-23. It was never added to the decision log, and its proposed numbers were later used for other decisions. Current facts: docs/decision-log.md, `infra/constructs/cost-control-construct.ts`.
+
 # Fragment: cost-control hardening (for `docs/decision-log.md` + `docs/PROJECT-PLAN.md`)
 
 Not filed in `docs/` on purpose: MkDocs builds `--strict`, so any file under `docs/` that is not

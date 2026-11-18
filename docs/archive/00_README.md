@@ -1,6 +1,8 @@
+> **Archived 2026-11-18 (D-110).** Historical record; it describes the docs as they were on 2026-11-18, before the 2 start pages became 1. The docs home is now docs/index.md (its "Document map" section).
+
 # RAG System Documentation Index
 
-> **Current-state notice (2026-11-18).** This index describes the repository as of the 2026-11 review. Current status: [`docs/decision-log.md`](decision-log.md) (D-45 onwards). Deployment evidence below is dated and does not prove any account is deployed now; re-check it in the destination account.
+> **Current-state notice (2026-11-18).** This index describes the repository as of the 2026-11 review. Current status: [`docs/decision-log.md`](../decision-log.md) (D-45 onwards). Deployment evidence below is dated and does not prove any account is deployed now; re-check it in the destination account.
 
 Start here.
 
@@ -10,20 +12,20 @@ Document status:
 
 - Version: `v3.4`.
 - Target architecture rethink: 2026-07-12; **owner decision locked 2026-07-14 (ADR-0017)**.
-- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` first deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). They were last redeployed to dev on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
+- ADR-0017 target: `RagIngestionStack` + `RagRetrievalStack` first deployed and live-verified in dev on 2026-07-28 (dated evidence: `docs/archive/STEP0_CONSOLE_GATE.md`). They were last redeployed to dev on 2026-11-18 ([live proof](../live-proof-2026-11-18.md)). The generation model is configuration (`modelArn`, D-45); the dev default is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused (D-52).
 - The legacy `RagStack` (Managed KB), the `legacyStack` flag and the managed-KB custom resource were deleted on 2026-11-18 (D-109). `infra/app.ts` builds 2 stacks, and 3 with `--context docsStack=true`.
 
 !!! warning "This page predates the destination-account trial workstream"
     The cutover spot check is the remaining gate for the **legacy-to-S3-Vectors architecture
     switch** in the shared dev account. It is **not** the only remaining work. The owner-confirmed
-    experimental-trial plan ([final improvements plan](archive/plans/final-improvements-plan.md)) carries
+    experimental-trial plan ([final improvements plan](plans/final-improvements-plan.md)) carries
     slices P0-P8b, and the 2026-09-23 final review found seven defects whose repairs are recorded
-    as [D-27 to D-30](decision-log.md). Read the [decision log](decision-log.md) for actual
+    as [D-27 to D-30](../decision-log.md). Read the [decision log](../decision-log.md) for actual
     status before drawing any go/no-go conclusion from this page.
 
 - Target design (now deployed in dev): four architecture planes, an S3 evidence spine, separate `IngestionStack` and `RetrievalStack`, and the **S3 Vectors engine** (classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Claude).
 
-The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven. The legacy Managed-KB stack was deleted on 2026-11-18 (D-109). Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](decision-log.md) and [final improvements plan](archive/plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
+The short version: the two-stack **S3 Vectors engine** is now live in dev and functionally proven. The legacy Managed-KB stack was deleted on 2026-11-18 (D-109). Ingestion is split from retrieval; GitLab (`.md` changes only) plus custom Confluence-to-S3 page-text export feed the same S3 evidence spine. Remaining work is the production launch (real account, model access, real approved data, refusal/eval calibration, cutover) **plus the destination-account experimental trial** - see the [decision log](../decision-log.md) and [final improvements plan](plans/final-improvements-plan.md). `docs/archive/15_production_readiness.md` predates that workstream and its checklist is incomplete.
 
 ## Live endpoints (dev)
 
@@ -41,7 +43,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | Status | Meaning |
 |---|---|
 | **Current deployed proof** | What runs in the dev account today: `RagIngestionStack` and `RagRetrievalStack`, last redeployed on 2026-11-18. The legacy `RagStack` was deleted (D-109). |
-| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `docs/archive/STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** was the ~30-question cutover spot check. The legacy `RagStack` is already deleted (D-109). That is not the whole remaining work - see the trial slices on the [project board](archive/PROJECT-PLAN.md). |
+| **Target architecture** | The 2026-07-12 four-plane architecture, split into `RagIngestionStack` and `RagRetrievalStack` (D-21 namespacing). **Chosen (ADR-0017), built in code, and now DEPLOYED TO DEV (first dev deploy 2026-07-28, live-verified; see `docs/archive/STEP0_CONSOLE_GATE.md`).** The remaining open work **for the architecture switch** was the ~30-question cutover spot check. The legacy `RagStack` is already deleted (D-109). That is not the whole remaining work - see the trial slices on the [project board](PROJECT-PLAN.md). |
 | **Historic / superseded** | Older pre-gate plans, earlier architecture drafts, and stale implementation notes. Keep for context only; do not implement from them unless reconciled with current docs and ADRs. |
 | **Excluded** | Deliberately not part of the proposed architecture. OpenSearch and other high standing-cost search platforms are excluded because the standing cost does not fit this system. |
 | **Still verify** | Must be proven in the target AWS account before launch: Confluence behavior, S3 Vectors behavior, pricing, and real-query quality. |
@@ -62,7 +64,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ## 30-Second Summary
 
 - Goal: colleagues ask natural-language questions and get grounded answers with citations.
-- Current state: the two-stack S3 Vectors engine is deployed to dev and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)); the legacy `RagStack` was deleted (D-109).
+- Current state: the two-stack S3 Vectors engine is deployed to dev and proved on 2026-11-18 ([live proof](../live-proof-2026-11-18.md)); the legacy `RagStack` was deleted (D-109).
 - Target state: split the system into four planes and two CDK stacks.
 - Main sources: GitLab and custom Confluence-to-S3 exports.
 - Evidence spine: raw S3, normalized S3, metadata sidecars, sync state, tombstones, and exact-index records.
@@ -91,7 +93,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 13. **`12_production_deployment.md`** - deploy the S3 Vectors engine to a **separate production account** (bootstrap, model access, `env=prod` RETAIN + termination protection, secrets, prod safeguards).
 14. **`13_connecting_data_sources.md`** - connect **GitLab** (repos/token; the push webhook is design only, D-77) and **Confluence** (spaces/creds).
 15. **`14_rag_quality_roadmap.md`** - prioritized retrieval/answer-quality improvements (R1–R9) for the managed KB; R1 (deterministic refusal) is DONE.
-16. **`docs/archive/15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **It predates D-26 (2026-09-22) and carries its own warning saying so - for "what's left" TODAY, start at the [decision log](decision-log.md); this page is archived.** This page is still the right read for the phasing and the definition of done.
+16. **`docs/archive/15_production_readiness.md`** - the launch plan: scorecard, definition-of-done checklist, phased path (owner-gated vs autonomous). **It predates D-26 (2026-09-22) and carries its own warning saying so - for "what's left" TODAY, start at the [decision log](../decision-log.md); this page is archived.** This page is still the right read for the phasing and the definition of done.
 17. **`docs/archive/16_aws_architecture_review.md`** - scorecard vs AWS's canonical RAG best practices (Well-Architected GenAI Lens, Bedrock KB, SRA); where we're on-pattern vs the two real gaps.
 
 **Planning & status** (kept current as work lands):

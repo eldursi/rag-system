@@ -74,7 +74,6 @@ describe('pnpm replaces npm', () => {
       'docs/plans',
       'docs/research', // dated research notes quote other projects' install commands verbatim
       'review-evidence',
-      '.fragments',
       '.scratch',
       '.claude',
       'tests/toolchain-pnpm.test.ts',

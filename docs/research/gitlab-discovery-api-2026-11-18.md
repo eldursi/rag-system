@@ -6,7 +6,9 @@ Check a quote against the page before you cite it in an ADR (an architecture dec
 We did not test anything against a live GitLab.
 The impact labels are **confirms**, **changes** and **blocks**.
 
-Design under test: `.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery.md`.
+Design under test: version 1 of design 57, now archived at
+[`docs/archive/designs/design-57-gitlab-group-discovery.md`](../archive/designs/design-57-gitlab-group-discovery.md) (D-110).
+Version 2 replaces it: `.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v2.md`.
 
 ## 1. `GET /groups/:id/projects`
 

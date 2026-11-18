@@ -114,6 +114,15 @@ the pipeline, but the protected manual job is clicked only after a written human
    checks only the structure, so it stays green while every destination fact is still `replace-me`.
    The `review` command tells you what is missing. CI runs `review` before the protected deploy job.
 
+   `review` checks readiness **before** it calls AWS. On the template it stops at once, names every
+   field that still holds a placeholder, and writes no artifact. 2 rules surprise people:
+
+   - **Both text sources are required.** `gitlabProjects` and `confluenceSpaces` must both be set.
+     The stacks run with 1 source, but `assertDeployableProductionConfig`
+     (`infra/deployment-config.ts`) refuses it. A launch with 1 source is a deliberate code change.
+   - **The real deploy runs only in GitLab CI.** `deploy-production.ts deploy` refuses outside CI.
+     So every placeholder you leave costs 1 pipeline run to find. Run `review` locally first.
+
 3. Set up 5 things in the real GitLab project: the runner (the machine that runs the jobs), a
    protected branch, a protected `production` environment, a short-lived AWS identity, and the
    protected variable `DEPLOYMENT_ENABLED=true`. The GitLab URL in the `.gitlab-ci.yml` header is a
@@ -129,6 +138,75 @@ the pipeline, but the protected manual job is clicked only after a written human
 
 If any fact changes after you review the diff, make a new commit and start again. Do not edit a
 running stack in the console to skip the review gate.
+
+### Prepare the production account (one time)
+
+These steps are outside CloudFormation. Do them once, in the production account, not in dev:
+
+1. Confirm the account: `aws sts get-caller-identity` must show the production account ID.
+2. Bootstrap CDK in `eu-west-1`: `pnpm exec cdk bootstrap aws://<PROD_ACCOUNT_ID>/eu-west-1`.
+3. In the Bedrock console (`eu-west-1`), turn on model access for **Titan Text Embeddings V2** and
+   for your generation model. The Knowledge Base embeds with Titan, so the deploy fails without it.
+4. Read the real `eu.` inference-profile ARN. Never type it from memory:
+
+   ```bash
+   aws bedrock list-inference-profiles --region eu-west-1 \
+     --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku') || contains(inferenceProfileId,'sonnet')].[inferenceProfileId,inferenceProfileArn]" --output table
+   ```
+
+The daily query cap defaults to 10 per UTC day (`DEFAULT_DAILY_CAP`). Raise `dailyCap` only after
+you have measured the real cost.
+
+### What `env=prod` changes
+
+The production job deploys with `--context env=prod`. It turns on 2 protections:
+
+- **Termination protection** on the stacks, so an accidental `cdk destroy` fails.
+- **`RETAIN`** on every data store: the corpus bucket, the exact table, the S3 Vectors bucket and
+  index, and the Knowledge Base. A stack replacement then keeps your data.
+
+### After the deploy: secrets, first sync, smoke test
+
+1. **Fill the source secrets.** The deploy creates them empty. Use a service account for both
+   sources, not a person's token, so the sync survives staff changes. The safe commands (the token
+   is read without echo and never lands in shell history) are in
+   [17_secrets_and_tokens.md](17_secrets_and_tokens.md). Scopes and adding repos or spaces:
+   [13_connecting_data_sources.md](13_connecting_data_sources.md).
+2. **Start the first sync.** With sources set, the sync workflow runs at 03:00 and 15:00 UTC, and
+   the sample-corpus seed is off. To run it now, start the state machine (`SyncMachine`). See
+   "Re-ingest" in [RUNBOOK.md](RUNBOOK.md). Do not use `start-ingestion-job` for this: it only
+   re-indexes what is already in S3. It runs no exporter and takes no source lease.
+3. **Smoke-test the API:**
+
+   ```bash
+   RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
+     --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run smoke
+   ```
+
+### Wire operations before real traffic
+
+- Subscribe a monitored email or pager to the `OpsAlerts` SNS topic (in `RagIngestionStack`). It
+  receives the API, Lambda, dead-letter-queue and sync alarms. `RUNBOOK.md` explains each alarm.
+- Drill the cost cap and the kill switch once, as `RUNBOOK.md` describes.
+- Only then point the Backstage backend at the `QueryApiEndpoint` output.
+
+### Production safeguards
+
+| Safeguard | How |
+|---|---|
+| Data survives a stack replacement | `env=prod` → `RETAIN` |
+| An accidental stack delete is blocked | `env=prod` → termination protection |
+| Only approved content is indexed | the `gitlabProjects` and `confluenceSpaces` lists (ADR-0010) |
+| Spend is bounded | `dailyCap`, then the budget alarm → circuit breaker → kill switch (ADR-0007) |
+| Access | `apiProtection`: `none` (public, ADR-0019) or `secret-header` (ADR-0020) |
+| No clash with other projects | every stack name starts with `Rag` (D-21) |
+
+### Teardown
+
+Never tear down production to "start over". To delete it on purpose, first turn off termination
+protection. Then empty the S3 Vectors index (it deletes only when empty, D-22) and the `RETAIN`
+buckets by hand. A dev account has neither protection: `pnpm exec cdk destroy RagRetrievalStack
+RagIngestionStack` removes it.
 
 ## Required post-deployment proof
 

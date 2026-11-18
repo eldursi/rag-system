@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record; it describes the production path as it was before D-110. Its laptop `cdk deploy` with `env=prod` is refused now; production runs only in GitLab CI. Its still-true content moved to docs/manual-cdk-deployment.md.
+
 # Deploying to a separate (production) account
 
 How to stand up the S3 Vectors engine in a **fresh, dedicated AWS account** - separate from the dev

@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: an unfiled decision draft from 2026-09-23. It was never added to the decision log, and the `D-36` it proposes now names another decision. Current facts: docs/decision-log.md, `frontend/`.
+
 # Fragment: frontend request cancellation
 
 Proposed decision-log body and board row for the `frontend/**` abort slice on
@@ -73,4 +75,4 @@ mid-query. Noted in `react.ts` rather than left as unexplained untested code.
 
 ## Proposed `docs/PROJECT-PLAN.md` board row
 
-| **Frontend request cancellation** | `CODE-COMPLETE` (2026-09-23) | There was no `AbortSignal` in the frontend stack: a hung `/query` left both UIs on "Asking…" with no escape, and navigating away mid-query set state on an unmounted tree. `RagQueryOptions` now carries a `signal` threaded into both `fetchImpl` calls; an abort is its own error kind, with a timeout told apart from a user cancellation so each gets its own copy. The hook hand-rolls a 35 s deadline (`AbortSignal.any()` rejected — it cannot say which input fired, and its Safari baseline is newer than `AbortSignal.timeout()`'s), aborts on unmount, and orders responses by a monotonic request id because two same-frame Enter presses both see `loading === false`. Both legs get a Stop control. 18 mutants killed. [D-36](decision-log.md#d-36). |
+| **Frontend request cancellation** | `CODE-COMPLETE` (2026-09-23) | There was no `AbortSignal` in the frontend stack: a hung `/query` left both UIs on "Asking…" with no escape, and navigating away mid-query set state on an unmounted tree. `RagQueryOptions` now carries a `signal` threaded into both `fetchImpl` calls; an abort is its own error kind, with a timeout told apart from a user cancellation so each gets its own copy. The hook hand-rolls a 35 s deadline (`AbortSignal.any()` rejected — it cannot say which input fired, and its Safari baseline is newer than `AbortSignal.timeout()`'s), aborts on unmount, and orders responses by a monotonic request id because two same-frame Enter presses both see `loading === false`. Both legs get a Stop control. 18 mutants killed. `D-36` (proposed, never filed). |

@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: an unfiled decision draft from 2026-09-23. It was never added to the decision log. Current facts: docs/decision-log.md, `tests/fitness/guardrail-version.fitness.test.ts`.
+
 # Fragment: guardrail version pinned to the grounding threshold
 
 Not a decision-log entry yet - `docs/decision-log.md` is owned by another agent this round. Paste

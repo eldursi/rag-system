@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: an unfiled decision draft from 2026-09-23. It was never added to the decision log, and the `D-36` it proposes now names another decision. Current facts: docs/decision-log.md, `tests/fitness/sync-alarms.fitness.test.ts`.
+
 # Fragment: proposed decision-log entry + board row (sync alarms)
 
 Not under `docs/` on purpose: MkDocs builds `--strict` and fails on an unlisted page. The owner of

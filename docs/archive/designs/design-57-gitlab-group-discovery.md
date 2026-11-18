@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: version 1 of design 57, dated 2026-11-18, rejected by the Codex review. Version 2 replaces it: `.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v2.md`.
+
 # Design 57: GitLab discovery by group, opt-in by `catalog-info.yaml`
 
 Status: draft for adversarial review (2026-11-18). Not built. Owner asked for option 1 of 3

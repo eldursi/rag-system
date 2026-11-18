@@ -1,3 +1,5 @@
+> **Archived 2026-11-18 (D-110).** Historical record: the Cursor Composer build playbook (v3.1) from mid 2026. The repo now works through AGENTS.md and the tickets in `.scratch/`. Current facts: AGENTS.md, docs/ci-pipeline.md.
+
 # Composer Prompting & Enforcement Playbook (v3.1)
 
 > Drive Cursor Composer to build this fast and without deviation. Principle: **prose rules are probabilistic; compiled/tested gates are deterministic.** Back every rule with a failing build. CI is **GitLab CI**.

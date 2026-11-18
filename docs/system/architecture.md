@@ -780,7 +780,7 @@ Do not use this historical list to override the current sections.
    generation running on Claude Sonnet 4.5 because Haiku 4.5 model access was not yet enabled, while
    the design throughout refers to "`eu.` Haiku". Owner-gated, tracked, not a code defect.
    *(2026-09-11: the unqualified "Haiku" assertions in the old `CLAUDE.md`, `AGENTS.md`,
-   `docs/00_README.md` and `docs/01_architecture.md` now say Sonnet 4.5 is
+   `docs/00_README.md` (archived to `docs/archive/00_README.md`, D-110) and `docs/01_architecture.md` now say Sonnet 4.5 is
    what is deployed. The older planning pages — `docs/09`, `docs/10`, `docs/11`, `docs/archive/HANDOFF.md`
    — still describe the intended Haiku design and are left as design documents.)*
    *(Superseded: Sonnet 4.5 became Legacy on 2026-10-08 and is refused (D-52); the dev helper's
