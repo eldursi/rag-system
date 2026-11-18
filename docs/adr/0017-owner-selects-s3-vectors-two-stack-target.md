@@ -65,3 +65,30 @@ unions; org-wide cost cap + kill-switch (the cap now guards `RetrieveAndGenerate
 instead of agentic calls - the CostGuard port survives, its trigger widens); one AnswerPolicy
 grounding gate on every path; SHA-gated idempotent ingestion + tombstones; REST API + IP
 allowlist; employee-readable corpus only; no LangChain/LangGraph.
+
+## Amendment - 2026-11-18 - AWS facts refreshed; S3 Vectors reconfirmed for cost
+
+The decision stands. The text above stays as written. Some facts it rests on changed. AWS sources
+were fetched 2026-11-18.
+
+- **Sonnet 4.5 is Legacy.** Claude Sonnet 4.5 (`anthropic.claude-sonnet-4-5-20250929-v1:0`) became
+  Legacy on 2026-10-08. Extended access at a higher price starts 2027-01-08. End of life is
+  2027-04-08. New customers cannot use Legacy models, and existing customers can lose access after
+  15 days of inactivity. Source:
+  [Model lifecycle](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html).
+  Claude Haiku 4.5 is Active. Source:
+  [Claude Haiku 4.5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html).
+  The model is configuration (see D-45 in the decision log).
+- **The Managed Knowledge Base changed.** It now has native CloudFormation (`Type: MANAGED`, see the
+  ADR-0011 amendment), hybrid search that is always on, and a managed reranker, and AWS pricing
+  lists the managed parser, embeddings and reranker at 0 USD. Sources:
+  [Retrieve and test](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-retrieve.html),
+  [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
+- **Two items in this ADR no longer hold.** "The whole system becomes plain CloudFormation/CDK" is
+  no longer an advantage over the Managed Knowledge Base. Accepted risks 1 and 2 (semantic-only
+  retrieval, no reranker) are now gaps that the Managed Knowledge Base does not have. In eu-west-1
+  they remain true for S3 Vectors.
+- **Owner decision, 2026-11-18.** The owner reconfirmed S3 Vectors because it costs less. This is a
+  known trade-off: lower cost, against hybrid search and a reranker.
+  R14 of the architecture review measures query rewriting and reranking instead of switching
+  engine.
