@@ -304,3 +304,40 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     expect(marker?.textContent?.trim()).toBe('1');
   });
 });
+
+describe('<RagChat> index age (D-78)', () => {
+  const index = (over = {}) => ({ updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), stale: false, partial: false, ...over });
+  const askWith = async (body: unknown, status = 200) => {
+    const { client } = makeClient(() => jsonResponse(status, body));
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+  };
+
+  it('shows the age and no warning for a fresh index', async () => {
+    await askWith({ ...groundedAnswer, index: index() });
+    expect(await screen.findByText('Index updated 3 hours ago')).toBeTruthy();
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+    expect(screen.queryByText(/could not be updated/)).toBeNull();
+  });
+
+  it('shows a visible warning for a stale index', async () => {
+    await askWith({ ...groundedAnswer, index: index({ stale: true }) });
+    expect(await screen.findByText(/The index may be out of date/)).toBeTruthy();
+  });
+
+  it('shows the partial warning', async () => {
+    await askWith({ ...groundedAnswer, index: index({ partial: true }) });
+    expect(await screen.findByText('Some sources could not be updated.')).toBeTruthy();
+  });
+
+  it('shows the index on a refusal', async () => {
+    await askWith({ ...refusalAnswer, index: index() });
+    expect(await screen.findByText('Index updated 3 hours ago')).toBeTruthy();
+  });
+
+  it('shows the age under a paused error', async () => {
+    await askWith({ error: 'Answering is paused.', kind: 'freshness/paused', index: index() }, 503);
+    expect(await screen.findByText('Answering is paused.')).toBeTruthy();
+    expect(screen.getByText('Index updated 3 hours ago')).toBeTruthy();
+  });
+});

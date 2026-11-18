@@ -181,4 +181,32 @@ describe('AskDocs: a body the backend can really send', () => {
     expect(await screen.findByText(exactly('Something went wrong'))).toBeTruthy();
     expect(screen.getByLabelText(/ask a question/i)).toBeTruthy();
   });
+
+  describe('index age (D-78)', () => {
+    const index = (over = {}) => ({
+      updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      stale: false,
+      partial: false,
+      ...over,
+    });
+    const askWith = async (body: unknown) => {
+      const input = mountWith(() =>
+        Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })),
+      );
+      await userEvent.type(input, 'how do I roll back a deploy?');
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+
+    it('shows the age and no warning for a fresh index', async () => {
+      await askWith({ ...answer, index: index() });
+      expect(await screen.findByText('Index updated 3 hours ago')).toBeTruthy();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+    });
+
+    it('shows a warning for a stale and for a partial index', async () => {
+      await askWith({ ...answer, index: index({ stale: true, partial: true }) });
+      expect(await screen.findByText(/The index may be out of date/)).toBeTruthy();
+      expect(screen.getByText('Some sources could not be updated.')).toBeTruthy();
+    });
+  });
 });

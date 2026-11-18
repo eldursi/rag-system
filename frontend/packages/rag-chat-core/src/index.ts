@@ -1,10 +1,11 @@
-export { toAnswerView, toCitationView, toErrorView } from './answer-view.js';
+export { toAnswerView, toCitationView, toErrorView, toIndexView } from './answer-view.js';
 export type {
   AnswerViewModel,
   BadgeView,
   CitationView,
   ErrorView,
   GroundedAnswerView,
+  IndexView,
   RefusalView,
 } from './answer-view.js';
 export { formatFreshness,isHttpUrl, previewSnippet } from './citation-view.js';

@@ -2,7 +2,7 @@ import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEve
 import { RagClient, toErrorView } from '@rag/chat-core';
 import type { ErrorView } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
-import { AnswerView } from './AnswerView.js';
+import { AnswerView, IndexNotice } from './AnswerView.js';
 import './styles.css';
 
 export type RagChatProps = ({ apiBaseUrl: string } | { client: RagClient }) & {
@@ -15,6 +15,7 @@ function ErrorBox({ error }: { error: ErrorView }): React.JSX.Element {
     <div className="rag-chat__error" role="alert">
       <p className="rag-chat__error-title">{error.title}</p>
       <p>{error.message}</p>
+      <IndexNotice index={error.index} />
     </div>
   );
 }

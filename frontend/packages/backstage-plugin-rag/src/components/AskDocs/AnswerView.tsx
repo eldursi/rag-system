@@ -1,8 +1,8 @@
-import { Box, Chip, List, makeStyles } from '@material-ui/core';
+import { Box, Chip, List, Typography, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
 import { MarkdownContent } from '@backstage/core-components';
 import { toAnswerView } from '@rag/chat-core';
-import type { RagAnswer, RagClient } from '@rag/chat-core';
+import type { IndexView, RagAnswer, RagClient } from '@rag/chat-core';
 import { CitationCard } from './CitationCard.js';
 import { FeedbackControl } from './FeedbackControl.js';
 
@@ -29,7 +29,28 @@ const useStyles = makeStyles((theme) => ({
   refusal: {
     marginBottom: theme.spacing(2),
   },
+  indexWarning: {
+    marginBottom: theme.spacing(1),
+  },
 }));
+
+/** The index age under a response, with a visible warning when the index is stale or partial. */
+export function IndexNotice({ index }: { index?: IndexView }): React.JSX.Element | null {
+  const classes = useStyles();
+  if (!index) return null;
+  return (
+    <Box>
+      <Typography variant="caption" color="textSecondary" component="p">
+        {index.age}
+      </Typography>
+      {index.warnings.map((warning) => (
+        <Alert key={warning} severity="warning" className={classes.indexWarning}>
+          {warning}
+        </Alert>
+      ))}
+    </Box>
+  );
+}
 
 /**
  * Draws a single `/query` answer from the `@rag/chat-core` view-model. A refused
@@ -48,6 +69,7 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
           <AlertTitle>{view.title}</AlertTitle>
           {view.body}
         </Alert>
+        <IndexNotice index={view.index} />
         <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
       </Box>
     );
@@ -78,6 +100,8 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
           />
         ))}
       </Box>
+
+      <IndexNotice index={view.index} />
 
       <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
     </Box>
