@@ -174,9 +174,10 @@ export class IngestionStack extends Stack {
     // alert instead of attaching to another run. Created only with an enabled source.
     //
     // It also owns the freshness ALARMS (F5), and they are only meaningful here: `freshnessTable`
-    // watermarks are what RetrievalStack's 28-hour fail-closed admission reads, and that rule has
-    // no operator escape hatch. With no configured source there is no sync, no watermark and
-    // nothing to alarm on - answering closes on the rule alone, which is the intended behavior.
+    // watermarks are what RetrievalStack reads for `index.updatedAt` and the stale warning (D-75:
+    // a stale index answers and warns; only the operator pause blocks). With no configured source
+    // there is no sync, no watermark and nothing to alarm on; every answer then reports
+    // `index.stale = true`, which is the intended behavior.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
