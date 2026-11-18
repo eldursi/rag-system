@@ -169,7 +169,8 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
 
 ### After the deploy: secrets, first sync, smoke test
 
-1. **Fill the source secrets.** The deploy creates them empty. Use a service account for both
+1. **Fill the source secrets.** The deploy creates each one with a random placeholder value.
+   Replace that value with the real token. Use a service account for both
    sources, not a person's token, so the sync survives staff changes. The safe commands (the token
    is read without echo and never lands in shell history) are in
    [17_secrets_and_tokens.md](17_secrets_and_tokens.md). Scopes and adding repos or spaces:
@@ -267,3 +268,22 @@ configuration or endpoint.
 
 Do not destroy production resources to "start over". `RETAIN` is not a backup. Test a re-index or a
 manual restore before you rely on it.
+
+### After a failed first production deploy (for the human)
+
+CloudFormation rolls back the failed stack to `ROLLBACK_COMPLETE`. Production stacks keep some
+resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
+
+| Stack | Resources kept in production |
+|---|---|
+| `RagIngestionStack` | `CorpusBucket`, `ExactIndexTable`, `FreshnessTable`, the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
+| `RagRetrievalStack` | `CostTable`, `FeedbackTable`, the log group **`/rag/audit-retrieval`** |
+
+The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
+generated, so a second deploy makes new ones next to the old ones. To start again:
+
+1. Turn off termination protection on the failed stack, then delete it:
+   `aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name <failed stack> --region eu-west-1`,
+   then `aws cloudformation delete-stack --stack-name <failed stack> --region eu-west-1`.
+2. Delete the kept resources with a fixed name. A first deploy holds no company data in them.
+3. The deployer starts again at `DEPLOYER.md` section 4, step 2.
