@@ -6,7 +6,7 @@
 // IP filtering here. Backstage is the intended route, not an enforced boundary. This adapter only
 // shapes request/response. AWS Lambda/event types are kept as a minimal local
 // interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
-import { handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
+import { auditRejected, handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
 import type { Router } from '../../modules/router/router.js';
 import type { AuditLogPort } from '../../modules/ports/audit-log-port.js';
@@ -84,11 +84,8 @@ export function makeApiGatewayHandler(
   return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    // ADR-0009 logs EVERY /query request, including ones rejected at the edge (Codex full-review
-    // M9). BEST-EFFORT on purpose: a rejected request never reached retrieval/cost, so we do NOT
-    // fail closed if the audit write fails - turning a 400 into a 500 on audit-backend pressure
-    // would let a flood of malformed requests amplify into an outage. (The answered path in
-    // handler.ts still fails closed, because there real data was accessed.)
+    // A request rejected here is still audited, through the same audit projection as an answered
+    // one. `auditRejected` applies the best-effort policy (ADR-0019, D-69): a 400 stays a 400.
     const reject = async (
       status: number,
       error: string,
@@ -97,19 +94,7 @@ export function makeApiGatewayHandler(
       idempotencyKey = '',
       kind: (typeof REQUEST_ERROR_KINDS)[number] = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
-      try {
-        await auditLog.recordQuery({
-          timestamp: new Date().toISOString(),
-          sourceIp,
-          queryText,
-          outcome: 'rejected',
-          status,
-          note,
-          idempotencyKey,
-        });
-      } catch {
-        /* best-effort: never let an audit failure turn a 400 into a 500 */
-      }
+      await auditRejected(auditLog, { status, note, queryText, idempotencyKey, sourceIp });
       return json(status, { error, kind }, origin, browserPolicy);
     };
 

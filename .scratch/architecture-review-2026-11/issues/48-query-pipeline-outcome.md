@@ -1,6 +1,6 @@
 # 48 — One Query pipeline, one outcome, two projections
 
-Status: ready-for-agent
+Status: done
 Blocked by: 43, 37, 11
 Plan row: R26 (shape)
 Spec: ../spec.md
@@ -23,3 +23,16 @@ Query behaviour (`handleQuery` with fakes).
 From the 2026-11-18 architecture review, candidate 2 (strong). Tickets 09 (`index`), 22 (retrieval trace) and 43 (`related`) each add one field; after this ticket each is one edit.
 
 ## Comments
+
+- 2026-11-18 (implementer, D-69): `Router.run(query, signal?)` classifies once and never throws (timeout and
+  unexpected rejection become typed outcomes with the tier). `handler.ts` has `toResponse` and
+  `toAuditRecord` (both request kinds) and `AUDIT_FAILURE_POLICY`; `lambda-handler.ts` audits rejections
+  through `auditRejected`. A thrown audit write now also fails closed (was an escaping throw).
+  `Router.route()`/`routeWithMetadata()` removed; the dead `degraded`/`degradationKind` audit fields
+  removed. Router tests moved to the `handleQuery` seam (16 → 11; 5 duplicated handler tests dropped);
+  handler +4 tests, lambda-handler +1. Class and file names kept (`Router`, `router.ts`) so ticket 47's
+  merge into `router.ts`/`compose.ts` stays small. Contract unchanged (no field moved). ADR-0019 already
+  stated the split; amended to say it replaces "every request logged" and covers routed errors.
+  Counts: vitest 628 passed + 1 failed + 1 todo in 76 files (the failure is `tests/toolchain-pnpm.test.ts`
+  on `tests/block-non-dev-deploy-hook.test.ts`, untouched here; the checkpoint-2 "+fix" is not in this
+  base); eval gate 16/16; synth ok; ingestion 254 OK; mkdocs strict clean; eval suite not run (guard).

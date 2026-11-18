@@ -443,17 +443,18 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    to the query handler (`src/adapters/serving/entry.ts`).
 4. The edge adapter decodes (possibly base64) the body, parses defensively, rejects empty text,
    text over **4000 characters**, and a missing idempotency key — each as a `400`, each written
-   best-effort to the audit log as `outcome: 'rejected'` so ADR-0009's "log every request" holds
-   without letting audit pressure turn a 400 into a 500
-   (`src/adapters/serving/lambda-handler.ts,56-125`).
-5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls
-   `router.routeWithMetadata` (`src/modules/serving/handler.ts`).
-6. `classify()` runs four regexes for Jira-style keys, feature flags, routes and service/repo pairs.
-   It always returns the `agentic` tier with `mode: 'answer'`; identifiers only trigger the exact
-   lookup in step 7 (`src/modules/router/classifier.ts`, [D-53](../decision-log.md#d-53)).
-7. The freshness gate runs, then the cost guard **before** any lookup or model call
-   (`src/modules/router/router.ts`). Every fresh
-   retrieval/generation execution performs a kill-switch check + counter increment in one
+   best-effort to the audit log as `outcome: 'rejected'` through the serving module's one audit
+   projection (`auditRejected`), so audit pressure cannot turn a 400 into a 500 (ADR-0019, D-69)
+   (`src/adapters/serving/lambda-handler.ts`).
+5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls `router.run` under
+   the request deadline (`src/modules/serving/handler.ts`).
+6. The Router is the **Query pipeline** (D-69): `classify()` runs once, then freshness gate → cost
+   guard → exact lookup → generate → Answer policy. Every question takes the answer lane (D-53);
+   detected identifiers only drive the exact lookup, whose hits come back as `related` links. The
+   run never throws: a deadline becomes `retrieval/timeout` and an unexpected rejection becomes
+   `serving/unexpected`, both with the tier (`src/modules/router/router.ts`).
+7. The cost guard runs before any lookup or model call. Every fresh retrieval/generation execution
+   performs a kill-switch check + counter increment in one
    `TransactWriteItems`, mapping `CancellationReasons` back to the precise block cause
    (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
    authorizes free work. Blocked → `429`.
@@ -461,13 +462,15 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    *failure* is fatal) → `RetrieveAndGenerate`. The same kill-switch item is what the Budgets circuit breaker
    writes — which is why that budget is tag-scoped to this project (§6, decision 6).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
-9. The handler shapes **response v2** — `lane`, `latencyMs`, `traceId` on *every* response, plus
-   `degraded` (always `false`, D-53), `related` links and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers
-   (`src/modules/serving/handler.ts,114-137`).
+9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
+   `toResponse` shapes **response v2** — `lane`, `latencyMs`, `traceId` on *every* response, plus
+   `related` and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers — and
+   `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
-    `traceId` and the `degraded` flag. **The answered path fails
-    closed:** if the audit write fails, the caller gets the audit error, not the answer
-    (`src/modules/serving/handler.ts`).
+    `errorDetail`, `traceId`, and for an answer `citedUris` and `contextUsagePercent`. **A request
+    that reached the pipeline fails closed:** if the audit write fails or throws, the caller gets
+    the audit error, not the answer. The policy per request kind is stated once,
+    `AUDIT_FAILURE_POLICY` (`src/modules/serving/handler.ts`, ADR-0019).
 11. The user can `POST /feedback` with the `traceId` and an up/down verdict, stored in
     `FeedbackTable` for later harvesting into the eval golden set. It never touches retrieval, cost,
     or the answer path (`infra/constructs/query-api-construct.ts`,

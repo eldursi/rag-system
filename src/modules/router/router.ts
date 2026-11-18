@@ -1,9 +1,9 @@
-// Router module: implements the architecture's port-only orchestration layer for query
-// handling. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
+// Router module: the Query pipeline. One run takes one query to one outcome (`QueryOutcome`,
+// D-69); the serving module projects that outcome into the response and the audit record. Every question takes one answer lane (D-53): freshness gate -> cost guard -> exact
 // lookup -> generate -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, Evidence, ExactMatch, Query, Tier } from '../../core/entities/entities.js';
-import type { AppError } from '../../core/errors/errors.js';
+import type { Answer, Evidence, ExactMatch, Query, QueryClassification, Tier } from '../../core/entities/entities.js';
+import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { RetrievalPort } from '../ports/retrieval-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
 import type { CostGuardPort } from '../ports/cost-guard-port.js';
@@ -27,7 +27,10 @@ export interface RouterDeps {
 export const RELATED_LINK_FIELDS = ['title', 'url'] as const;
 export type RelatedLink = { readonly [K in (typeof RELATED_LINK_FIELDS)[number]]: string };
 
-export interface RouteOutcome {
+// The one outcome of a Query pipeline run (D-69). The serving module projects it twice: into the
+// HTTP response and into the audit record. A new field (the freshness `index`, the retrieval
+// trace) is added here once and read by whichever projection needs it.
+export interface QueryOutcome {
   readonly tier: Tier;
   readonly result: Result<Answer, AppError>;
   // How many passages the answered path actually retrieved (the denominator for the serving
@@ -65,11 +68,28 @@ export class Router {
   // and making the same routing code executable against fakes in tests.
   constructor(private readonly deps: RouterDeps) {}
 
-  // Routes one query and returns both the Result and the tier, because ADR-0009 audit logging
-  // needs the tier while normal callers only need the answer/error. One lane for every question
-  // (D-53): each step either stops the request with a typed error or hands on to the next.
-  async routeWithMetadata(query: Query): Promise<RouteOutcome> {
-    const { tier, mode, identifiers } = classify(query);
+  // Runs one query through the pipeline and returns its one outcome. It never throws: the
+  // query is classified once, here, so every outcome carries the tier, including a deadline
+  // timeout (`signal` aborted) and an unexpected rejection from below (`serving/unexpected`).
+  async run(query: Query, signal?: AbortSignal): Promise<QueryOutcome> {
+    const classification = classify(query);
+    try {
+      const steps = this.steps(query, classification);
+      return await (signal ? Promise.race([steps, rejectOnAbort(signal)]) : steps);
+    } catch (reason) {
+      // The cancellation signal reaches every production AWS SDK call through the composition-root
+      // client wrappers. Do not wait for a transport to notice it: return the typed timeout while
+      // the reserved Lambda time remains for the audit write.
+      const error: AppError = signal?.aborted
+        ? { kind: 'retrieval/timeout', message: 'query request deadline exceeded' }
+        : { kind: 'serving/unexpected', message: errorMessage(reason) };
+      return { tier: classification.tier, result: err(error) };
+    }
+  }
+
+  // freshness gate -> cost guard -> exact lookup -> generate -> Answer policy. One lane for every
+  // question (D-53): each step either stops the request with a typed error or hands on to the next.
+  private async steps(query: Query, { tier, mode, identifiers }: QueryClassification): Promise<QueryOutcome> {
     // Currency/pause admission comes first, so a blocked request starts no lookup and no paid work.
     const freshness = await this.deps.freshnessGate.authorizeAnswering();
     if (!freshness.ok) return { tier, result: freshness };
@@ -104,10 +124,11 @@ export class Router {
       ...(result.ok ? { related: relatedLinks(matches, result.value) } : {}),
     };
   }
+}
 
-  // Provides the narrow answer/error API for tests and future callers that do not need audit
-  // metadata, while keeping routeWithMetadata as the serving-layer path.
-  async route(query: Query): Promise<Result<Answer, AppError>> {
-    return (await this.routeWithMetadata(query)).result;
-  }
+function rejectOnAbort(signal: AbortSignal): Promise<never> {
+  return new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
 }

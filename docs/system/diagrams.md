@@ -337,7 +337,7 @@ sequenceDiagram
             L->>A: best effort audit with outcome rejected
             L-->>U: 400
         else valid
-            L->>R: routeWithMetadata
+            L->>R: run
             R->>R: classify - identifiers found or not
             R->>DF: authorizeAnswering - strongly consistent read of pause and every source watermark
             alt paused, stale past 28h, or unreadable
