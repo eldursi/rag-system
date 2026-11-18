@@ -100,7 +100,8 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
 - **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy - the
   exporter picks it up on the next sync. To disconnect one, remove it and redeploy; its docs are
   tombstoned (never cited again).
-- Pages export as clean text (storage-format XHTML → text with `[image: …]` markers); page
+- Pages export as Markdown (storage-format XHTML → headings, tables, fenced code, links, lists,
+  macro placeholders and `[image: …]` markers; [D-62](decision-log.md#d-62)); page
   attachments (images/PDFs) are captured raw under `confluence-attachments/`.
 
 ### The credentials (Secrets Manager)
