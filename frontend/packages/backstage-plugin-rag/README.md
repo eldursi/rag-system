@@ -143,7 +143,7 @@ The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
 A source can be connected but not hold that page. Then you get a refusal, "Couldn't find a grounded answer", instead.
 That result still proves the route works, because sign-in, the backend plugin and the API all answered.
 If no source is connected, the API fails every question with a 502 error.
-See "What a no-source deploy gives you" in `docs/deploy-to-a-new-aws-account.md`.
+See "What a no-source deploy gives you" in `docs/deploy-dev-from-a-laptop.md`.
 Connect a source before this test.
 
 ## 6. Troubleshooting

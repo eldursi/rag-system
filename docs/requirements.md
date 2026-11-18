@@ -81,7 +81,7 @@ How well the system must do it: where data lives, cost, failure, security, opera
 | NFR-15 | **Alarms.** Each failure that matters raises an alarm on the shared `OpsAlerts` topic: API errors, Lambda errors, model throttles, refusal rate, audit delivery, sync failure, freshness, quarantine, stale project, cap reached and kill-switch. | D-76, D-94 | Test: `tests/fitness/observability.fitness.test.ts` "alarms on Bedrock throttles, the Refusal rate and audit-delivery failures, all to SNS"; `sync-alarms.fitness.test.ts` "alarms SUM < 1 over the derived freshness window with TreatMissingData BREACHING, per source". Live: "Observability exists." and "A freshness alarm fires when no sync has run." Not yet proven: a test alarm delivered by email (subscription confirmed 2026-11-18). |
 | NFR-16 | **Audit record.** Every request writes one record with `outcome`, `status`, `errorKind`, `retrievalTrace` and `citedUris`. One dashboard, X-Ray tracing and API access logs exist. | D-69, D-76 | Test: `handler.test.ts` "answers an identifier query in the answer lane and audits it"; `observability.fitness.test.ts` "builds one dashboard". Live: "Every outcome is audited." and "Observability exists." |
 | NFR-17 | **Runbook.** `docs/RUNBOOK.md` gives each alarm its meaning and first action, and `docs/system/failure-modes.md` lists what can fail and what catches it. | AGENTS.md "Operating", D-94 | Test: `tests/doc-drift.test.ts` "names every validate job in the runbook, so none can be quietly dropped from the list". Not yet proven: no test checks that every alarm has a runbook entry. |
-| NFR-18 | **Deploy guide.** A person or agent with no context can deploy to the company account from `DEPLOYER.md`, and to a dev account from `docs/deploy-to-a-new-aws-account.md`; human-only steps are marked. | D-72, Owner 2026-11-18 (GOAL) | Test: `tests/deploy-guide.test.ts` "marks the human-only steps", "names the preflight and deploy flags the script implements". Live: "The deploy works end to end." (attempt 6). Not yet proven: a deploy by the deployer agent in the company account. |
+| NFR-18 | **Deploy guide.** A person or agent with no context can deploy to the company account from `DEPLOYER.md`, and to a dev account from `docs/deploy-dev-from-a-laptop.md`; human-only steps are marked. | D-72, Owner 2026-11-18 (GOAL) | Test: `tests/deploy-guide.test.ts` "marks the human-only steps", "names the preflight and deploy flags the script implements". Live: "The deploy works end to end." (attempt 6). Not yet proven: a deploy by the deployer agent in the company account. |
 | NFR-19 | **Doctor, preflight and smoke test.** `./scripts/doctor.sh` checks the toolchain; `deploy-dev.sh --preflight` checks the account read-only; `pnpm run smoke` checks a deployment in 7 steps. | D-46, D-67, D-72, D-94 | Test: `tests/doctor-script.test.ts` "exits 0 on this machine and prints one PASS line per tool"; `tests/deploy-preflight-cli.test.ts` "fails with 3 fix lines for a wrong account, a missing bootstrap and an unavailable base model"; `tests/smoke-script.test.ts` "passes every check and states the budget it spent". Live: "The deployed API passes the smoke test." (7 of 7). |
 | NFR-20 | **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`, and `src/modules` imports nothing from `src/adapters`. | AGENTS.md rule 3, ADR-0012 | Test: `tests/fitness/no-aws-in-core.fitness.test.ts` (imports no AWS SDK/CDK; imports nothing from src/adapters); `tests/fitness/adapters.fitness.test.ts` "every port has a fake test double". |
 | NFR-21 | **One answer gate.** Every answer passes through `AnswerPolicy.finalise`, and the code-only agentic path (managed-kb, ticket 61) sets `maxAgentIteration` to 2 or 3. | AGENTS.md rule 5, D-49 | Test: `handler.test.ts` "refuses an ungrounded generated answer through one Answer policy grounding check (D-49)"; `tests/fitness/max-agent-iteration.fitness.test.ts` "rejects values above our ceiling". |
@@ -90,6 +90,44 @@ How well the system must do it: where data lives, cost, failure, security, opera
 | NFR-24 | **Green checkpoint.** A change is done only when 4 checks pass: `pnpm run check`, the ingestion suite, the evaluation suite and `mkdocs build --strict`. | AGENTS.md "Workflow for a plan row", D-103 | Test: the 4 commands themselves (counts recorded per ticket). Not yet proven: a GitLab CI run of the same jobs (D-103). |
 | NFR-25 | **Answer quality is measured.** A golden set of questions runs through `/query` and gates on citation recall and refusal correctness. | ADR-0002, D-83 | Test: the scoring tests in the evaluation suite (`test_scoring.py` `test_expected_source_cited_passes`); `tests/evaluation-schedule.test.ts` "points the runner at the /query API and the audit log group". Not yet proven: an owner-approved golden set (ticket 13). |
 | NFR-26 | **Documentation.** The docs build with no broken links, state the numbers the code uses, hold no live account id or URL in current guides (dated proof pages and the dev try-it wizard name the dev account), hand no reader a dangerous command, and use plain words. | AGENTS.md rule 10, D-73, D-82, Owner 2026-11-18 (plain language) | Test: `mkdocs build --strict`; `tests/doc-drift.test.ts` "every hour these documents attribute to the sync is one the code schedules"; `tests/deploy-guide.test.ts` "current docs carry no live account id or endpoint"; `tests/doc-unsafe-commands.test.ts`. Not yet proven: plain language has no automatic check. |
+
+## How we score against common RAG practice
+
+*Dated 2026-11-18. Moved from tab 2 of the retired System Map ([D-117](decision-log.md#d-117)).*
+
+RAG (retrieval-augmented generation) means: find the passages that match a question, then let a
+model write the answer from them. On 2026-11-18, before the build tickets, the code was checked
+against all 51 practices of the AWS Well-Architected Generative AI Lens (version 2025-11-19). 6
+practices cover model training and do not apply.
+
+| Pillar | Meets | Partial | Gap | Does not apply |
+|---|---|---|---|---|
+| Operational excellence | 3 | 6 | 1 | 0 |
+| Security | 2 | 6 | 1 | 1 |
+| Reliability | 4 | 3 | 1 | 2 |
+| Performance | 1 | 5 | 2 | 0 |
+| Cost optimization | 2 | 4 | 1 | 2 |
+| Sustainability | 2 | 1 | 0 | 1 |
+| **Total** | **14** | **25** | **6** | **6** |
+
+**Is this "naive RAG"?** The retrieval is; the answering is not.
+
+- **Naive part.** The question is embedded once and the top 12 passages are taken by meaning only.
+  Chunks are a fixed 512 tokens. There is no keyword search, no reranker on the default path, no
+  query rewriting and no conversation memory.
+- **Beyond naive.** An exact-ID lookup adds related links; deprecated documents are filtered out; a
+  cite-or-refuse gate runs 1 grounding check and an answerability judge; every answer shows the index
+  age; an audit record keeps the retrieval trace; hard cost brakes stop a runaway bill.
+- **Closed during the build.** Tagged model spend (D-56, D-107) and budgets (D-84); answer length and
+  temperature (D-57); monitoring (D-76); input and personal-data filters (D-99); the Legacy model
+  (D-45 amendment); the IP allowlist (removed, D-48). A reranker exists only on the Converse path,
+  which is off (D-100).
+- **Still open.** Structure-aware chunking (ticket 17); reranking measured against today's path
+  (ticket 21); query rewriting for follow-up questions (ticket 23, only if the owner wants memory);
+  measured evaluation against a golden set (tickets 13 and 42).
+
+The 2026-11-18 scores are not re-run after the build. The AWS best-practices check of the same day
+([aws-best-practices-2026-11-18.md](aws-best-practices-2026-11-18.md)) covers the deployed system.
 
 ## Not required (by decision)
 

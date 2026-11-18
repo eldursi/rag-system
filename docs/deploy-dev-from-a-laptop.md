@@ -1,15 +1,24 @@
-# Deploying to a new AWS account
+# Deploy to a dev account from a laptop
 
-> **Start page for the company account: `DEPLOYER.md` (repo root).** This guide is for a laptop deploy to a dev account only. Never use it for the company account.
+> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is for a laptop deploy to a dev account only. Never use it for the company account.
 
-This guide takes a fresh clone to a working dev deploy in a new dev AWS account. A coding agent or a
+This page takes a fresh clone to a working dev deploy in a new dev AWS account. A coding agent or a
 person can follow it from top to bottom.
 
 Every step has a command or a named human action. Every step ends with a **Worked when** line that a
 command can check. If a check fails, stop at that step. Do not go on.
 
-`DEPLOYER.md` covers production. [DEPLOY.md](DEPLOY.md) is the
-flag reference for the deploy script.
+The page has 2 parts:
+
+1. **The procedure** (Steps 1 to 15). Follow it in order.
+2. **Reference** (after Step 15): the stacks, the account steps that CDK cannot do and why, the
+   deploy lessons, every context flag, deploys with real sources, the docs site, and the smoke test
+   against a real corpus.
+
+`DEPLOYER.md` covers production. 2 older pages were merged into this one on 2026-11-18
+([D-117](decision-log.md#d-117)). They are archived as
+[archive/DEPLOY.md](archive/DEPLOY.md) and
+[archive/deploy-to-a-new-aws-account.md](archive/deploy-to-a-new-aws-account.md).
 
 ---
 
@@ -54,14 +63,14 @@ Optional settings for after this guide, each set only when the human asks:
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only with
   `generationPath=converse`. It adds a Rerank step, which sends the question and the retrieved
   passages to eu-central-1, the only EU Region with Rerank (D-100). The deploy residency check does
-  not resolve this ARN yet (D-104).
+  not resolve this ARN yet (D-104). A production config refuses any other Region (D-111).
 - `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
   a guardrail check can run in another EU Region (D-99). The grounding filter stays Classic,
   because CloudFormation has no tier setting for it. Unset means `classic`.
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   (D-104). Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
-- The old `legacyStack` flag was deleted (D-109). `cdk synth` and `cdk deploy --all` build only the 2 target stacks.
+- The old `legacyStack` flag was deleted (D-109). `cdk synth` builds only the 2 target stacks.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
 owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
@@ -159,6 +168,10 @@ aws sts get-caller-identity --query Account --output text
 If the CDK later says `Unable to resolve AWS account`, run
 `eval "$(aws configure export-credentials --profile <PROFILE> --format env)"`.
 
+The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB,
+Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets). For a dev account an
+administrator role is simplest. A least-privilege deploy policy is a pre-launch item.
+
 **Worked when:** the command prints the 12-digit account id that the human gave you.
 
 ### Step 5: Set the deploy inputs
@@ -182,6 +195,8 @@ A human does this in the AWS console. An agent cannot.
 3. Request access to **Claude Haiku 4.5** and **Amazon Titan Text Embeddings V2**.
 4. Submit the Anthropic use case form once for the account (Model catalog, Anthropic).
 5. Wait until both models show access granted. This takes a few minutes.
+
+Without both models, the Knowledge Base cannot be created and `RetrieveAndGenerate` fails.
 
 **Worked when:** this command prints `AUTHORIZED AVAILABLE AVAILABLE` for each of the 2 model ids:
 
@@ -218,7 +233,7 @@ pnpm exec cdk bootstrap aws://$EXPECTED_ACCOUNT_ID/eu-west-1
 ```
 
 Bootstrap creates IAM roles, so it needs administrator rights. Apply the bootstrap qualifier from the
-account conventions above, if any.
+account conventions above, if any. Bootstrap is once per account and Region.
 
 **Worked when:** this command prints `CREATE_COMPLETE` or `UPDATE_COMPLETE`:
 
@@ -348,7 +363,8 @@ Any other result means a real fault. Common ones:
 
 - A transport error or a `status=404`: the URL is wrong or the stack is not ready.
 - A `status=429`: the daily cap is spent. Wait for the next UTC day.
-- A `status=403`: something in front of the API refuses the request. Report it.
+- A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
+  has no IP allowlist (ADR-0019, D-48), so a 403 with no body comes from a proxy in front of it.
 - Different `FAIL` lines: report the full output.
 
 Confirm the cause of the 502 once, from the logs:
@@ -367,7 +383,7 @@ aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep FRESHNESS_REQUI
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
 protects nothing (D-84). Only the AWS Organizations management account, or a standalone account,
-can activate it.
+can activate it. "Why this matters" in the Reference part explains the risk.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
 2. Select `project`, then **Activate**.
@@ -439,7 +455,7 @@ aws s3vectors delete-index --region eu-west-1 --vector-bucket-name <BUCKET_NAME>
 ```
 
 Then check S3 and CloudFormation for leftovers. Anything left still bills. Never run `cdk destroy`
-against anything that holds real data.
+against anything that holds real data. The same 3 steps are in [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)".
 
 ---
 
@@ -462,7 +478,143 @@ against anything that holds real data.
      question through Backstage instead. Rotation: see `docs/RUNBOOK.md` (API protection secret).
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
-  see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
+  see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4. "Deploy with real sources"
+  below has the deploy command.
 - **Production.** Follow `DEPLOYER.md`.
 - **Launch.** A green deploy is not a launch decision. The launch checks are in
   [manual-cdk-deployment.md](manual-cdk-deployment.md) under "Required post-deployment proof".
+
+---
+
+# Reference
+
+The sections below are for the builder and for a reader who wants the reasons. The deployer needs
+none of them to finish Steps 1 to 15.
+
+## The stacks
+
+`infra/` synthesizes **2** stacks by default (`cdk list`). One more stack is opt-in by a context flag:
+the docs site `RagDocsStack` (`--context docsStack=true`, D-51). The old single `RagStack` was deleted
+on 2026-11-18 (D-109).
+
+| Stack | What it holds |
+|---|---|
+| **`RagIngestionStack`** | The corpus bucket, the GitLab and Confluence text exporters, the exact-lookup table, the S3 Vectors Knowledge Base, the Standard Step Functions sync and the shared `OpsAlerts` SNS topic. Attachment capture was deleted (D-71). |
+| **`RagRetrievalStack`** | The `/query` REST API (public in mode `none`, ADR-0019), the cost guard, the Answer policy (the one grounding check, D-49), the audit log and the query console (dev only, ticket 20). It depends one way on `RagIngestionStack`. |
+
+Because there are 2 stacks, a bare `cdk deploy` does not work. Name both stacks. Do not use `--all`.
+`RagRetrievalStack` needs `modelArn` on every deploy: without it the query Lambda fails at cold start
+(`missing required env var: MODEL_ARN`), and a redeploy that drops the flag takes the live API down.
+`./scripts/deploy-dev.sh` always passes it, which is why it is the only deploy path in this guide.
+
+## Account steps that CDK cannot do, and why
+
+| Step | Why it matters |
+|---|---|
+| Credentials for eu-west-1 (Step 4) | Every stack lands in eu-west-1 (AGENTS.md rule 1). |
+| Bootstrap (Step 8) | CDK needs its own bucket and roles in each account and Region. |
+| Model access (Step 6) | An account switch: no API and no CDK resource can set it. |
+| Cost tag (Step 14) | See "Why this matters" below. |
+| Source tokens | Put into the secrets CDK creates, after the deploy. A dev deploy works without them, but it answers questions only after 1 configured source has a real token and 1 completed sync (D-72). |
+
+**Why this matters (the cost tag).** `buildApp()` puts the tag `project=rag-system` on every resource
+(`infra/app.ts`). Both budgets filter on `user:project$rag-system` (`COST_TAG_FILTER`,
+`infra/config.ts`). The monthly budget trips the kill switch; the daily budget only alerts (D-84).
+The filter keeps another project in the same account from tripping our kill switch with its own spend
+(ADR-0018). Until the tag is **active**, the filter matches no spend at all. The monthly budget never
+reaches 100 %, the circuit breaker never runs, and nothing warns you. Activation covers only usage
+after it is switched on. Check with a Cost Explorer query filtered on the tag `project = rag-system`
+before you rely on the breaker.
+
+## Deploy lessons from 2026-11-18
+
+The first dev deploy needed 6 attempts. These 4 lessons came out of it. The full record is
+[live-proof-2026-11-18.md](live-proof-2026-11-18.md), "Deploy lessons".
+
+| What happened | Lesson and fix |
+|---|---|
+| Attempts 1 and 2 stopped at the CDK IAM approval prompt: no terminal was attached. | No terminal means `--deploy --yes`, for a person who read the preview (Step 11). |
+| Attempt 3 deployed, but `/query` returned 502. | A query path needs a source: 1 configured source gives the Lambda something to enforce and creates the sync workflow (D-35, D-72). |
+| Attempt 5: Bedrock refused a model "marked by provider as Legacy", though the account listed it as available. | A Legacy model is refused. The default is now Claude Haiku 4.5 (D-45 amendment). The preflight checks the lifecycle and sends 1 probe token. The error maps to `retrieval/permanent` (D-86). |
+| Attempt 5 rolled back on "Limit exceeded" for the Cost Anomaly monitor. | An account holds 1 AWS-services monitor. Pass `anomalyMonitorArn` to subscribe to it (D-84 amendment). The preflight flags it. |
+
+Two more facts from the same day:
+
+- **Secret-header mode breaks the smoke test.** With `apiProtection=secret-header`, the smoke script,
+  the live evaluation and the query console send no header and get 403 `request/forbidden` (D-95).
+- **Tear-down fails once.** Delete the S3 Vectors index first, then run `cdk destroy` again ("Tear down" above).
+
+## Context flags
+
+Each flag is a `--context key=value` argument. `./scripts/deploy-dev.sh` passes extra arguments on to
+CDK. Unset means the default.
+
+| Flag | Applies to | Default | Purpose |
+|---|---|---|---|
+| `allowedOrigins` | Retrieval | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and the Backstage server-side proxy still work. |
+| `modelArn` | Retrieval | _(none)_ | **Required.** The `eu.` inference profile for generation (dev default Claude Haiku 4.5). The stack makes the tagged copy (D-107). `deploy-dev.sh` reads it from Bedrock. |
+| `gitlabProjects` | Ingestion | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no GitLab sync. |
+| `confluenceSpaces` | Ingestion | _(none)_ | CSV of Confluence space keys; empty = no Confluence sync. |
+| `gitlabBaseUrl` | Ingestion | `https://gitlab.com` | A self-managed GitLab base URL. |
+| `dailyCap` | Retrieval | `10` | Org-wide question cap per UTC day; every question counts (D-53). Raise only after measured token cost (ADR-0007). |
+| `groundingThreshold` | Retrieval | 0.7 | Answer policy grounding threshold. Range (0, 1]: 0 is refused, because it would block nothing while the guardrail still reports itself as on. Provisional until calibrated (ADR-0008). |
+| `numberOfResults` / `suppressDeprecated` | Retrieval | 12 / `true` | How many passages the Knowledge Base returns, and whether deprecated documents are filtered out. |
+| `generationPromptTemplate` | Retrieval | `off` | **Leave it `off`.** A custom template made every grounded question refuse on the first deploy: citations came back empty. A template must contain both `$search_results$` and `$output_format_instructions$` (AGENTS.md, one-way doors). |
+| `env=prod` | all | `dev` | RETAIN for data and the Knowledge Base, plus termination protection. Production only, through CI. |
+| `docsStack` | app | `false` | Adds the docs site `RagDocsStack` (D-51). |
+| `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`, `apiProtection`, `evalSchedule`, `anomalyMonitorArn` | Retrieval | see "Optional settings" | Described in "Deployer-editable settings" above. |
+
+This table lists the common flags. Every query Lambda setting, with the context key that sets it, is
+in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
+
+## Deploy with real sources (builder, after owner approval)
+
+1. Deploy with the sources set, so the token secrets exist. The Step Functions sync turns on once any
+   source is configured, and the seed corpus turns off.
+
+   ```bash
+   ./scripts/deploy-dev.sh --deploy \
+     --context gitlabProjects=group/repo-a,group/repo-b \
+     --context confluenceSpaces=ENG,OPS
+   ```
+
+2. Put each token into its secret through a file, never as a command argument. The safe commands are
+   in [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
+3. Start 1 sync and check it, as [13_connecting_data_sources.md](13_connecting_data_sources.md) describes.
+
+The manual equivalent of the script, for the builder only, is a diff and a deploy with the same
+context values:
+
+```bash
+pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context env=dev --context modelArn=<eu. inference profile ARN>
+pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change --context env=dev --context modelArn=<eu. inference profile ARN>
+```
+
+## Publish the docs site (S3 and CloudFront)
+
+The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=true`, D-51), never
+because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
+
+```bash
+mkdocs build
+pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never
+```
+
+It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat app:
+the chat stack and its deploy script were removed (ticket 20, D-51). The standalone Vite app in
+`frontend/apps/standalone` is a local dev harness only.
+
+## The smoke test against a real corpus
+
+The smoke test asks a grounded question about the sample corpus (the incident-response runbook). A
+real deployment has no sample corpus, so override both questions:
+
+```bash
+RAG_BASE_URL="<QueryApiEndpoint>" \
+  RAG_SMOKE_GROUNDED_Q="<a question your indexed corpus answers>" \
+  RAG_SMOKE_OUT_OF_CORPUS_Q="<a question it certainly does not>" pnpm run smoke
+```
+
+Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was
+never indexed. The script then says "the deploy works: the corpus most likely cannot answer this
+question".

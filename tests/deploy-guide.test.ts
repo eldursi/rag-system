@@ -1,6 +1,6 @@
-// Lint for the new-account deploy guide (ticket 00e, D-72).
+// Lint for the laptop deploy guide (ticket 00e, D-72; moved to docs/deploy-dev-from-a-laptop.md by D-117).
 //
-// A deployer agent follows docs/deploy-to-a-new-aws-account.md top to bottom with no other context.
+// A deployer agent follows docs/deploy-dev-from-a-laptop.md top to bottom with no other context.
 // These checks keep the guide runnable: every step can be verified, the commands match the scripts,
 // no live account id or URL leaks into current docs, and the one expected smoke result is the one the
 // smoke script really prints for a deploy with no sources.
@@ -14,7 +14,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const read = (path: string) => readFileSync(root(path), 'utf8');
-const GUIDE = read('docs/deploy-to-a-new-aws-account.md');
+const GUIDE = read('docs/deploy-dev-from-a-laptop.md');
 const DEPLOY_SCRIPT = read('scripts/deploy-dev.sh');
 
 describe('deploy guide: steps are checkable', () => {
@@ -75,7 +75,7 @@ describe('deploy guide: commands match the scripts', () => {
 });
 
 describe('current docs carry no live account id or endpoint', () => {
-  const files = ['README.md', 'DEPLOY.md', 'docs/deploy-to-a-new-aws-account.md', 'docs/17_secrets_and_tokens.md'];
+  const files = ['README.md', 'docs/deploy-dev-from-a-laptop.md', 'docs/17_secrets_and_tokens.md'];
   for (const file of files) {
     it(`${file} has no dev account id, live URL or old console path`, () => {
       const text = read(file);

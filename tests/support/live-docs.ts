@@ -33,7 +33,7 @@ function liveMarkdown(): string[] {
       if (entry.startsWith('.') || ['node_modules', 'cdk.out', 'site', 'dist'].includes(entry)) continue;
       const full = join(dir, entry);
       const st = lstatSync(full);
-      if (st.isSymbolicLink()) continue; // docs/DEPLOY.md is a symlink to the root file; count it once
+      if (st.isSymbolicLink()) continue; // a symlink points at a file the walk already counts (docs/DEPLOY.md was one until D-117)
       if (st.isDirectory()) walk(full);
       else if (entry.endsWith('.md')) {
         const rel = relative(REPO, full).split('\\').join('/');

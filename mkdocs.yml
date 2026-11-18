@@ -71,6 +71,9 @@ nav:
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
   - System Reference:
+      - Code Tour: system/code-tour.md
+      - Languages and Dependencies: system/languages-and-dependencies.md
+      - Alternatives and Cost: system/alternatives-and-cost.md
       - Functional Requirements: system/functional-requirements.md
       - Non-Functional Requirements: system/non-functional-requirements.md
       - Dependencies: system/dependencies.md
@@ -79,6 +82,7 @@ nav:
       - Data-Flow Inventory (draft): system/data-flow-inventory.md
   - Planning & Status:
       - Decision Log: decision-log.md
+      - Build Record 2026-11: build-record-2026-11.md
       - RAG Quality Roadmap: 14_rag_quality_roadmap.md
       - Feature Plans: plans/README.md
       - Architecture Review 2026-11 (proposal): plans/architecture-review-2026-11-plan.md
@@ -86,10 +90,9 @@ nav:
       - Glossary: CONTEXT.md
       - Domain Model: 04_domain_model.md
   - Operations:
-      - Deploy to a New AWS Account (start here): deploy-to-a-new-aws-account.md
+      - Deploy to a Dev Account from a Laptop: deploy-dev-from-a-laptop.md
       - Live Proof 2026-11-18: live-proof-2026-11-18.md
       - Live verification of deploy 8 (2026-11-18): verification-2026-11-18.md
-      - Deploy Guide: DEPLOY.md
       - Production Path & Launch Gate: manual-cdk-deployment.md
       - GitLab CI Pipeline: ci-pipeline.md
       - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
@@ -149,6 +152,9 @@ nav:
       - Fragment, Guardrail Version (2026-09-23): archive/fragments/guardrail-version.md
       - Fragment, Sync Alarms (2026-09-23): archive/fragments/sync-alarms.md
       - Design 57 v1 (2026-11-18): archive/designs/design-57-gitlab-group-discovery.md
+      - Deploy Reference DEPLOY.md (2026-11-18): archive/DEPLOY.md
+      - Deploy to a New AWS Account (2026-11-18): archive/deploy-to-a-new-aws-account.md
+      - System Map (2026-11-18, retired): archive/rag-system-map-2026-11-18.html
   - Research:
       - GitLab discovery API facts (2026-11-18): research/gitlab-discovery-api-2026-11-18.md
       - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md

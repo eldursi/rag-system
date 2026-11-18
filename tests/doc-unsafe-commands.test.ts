@@ -33,7 +33,7 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
   // `--require-approval never` applies IAM and security-group changes without showing them or
   // asking. docs/RUNBOOK.md had drifted to it for the two target stacks, in the one document people
-  // follow under incident pressure - where a silent security change is worst - while DEPLOY.md,
+  // follow under incident pressure - where a silent security change is worst - while the deploy guide,
   // scripts/deploy-dev.sh and package.json's `deploy` all use `any-change` (docs/12 did too; archived, D-110).
   //
   // The subject here is narrow on purpose, because `never` is CORRECT in two other places and
@@ -104,7 +104,7 @@ describe('no document shows the production gate being defeated', () => {
   // deployment/README.md - the production contract itself - showed exactly that as a copy-pasteable
   // line, three paragraphs above its own sentence saying `deploy` is blocked outside GitLab CI.
   //
-  // Prose ABOUT the variable is fine and deliberate: docs/deploy-to-a-new-aws-account.md explains
+  // Prose ABOUT the variable is fine and deliberate: docs/deploy-dev-from-a-laptop.md explains
   // that the gate is a guard against accident rather than a lock, which readers need to know. Only
   // an assignment used as a command prefix is the problem.
   it('never prefixes a deploy command with GITLAB_CI=true', () => {

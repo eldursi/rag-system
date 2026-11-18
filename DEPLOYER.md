@@ -3,7 +3,7 @@
 > **Read this first**
 >
 > 1. Deployer for the company account: read this page only. Follow it from top to bottom.
-> 2. Developer deploying to a dev account from a laptop: [docs/deploy-to-a-new-aws-account.md](docs/deploy-to-a-new-aws-account.md). Never use it for the company account.
+> 2. Developer deploying to a dev account from a laptop: [docs/deploy-dev-from-a-laptop.md](docs/deploy-dev-from-a-laptop.md). Never use it for the company account.
 > 3. Operator: [docs/RUNBOOK.md](docs/RUNBOOK.md) and [docs/system/failure-modes.md](docs/system/failure-modes.md). Production changes go only through GitLab CI.
 > 4. Builder (changes code): [AGENTS.md](AGENTS.md), then [docs/system/architecture.md](docs/system/architecture.md).
 > 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
@@ -13,7 +13,7 @@
 > 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
 > 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
 >
-> **Handover facts:** the [Handbook](https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7) holds every document in one place. The [System Map](https://claude.ai/artifact/4DnxH4NHz5iebwBUKVoEhC) shows the parts and how they connect.
+> **Handover facts:** the [Handbook](https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7) holds every document in one place, generated from this repository's Markdown. The old System Map is retired and archived (D-117).
 
 You are the **deployer**. You configure and deploy. You do not change code. Ask the owner the
 questions in section 2 in 1 message, before anything else. Section 8 says when to stop and report.

@@ -6,7 +6,7 @@ Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence)
 
 ## Dev endpoints
 
-In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to the company account, follow [`DEPLOYER.md`](DEPLOYER.md). For a dev account, follow [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to the company account, follow [`DEPLOYER.md`](DEPLOYER.md). For a dev account, follow [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md).
 
 The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
@@ -63,9 +63,8 @@ the count with the last green checkpoint, not with a number written here.
 ## Deploy
 
 - **Deploying to the company account (start here):** [`DEPLOYER.md`](DEPLOYER.md), the 1-page deployer handbook.
-- **New dev account from a laptop:** [`docs/deploy-to-a-new-aws-account.md`](docs/deploy-to-a-new-aws-account.md).
+- **New dev account from a laptop:** [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md): the steps, then the reference (every context flag, the deploy lessons). `./scripts/deploy-dev.sh` is the only laptop deploy path (it reads the model ARN live).
 - **What the first dev deploy proved (dated record):** [`docs/live-proof-2026-11-18.md`](docs/live-proof-2026-11-18.md).
-- **Day-to-day / dev:** [`DEPLOY.md`](DEPLOY.md) - or the helper `./scripts/deploy-dev.sh` (reads the model ARN live).
 - **Production:** [`DEPLOYER.md`](DEPLOYER.md). [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md) holds the launch gate and the stop conditions.
 - **Backstage install (both plugins):** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **Secrets & tokens for a new account:** [`docs/17_secrets_and_tokens.md`](docs/17_secrets_and_tokens.md).
@@ -85,7 +84,8 @@ Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, wh
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
 - [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
-- System Map (interactive, 8 tabs): https://claude.ai/artifact/4DnxH4NHz5iebwBUKVoEhC (source `.claude/reports/rag-system-map.html`, kept outside git; ask the owner for access)
+- Handbook (every page, searchable): https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7. It is generated from this repository's Markdown. The hand-written System Map is retired and archived at `docs/archive/rag-system-map-2026-11-18.html` (D-117).
+- [`docs/system/code-tour.md`](docs/system/code-tour.md) - one question through the code, the seams and where to change what; [`docs/system/alternatives-and-cost.md`](docs/system/alternatives-and-cost.md) - the AWS options we compared and the cost model; [`docs/build-record-2026-11.md`](docs/build-record-2026-11.md) - the dated record of the November build.
 - [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
 - [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
   (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
