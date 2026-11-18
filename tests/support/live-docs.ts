@@ -29,6 +29,7 @@ const HISTORICAL = [
   '.fragments/',
   // Archived 2026-11-18 (D-80): every file there is a dated record of how the system was.
   'docs/archive/',
+  'docs/research/', // dated research notes quote sources as they were on the day (2026-11-18)
   // Planning and ticket history: written before the change, read as a record of the plan.
   'docs/03_build_plan.md',
   'docs/08_tickets.md',

@@ -139,6 +139,10 @@ nav:
       - shadcn Query Console Plan: archive/plans/shadcn-query-console-plan.md
       - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
       - Visual Architecture Review (2026-07-12): archive/architecture-review-2026-07-12/index.html
+  - Research:
+      - GitLab discovery API facts (2026-11-18): research/gitlab-discovery-api-2026-11-18.md
+      - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
+      - Confluence labels and the cost allocation tag (2026-11-18): research/confluence-labels-and-cost-tag-2026-11-18.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

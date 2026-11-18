@@ -20,8 +20,8 @@ function urlOf(text: string): string {
 describe('bruno collection', () => {
   const texts = requestFiles.map((f) => ({ f, text: readFileSync(join(DIR, f), 'utf8') }));
 
-  it('finds the 6 requests', () => {
-    expect(requestFiles).toHaveLength(6);
+  it('finds the 8 requests', () => {
+    expect(requestFiles).toHaveLength(8);
   });
 
   it('uses only the public paths', () => {
@@ -48,6 +48,13 @@ describe('bruno collection', () => {
       expect(urls, route).toContain(`{{baseUrl}}${route.slice(1)}`);
     }
     expect(urls).toContain('{{baseUrl}}');
+  });
+
+  it('sends the proxy secret header from an environment variable that is empty by default (D-95)', () => {
+    const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
+    expect(collection).toContain('x-rag-proxy-secret: {{proxySecret}}');
+    const env = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');
+    expect(env).toMatch(/^\s*proxySecret:\s*$/m);
   });
 
   it('declares the dev environment base URL with a trailing slash', () => {
