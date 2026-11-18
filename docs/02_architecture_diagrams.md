@@ -5,7 +5,8 @@
 > `secret-header` mode, per-scope checkpoints and the new alarms, then for D-98 to D-105): the ADR-0017 **S3 Vectors engine**, split into
 > `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) is built only
 > with `--context legacyStack=true` (D-105) until ticket 25 deletes it; where it appears it is labelled legacy. Planned work is labelled
-> planned. These diagrams describe repository architecture, not deployed AWS state. The
+> planned. These diagrams describe repository architecture. The 2 target stacks also run in the dev
+> account (last redeployed 2026-11-18); the legacy `RagStack` is not deployed. The
 > code-grounded sequence diagrams are in [`system/diagrams.md`](system/diagrams.md).
 
 ---
@@ -84,7 +85,7 @@ sequenceDiagram
     participant CF as Confluence REST v2
 
     ENG->>GA: list_changes with stored cursors
-    loop each allowlisted project
+    loop each configured project
         GA->>GL: GET project - default branch
         GA->>GL: GET branch - HEAD SHA
         alt same branch and SHA
@@ -98,7 +99,7 @@ sequenceDiagram
         end
     end
     ENG->>CA: list_changes with stored page versions
-    loop each allowlisted space
+    loop each configured space
         CA->>CF: GET pages - no bodies, follow the cursor
         CA->>CF: GET space content labels - 1 call
         opt the deprecated label is in use in the space
@@ -259,8 +260,8 @@ flowchart TB
     PUB{{REST API public - apiProtection none or secret-header, ADR-0019, ADR-0020}}
     BS[Backstage backend plugin]
     subgraph Sources
-        GL[GitLab Markdown - allowlisted projects]
-        CF[Confluence page text - allowlisted spaces]
+        GL[GitLab Markdown - configured projects]
+        CF[Confluence page text - configured spaces]
     end
     subgraph Ingest["RagIngestionStack"]
         ING[2 exporter Lambdas - one engine]
@@ -279,7 +280,7 @@ flowchart TB
     WF --> KB2
     C -->|question| BS --> PUB --> SERVE
     SERVE --> KB2
-    KB1 -.until cutover.-> C
+    KB1 -.not deployed - cutover comparison only.-> C
 ```
 
 **Justification.** GitLab and Confluence flow through the S3 evidence spine, so the corpus can be
@@ -571,5 +572,6 @@ flowchart LR
     NOW --> GATE --> AFTER
 ```
 
-**Justification.** Accuracy is still the launch gate: the eval harness and the golden set (tickets
-12 and 13) gate the org-wide rollout, not the cutover alone.
+**Justification.** Accuracy is still the launch gate. The harness through `/query` is built (ticket
+12, D-83); the owner-reviewed golden set and bars (ticket 13) gate the org-wide rollout, not the
+cutover alone.

@@ -19,7 +19,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
-    <span>Org-wide query cap, kill switch, and Budgets alarm - no runaway spend.</span>
+    <span>Org-wide daily question cap, a monthly budget that trips a kill switch, and an alert-only daily budget - no runaway spend.</span>
   </div>
 </div>
 
@@ -71,25 +71,25 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 
 ## Status at a glance
 
-The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. Two things are live and one architecture is chosen:
+The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture:
 
-- ✅ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts` until ticket 25 deletes it. It is built only with `--context legacyStack=true` (D-105). Deploy status today: [decision log](decision-log.md).
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev** (last proof 2026-11-18: [live proof](live-proof-2026-11-18.md)).
-- ⏳ **Cutover** - the legacy Managed KB stays until a ~30-question side-by-side spot check passes, then it's deleted.
+- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)).
+- ⏳ **Legacy `RagStack`** (Managed Bedrock KB) - still in `infra/app.ts`, but not deployed: it is built only with `--context legacyStack=true` (D-105). Ticket 25 deletes it after the cutover decision.
+- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), the alert email (it needs a confirmed subscription), and tagged spend in Cost Explorer.
 
 ---
 
 ## Live today vs target architecture
 
-*"Live today" = deployed and serving. "Target" = the chosen architecture (ADR-0017), now deployed to dev; the open gates for the architecture switch are the cutover spot check and the parked eval harness. The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
+*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync, the golden set and its bars (ticket 13), and the cutover decision (ticket 25). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md); the earlier board is [archived](archive/PROJECT-PLAN.md).*
 
-| Area | Live today (deployed proof) | Target architecture (ADR-0017) |
+| Area | Live today (dev account, 2026-11-18) | Target architecture (ADR-0017) |
 |---|---|---|
-| CDK shape | One `RagStack`. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
-| Sources | GitLab export to S3. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |
-| Processing | Seed corpus + S3 KB ingestion prove the path. | Text-first normalization, metadata sidecars, exact index. Attachments and Bedrock Data Automation were deleted (D-71). |
-| Retrieval | Managed Bedrock KB + exact lookup + agentic retrieval. | Classic `VECTOR` KB on **S3 Vectors**, embedding model from `embeddingModelArn` (default Titan V2, D-104), `RetrieveAndGenerate` + `eu.` Claude with an in-call input-output guardrail (D-99). A Converse path is an experiment, off by default (D-100). |
-| Serving | API Gateway REST, Query Lambda, cost guard, audit. | Same controlled boundary + response v2 (lane, latency, trace ID), refusal, freshness, feedback. |
+| CDK shape | `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` is not deployed. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
+| Sources | The seed sample corpus only. The GitLab exporter runs, but with no token it fails with HTTP 401. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |
+| Processing | The seed corpus is indexed in the S3 Vectors KB (11/11 documents). | Text-first normalization, metadata sidecars, exact index. Attachments and Bedrock Data Automation were deleted (D-71). |
+| Retrieval | The target engine: `RetrieveAndGenerate` with Haiku 4.5 through a tagged application inference profile, the input-output guardrail, and exact lookup for `related` links. | Classic `VECTOR` KB on **S3 Vectors**, embedding model from `embeddingModelArn` (default Titan V2, D-104), `RetrieveAndGenerate` + `eu.` Claude with an in-call input-output guardrail (D-99). A Converse path is an experiment, off by default (D-100). |
+| Serving | API Gateway REST in mode `none`, Query Lambda, cost guard, audit, feedback. | The same, plus mode `secret-header` behind the Backstage backend plugin where the target account needs it (ADR-0020). Every response carries a trace ID, a refusal when grounding fails, and the index age. |
 
 Use this status model while reading the rest of the docs:
 
@@ -103,7 +103,7 @@ Use this status model while reading the rest of the docs:
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB keeps serving until the cutover spot check passes, then its constructs - including the custom-resource Lambda - are deleted. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no `eu-west-1` reranker, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy Managed KB code stays until the cutover decision, then its constructs - including the custom-resource Lambda - are deleted (ticket 25). It is not deployed today. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
 
 ## Main links
 

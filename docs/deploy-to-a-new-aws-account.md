@@ -35,7 +35,7 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
 | Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
 | Model ARN | `MODEL_ARN` | The ARN of the tagged application inference profile (Step 7). | Step 7. |
-| `dailyCap` | `--context dailyCap=N` | Daily limit of agentic questions. Default 10. | Leave unset unless the human gives a number. |
+| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts (D-53). Default 10. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
@@ -357,8 +357,11 @@ SMOKE FAILED (6 check(s))
 ```
 
 With one source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
-approval), the same run ends with 7 `PASS` lines and `SMOKE OK`: see
-[live-proof-2026-11-18.md](live-proof-2026-11-18.md). The 6-failure result above is for no source only.
+approval), the dev account's run on 2026-11-18 ended with 7 `PASS` lines and `SMOKE OK`: see
+[live-proof-2026-11-18.md](live-proof-2026-11-18.md). That account had already indexed the seed
+corpus. In a new account a configured source switches the seed corpus off, so the grounded checks
+pass only after the first completed sync of that source `[VERIFY]`. The 6-failure result above is
+for no source only.
 
 Any other result means a real fault. Common ones:
 
@@ -434,9 +437,9 @@ The deploy creates billable resources. These guards limit the spend (D-84):
    actual spend it trips the kill switch. It works only after Step 14.
 2. A daily budget of 20 USD (`dailyBudgetUsd`) and a Cost Anomaly subscription. They only email
    OpsAlerts.
-3. A daily cap on agentic questions, default 10 per UTC day. Past it, that lane returns 429 and
-   `CapReachedAlarm` emails OpsAlerts.
-4. A kill switch. It closes the agentic lane only, not ingestion. Until the tag is active, nothing
+3. A daily cap on questions, default 10 per UTC day. Every question counts. Past it, `/query`
+   returns 429 and `CapReachedAlarm` emails OpsAlerts.
+4. A kill switch. It stops `/query` answering, not ingestion. Until the tag is active, nothing
    trips it. Engage it by hand as `docs/RUNBOOK.md` describes (Emergency stop).
 
 ## Tear down

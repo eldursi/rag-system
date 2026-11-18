@@ -40,7 +40,7 @@ explicitly provisional and uncalibrated (ADR-0008,
 judge outage lets a faithful non-answer through (`src/modules/answering/answer-policy.ts`).
 
 Chunking, embedding and vector storage are *managed* by Amazon Bedrock Knowledge Bases on both
-engines. **Generation is managed on the S3 Vectors engine** — its `mode: 'answer'` call delegates to
+engines. **Generation is managed on the S3 Vectors engine** — its one call is
 `RetrieveAndGenerate` (`src/adapters/bedrock/s3-vectors-retrieval.ts`). Every question takes that
 one lane ([D-53](../decision-log.md#d-53)); an exact-lookup hit never answers on its own, it only
 adds a `related` link (`src/modules/router/router.ts`). The grounding, refusal and
@@ -57,7 +57,7 @@ Four styles compose, each with concrete evidence in the tree:
 `feedback-port.ts`). Every one is AWS-free: it speaks only in domain types from
 `src/core/entities/entities.ts` and `Result` from `src/core/result/result.ts`. All AWS SDK use is
 confined to `src/adapters/**` — `src/adapters/bedrock/`, `dynamo/`, `cloudwatch/`,
-`serving/`, plus `fake/` test doubles. The rule is machine-enforced twice: an ESLint
+`serving/`, `secrets/`, `noop/`, plus `fake/` test doubles. The rule is machine-enforced twice: an ESLint
 `no-restricted-imports` rule and the fitness test `tests/fitness/no-aws-in-core.fitness.test.ts`
 (AGENTS.md rule 3).
 
@@ -85,7 +85,7 @@ true once scoped, so read them as three different questions:
 | Number | Scope | Source |
 |---|---|---|
 | **Two** | The ADR-0016/0017 *application* split described here — ingestion and retrieval | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **Three** | Those two **plus** the legacy `RagStack`, which keeps serving until the ADR-0017 cutover. Since [D-105](../decision-log.md#d-105) it is opt-in: only `--context legacyStack=true` builds it, so a bare `cdk synth` or `--all` gives the 2 target stacks | ADR-0016, ADR-0017, `infra/app.ts` |
+| **Three** | Those two **plus** the legacy `RagStack`, kept in code for the ADR-0017 cutover decision and not deployed today. Since [D-105](../decision-log.md#d-105) it is opt-in: only `--context legacyStack=true` builds it, so a bare `cdk synth` or `--all` gives the 2 target stacks | ADR-0016, ADR-0017, `infra/app.ts` |
 | **Four** | The full synthesizable set: the three above **plus** `RagDocsStack`, appended only by `--context docsStack=true` (D-51), which needs the built `site/`. The CloudFront chat stack (`RagWebStack`) was removed (ticket 20) | §3.3, `infra/app.ts` |
 
 The freshness/control table is intentionally a cross-stack input: query admission reads it to
@@ -110,7 +110,7 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
 | Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`) |
 | Agentic config | `src/modules/agentic/agentic-config.ts` | `FoundationModel` typing and the bounded-iteration config |
-| Adapters | `src/adapters/` | `bedrock/` (3 answer-generation adapters: `s3-vectors-retrieval.ts`, `converse-generation.ts` (D-100) and the legacy `bedrock-retrieval.ts`; grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
+| Adapters | `src/adapters/` | `bedrock/` (3 answer-generation adapters: `s3-vectors-retrieval.ts`, `converse-generation.ts` (D-100) and the legacy `bedrock-retrieval.ts`; grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
 **Public surface.** Three exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` — the Lambda export, dispatching `/feedback` vs
@@ -230,7 +230,7 @@ and logged-out integration proof.
 ## 4. The RAG pipeline, stage by stage
 
 The single most important structural fact: **chunking, embedding and vector storage are managed by
-Bedrock on every call; generation is managed on the S3 Vectors `mode: 'answer'` call, via
+Bedrock on every call; generation is managed on the S3 Vectors engine's one call,
 `RetrieveAndGenerate` (stage 7). Every question takes that one lane (D-53), and the answer policy
 of stage 8 is application-owned throughout. This repository owns everything on either side of that box.
 
@@ -258,9 +258,12 @@ Four invariants are encoded in the engine:
   `repository/compare?straight=true` reports, walking the tree when it must
   (`ingestion/gitlab_export/adapter.py`). Confluence lists pages without bodies (REST v2) and
   fetches only changed versions, parents or titles (`ingestion/confluence_export/adapter.py`).
-- **Unconditional sync trigger.** `kb.start_ingest()` runs every time, so an asynchronously failed
-  ingestion job self-heals on the next run rather than leaving the index permanently stale
-  (`ingestion/common/engine.py`).
+- **Unconditional sync trigger.** `kb.start_ingest()` runs every time
+  (`ingestion/common/engine.py`). With the sync workflow on, the exporters get
+  `TRIGGER_INGESTION=false`, so `start_ingest()` is the no-op `NoopKbSync`
+  (`ingestion/common/aws_adapters.py`). The workflow then starts an ingestion job on every
+  scheduled run, even with no source change, so a failed job self-heals on the next run
+  ([D-101](../decision-log.md#d-101)).
 
 Alongside the document body, each exporter writes a **metadata sidecar** at
 `<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
@@ -338,22 +341,20 @@ only path; any new managed-KB work starts from the native type, not from this co
 ### Stage 5 — Retrieval
 
 Selected at composition time by `RETRIEVAL_BACKEND` (`src/compose.ts`), which is set by the
-CDK construct (`infra/constructs/query-api-construct.ts`). The Router always asks for
-`mode: 'answer'` ([D-53](../decision-log.md#d-53)); the `simple` rows are adapter capability that no
-request path reaches.
+CDK construct (`infra/constructs/query-api-construct.ts`). Each adapter has one operation,
+`AnswerGenerationPort.generate(query)`; the old `simple` (plain `Retrieve`) mode was removed
+([D-68](../decision-log.md#d-68)).
 
-| Lane | Concrete call | File |
+| Path | Concrete call | File |
 |---|---|---|
-| `mode: 'simple'` (S3 Vectors) | `RetrieveCommand`, no generation | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
-| `mode: 'answer'` (S3 Vectors) | `RetrieveAndGenerateCommand`, with the input-output guardrail in-call (D-99) | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
-| `generationPath=converse` (S3 Vectors, experiment, D-100) | `Retrieve`, optional `Rerank` (eu-central-1), `Converse` | `src/adapters/bedrock/converse-generation.ts`, `knowledge-base-retrieval.ts` |
-| `mode: 'simple'` (legacy) | `Retrieve` | `src/adapters/bedrock/bedrock-retrieval.ts` |
-| `mode: 'answer'` (legacy) | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
+| S3 Vectors, default (`generationPath=retrieve-and-generate`) | `RetrieveAndGenerateCommand`, with the input-output guardrail in-call (D-99) | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
+| S3 Vectors, experiment (`generationPath=converse`, D-100) | `Retrieve`, optional `Rerank` (eu-central-1), `Converse` | `src/adapters/bedrock/converse-generation.ts`, `knowledge-base-retrieval.ts` |
+| Legacy Managed KB | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | Exact identifiers (for `related` links) | DynamoDB `BatchGetItem` on `kind#value` | `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 
-Both S3 Vectors lanes share one vector-search configuration
-(`src/adapters/bedrock/s3-vectors-retrieval.ts`): top-k defaults to **12**
-(`src/adapters/bedrock/s3-vectors-retrieval.ts`) and, unless disabled, a
+Both S3 Vectors paths share one vector-search configuration
+(`src/adapters/bedrock/knowledge-base-retrieval.ts`): top-k defaults to **12**
+(`DEFAULT_NUMBER_OF_RESULTS`) and, unless disabled, a
 `notEquals: { key: 'deprecated', value: true }` filter suppresses superseded documents. Optional
 native `QUERY_DECOMPOSITION` orchestration is available but **off by default**
 (`src/adapters/bedrock/s3-vectors-retrieval.ts`).
@@ -392,8 +393,9 @@ or no marker, gives an empty Draft, so the Answer policy refuses. Production sta
 RetrieveAndGenerate. The model is a `MODEL_ARN` supplied by CDK context and never
 invented in code: missing it fails the Lambda at cold start rather than calling Bedrock with a
 fabricated ARN (`infra/retrieval-stack.ts`, `src/compose.ts`,
-`infra/constructs/query-api-construct.ts`). It is an `eu.` inference profile, which routes
-across EU regions — hence the region-wildcarded foundation-model grant and the extra
+`infra/constructs/query-api-construct.ts`). It is an `eu.` inference profile, or a tagged
+application inference profile copied from one (the dev account uses one since 2026-11-18, so model
+spend carries `project=rag-system`, D-56). Either routes across EU regions — hence the region-wildcarded foundation-model grant and the extra
 `bedrock:GetInferenceProfile` permission needed to resolve it
 (`infra/constructs/query-api-construct.ts`).
 
@@ -478,9 +480,9 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`EXPORT_TIMEOUT`, the Lambda maximum, D-96); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
-| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, two private static-site buckets | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
+| **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
-| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, quarantine, stale project and `BudgetStops-<source>` (a run stopped before the timeout and left scopes, D-96); plus `SourceFreshnessAlarm-<branch>`, `SyncTargetDlqAlarm`, `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts` |
+| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `BudgetStopAlarm` (metric `BudgetStops-<source>`: a run stopped before the timeout and left scopes, D-96); plus `SourceFreshnessAlarm-<branch>`, `SyncFailedExecutionsAlarm`, `SyncTimedOutExecutionsAlarm`, `SyncAbortedExecutionsAlarm`, `SyncTargetDlqAlarm`, `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`, D-99), the embedding model from `embeddingModelArn` (default Titan V2, D-104), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). Rerank in eu-central-1 on the Converse path only (D-100) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
@@ -585,7 +587,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 
 1. **Buy the RAG pipeline, build the policy layer (ADR-0015/0017).** Bedrock owns chunking,
    embedding, vector storage and similarity ordering on both engines — and generation on the
-   S3 Vectors `mode: 'answer'` lane (`RetrieveAndGenerate`); the default path has no reranking
+   S3 Vectors engine's default path (`RetrieveAndGenerate`); the default path has no reranking
    stage, and the Converse experiment adds an optional one (§4 stage 6, D-100). The repository owns acquisition, routing, the exact lookup for `related` links, grounding/refusal/citation policy, cost, audit and the edge. *Rationale:* OpenSearch
    and similar are excluded on standing cost (`docs/01_architecture.md`), and the managed
    runtime removes more code than it adds (AGENTS.md rule 11).
@@ -596,8 +598,9 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    here), and EU-wide `eu.` profile routing
    (ADR-0017). The gate is a ~30-question side-by-side spot check, not a measured comparison.
 3. **Two stacks, one-way dependency (ADR-0016).** Ingestion and retrieval become separately
-   deployable, and the export surface is deliberately narrow — three values
-   (`infra/retrieval-stack.ts`). *Rationale:* the single `RagStack` packed ingestion,
+   deployable, and the export surface is deliberately narrow — five values: the KB id, the exact
+   table, the freshness table, the configured sources and the ops topic (`infra/retrieval-stack.ts`
+   `RetrievalStackProps`). *Rationale:* the single `RagStack` packed ingestion,
    retrieval and serving too tightly (`docs/01_architecture.md`).
 4. **Honest seams over decorative ones (ADR-0012).** A fake never counts as a second adapter, so
    only `AnswerGenerationPort` is a "real seam". An earlier `GenerationPort` was **deleted** once managed generation
@@ -607,8 +610,8 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 5. **Graceful refusal over confident guessing (ADR-0008).** A moderate-high threshold, BLOCK-only
    contextual grounding, and a `200`-with-`refused:true` response shape. The threshold is explicitly
    *uncalibrated* and named as such (ADR-0008, D-08).
-6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic agentic
-   query-count cap (day-one default 10 per UTC day), a kill-switch item, and a monthly Budgets alarm → circuit-breaker Lambda that flips
+6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic
+   question-count cap (day-one default 10 per UTC day), a kill-switch item, and a monthly Budgets alarm → circuit-breaker Lambda that flips
    that item (D-84; the daily budget only alerts). *Rationale:* per-team attribution is infeasible on flat managed pricing
    (ADR-0005, AGENTS.md rule 6). **"Org-wide" means this project, not the whole account (ADR-0018).** Both
    `CfnBudget`s are filtered to `user:project$rag-system`
@@ -620,8 +623,8 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    answering. *Trade-off, and it fails silently:* the filter only matches spend once `project` is
    **activated as a cost-allocation tag** in the Billing console (Billing → Cost allocation tags →
    User-defined); until then it matches nothing, the budget never fires, and the money backstop is
-   inert. Activation is not retroactive and can take up to 24 h. A fitness test
-   (`tests/fitness/wiring.fitness.test.ts`) keeps the filter from being dropped. The remaining
+   inert. Activation is not retroactive and can take up to 24 h. Fitness tests keep the filter from being dropped: `tests/fitness/cost-controls.fitness.test.ts`
+   for both target budgets, and `tests/fitness/wiring.fitness.test.ts` for the legacy `RagStack`. The remaining
    cross-project couplings — Bedrock throughput quotas and the Lambda concurrency pool, both
    per-account — are untouched by any tag (`docs/system/services.md` §"Cross-project coupling").
 7. **Public API, no SSO, no IP allowlist (ADR-0019, superseding ADR-0009).** Backstage is the
@@ -670,10 +673,10 @@ writes from that list and `readConfig` reads through it. Two tiers:
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 
-**CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` — adding a fourth source is a new
+**CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` — adding a third source is a new
 Python adapter plus one array entry (`infra/ingestion-stack.ts`). `INDEXED_PREFIXES`
 (`infra/config.ts`) drives data-source creation, KB role grants and the seed path together.
-`StaticSiteConstruct` is reused verbatim for both the docs site and the chat SPA.
+`StaticSiteConstruct` serves the docs site (`RagDocsStack`); the chat SPA stack was removed (ticket 20).
 
 **Python seams.** The engine (`ingestion/common/engine.py`) depends only on `Protocol`s, so it
 runs unchanged against fakes or boto3. A new source is one adapter (`SourceAdapter`: list changes,
@@ -699,7 +702,8 @@ as unresolved are now done: the **second sync schedule** landed
 (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`) and
 **source-age alarm coverage** is per-source
 (`SourceFreshnessAlarm-${branch.name}`, same file). What remains genuinely unresolved is
-**destination acceptance** and **evaluation** (ADR-0002, parked); see `docs/decision-log.md`.
+**destination acceptance** and the **evaluation bars**: the harness runs through `/query` (D-83),
+but the golden set and bars are owner inputs (ticket 13, ADR-0002); see `docs/decision-log.md`.
 Do not use this historical list to override the current sections.
 
 1. ~~**`frontend/` source is missing from the working tree.** 30 files tracked in `HEAD` are shown
@@ -749,7 +753,9 @@ Do not use this historical list to override the current sections.
    The three numbers answer three different questions and are reconciled in the table in §2d:
    two is the application split, three is the bare-`cdk synth` core set (the split plus the legacy
    `RagStack`), four is the full synthesizable set. The wording in the sources is what drifts, not
-   the code.
+   the code. *(Superseded by [D-105](../decision-log.md#d-105): a bare `cdk synth` now builds the 2
+   target stacks only; `RagStack` needs `--context legacyStack=true`. The header comment of
+   `infra/app.ts` still says "THREE stacks by default" and is stale.)*
 7. ~~**`Tier` has four arms, the classifier emits two.**~~ **— fixed 2026-09-24.** The gap was real
    and had reached a consumer. `classifier.ts` has exactly two `tier:` returns and the Router passes
    the tier through unchanged on every branch, so `lane` can only ever be `exact` or `agentic` —

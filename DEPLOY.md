@@ -19,18 +19,20 @@
 > protected production path, includes a copyable checklist, and records the principal-engineer
 > review. Read it before using CDK in a new AWS account.
 
-`infra/` now synthesizes **three** stacks (`cdk list`):
+`infra/` synthesizes **two** stacks by default (`cdk list`). Two more are opt-in by a context flag:
+the legacy `RagStack` (`--context legacyStack=true`, D-105) and the docs site `RagDocsStack`
+(`--context docsStack=true`, D-51).
 
 | Stack | Role | Status |
 |---|---|---|
-| **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). | **DEPLOYED & live-verified** (2026-06-23). Kept serving until cutover, then deleted (ADR-0017). |
-| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **DEPLOYED & live-verified** (2026-07-28, in the shared dev account): KB ACTIVE, sample corpus indexed 10/10, `Retrieve` cited. |
-| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console (dev only, ticket 20). One-way dependency on `RagIngestionStack`. | **DEPLOYED & live-verified** (2026-07-28): `/query` grounded cited answer + honest refusal live (the dev default model is now Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused; `modelArn` is configuration, D-45, D-52). |
+| **`RagStack`** | Legacy single-stack Managed KB engine (ADR-0015 arm A). Built only with `--context legacyStack=true` (D-105). | First deployed and proved on 2026-06-23. It does **not** exist in the dev account today (checked 2026-11-18, [managed-services review](research/managed-services-review-2026-11-18.md)). Ticket 25 deletes its code (ADR-0017). |
+| **`RagIngestionStack`** | S3 Vectors engine - corpus bucket, GitLab/Confluence text export, exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync, shared `OpsAlerts` SNS. Attachment capture and BDA extraction were deleted (D-71). | **Deployed in the dev account.** First proved on 2026-07-28; last redeployed and proved on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). |
+| **`RagRetrievalStack`** | S3 Vectors engine - `/query` REST (public in mode `none`, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console (dev only, ticket 20). One-way dependency on `RagIngestionStack`. | **Deployed in the dev account**, same dates: a grounded question gets a cited answer and an out-of-corpus question is refused. The dev default model is Claude Haiku 4.5; Sonnet 4.5 is Legacy and refused; `modelArn` is configuration (D-45, D-52). |
 
-> **The target you deploy now is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
-> `RagStack` is the legacy path - it is already live and stays untouched until the ~30-question cutover
-> spot check passes, then it (and `ManagedKbConstruct`) is deleted. Because there are multiple stacks,
-> a **bare `cdk deploy` / `pnpm run deploy` no longer works** - you must name the stack(s) or pass `--all`.
+> **The target you deploy is the S3 Vectors engine = `RagIngestionStack` + `RagRetrievalStack`** (ADR-0017).
+> `RagStack` is the legacy path. It is not deployed, and ticket 25 deletes it together with
+> `ManagedKbConstruct`. Because there are 2 stacks,
+> a **bare `cdk deploy` / `pnpm run deploy` does not work** - you must name the stack(s) or pass `--all`.
 
 ---
 
@@ -77,10 +79,11 @@ GitLab/Confluence tokens are populated **after**, into the secrets CDK creates):
    (The key only appears in that list after at least one tagged resource exists, so on a brand-new
    account: deploy once, then come back and activate.)
    > **Why this is a deploy step and not an optimisation.** `buildApp()` stamps
-   > `project=rag-system` on every resource (`infra/app.ts`), and the daily `CfnBudget` filters on
-   > `user:project$rag-system` (`COST_TAG_FILTER`, `infra/config.ts`) so that **`project-agent`,
+   > `project=rag-system` on every resource (`infra/app.ts`), and both budgets filter on
+   > `user:project$rag-system` (`COST_TAG_FILTER`, `infra/config.ts`). The monthly budget trips the
+   > kill-switch; the daily budget only alerts (D-84). The filter means **`project-agent`,
    > which shares this AWS account (D-21), cannot trip our kill-switch with its own spend**
-   > (ADR-0018). Until the tag is **activated**, that filter matches **no spend at all**: the budget
+   > (ADR-0018). Until the tag is **activated**, that filter matches **no spend at all**: the monthly budget
    > never reaches 100 %, the circuit breaker never runs, and **the money backstop is silently
    > inert** — no alarm, no error, just no protection. Activation applies only to usage recorded
    > *after* it is switched on. **Verify** with a tag-scoped Cost Explorer query (filter
@@ -135,10 +138,10 @@ MODEL_ARN=<arn> ./scripts/deploy-dev.sh --deploy                  # pin a specif
 **Manual (equivalent):** always diff first, with the SAME context flags you will deploy with:
 ```bash
 pnpm exec cdk diff RagIngestionStack RagRetrievalStack \
-  --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
 
 pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
-  --context modelArn=<eu.-inference-profile-ARN-from-prereq-5>
+  --context modelArn=<eu.-inference-profile-ARN-from-prereq-4>
 ```
 - A dev deploy seeds `sample-corpus/` into the bucket and leaves the twice-daily sync (03:00/15:00
   UTC) **OFF** (no exporters configured), so nothing fails on a timer.
@@ -214,25 +217,30 @@ indexed. The script now says so itself when the endpoint answers and refuses - *
 likely cannot answer this question"* - rather than leaving it to look like a broken deployment.
 - Optional: `--context gitlabBaseUrl=https://gitlab.your-company.com` (defaults to gitlab.com).
 
-## Deploy - the legacy `RagStack` (already live; only if re-deploying it)
-`RagStack` is the deployed proof and normally left alone. If you must re-deploy it, target it by name:
+## Deploy - the legacy `RagStack` (not deployed; only for the cutover comparison)
+`RagStack` is not deployed and is normally left alone. It exists in code only for the cutover
+comparison. To build it, pass the opt-in flag and target it by name:
 ```bash
-pnpm run diff RagStack
-pnpm run deploy RagStack [--context gitlabProjects=...]
+pnpm run diff RagStack --context legacyStack=true
+pnpm run deploy RagStack --context legacyStack=true [--context gitlabProjects=...]
 ```
 
 ## Context flags
 | Flag | Applies to | Default | Purpose |
 |---|---|---|---|
 | `allowedOrigins` | Retrieval / Rag | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and authenticated Backstage server-side proxy remain available. |
-| `modelArn` | Retrieval | _(none)_ | **required** `eu.` Haiku inference-profile ARN for `RetrieveAndGenerate` |
+| `modelArn` | Retrieval | _(none)_ | **required** model ARN for `RetrieveAndGenerate`: an `eu.` inference profile (dev default Haiku 4.5), or a tagged application inference profile copied from one |
 | `gitlabProjects` | Ingestion / Rag | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no ingestion |
 | `confluenceSpaces` | Ingestion / Rag | _(none)_ | CSV of Confluence space keys to export; empty = no Confluence sync |
 | `gitlabBaseUrl` | Ingestion / Rag | `https://gitlab.com` | self-managed GitLab base URL |
-| `dailyCap` | Retrieval / Rag | `10` | day-one org-wide agentic query cap per UTC day; raise only after measured token cost and fairness review (ADR-0007) |
+| `dailyCap` | Retrieval / Rag | `10` | day-one org-wide question cap per UTC day (every question counts, D-53); raise only after measured token cost and fairness review (ADR-0007) |
 | `groundingThreshold` | Retrieval / Rag | adapter default | `AnswerPolicy` grounding threshold override. Range is **(0, 1]** — 0 is refused, because contextual grounding blocks what scores BELOW the threshold, so 0 blocks nothing while the guardrail still reports `BLOCK`/enabled. Default 0.7, provisional until calibration (ADR-0008). |
 | `numberOfResults` / `suppressDeprecated` / `generationPromptTemplate` | Retrieval | adapter defaults | S3 Vectors runtime toggles (Codex Low escape hatches). **`generationPromptTemplate` is not an ordinary toggle: leave it `off`.** A custom generation template made *every* grounded query refuse on the first `RagRetrievalStack` deploy - `RetrieveAndGenerate` returned citations with empty `retrievedReferences`, and an answer without a resolvable citation is refused by design (D-23 in the decision log). The only validation is that the template contains `$search_results$`, which the broken one did, so nothing stops you repeating it. |
 | `env=prod` | all | `dev` | RETAIN data/KB + termination protection (prod safety) |
+| `legacyStack` / `docsStack` | app | `false` | Add the legacy `RagStack` (D-105) or the docs site `RagDocsStack` (D-51) to the synth |
+
+This table lists the common flags only. The query Lambda's flags, with the variable each one sets, are
+in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
 
 ## Workflow discipline (AGENTS.md)
 - **Laptop → dev only.** Always `cdk diff` before deploy.

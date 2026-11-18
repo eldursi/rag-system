@@ -8,7 +8,8 @@ single `RagStack` is built only when you ask for it with `--context legacyStack=
 Ticket 25 deletes it. It appears only where a diagram needs it, and it is always labelled legacy.
 
 > **Status boundary:** these are the current CDK and runtime design, not proof of deployed
-> resources. Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
+> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-18
+> ([live proof](../live-proof-2026-11-18.md)); the legacy `RagStack` is not deployed. Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
 > attachment capture with BDA (D-71) are deleted.
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
@@ -43,9 +44,9 @@ graph TD
         ING["Scheduled sync - one engine, 2 adapters"]
     end
 
-    subgraph sources["Content sources - read only, allowlisted"]
-        GL["GitLab - Markdown in allowlisted projects"]
-        CF["Confluence - page text in allowlisted spaces"]
+    subgraph sources["Content sources - read only, configured by context"]
+        GL["GitLab - Markdown in configured projects"]
+        CF["Confluence - page text in configured spaces"]
     end
 
     subgraph aws["Managed AWS services - eu-west-1"]

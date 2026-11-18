@@ -99,8 +99,9 @@ pnpm run deploy:production --config deployment/production.json --review-input de
 > bypass - but the human approval, which is the point of the whole path, is simply gone.
 
 **What actually makes that gate "protected" is one GitLab setting, and it lives outside this repo.**
-Both deploy jobs are `when: manual` behind `rules: if $DEPLOYMENT_ENABLED == "true"` (else
-`when: never`), so the variable is what decides whether the job exists at all. It must be a
+Both deploy jobs are `when: manual` behind `rules: if $DEPLOYMENT_ENABLED == "true" &&
+$CI_PIPELINE_SOURCE != "merge_request_event"` (else `when: never`, D-103), so the variable is what
+decides whether the job exists at all, and a merge-request pipeline never has it. It must be a
 **protected** CI/CD variable, which is what confines these jobs to protected branches - nothing in
 this repository can enforce that. `deploy-production.ts` checks only `GITLAB_CI === 'true'`, and
 every GitLab runner sets that, on every branch. So if the variable is created unprotected, the
