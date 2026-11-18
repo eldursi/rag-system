@@ -15,6 +15,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-103"></a>
+### D-103 🟢 CI pipeline static validation: no production job on merge requests; offline AWS CLI check; `docs/ci-pipeline.md` *(2026-11-18)*
+- **Checked, no change needed.** YAML parses; every `!reference` target exists; image tags match `.nvmrc` (24) and `.python-version` (3.14); `.pnpm-setup` reads `packageManager`; each pnpm job installs in the right folder; no job calls `npm` or `npx`.
+- **Merge requests.** The production rules matched any pipeline source when `DEPLOYMENT_ENABLED` was set. `deployment:review` and `deployment:production` now also require `$CI_PIPELINE_SOURCE != "merge_request_event"`. D-87 (`CI_COMMIT_REF_PROTECTED`) stays open.
+- **AWS CLI guard.** `aws <service> help` needs `groff`, which `node:24-bookworm` may lack. `.awscli-v2-setup` now runs `--generate-cli-skeleton` on `bedrock list-foundation-models` and `s3vectors list-vector-buckets` (offline; a bad command exits 252). `scripts/doctor.sh` still uses `help` on a developer machine, unchanged.
+- **zsh.** The `eval-gate` variable `status` is read-only in zsh; renamed `rc`.
+- **Docs.** New `docs/ci-pipeline.md`: job graph, gates, variables, local checks. The pipeline has not run: it is untested in GitLab.
+
 <a id="d-97"></a>
 ### D-97 🟢 An unrecognised Budgets message alarms; the production CI jobs install AWS CLI v2; 3 review tickets filed *(2026-11-18, adversarial review `.claude/reports/adversarial-system-review-2026-11-18.md`, H5 breaker part and M8)*
 - **Breaker.** A delivery the circuit breaker cannot identify as a Budgets notification still returns success, so `CircuitBreakerErrorsAlarm` stayed OK and the kill-switch never tripped, with a log line no filter read. `handleBudgetEvent` now logs `RAG_BREAKER_UNRECOGNISED` (`BREAKER_UNRECOGNISED_LOG_EVENT` in `infra/config.ts`, shared by both sides) with the `reason`. `CostControlConstruct` adds the metric filter `BreakerUnrecognisedFilter` (`RagCostControl/BreakerUnrecognisedMessage`) and `BreakerUnrecognisedAlarm` (Sum ≥ 1 in 1 min) to OpsAlerts, next to `KillSwitchEngagedAlarm`. Tests: `tests/circuit-breaker.test.ts` (handler) and guard 3d in `tests/fitness/cost-controls.fitness.test.ts` (synth). Still open from H5: the preflight check of the email subscription for the production review, and a captured real Budgets message as the test fixture.
