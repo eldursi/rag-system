@@ -1,8 +1,8 @@
 import { useCallback, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, Button, CircularProgress, TextField, Typography, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
-import { errorTitle, errorTone, ragErrorMessage } from '@rag/chat-core';
-import type { RagErrorTone } from '@rag/chat-core';
+import { toErrorView } from '@rag/chat-core';
+import type { ErrorView, RagErrorTone } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { useRagClient } from '../../hooks/useRagClient.js';
 import { AnswerView } from './AnswerView.js';
@@ -47,6 +47,16 @@ function severityFor(tone: RagErrorTone): 'info' | 'warning' | 'error' {
     case 'broken':
       return 'error';
   }
+}
+
+// Draws an `ErrorView`; the title, tone and sentence come from `@rag/chat-core`.
+function ErrorAlert({ error }: { error: ErrorView }): React.JSX.Element {
+  return (
+    <Alert severity={severityFor(error.tone)} role="alert">
+      <AlertTitle>{error.title}</AlertTitle>
+      <Typography variant="body2">{error.message}</Typography>
+    </Alert>
+  );
 }
 
 export function AskDocs(): React.JSX.Element {
@@ -139,15 +149,7 @@ export function AskDocs(): React.JSX.Element {
         */}
         {loading && <Typography variant="body2">Searching the docs…</Typography>}
         {!loading && result && !result.ok && (
-          // Was `isRagAbortError(...) ? 'info' : 'error'`, which put a cap exhausted, a
-          // deliberate pause and a broken backend in one red box. The tone comes from the now
-          // narrowed `kind` union, so the three read differently before the message is read at
-          // all. `ragErrorMessage` still supplies the sentence - caller-safe copy from the
-          // backend ([[D-36]]), with the two client-side abort kinds written here.
-          <Alert severity={severityFor(errorTone(result.error.kind))} role="alert">
-            <AlertTitle>{errorTitle(result.error.kind)}</AlertTitle>
-            <Typography variant="body2">{ragErrorMessage(result.error)}</Typography>
-          </Alert>
+          <ErrorAlert error={toErrorView(result.error)} />
         )}
         {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}
       </div>

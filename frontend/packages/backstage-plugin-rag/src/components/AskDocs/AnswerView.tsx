@@ -1,7 +1,7 @@
 import { Box, Chip, List, makeStyles } from '@material-ui/core';
 import { Alert, AlertTitle } from '@material-ui/lab';
 import { MarkdownContent } from '@backstage/core-components';
-import { laneLabel } from '@rag/chat-core';
+import { toAnswerView } from '@rag/chat-core';
 import type { RagAnswer, RagClient } from '@rag/chat-core';
 import { CitationCard } from './CitationCard.js';
 import { FeedbackControl } from './FeedbackControl.js';
@@ -32,24 +32,23 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 /**
- * Renders a single `/query` answer. A refused (or `degraded`-with-no-content)
+ * Draws a single `/query` answer from the `@rag/chat-core` view-model. A refused
  * answer gets a visually and structurally distinct `Alert` surface — never
  * the normal answer body with citations/badges — so ADR-0008 honesty shows
  * in the UI: a refusal must never be mistaken for a grounded answer.
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
   const classes = useStyles();
-  // One call: this is the guard AND the value, and `laneLabel` is a switch, not a lookup.
-  const lane = laneLabel(answer.lane);
+  const view = toAnswerView(answer);
 
-  if (answer.refused) {
+  if (view.kind === 'refusal') {
     return (
       <Box>
         <Alert severity="warning" className={classes.refusal} role="status">
-          <AlertTitle>Couldn&apos;t find a grounded answer</AlertTitle>
-          {answer.answer || 'This question could not be answered from the indexed corpus.'}
+          <AlertTitle>{view.title}</AlertTitle>
+          {view.body}
         </Alert>
-        <FeedbackControl key={answer.traceId} client={client} traceId={answer.traceId} />
+        <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
       </Box>
     );
   }
@@ -57,30 +56,30 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
   return (
     <Box>
       <div className={classes.answerBody}>
-        <MarkdownContent content={answer.answer} />
+        <MarkdownContent content={view.body} />
       </div>
 
-      {answer.citations.length > 0 && (
+      {view.citations.length > 0 && (
         <List component="ol" className={classes.citations} aria-label="Citations">
-          {answer.citations.map((citation, index) => (
-            <CitationCard key={`${answer.traceId}-${index}`} index={index + 1} citation={citation} />
+          {view.citations.map((citation) => (
+            <CitationCard key={`${view.traceId}-${citation.index}`} citation={citation} />
           ))}
         </List>
       )}
 
       <Box className={classes.meta}>
-        {answer.degraded && <Chip size="small" color="secondary" label="degraded" />}
-        {/* The raw tier used to render here, so a colleague read a chip saying `agentic` -
-            operator vocabulary, and a word CONTEXT.md lists as one to avoid. `laneLabel` returns
-            null for a tier this build does not recognise, which hides the badge rather than
-            showing a value nobody can act on. */}
-        {lane && <Chip size="small" variant="outlined" label={lane} />}
-        <Chip size="small" variant="outlined" label={`${answer.contextUsagePercent}% context`} />
-        <Chip size="small" variant="outlined" label={`${answer.latencyMs}ms`} />
-        <Chip size="small" variant="outlined" label={`trace: ${answer.traceId}`} />
+        {view.badges.map((badge) => (
+          <Chip
+            key={badge.label}
+            size="small"
+            color={badge.tone === 'warning' ? 'secondary' : 'default'}
+            variant={badge.tone === 'warning' ? 'default' : 'outlined'}
+            label={badge.label}
+          />
+        ))}
       </Box>
 
-      <FeedbackControl key={answer.traceId} client={client} traceId={answer.traceId} />
+      <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
     </Box>
   );
 }

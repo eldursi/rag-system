@@ -186,7 +186,8 @@ stacks cheaply without a full synth.
 `frontend/package.json` is its own workspace root, independent of the CDK workspace at repo root.
 
 - `packages/rag-chat-core` — framework-agnostic `RagClient` plus the TypeScript mirror of the
-  `/query` response v2 and `/feedback` contracts. `query()` and `submitFeedback()` **never reject**:
+  `/query` response v2 and `/feedback` contracts, plus the answer view-model (`toAnswerView`,
+  `toErrorView`, [D-60](../decision-log.md#d-60)) that both UIs render. `query()` and `submitFeedback()` **never reject**:
   network and HTTP failures come back as a discriminated `RagResult`. React hooks live behind a
   separate `@rag/chat-core/react` entry point so React stays an optional peer dependency.
 - `packages/rag-chat-ui` — the shared React chat components (`RagChat`, `AnswerView`,

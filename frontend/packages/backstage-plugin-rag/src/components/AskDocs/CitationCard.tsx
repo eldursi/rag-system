@@ -1,10 +1,8 @@
 import { Card, CardContent, Link, Typography, makeStyles } from '@material-ui/core';
-import { formatFreshness, isHttpUrl, previewSnippet } from '@rag/chat-core';
-import type { RagCitation } from '@rag/chat-core';
+import type { CitationView } from '@rag/chat-core';
 
 export interface CitationCardProps {
-  index: number;
-  citation: RagCitation;
+  citation: CitationView;
 }
 
 const useStyles = makeStyles((theme) => ({
@@ -18,16 +16,11 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 /**
- * A single numbered citation source card. The source link only renders as a
- * clickable `<Link>` when `sourceUri` is an http(s) URL — anything else
- * (a bare doc ID, a malformed URI) renders as plain text instead.
+ * A single numbered citation source card, drawn from a `CitationView` (the `@rag/chat-core`
+ * view-model decides the label, whether it is a link, the preview and the freshness date).
  */
-export function CitationCard({ index, citation }: CitationCardProps): React.JSX.Element {
+export function CitationCard({ citation }: CitationCardProps): React.JSX.Element {
   const classes = useStyles();
-  const clickable = isHttpUrl(citation.sourceUri);
-  const freshness = formatFreshness(citation.modifiedAt);
-  const snippet = previewSnippet(citation.snippet);
-  const label = citation.title?.trim() || citation.sourceUri || `Source ${index}`;
 
   return (
     <Card variant="outlined" className={classes.card}>
@@ -36,23 +29,23 @@ export function CitationCard({ index, citation }: CitationCardProps): React.JSX.
           {/* NOT aria-hidden. The answer refers to its sources as [1], [2]; hiding the number
               left a screen-reader user with an unnumbered list of titles and no way to map a
               claim to its source. The standalone leg announces it - the two legs disagreed. */}
-          <span className={classes.index}>[{index}]</span>
-          {clickable ? (
-            <Link href={citation.sourceUri} target="_blank" rel="noopener noreferrer">
-              {label}
+          <span className={classes.index}>[{citation.index}]</span>
+          {citation.href ? (
+            <Link href={citation.href} target="_blank" rel="noopener noreferrer">
+              {citation.label}
             </Link>
           ) : (
-            label
+            citation.label
           )}
         </Typography>
-        {snippet && (
+        {citation.snippet && (
           <Typography variant="body2" color="textSecondary">
-            {snippet}
+            {citation.snippet}
           </Typography>
         )}
-        {freshness && (
+        {citation.freshness && (
           <Typography variant="caption" color="textSecondary">
-            Updated {freshness}
+            Updated {citation.freshness}
           </Typography>
         )}
       </CardContent>

@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { RagClient, errorTitle, ragErrorMessage } from '@rag/chat-core';
+import { RagClient, toErrorView } from '@rag/chat-core';
+import type { ErrorView } from '@rag/chat-core';
 import { useRagQuery } from '@rag/chat-core/react';
 import { AnswerView } from './AnswerView.js';
 import './styles.css';
@@ -7,6 +8,16 @@ import './styles.css';
 export type RagChatProps = ({ apiBaseUrl: string } | { client: RagClient }) & {
   className?: string;
 };
+
+/** Draws an `ErrorView`; the title, tone and sentence are decided in `@rag/chat-core`. */
+function ErrorBox({ error }: { error: ErrorView }): React.JSX.Element {
+  return (
+    <div className="rag-chat__error" role="alert">
+      <p className="rag-chat__error-title">{error.title}</p>
+      <p>{error.message}</p>
+    </div>
+  );
+}
 
 function resolveClient(props: RagChatProps): RagClient {
   if ('client' in props) return props.client;
@@ -113,19 +124,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
       <div className="rag-chat__result" aria-live="polite">
         {loading && <p className="rag-chat__status">Thinking…</p>}
-        {!loading && result && !result.ok && (
-          <div className="rag-chat__error" role="alert">
-            {/* Was a two-way stopped/failed split, which gave a cap exhausted, a deliberate
-                pause and a broken backend the same three words. `errorTitle` is exhaustive over
-                the narrowed kind union, so a new kind is a compile error rather than a silent
-                fall-through to the generic heading. */}
-            <p className="rag-chat__error-title">{errorTitle(result.error.kind)}</p>
-            {/* An abort's raw message is a runtime artefact; `ragErrorMessage` turns the two
-                abort kinds into copy that says which one happened, and passes every real backend
-                message through untouched. */}
-            <p>{ragErrorMessage(result.error)}</p>
-          </div>
-        )}
+        {!loading && result && !result.ok && <ErrorBox error={toErrorView(result.error)} />}
         {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}
       </div>
     </div>

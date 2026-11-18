@@ -1,0 +1,101 @@
+/**
+ * The answer view-model: every display decision for a `/query` result, made once.
+ *
+ * `@rag/chat-ui` and the Backstage plugin used to each decide for themselves what a Refusal says,
+ * which badges show and how a cap or pause reads. Each surface now only draws what this returns.
+ * A new display field (index age, related links, ...) is added HERE, in `toAnswerView`, and both
+ * surfaces pick it up; it is not added to each surface.
+ *
+ * Pure and framework-free. Part of the base `@rag/chat-core` entry point, because the Backstage
+ * plugin vendors chat-core by rewriting exactly two specifiers.
+ */
+import { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
+import { ragErrorMessage } from './errors.js';
+import { errorTitle, errorTone, laneLabel } from './types.js';
+import type { RagAnswer, RagCitation, RagError, RagErrorTone } from './types.js';
+
+/** One numbered source card. `href` is set only for an http(s) URL. */
+export interface CitationView {
+  index: number;
+  label: string;
+  href: string | null;
+  snippet: string | null;
+  freshness: string | null;
+}
+
+/** A footer chip. `warning` is for something the reader must notice; `trace` is the support id. */
+export interface BadgeView {
+  label: string;
+  tone: 'plain' | 'warning' | 'trace';
+}
+
+export interface RefusalView {
+  kind: 'refusal';
+  title: string;
+  body: string;
+  traceId: string;
+}
+
+export interface GroundedAnswerView {
+  kind: 'answer';
+  body: string;
+  citations: CitationView[];
+  badges: BadgeView[];
+  traceId: string;
+}
+
+export type AnswerViewModel = RefusalView | GroundedAnswerView;
+
+export interface ErrorView {
+  tone: RagErrorTone;
+  title: string;
+  message: string;
+}
+
+export function toCitationView(citation: RagCitation, index: number): CitationView {
+  return {
+    index,
+    label: citation.title?.trim() || citation.sourceUri || `Source ${index}`,
+    href: isHttpUrl(citation.sourceUri) ? citation.sourceUri : null,
+    snippet: previewSnippet(citation.snippet),
+    freshness: formatFreshness(citation.modifiedAt),
+  };
+}
+
+export function toAnswerView(answer: RagAnswer): AnswerViewModel {
+  // ADR-0008 honesty: a Refusal is its own view, never the answer body with citations and badges.
+  if (answer.refused) {
+    return {
+      kind: 'refusal',
+      title: "Couldn't find a grounded answer",
+      body: answer.answer || 'This question could not be answered from the indexed corpus.',
+      traceId: answer.traceId,
+    };
+  }
+
+  const badges: BadgeView[] = [];
+  if (answer.degraded) badges.push({ label: 'degraded', tone: 'warning' });
+  // `laneLabel` is null for a tier this build does not know: hide the badge rather than show it raw.
+  const lane = laneLabel(answer.lane);
+  if (lane) badges.push({ label: lane, tone: 'plain' });
+  badges.push({ label: `${answer.contextUsagePercent}% context`, tone: 'plain' });
+  badges.push({ label: `${answer.latencyMs}ms`, tone: 'plain' });
+  badges.push({ label: `trace: ${answer.traceId}`, tone: 'trace' });
+
+  return {
+    kind: 'answer',
+    body: answer.answer,
+    citations: answer.citations.map((citation, i) => toCitationView(citation, i + 1)),
+    badges,
+    traceId: answer.traceId,
+  };
+}
+
+/** Cap, pause, broken backend, client abort and blocked network all come through here. */
+export function toErrorView(error: RagError): ErrorView {
+  return {
+    tone: errorTone(error.kind),
+    title: errorTitle(error.kind),
+    message: ragErrorMessage(error),
+  };
+}
