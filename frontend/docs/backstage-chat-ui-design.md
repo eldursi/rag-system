@@ -5,14 +5,15 @@ Copy source: the D-89 versions of `@rag/chat-core` and `@rag/chat-ui`, plus the 
 
 ## 1. Purpose and scope
 
-This document sets how the RAG chat looks and behaves inside the company Backstage app.
-It covers 2 surfaces. Both render the same `<RagChat>` from `@rag/chat-ui` (spec story 56).
+This document says how the RAG chat looks and behaves inside the company Backstage app.
+RAG means retrieval-augmented generation: the system finds passages in company documents, then writes an answer from them.
+The design covers 2 surfaces (places where the chat appears). Both show the same `<RagChat>` from `@rag/chat-ui` (spec story 56).
 
-- **Global widget** (primary): `RagChatWidget`, a floating button and a slide-in panel on every page.
-- **Full page** (optional): `RagPage`, a routable page with an optional sidebar item.
+- **Global widget** (the main surface): `RagChatWidget`. It is a floating button and a slide-in panel on every page.
+- **Full page** (optional): `RagPage`. It is a page with its own address, and it can have a sidebar item.
 
-The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) owns all wording (D-60).
-The surfaces only draw it. This design adds no field that the view-model does not expose today.
+The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) turns an API reply into the text and badges the reader sees. It owns all wording (D-60).
+The surfaces only draw what it gives them. This design adds no field that the view-model does not already offer.
 
 ## 2. Layout
 
@@ -23,10 +24,10 @@ The surfaces only draw it. This design adds no field that the view-model does no
 - The Fab opens a right-anchored MUI `Drawer` (variant `temporary`, so it is modal).
 - The panel header holds the title "Ask the docs" and a close `IconButton`.
 - The panel body holds `<RagChat>`: question form at the top, result below it, body scrolls.
-- The Drawer uses `keepMounted`. Closing the panel keeps the answer and any request in flight.
+- The Drawer uses `keepMounted`. If the reader closes the panel, the answer stays, and so does any request that is still running.
 - No global keyboard shortcut opens the panel.
 
-Desktop (600 px and wider): the panel is 420 px wide on the right. The page stays visible behind the backdrop.
+On a desktop screen (600 px and wider), the panel is 420 px wide on the right. The page stays visible behind the backdrop (the dimmed layer).
 
 ```
 +---------------------------------------------+---------------------+
@@ -42,7 +43,7 @@ Desktop (600 px and wider): the panel is 420 px wide on the right. The page stay
 +---------------------------------------------+------- 420 px ------+
 ```
 
-390 px (below the MUI `sm` breakpoint, 600 px): the panel is `100vw`, so it fills the screen.
+On a 390 px screen (below the MUI `sm` breakpoint, 600 px), the panel is `100vw`, so it fills the screen.
 
 ```
 +----------------------------+
@@ -58,7 +59,7 @@ Desktop (600 px and wider): the panel is 420 px wide on the right. The page stay
 
 ### 2.2 Z-order
 
-MUI v4 default z-index values apply (Backstage does not change them [VERIFY in the host theme]).
+The z-index decides which layer sits on top. The MUI v4 default values apply (Backstage does not change them [VERIFY in the host theme]).
 
 | Layer | z-index | Result |
 |---|---|---|
@@ -66,12 +67,13 @@ MUI v4 default z-index values apply (Backstage does not change them [VERIFY in t
 | Drawer and backdrop | `zIndex.modal` (1300) | Covers the Fab while open |
 | `AlertDisplay` and notification snackbars | `zIndex.snackbar` (1400) [VERIFY] | Show above the open panel |
 
-`SignalsDisplay` draws no box [VERIFY]. `AlertDisplay` anchors at the top, so it does not cover the Fab.
-A bottom-right snackbar can cover the Fab for a few seconds. The design accepts this.
+`SignalsDisplay` draws no box [VERIFY]. `AlertDisplay` sits at the top, so it does not cover the Fab.
+A snackbar (a short pop-up message) at the bottom right can cover the Fab for a few seconds. The design accepts this.
 
 ### 2.3 Light and dark theme
 
-A theme bridge reads MUI v4 `useTheme()`. It sets the `--rag-chat-*` CSS custom properties through
+A theme bridge is a small piece of code that copies the Backstage colors into the chat. It reads MUI v4 `useTheme()`.
+It sets the `--rag-chat-*` CSS custom properties (named style values) through
 the new `style` prop on `RagChat`. It sets `data-theme` from `theme.palette.type`.
 
 | `--rag-chat-*` token | MUI v4 theme value |
@@ -89,17 +91,17 @@ the new `style` prop on `RagChat`. It sets `data-theme` from `theme.palette.type
 | `radius` | `shape.borderRadius` in px |
 | `font` | `typography.fontFamily` |
 
-Contrast requirements, in both themes:
+Contrast is how well text stands out from its background. In both themes, the chat must meet these rules:
 
-1. Text must meet WCAG AA, 4.5:1, on the surface behind it. Check `fg` on `bg` and `surface`,
+1. Text must meet WCAG AA (an accessibility standard), 4.5:1, on the surface behind it. Check `fg` on `bg` and `surface`,
    `muted` on `bg`, `accent` (citation links) on `bg`, `accent-fg` on `accent`,
    `refusal-fg` on `refusal-bg`, and `error-fg` on `error-bg`.
 2. The focus ring and control borders must meet 3:1 against the surface (WCAG 1.4.11).
-3. A plugin test must compute these ratios for the Backstage light and dark themes.
+3. A plugin test must work out these ratios for the Backstage light and dark themes.
 
 ## 3. States
 
-`RagChat` has 1 result region. It shows 1 state at a time. Each subsection names the field that drives it.
+`RagChat` has 1 result region. It shows 1 state at a time. Each subsection names the field that decides which state shows.
 
 ### 3.1 Idle
 
@@ -109,7 +111,7 @@ Contrast requirements, in both themes:
 
 ### 3.2 Asking
 
-- The field becomes `readOnly`, not disabled, so focus and the typed question stay.
+- The field becomes `readOnly`, not disabled. So the focus and the typed question stay in place.
 - The button reads "Asking…" and is disabled. A "Stop" button shows next to it.
 - The result region shows "Thinking…".
 - Driven by: `useRagQuery().loading`.
@@ -128,11 +130,12 @@ Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
 
 ### 3.4 Related links (not built)
 
-The contract pins `relatedLinkFields` (`title`, `url`, D-53). `@rag/chat-core` does not parse
-`related`, and the view-model has no field for it. A chat-core change must come first:
-parse `related` and add a related-links field in `toAnswerView` (D-60).
-Placement when built: a list after the citations and before the chips, styled as plain links,
-not as numbered cards. A related link is never a citation. Heading (proposed): "Related pages".
+The contract fixes `relatedLinkFields` (`title`, `url`, D-53).
+`@rag/chat-core` does not read `related` yet, and the view-model has no field for it.
+A chat-core change must come first. It must read `related` and add a related-links field in `toAnswerView` (D-60).
+When built, the links go in a list after the citations and before the chips.
+They look like plain links, not numbered cards. A related link is never a citation.
+The proposed heading is "Related pages".
 
 ### 3.5 Refusal
 
@@ -150,7 +153,7 @@ not as numbered cards. A related link is never a citation. Heading (proposed): "
 - `updatedAt` null: the age line reads "Index has not been updated yet".
 - Each warning is a `refusal-*` notice under the age line. The answer still shows (D-78).
 
-Sections 3.7 to 3.11 share 1 error box: `role="alert"`, `error-*` tokens, bold title.
+Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tokens and a bold title.
 
 ### 3.7 Daily cap reached
 
@@ -188,7 +191,7 @@ Sections 3.7 to 3.11 share 1 error box: `role="alert"`, `error-*` tokens, bold t
 ### 3.12 Feedback
 
 - Thumbs up sends `up` at once. "Report a problem" opens "What went wrong?" ("Optional details..."), with "Submit" (`down`) and "Cancel".
-- Success: "Thanks — reported". Failure: "Couldn't submit feedback. Please try again."
+- On success it shows "Thanks — reported". On failure it shows "Couldn't submit feedback. Please try again."
 
 ## 4. Keyboard and screen reader
 
@@ -215,21 +218,21 @@ Roles and labels:
 - Error box: `role="alert"`. Refusal, index warnings and feedback confirmation: `role="status"`.
 - The citation number is read aloud, so "[1]" in the text maps to card 1.
 
-Reduced motion: with `prefers-reduced-motion: reduce`, the Drawer opens with no slide
-(`transitionDuration` 0) (proposed). No other part animates.
+Reduced motion: some readers set `prefers-reduced-motion: reduce` to avoid movement. For them, the Drawer opens with no slide
+(`transitionDuration` 0) (proposed). No other part moves.
 
 ## 5. Full page
 
 `RagPage` adds:
 
-- A stable URL, mounted by the host under `rootRouteRef`, that people can share and bookmark.
+- A stable URL that people can share and bookmark. The host mounts it under `rootRouteRef`.
 - A wider reading column. The chat column is capped near 720 px (proposed), centred in the content area.
 - An optional sidebar item in `Root`, so people find the page from the navigation.
 
 It does not add:
 
-- A link to a specific question or answer. The URL holds no question.
-- Shared state with the widget. Each instance holds its own question and answer.
+- A link to a specific question or answer. The URL does not hold a question.
+- Shared state with the widget. Each copy holds its own question and answer.
 - History, conversation memory, or a different set of states. Sections 3 and 4 apply as written.
 
 ## 6. Open points
@@ -241,11 +244,11 @@ It does not add:
 2. Resolved: section 2 names the formula for `*-bg`, `*-border` and `*-fg`.
 3. Cap and pause are not faults, but they use the red `error-*` box. Proposed: chat-ui sets
    `data-tone` from `ErrorView.tone`, and `budget` and `paused` use the `refusal-*` tokens.
-4. Timeout race: the client stops at 35 s and the backend plugin also stops at 35 s.
-   The client usually wins, so the reader sees "Request stopped", not the 504 sentence.
+4. Timeout race: the client stops waiting at 35 s, and the backend plugin also stops at 35 s.
+   The client usually stops first, so the reader sees "Request stopped" and not the 504 sentence.
    Proposed: set `rag.timeoutMs` below 35 s, for example 30 s.
 5. A browser network failure (`network_error`) shows the raw cause, for example "Failed to fetch".
-   It needs purpose-written copy in `ragErrorMessage`.
+   It needs wording written for the reader in `ragErrorMessage`.
 6. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
 7. After "Stop", the Stop button unmounts and focus can drop. Proposed: move focus to the field.
 8. Below 600 px, Backstage shows a bottom navigation bar [VERIFY]. A 24 px inset can put the Fab on it.

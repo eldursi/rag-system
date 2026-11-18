@@ -1,22 +1,26 @@
 # Data-flow inventory (draft)
 
-**Status: draft, 2026-11-18 (ticket 33).** The owner has not yet filled the 3 items marked `OWNER:`.
-Every other cell comes from the code and infra of this repo: `infra/ingestion-stack.ts`,
-`infra/retrieval-stack.ts`, `infra/constructs/`, `src/adapters/` and `ingestion/`. Retention
-values are the configured values, not measured ones. Names are the CDK construct IDs; CloudFormation
-adds the stack prefix and a hash to the physical name.
+**Status: draft, 2026-11-18 (ticket 33).** This page lists every kind of data the system stores, where it lives and how long it stays.
+The owner has not yet filled the 3 items marked `OWNER:`.
+Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
+`infra/retrieval-stack.ts`, `infra/constructs/`, `src/adapters/` and `ingestion/`.
+The retention values are the values set in the code. They are not measured values.
+The names are CDK construct IDs (the names used in the code). CloudFormation
+adds the stack prefix and a hash to the real name of each resource.
 
 ## EU residency
 
-- Both stacks deploy to eu-west-1 (`assertEuWest1`, rule 1 of `AGENTS.md`).
-- Model calls use `eu.` inference profiles, or application profiles whose destination Regions the
-  deploy check accepts (`assertEuModelArn`, `infra/model-residency.ts`, D-45, D-56). An `eu.` profile
-  keeps prompts inside the EU geography, not strictly in eu-west-1 (ADR-0017 accepted risk 5).
-- A reranker ARN can sit in eu-central-1, because the EU has Rerank only there (D-56). No reranker is
-  deployed today. If ticket 16 adds one, the query text and the retrieved passages go to
+EU residency means the data stays in the EU.
+
+- Both stacks (groups of AWS resources) deploy to eu-west-1 (`assertEuWest1`, rule 1 of `AGENTS.md`).
+- Model calls use `eu.` inference profiles. They can also use application profiles whose destination Regions the
+  deploy check accepts (`assertEuModelArn`, `infra/model-residency.ts`, D-45, D-56). An inference profile is a setting that lets Bedrock pick a Region for a call.
+  An `eu.` profile keeps prompts inside the EU geography. It does not keep them strictly in eu-west-1 (ADR-0017 accepted risk 5).
+- A reranker ARN can sit in eu-central-1, because the EU has Rerank only there (D-56). A reranker is a model that puts the found passages in a better order.
+  No reranker is deployed today. If ticket 16 adds one, the query text and the retrieved passages go to
   eu-central-1 for that call.
-- No Bedrock model invocation logging is configured in `infra/` (a search for `InvocationLogging`
-  found nothing). `[VERIFY]` the account-level setting in the console, because an account setting can
+- No Bedrock model invocation logging is set in `infra/` (a search for `InvocationLogging`
+  found nothing). `[VERIFY]` the account-level setting in the console. An account setting can
   exist outside this repo.
 
 ## Inventory
@@ -43,14 +47,14 @@ Notes on the rows above:
 
 - The audit log keeps the raw source IP and the query text. The query text is the most sensitive
   field (`audit-log-port.ts`). A caller can type personal data into a question, and the API is public
-  (ADR-0019), so treat the audit log group as personal data.
+  (ADR-0019). So treat the audit log group as personal data.
 - Feedback keeps `sourceIp` and the free-text `comment` for 30 days.
-- No record holds a per-user identity. The `x-rag-user` header from the Backstage plugin is a SHA-256
-  of the user entity ref (D-93).
+- No record holds the identity of a single user. The `x-rag-user` header from the Backstage plugin is a SHA-256 hash
+  of the user entity ref (D-93). A hash is a one-way scramble of the real value.
 
 ## Owner placeholders
 
-These 3 values are not in the code. Ticket 33 stays `needs-info` until the owner fills them.
+These 3 values are not in the code. Ticket 33 stays `needs-info` until the owner fills them in.
 
 1. **Deletion SLA.** `OWNER:` how long after a request the system must delete a person's query text,
    feedback comment or audit record, and a source document when its owner withdraws it. The code
