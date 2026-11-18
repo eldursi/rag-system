@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtectionProps, parseApiProtection } from '../api-protection.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../config.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -45,6 +46,8 @@ export interface QueryApiConstructProps {
   // The legacy stack passes its cost table explicitly (urgent-pause item only, no source watermarks).
   readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
+  // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS (D-75). Default 48.
+  readonly indexWarnAfterHours?: number;
   // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
   // provides one (enabling /feedback); the legacy RagStack omits it (no /feedback route).
   readonly feedbackTable?: ITable;
@@ -188,7 +191,7 @@ export class QueryApiConstruct extends Construct {
         COST_TABLE_NAME: props.costTable.tableName,
         FRESHNESS_TABLE_NAME: freshnessTable.tableName,
         FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
-        MAX_FRESHNESS_SECONDS: String(28 * 60 * 60),
+        INDEX_WARN_AFTER_HOURS: String(props.indexWarnAfterHours ?? DEFAULT_INDEX_WARN_AFTER_HOURS),
         ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
         DAILY_CAP: String(props.dailyCap),
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),

@@ -200,20 +200,51 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in res.body && res.body.kind).toBe('cost/over-cap');
   });
 
-  // P6a: stale/unknown evidence and a latched withdrawal are service-unavailable states, not
-  // content refusals. This reaches the client as a clear 503 while the Router tests separately
-  // prove it stops both exact and generated lanes before lookup/model work.
-  it('returns 503 while evidence is stale or an urgent withdrawal is paused', async () => {
-    for (const freshnessState of ['stale', 'paused'] as const) {
-      const res = await handleQuery(createFakeRouter({ freshnessState }), new FakeAuditLog(), {
-        text: 'status of PROJ-1234',
-        idempotencyKey: `freshness-${freshnessState}`,
-      });
-      expect(res.status).toBe(503);
-      expect('kind' in res.body && res.body.kind).toBe(
-        freshnessState === 'paused' ? 'freshness/paused' : 'freshness/stale-or-unknown',
-      );
-    }
+  // D-75: only the operator pause blocks. It is a fixed hard stop (owner decision) and stays a 503.
+  it('returns 503 while an urgent withdrawal is paused', async () => {
+    const res = await handleQuery(createFakeRouter({ freshnessState: 'paused' }), new FakeAuditLog(), {
+      text: 'status of PROJ-1234',
+      idempotencyKey: 'freshness-paused',
+    });
+    expect(res.status).toBe(503);
+    expect('kind' in res.body && res.body.kind).toBe('freshness/paused');
+  });
+
+  // D-75: a stale, never-synced or partial index answers and says so in `index`; it never refuses.
+  it('answers from a stale index and marks it stale', async () => {
+    const res = await handleQuery(createFakeRouter({ freshnessState: 'stale' }), new FakeAuditLog(), {
+      text: 'how does checkout work?',
+      idempotencyKey: 'freshness-stale',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ refused: false, index: { updatedAt: '2026-11-01T03:00:00.000Z', stale: true, partial: false } });
+  });
+
+  it('answers when a source has never synced, with no index date and stale set', async () => {
+    const res = await handleQuery(createFakeRouter({ freshnessState: 'never-synced' }), new FakeAuditLog(), {
+      text: 'how does checkout work?',
+      idempotencyKey: 'freshness-never-synced',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ index: { updatedAt: null, stale: true, partial: false } });
+  });
+
+  it('answers from a partial index and marks it partial', async () => {
+    const res = await handleQuery(createFakeRouter({ freshnessState: 'partial' }), new FakeAuditLog(), {
+      text: 'how does checkout work?',
+      idempotencyKey: 'freshness-partial',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ refused: false, index: { stale: false, partial: true } });
+  });
+
+  it('carries the index on a Refusal too', async () => {
+    const res = await handleQuery(createFakeRouter({ grounded: false }), new FakeAuditLog(), {
+      text: 'how does checkout work?',
+      idempotencyKey: 'freshness-refusal',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ refused: true, index: { updatedAt: '2026-11-18T03:00:00.000Z', stale: false, partial: false } });
   });
 
   // Verifies identifier requests are logged with IP, timestamp, query, tier, and outcome,

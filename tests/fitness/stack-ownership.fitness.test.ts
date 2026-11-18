@@ -209,7 +209,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   // F3: a COMPLETE ingestion job with zero document failures proves Bedrock indexed what was in
   // S3 - NOT that S3 holds the whole source. When the exporter preserved a file it could not read
   // (H1), re-indexing that retained old body must not renew the watermark, or repeated failures
-  // keep stale evidence looking fresh past the 28-hour limit (D-26).
+  // keep stale evidence looking fresh past the stale-index threshold (D-75).
   it('only a COMPLETE export can advance a source watermark', () => {
     const configured = Template.fromStack(
       buildIngestionStack(

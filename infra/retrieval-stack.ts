@@ -11,7 +11,7 @@ import type { Construct } from 'constructs';
 import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct } from './constructs/observability-construct.js';
-import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, assertEuModelArn } from './config.js';
+import { DEFAULT_DAILY_CAP, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn } from './config.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
@@ -103,6 +103,7 @@ export class RetrievalStack extends Stack {
       exactTable: props.exactTable,
       freshnessTable: props.freshnessTable,
       freshnessSources: props.freshnessSources,
+      indexWarnAfterHours: parseIndexWarnAfterHours(this.node.tryGetContext('indexWarnAfterHours')), // D-75
       auditLogGroup,
       dailyCap,
       allowedOrigins,

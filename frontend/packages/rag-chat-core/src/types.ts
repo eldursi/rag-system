@@ -21,12 +21,28 @@ export interface RagCitation {
 export const RAG_RELATED_LINK_FIELDS = ['title', 'url'] as const;
 export type RagRelatedLink = { [K in (typeof RAG_RELATED_LINK_FIELDS)[number]]: string };
 
+/**
+ * How old and how complete the index behind an answer is (D-75). Pinned by
+ * `contracts/query-response.contract.json` `indexFields`.
+ * - `updatedAt`: the oldest source sync (ISO 8601), or null when a source has never synced.
+ * - `stale`: true when `updatedAt` is null or older than the backend's threshold (default 48 hours).
+ * - `partial`: true when a source recorded content it could not update.
+ */
+export const RAG_INDEX_FIELDS = ['updatedAt', 'stale', 'partial'] as const;
+export interface RagIndexStatus {
+  updatedAt: string | null;
+  stale: boolean;
+  partial: boolean;
+}
+
 /** A successful `/query` response (response v2). */
 export interface RagAnswer {
   answer: string;
   citations: RagCitation[];
   /** Optional: a backend from before D-53 does not send it, and the client does not parse it yet. */
   related?: RagRelatedLink[];
+  /** Optional: a backend from before D-75 does not send it. Rendering it is ticket 10. */
+  index?: RagIndexStatus;
   refused: boolean;
   degraded: boolean;
   contextUsagePercent: number;
@@ -101,7 +117,6 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'cost/kill-switch',
   'cost/backend-unavailable',
   'freshness/paused',
-  'freshness/stale-or-unknown',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
   'ingestion/source-unavailable',
@@ -143,7 +158,6 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
       return 'budget';
     // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
     case 'freshness/paused':
-    case 'freshness/stale-or-unknown':
     case 'freshness/backend-unavailable':
       return 'paused';
     // The request itself could not be answered as asked - rephrasing or a different question is

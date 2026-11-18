@@ -58,6 +58,14 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withGen(0.2, 10))).toThrow(/generationMaxTokens/);
   });
 
+  // D-75: the stale-index threshold is optional reviewed context; unset -> the stack default (48).
+  it('validates and emits indexWarnAfterHours when present (D-75)', () => {
+    const withWarn = (h: unknown) => ({ ...valid, context: { ...valid.context, indexWarnAfterHours: h } });
+    expect(contextArguments(parseDeploymentConfig(withWarn(72)))).toContain('indexWarnAfterHours=72');
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('indexWarnAfterHours');
+    expect(() => parseDeploymentConfig(withWarn(0))).toThrow(/indexWarnAfterHours/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   describe('custom generation prompt templates', () => {

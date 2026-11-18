@@ -33,3 +33,13 @@ The owner explicitly permits an optional experimental trial open to all employee
 The trade-off is broader exposure to uncalibrated answer quality in exchange for real employee-query evidence with one implementing engineer. Before trial access opens, require manual real-question smoke evidence, the correctness/security/deployment gates in the final-improvements plan, verified Backstage access and proxy behavior, and working operational pause controls. A 28-hour freshness breach or urgent withdrawal pauses all query paths until recovery is verified.
 
 Gate 2 remains required before promoting the service from experimental trial to an endorsed general-use release: a judge calibrated against human labels over real queries, agreed category thresholds and harvested CI regressions. Its thresholds and calibration protocol are a subsequent evaluation deliverable, not invented by this amendment. Employee audience size alone no longer distinguishes trial from endorsed release. The ADR-0017 legacy cutover spot check remains a separate gate.
+
+## Amendment - 2026-11-18 - a stale index answers and warns (D-75, ticket 09)
+
+The sentence above, "A 28-hour freshness breach or urgent withdrawal pauses all query paths", is replaced. Only the operator pause (urgent withdrawal) stops answering. It stays a 503 and a fixed hard stop (owner decision). A stale, unknown or unreadable Source Watermark no longer refuses. Every answer and Refusal carries `index: { updatedAt, stale, partial }`:
+
+- `updatedAt` is the oldest Source Watermark capture time across the configured sources, or `null` if a source has never synced.
+- `stale` is true when `updatedAt` is `null` or older than the CDK context `indexWarnAfterHours` (default 48).
+- `partial` is true when any source recorded projects, spaces or documents it could not update.
+
+The per-source freshness alarm still pages ops before the index turns stale. The 28-hour constant and the `freshness/stale-or-unknown` error kind are deleted. Refusal and Grounding logic do not change.

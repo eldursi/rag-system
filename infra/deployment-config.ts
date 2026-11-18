@@ -37,6 +37,8 @@ export interface DeploymentConfig {
     readonly opsAlertEmail: string;
     // D-63: optional so existing reviewed configs stay valid; unset -> 'none'.
     readonly apiProtection?: ApiProtectionMode;
+    // D-75: hours after which /query reports the index stale; unset -> 48.
+    readonly indexWarnAfterHours?: number;
   };
 }
 
@@ -116,7 +118,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'confluenceSpaces', 'confluenceBaseUrl', 'groundingThreshold',
     'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
     'opsAlertEmail',
-  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection']);
+  ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -154,6 +156,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const generationTemperature = context.generationTemperature === undefined ? undefined : parseGenerationTemperature(context.generationTemperature);
   const generationMaxOutput = context.generationMaxOutput === undefined ? undefined : parseGenerationMaxTokens(context.generationMaxOutput);
   const apiProtection = context.apiProtection === undefined ? undefined : parseApiProtection(context.apiProtection, 'context.apiProtection');
+  // D-75: optional so existing reviewed configs stay valid; unset -> the stack default (48).
+  const indexWarnAfterHours = context.indexWarnAfterHours === undefined ? undefined : positiveInteger(context.indexWarnAfterHours, 'context.indexWarnAfterHours');
   const opsAlertEmail = string(context.opsAlertEmail, 'context.opsAlertEmail');
   assertEmail(opsAlertEmail, 'context.opsAlertEmail');
   return {
@@ -169,6 +173,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       ...(generationTemperature !== undefined ? { generationTemperature } : {}),
       ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
       ...(apiProtection !== undefined ? { apiProtection } : {}),
+      ...(indexWarnAfterHours !== undefined ? { indexWarnAfterHours } : {}),
       opsAlertEmail,
     },
   };
@@ -240,6 +245,7 @@ export function contextArguments(config: DeploymentConfig): string[] {
     ...(c.generationTemperature !== undefined ? ['--context', `generationTemperature=${c.generationTemperature}`] : []),
     ...(c.generationMaxOutput !== undefined ? ['--context', `generationMaxTokens=${c.generationMaxOutput}`] : []),
     ...(c.apiProtection !== undefined ? ['--context', `apiProtection=${c.apiProtection}`] : []),
+    ...(c.indexWarnAfterHours !== undefined ? ['--context', `indexWarnAfterHours=${c.indexWarnAfterHours}`] : []),
     '--context', `opsAlertEmail=${c.opsAlertEmail}`,
   ];
 }

@@ -150,7 +150,8 @@ describe('AskDocs: a body the backend can really send', () => {
   it('calls a freshness pause a pause, not a failure', async () => {
     // The backend's error body is { error, kind } - `toRagError` ignores a kind that arrives
     // without an `error` string, so this shape matters (see frontend/README.md).
-    await ask(respond(503, { error: 'answering is paused while source freshness is unverified', kind: 'freshness/stale-or-unknown' }));
+    // D-75: the operator pause is the only freshness block; the stale-or-unknown kind is gone.
+    await ask(respond(503, { error: 'answering is paused while source freshness is unverified', kind: 'freshness/paused' }));
 
     expect(await screen.findByText(exactly('Answering is paused'))).toBeTruthy();
     expect(screen.queryByText(/something went wrong/i), 'a deliberate pause is not a fault').toBeNull();

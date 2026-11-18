@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   RAG_BACKEND_ERROR_KINDS,
+  RAG_INDEX_FIELDS,
   RAG_LANES,
   RAG_RELATED_LINK_FIELDS,
   errorTitle,
@@ -21,11 +22,18 @@ import {
 
 const contract = JSON.parse(
   readFileSync(new URL('../../../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[] };
+) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[]; indexFields: string[] };
 
 describe('/query related-link contract (client side)', () => {
   it('RAG_RELATED_LINK_FIELDS is exactly the contract related-link fields', () => {
     expect([...RAG_RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
+  });
+});
+
+// D-75: every answer and Refusal carries `index: { updatedAt, stale, partial }`.
+describe('/query index contract (client side)', () => {
+  it('RAG_INDEX_FIELDS is exactly the contract index fields', () => {
+    expect([...RAG_INDEX_FIELDS].sort()).toEqual([...contract.indexFields].sort());
   });
 });
 

@@ -112,12 +112,21 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     const vars = queryLambdaEnv();
     // Absent => the freshness gate has nothing to check and admits every query.
     expect(vars.FRESHNESS_REQUIRED_SOURCES, 'freshness gate needs its source list').toBeDefined();
-    // Absent => requiredPositiveInt throws; present but wrong => the 28-hour rule moves silently.
-    expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour rule').toBe(String(28 * 60 * 60));
+    // Absent => requiredPositiveInt throws; present but wrong => the stale-index warning moves
+    // silently. D-75 replaced the 28-hour refusal (MAX_FRESHNESS_SECONDS) with this threshold.
+    expect(vars.INDEX_WARN_AFTER_HOURS, 'context indexWarnAfterHours, default 48').toBe('48');
+    expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour refusal is gone (D-75)').toBeUndefined();
     // Absent => entry.ts computes an empty allowlist and every browser request is rejected.
     expect(vars.TRUSTED_ORIGINS, 'browser access').toBe('https://backstage.example.test');
     // Absent => the application defaults, which is the fail-OPEN case compose deliberately removed.
     expect(vars.RETRIEVAL_BACKEND, 'engine must be stated, never inferred').toBeDefined();
+  });
+
+  // D-75: the stale-index threshold is configuration. The context reaches the Lambda, and a value
+  // that is not a positive whole number of hours fails synth rather than cold start.
+  it('deploys the indexWarnAfterHours context as INDEX_WARN_AFTER_HOURS', () => {
+    expect(queryLambdaEnv({ indexWarnAfterHours: '72' }).INDEX_WARN_AFTER_HOURS).toBe('72');
+    expect(() => queryLambdaEnv({ indexWarnAfterHours: '0' })).toThrow(/indexWarnAfterHours/);
   });
 });
 

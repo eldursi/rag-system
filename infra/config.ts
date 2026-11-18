@@ -83,6 +83,14 @@ export function parseOptionalPositiveInteger(value: unknown, name: string): numb
   return n;
 }
 
+// D-75: an index older than this many hours is reported `stale` on every /query response. 48h is
+// two missed sync days. It never blocks answering; only the operator pause does.
+export const DEFAULT_INDEX_WARN_AFTER_HOURS = 48;
+
+export function parseIndexWarnAfterHours(value: unknown): number {
+  return parseOptionalPositiveInteger(value, 'indexWarnAfterHours') ?? DEFAULT_INDEX_WARN_AFTER_HOURS;
+}
+
 // D-57 generation settings. Temperature accepts 0 (deterministic) through 1 inclusive, so this is
 // NOT parseOptionalUnitInterval (which rejects 0 on purpose). Unset -> the documented default.
 export const DEFAULT_GENERATION_TEMPERATURE = 0.2;

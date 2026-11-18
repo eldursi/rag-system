@@ -8,7 +8,7 @@ import { FakeAnswerGeneration } from './adapters/fake/fake-answer-generation.js'
 import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from './adapters/fake/fake-grounding.js';
-import { FakeFreshnessGate } from './adapters/fake/fake-freshness-gate.js';
+import { FakeFreshnessGate, type FakeFreshnessState } from './adapters/fake/fake-freshness-gate.js';
 import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import type { FoundationModel } from './modules/agentic/agentic-config.js';
@@ -32,7 +32,7 @@ export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
   readonly groundingTrace?: readonly TraceEvent[]; // carried into refusal audit events
   readonly dailyCap?: number; // 0 -> exercise the org-wide cost-cap block
-  readonly freshnessState?: 'available' | 'paused' | 'stale' | 'unavailable';
+  readonly freshnessState?: FakeFreshnessState;
 }
 
 // Builds the AWS-free router graph used by tests and local checks, proving the application layer
@@ -132,20 +132,18 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   if (backend !== 'managed-kb' && backend !== 's3-vectors') {
     throw new Error(`RETRIEVAL_BACKEND must be 'managed-kb' or 's3-vectors' (got ${JSON.stringify(backend)})`);
   }
-  // The 28-hour freshness rule (D-26) is enforced PER configured source. With none configured the
-  // gate's loop runs zero times and returns `available` - so the owner's one non-negotiable safety
-  // control is not weakened but absent, silently, on a deployment that looks healthy. Verified by
-  // executing the adapter with an empty list: it answers {"decision":"available"}.
+  // The index age (D-75) is read PER configured source. With none configured there is no index age
+  // to report, and every response would carry `updatedAt: null` on a deployment that looks healthy.
   //
   // The production deploy script already rejects empty source lists, but that is a check in a
   // different program, reachable only on the sanctioned path; a raw `cdk deploy` bypasses it. A
-  // safety property that depends on something outside the serving application is not a control -
-  // the same reasoning as D-33. Scoped to the target engine because the legacy stack deliberately
-  // wires no freshness at all and is deleted at cutover (ADR-0017).
+  // property that depends on something outside the serving application is not a control - the same
+  // reasoning as D-33. Scoped to the target engine because the legacy stack deliberately wires no
+  // source watermarks at all and is deleted at cutover (ADR-0017).
   if (backend === 's3-vectors' && requiredFreshnessSources.length === 0) {
     throw new Error(
-      'FRESHNESS_REQUIRED_SOURCES must name at least one source: the freshness gate cannot enforce ' +
-        'the 28-hour rule with nothing to check, and would admit every query instead',
+      'FRESHNESS_REQUIRED_SOURCES must name at least one source: with nothing to check, the index ' +
+        'age on every response is unknown',
     );
   }
 
@@ -184,7 +182,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     freshnessGate: new DynamoFreshnessGate(docClient, {
       tableName: required('FRESHNESS_TABLE_NAME'),
       requiredSources: requiredFreshnessSources,
-      maxFreshnessSeconds: requiredPositiveInt('MAX_FRESHNESS_SECONDS'),
+      indexWarnAfterHours: requiredPositiveInt('INDEX_WARN_AFTER_HOURS'), // D-75
     }),
     answerPolicy: new AnswerPolicy(
       new GuardrailsGrounding(deadlineAwareClient(makeBedrockRuntimeClient()), {

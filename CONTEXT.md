@@ -126,7 +126,7 @@ _Avoid_: index, catalogue, database
 The rule that a source may be indexed only if its owner approves it for org-wide employee retrieval. Restricted sources are made employee-readable upstream or excluded.
 
 **Source Watermark**:
-The record that one source's snapshot was captured and fully indexed: written only when the ingestion job that this run started reached a terminal success with no document failures AND that run achieved Export Completeness. Answering reads it before every lane; an unknown, unreadable or over-28-hour watermark pauses all answering ([[D-27]]). It is evidence of verified capture, not a timestamp of the last attempt.
+The record that one source's snapshot was captured and fully indexed: written only when the ingestion job that this run started reached a terminal success with no document failures AND that run achieved Export Completeness. Answering reads it before every lane, and every answer and Refusal reports the oldest one as `index.updatedAt`. An unknown, unreadable or old watermark never pauses answering: the response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a source could not update some content ([[D-75]]). Only the operator pause stops answering. It is evidence of verified capture, not a timestamp of the last attempt.
 _Avoid_: last sync time, last run timestamp
 
 **Export Completeness**:

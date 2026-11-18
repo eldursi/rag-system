@@ -9,7 +9,7 @@ const FULL_ENV = {
   COST_TABLE_NAME: 'cost',
   FRESHNESS_TABLE_NAME: 'freshness',
   FRESHNESS_REQUIRED_SOURCES: 'gitlab,confluence',
-  MAX_FRESHNESS_SECONDS: '100800',
+  INDEX_WARN_AFTER_HOURS: '48',
   DAILY_CAP: '2000',
   GUARDRAIL_ID: 'gr-1',
   GUARDRAIL_VERSION: 'DRAFT',
@@ -49,12 +49,10 @@ describe('composition root', () => {
     );
   });
 
-  // The 28-hour freshness rule is the owner's one non-negotiable safety control (D-26), and it is
-  // enforced per configured source. With NO sources configured the gate's loop runs zero times and
-  // returns `available` - so the rule is not merely weakened, it is absent, and nothing says so.
-  // Proven by executing the adapter: [] -> {"decision":"available"}. The production deploy script
-  // already rejects empty source lists, but that is a check in a different program; the serving
-  // application must not answer with its own safety control switched off.
+  // The index age (D-75) is read per configured source. With NO sources configured there is no age
+  // to report, and every response would say `updatedAt: null` on a deployment that looks healthy.
+  // The production deploy script already rejects empty source lists, but that is a check in a
+  // different program; the serving application refuses the configuration itself.
   it('refuses to serve the target engine with no freshness sources to enforce', () => {
     expect(() =>
       createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: '' }),

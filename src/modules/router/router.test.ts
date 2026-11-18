@@ -170,12 +170,13 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(lookupCalls).toBe(0);
   });
 
-  it('blocks generated answering before the cost guard when a source is stale', async () => {
+  // D-75: a stale index no longer blocks. It answers through the whole pipeline, cost guard included.
+  it('answers from a stale index and still meters the cost guard', async () => {
     let authorizations = 0;
     const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
     const res = await ask(new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard })), 'How does checkout work?');
-    expect(kindOf(res)).toBe('freshness/stale-or-unknown');
-    expect(authorizations).toBe(0);
+    expect(res.status).toBe(200);
+    expect(authorizations).toBe(1);
   });
 
   // A kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit log
