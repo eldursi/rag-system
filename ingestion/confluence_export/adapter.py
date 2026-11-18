@@ -154,4 +154,6 @@ class ConfluenceAdapter:
             version=str(page.version),
             label=page.title,
             parent=page.parent_id,
+            scope=page.space,
+            path=page.page_id,
         )

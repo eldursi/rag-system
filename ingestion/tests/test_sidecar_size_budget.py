@@ -35,14 +35,16 @@ import json
 import pathlib
 import unittest
 
+from common.engine import KB_METADATA_CAP_BYTES, KB_METADATA_CAP_KEYS
 from confluence_export.content import build_page_sidecar
 from confluence_export.models import ConfluencePage
 from gitlab_export.content import build_sidecar
 from gitlab_export.models import SourceDoc
 
-#: D-25 as amended. Bedrock KB on S3 Vectors, not the raw service limit.
-CAP_BYTES = 1024
-CAP_KEYS = 35
+#: D-25 as amended. Bedrock KB on S3 Vectors, not the raw service limit. The engine enforces it at
+#: run time with a margin (D-61 amendment, ``engine.check_sidecar_cap``).
+CAP_BYTES = KB_METADATA_CAP_BYTES
+CAP_KEYS = KB_METADATA_CAP_KEYS
 
 #: What `build_sidecar` emits for a DATED document after D-44. `repo` and `path` are deliberately
 #: absent. `modified_at` is the only optional key - it appears only when front matter carries a

@@ -128,6 +128,8 @@ def document_for(doc: SourceDoc) -> engine.Document:
         origin=doc,
         version=doc.blob_id,
         label=doc.path,
+        scope=doc.repo,
+        path=doc.path,
     )
 
 

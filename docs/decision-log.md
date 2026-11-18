@@ -228,6 +228,24 @@ skip a quarantined file without downloading it, the GitLab client now lists the 
 and reads each file in `fetch`. Nothing is ever Tombstoned because it could not be read.
 Choices: `Retry-After` above 60 s is waited as 60 s, and only its seconds form is read.
 
+**Amendment (2026-11-18, failure mode D5.1): a sidecar over the KB metadata cap is quarantined.**
+A Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25 as amended,
+[D-44](#d-44)). S3 accepts a larger sidecar, but the ingestion job then fails for the whole
+source on every run. Before it writes anything for a fetched document, the engine now calls
+`check_sidecar_cap` (`ingestion/common/engine.py`). The check measures the whole sidecar as
+written, in UTF-8 bytes. This is an upper bound on its `metadataAttributes`. It also counts the
+keys in `metadataAttributes`. The budget keeps a margin for the metadata that Bedrock adds per
+vector: at most 921 bytes (90 % of 1,024) and 30 keys (35 - 5). A document over the budget is
+quarantined with reason `sidecar-over-cap` on the same path as not-UTF-8 and over-1-MiB documents:
+its stored body and sidecar stay, nothing is written, one `RAG_INGEST_QUARANTINE` line is logged,
+it counts in `quarantined`, and the commit sets `partial`. It is fetched again only when its
+version changes. `Document` gains `scope` and `path` (set by both adapters) for the quarantine
+record. The cap values `KB_METADATA_CAP_BYTES` and `KB_METADATA_CAP_KEYS` now live in the engine;
+`ingestion/tests/test_sidecar_size_budget.py` imports them (same values, 1,024 and 35). Realistic
+sidecars measure 717 to 762 bytes, and the seed corpus at most 552, so none is quarantined. Tests:
+`TestSidecarOverCap` in `ingestion/tests/test_error_policy.py`. No fitness test, alarm or grant
+changed: the existing `QuarantineAlarm` metric filter matches the new reason.
+
 <a id="d-60"></a>
 ### D-60 🟢 `rag-chat-core` owns one answer view-model; each surface only renders it *(2026-11-18, ticket 50)*
 The standalone chat UI and the Backstage plugin each decided for themselves what a Refusal says,
