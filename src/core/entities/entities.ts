@@ -1,5 +1,5 @@
 // Ubiquitous-language types (docs/04_domain_model.md + CONTEXT.md). No AWS types here -
-// the managed backend's shapes never leak into core (invariant #2). Several concepts that
+// the managed backend's shapes never leak into core (AGENTS.md rule 3). Several concepts that
 // were "ours" in the self-managed design (chunking, merge, sufficiency) are now managed,
 // so this models routing, evidence handling, and answer policy - not retrieval internals.
 
@@ -9,13 +9,6 @@
 // of truth here, and `contracts/query-response.contract.json` pins it against the client's.
 export const TIERS = ['simple', 'exact', 'agentic', 'live'] as const;
 export type Tier = (typeof TIERS)[number];
-// 'answer' (was 'agentic'): dispatches to a generation call. On the legacy Managed KB adapter that
-// is `AgenticRetrieveStream` (managed multi-hop); on the ADR-0017 S3 Vectors adapter it is a
-// single-pass `RetrieveAndGenerate` - no multi-hop loop there. 'agentic' was a misnomer once the
-// second engine existed (ADR-0012/0017); Tier keeps its own separate 'agentic' arm (routing tier
-// name, unaffected by this rename).
-export type RetrievalMode = 'simple' | 'answer';
-
 // Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
 // becomes a `related` link on the answer (D-53).
 export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';
@@ -35,7 +28,6 @@ export interface Query {
 
 export interface QueryClassification {
   readonly tier: Tier;
-  readonly mode: RetrievalMode;
   readonly identifiers: readonly Identifier[];
 }
 
@@ -111,7 +103,7 @@ export interface Answer {
   readonly text: string;
   // Resolved, caller-facing citations (provenance), NOT internal index pointers.
   readonly citations: readonly ResponseCitation[];
-  // Graceful refusal when evidence is insufficient/ungrounded (invariants R1/G1, ADR-0008).
+  // Graceful refusal when evidence is insufficient/ungrounded (AGENTS.md rule 5, ADR-0008).
   readonly refused: boolean;
   // Internal diagnostic trace for refusals; not returned to callers, but logged for tuning.
   readonly trace?: readonly TraceEvent[];
@@ -120,10 +112,4 @@ export interface Answer {
 export interface ExactMatch {
   readonly identifier: Identifier;
   readonly passage: Passage;
-}
-
-export interface LiveContext {
-  readonly issueKey: string;
-  readonly summary: string;
-  readonly status: string;
 }

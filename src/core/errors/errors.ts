@@ -3,18 +3,16 @@
 // port keeps the failure vocabulary local to the seam it belongs to.
 
 export type RetrievalError =
-  // Transient - the same request may succeed on a retry.
+  // Transient: the operator may retry; the same request may succeed.
   | { kind: 'retrieval/backend-unavailable'; message: string }
   | { kind: 'retrieval/timeout'; message: string }
-  // Permanent/contract failures - must SURFACE, never be masked by a degraded answer
-  // (Codex review 2026-06-22): a malformed query (our bug) or a denied/missing resource
-  // (IAM / wrong KB id) would otherwise hide indefinitely.
+  // Permanent: a malformed query (our bug), or config/IAM (a denied, missing or Legacy model,
+  // a wrong KB id). Transient and permanent both surface; no path degrades (D-53).
   | { kind: 'retrieval/invalid-query'; message: string }
   | { kind: 'retrieval/permanent'; message: string };
 
-export type LookupError =
-  | { kind: 'lookup/not-found'; identifier: string }
-  | { kind: 'lookup/backend-unavailable'; message: string };
+// A missed identifier is omitted from the lookup result, not an error (D-86).
+export type LookupError = { kind: 'lookup/backend-unavailable'; message: string };
 
 export type CostGuardError =
   | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
@@ -42,10 +40,6 @@ export type AnswerabilityError = { kind: 'answerability/backend-unavailable'; me
 // part of the /query error union.
 export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: string };
 
-export type IngestionError =
-  | { kind: 'ingestion/source-unavailable'; message: string }
-  | { kind: 'ingestion/write-failed'; message: string };
-
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
 // The serving layer's own failure. NOT a port failure: this is what an unexpected exception
@@ -59,7 +53,7 @@ export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string
 export type ServingError = { kind: 'serving/unexpected'; message: string };
 
 // Best-effort human string from an unknown thrown value, without assuming Error. `unknown` in,
-// `unknown` out - no AWS types, so this is fine in core (invariant #2). Shared by every adapter
+// `unknown` out - no AWS types, so this is fine in core (AGENTS.md rule 3). Shared by every adapter
 // that maps a caught error into a typed *Error's `message` field.
 export const errorMessage = (e: unknown): string => (e as { message?: string } | null)?.message ?? String(e);
 
@@ -72,7 +66,6 @@ export type AppError =
   | CostGuardError
   | FreshnessError
   | GroundingError
-  | IngestionError
   | AuditLogError
   | ServingError;
 
@@ -90,7 +83,6 @@ export const APP_ERROR_KINDS = [
   'retrieval/timeout',
   'retrieval/invalid-query',
   'retrieval/permanent',
-  'lookup/not-found',
   'lookup/backend-unavailable',
   'cost/over-cap',
   'cost/kill-switch',
@@ -98,8 +90,6 @@ export const APP_ERROR_KINDS = [
   'freshness/paused',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
-  'ingestion/source-unavailable',
-  'ingestion/write-failed',
   'audit/backend-unavailable',
   'serving/unexpected',
 ] as const;

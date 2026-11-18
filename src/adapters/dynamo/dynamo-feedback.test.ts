@@ -1,3 +1,5 @@
+// DynamoFeedback tests against a mock client (zero AWS calls): the one-month TTL on raw feedback
+// (D-26), the retention check at construction, and the typed write-failure error.
 import { describe, expect, it } from 'vitest';
 import { DynamoFeedback, type DocClient } from './dynamo-feedback.js';
 

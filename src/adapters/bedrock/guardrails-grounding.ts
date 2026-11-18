@@ -1,15 +1,11 @@
 // GuardrailsGrounding: the production GroundingPort adapter over Bedrock Guardrails contextual
-// grounding (ApplyGuardrail). AnswerPolicy calls this on the non-agentic answer paths so no path
-// ships ungrounded (docs/01 §10, ADR-0008).
-//
-// Current proof: this adapter is wired to the deployed Guardrail through the single RagStack and
-// uses the verified shipped SDK shapes (@aws-sdk/client-bedrock-runtime 3.1073.0). The grounding
-// threshold still needs calibration with the eval harness (ADR-0002); this adapter just calls the
-// guardrail it is given.
+// grounding (ApplyGuardrail). AnswerPolicy calls this once per answer, on every answer (D-49).
+// The grounding threshold still needs calibration with the eval harness (ADR-0002); this adapter
+// just calls the guardrail it is given.
 //
 // ADR-0008 stance encoded here: BLOCK-only (MASK unsupported). Any guardrail intervention is
 // treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal - never a block
-// page. Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no
+// page. AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no
 // throwing across the boundary - failures become a typed GroundingError in a Result).
 //
 // CONTEXTUAL GROUNDING REQUIRES ALL THREE inputs (confirmed live 2026-06-23): grounding_source
@@ -37,44 +33,12 @@ export interface GuardrailsGroundingConfig {
   readonly guardrailVersion: string;
 }
 
-// Maxima for the contextual-grounding policy's three inputs.
-//
-// The user-guide prose page advertises "a maximum of 100,000 characters for grounding source,
-// 1,000 characters for query, and 5,000 characters for response"
-// (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)
-// - but that page states ONE number and the real quota is REGION-SPLIT, which it never mentions.
-// The binding figures are in the service quota table
-// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html), verified 2026-09-24:
-//
-//   Contextual grounding source length in text units
-//     -> "us-east-1: 100, us-west-2: 100, Each of the other supported Regions: 50"   NOT adjustable
-//   Contextual grounding query length in text units     -> Each supported Region: 1  NOT adjustable
-//   Contextual grounding response length in text units  -> Each supported Region: 5  NOT adjustable
-//
-// 1 text unit = up to 1,000 characters, and the three reconcile exactly against the policy's
-// 106-text-unit maximum input size (100 + 1 + 5).
-//
-// THIS SYSTEM IS eu-west-1 ONLY, which falls in "each of the other supported Regions". The
-// grounding-source ceiling here is therefore 50 text units = 50,000 characters - HALF what the
-// prose page advertises. Clamping at 100,000 let this adapter build a request that exceeds the
-// region's documented, non-adjustable quota; AWS does not state what happens then, which is the
-// same undocumented-behaviour trap the clamp below exists to avoid, so we stay under it.
-// Because `numberOfResults` x chunk size drives the evidence length, this is reachable with
-// ordinary configuration, not only by a pathological document.
-//
-// The serving edge accepts questions up to 4,000 characters - four times the query maximum - and
-// nothing shortened them on the way here. AWS does not document the behaviour on exceed, and both
-// possibilities are bad: an exception maps to grounding/backend-unavailable -> 502 AFTER the
-// caller has already paid for RetrieveAndGenerate, while a silent truncation or skip would
-// quietly weaken the RELEVANCE score that ADR-0008's refusal gate rests on. Clamping here removes
-// both without depending on which one it is.
-//
-// Clamped here rather than rejected at the edge deliberately: retrieval still sees the whole
-// question, so an engineer pasting a stack trace still gets an answer. The cost is that relevance
-// is judged on the first 1,000 characters - if the real intent sits in the tail, relevance scores
-// low and the answer is refused. That is the fail-closed direction, and it is recorded in the
-// trace rather than being invisible.
-// 50 text units x 1,000 chars - the eu-west-1 ceiling, NOT the 100,000 the prose page quotes.
+// Maxima for the contextual-grounding policy's three inputs, from the Bedrock service quota table
+// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html, verified 2026-09-24): in eu-west-1
+// the source is 50 text units (not the 100 the user guide quotes), the query 1, the response 5;
+// 1 text unit = 1,000 characters, none adjustable. The edge accepts 4,000-character questions
+// (D-32), so each input is clamped here, not rejected: retrieval still sees the whole question, and
+// the trace records the clamp. AWS does not document the behaviour on exceed.
 const GROUNDING_SOURCE_MAX_CHARS = 50_000;
 const QUERY_MAX_CHARS = 1_000;
 const GUARD_CONTENT_MAX_CHARS = 5_000;
@@ -88,8 +52,8 @@ function clamp(text: string, max: number): Clamped {
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
 
-// Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ticket #10
-// "log every block with its traceEvent") without leaking SDK types past the boundary.
+// Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ADR-0008:
+// log every block with its trace) without leaking SDK types past the boundary.
 function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number): TraceEvent {
   return {
     step,
@@ -157,10 +121,8 @@ export class GuardrailsGrounding implements GroundingPort {
         // Any intervention → not grounded → AnswerPolicy graceful refusal (ADR-0008 BLOCK-only).
         return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
-      // FAIL CLOSED: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. We
-      // require the GROUNDING type specifically (not just any contextual filter): this port has no
-      // query, so it cannot drive RELEVANCE, and a guardrail returning only RELEVANCE would
-      // otherwise be accepted as "grounded" without ever proving support (Codex full review, High).
+      // FAIL CLOSED: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. The
+      // guardrail configures no RELEVANCE filter, so a RELEVANCE-only response proves nothing.
       // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query -
       // the safe failure mode for the honest-refusal launch gate (grounding never fail-softs).
       const groundingFilters = filters.filter((f) => f.type === 'GROUNDING');
@@ -170,7 +132,7 @@ export class GuardrailsGrounding implements GroundingPort {
           message: 'contextual grounding (GROUNDING filter) did not run - check the guardrail id/version',
         });
       }
-      // DEFENSE IN DEPTH (Codex full review H3): do NOT trust the top-level action alone. If the
+      // DEFENSE IN DEPTH: do NOT trust the top-level action alone. If the
       // GROUNDING filter ITSELF reports the answer is ungrounded - detected=true, action=BLOCKED,
       // or score below its threshold - refuse, even if the guardrail's configured filter action is
       // NONE (detect-but-don't-block) so the top-level action stayed 'NONE'. This makes grounding
@@ -188,9 +150,8 @@ export class GuardrailsGrounding implements GroundingPort {
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
     } catch (e) {
       // Only one GroundingError kind exists; a Guardrails failure must not throw across the port.
-      // FOLLOW-UP (Codex Low, deferred - not a correctness bug): grounding never fail-softs, so the
-      // kind doesn't change behaviour, but production should split permanent config/IAM/id failures
-      // (AccessDenied / ResourceNotFound / bad guardrail id) from transient ones, like RetrievalError.
+      // Grounding never fails soft, so the kind does not change behaviour. A permanent/transient
+      // split like RetrievalError's would help the operator; it is not done.
       return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });
     }
   }

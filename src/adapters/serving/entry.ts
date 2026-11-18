@@ -1,4 +1,4 @@
-// Lambda entrypoint for the serving REST API (ticket #6). Wires the production app from env on cold
+// Lambda entrypoint for the serving REST API (ADR-0019). Wires the production app from env on cold
 // start and dispatches by API Gateway resource path: POST /feedback -> feedback handler, everything
 // else -> the /query handler. AWS clients are constructed here but make NO calls until a request
 // arrives, so importing this module is side-effect-light; it is the only module that runs
@@ -7,6 +7,7 @@ import { createProductionApp } from '../../compose.js';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent, type LambdaInvocationContext } from './lambda-handler.js';
 
 const app = createProductionApp();
+// Browser origins allowed to call the API directly (browser-origin policy, D-86).
 const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
 const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy);
 const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy);

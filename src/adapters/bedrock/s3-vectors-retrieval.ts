@@ -1,15 +1,14 @@
 // S3VectorsRetrieval: the ADR-0017 production AnswerGenerationPort adapter over the classic VECTOR
 // Knowledge Base stored on S3 Vectors: one metered `RetrieveAndGenerate` call (single-pass
-// retrieve + Haiku answer; the call the Router cost-guards). There is no multi-hop loop on this
+// retrieve + generate on `modelArn`, which is configuration (D-45); the call the Router cost-guards). There is no multi-hop loop on this
 // engine - ADR-0017 accepted risk 3. Retrieval settings and the result-to-Passage mapping come
 // from the shared Knowledge Base retrieval module (ticket 47, D-68).
 //
-// Invariants: #1 (eu-west-1 client via client.ts), #2 (AWS types confined here), #4 (no throwing -
+// AGENTS.md rules: 1 (eu-west-1 client via client.ts), 3 (AWS types confined here), 4 (no throwing -
 // every failure is a RetrievalError in a Result, via the shared retrieval-error-map).
 //
-// [VERIFY at first dev deploy - docs/11 register items 2/4/5/6]: the exact `eu.` Haiku
-// inference-profile ARN (config.modelArn - injected, never invented here), the numberOfResults
-// accepted range, and the live citation metadata key names (location-first extraction keeps us safe if keys differ).
+// [VERIFY at a dev deploy]: the numberOfResults accepted range and the live citation metadata key
+// names (location-first extraction keeps us safe if keys differ).
 import {
   RetrieveAndGenerateCommand,
   type RetrieveAndGenerateCommandOutput,
@@ -29,15 +28,15 @@ export type RuntimeClient = AwsSendClient;
 // knowledgeBaseId, numberOfResults ("top-k", default 12) and suppressDeprecated (slice 5, default
 // ON) come from KnowledgeBaseSettings, so RetrieveAndGenerate and Retrieve filter identically.
 export interface S3VectorsRetrievalConfig extends KnowledgeBaseSettings {
-  // The generation model for RetrieveAndGenerate - the eu. Haiku inference-profile ARN, proven at
-  // the first dev deploy and passed in via env (working agreement: never invent a model ID).
+  // The generation model for RetrieveAndGenerate: an `eu.` inference profile from configuration,
+  // passed in via env (AGENTS.md rule 2, D-45). Never a model ID written in code.
   readonly modelArn: string;
   // Generation prompt for RetrieveAndGenerate (slice 6: "chunk metadata in the model's context").
   // Steers grounded, attributed answers that prefer recent sources. undefined => Bedrock's default
-  // prompt. [VERIFY at first deploy]: the $search_results$/$query$ placeholders are honoured and
-  // whether $search_results$ exposes chunk metadata (title/date) to the model.
+  // prompt. A custom template needs both $search_results$ and $output_format_instructions$ (D-58).
+  // [VERIFY]: whether $search_results$ exposes chunk metadata (title/date) to the model.
   readonly generationPromptTemplate?: string;
-  // Query decomposition (roadmap R2): break a compound question into sub-queries, retrieve per
+  // Query decomposition (docs/14_rag_quality_roadmap.md R2): break a compound question into sub-queries, retrieve per
   // sub-query, then pool - one of the few accuracy levers we have with no reranker + semantic-only
   // retrieval. It is native `orchestrationConfiguration.queryTransformationConfiguration`, so it's
   // ONE `/query` call (no extra cost-cap unit; only per-call latency + underlying retrieves).
@@ -55,7 +54,7 @@ export interface S3VectorsRetrievalConfig extends KnowledgeBaseSettings {
 // citable reference per answer (C1), so a custom template makes EVERY grounded query refuse. So the
 // DEFAULT is Bedrock's own prompt (undefined) - citations intact; recency/attribution come from
 // Bedrock's built-in RAG prompt + the slice-6 chunk metadata surfaced in passages. A custom template
-// is still accepted (must contain the SDK-required $search_results$) but currently loses citations -
+// is still accepted (it must contain both placeholders, D-58) but currently loses citations -
 // do NOT use one until a citation-preserving template is found.
 //  - unset / blank / 'off' -> undefined (Bedrock default prompt)
 //  - custom -> used as-is if it has $search_results$ and $output_format_instructions$, else THROW at cold start (fail fast)
@@ -100,8 +99,8 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
     };
   }
 
-  // RetrieveAndGenerate - retrieval + Haiku answer in one metered call. The Router cost-guards
-  // this call (docs/11 D3/D4).
+  // RetrieveAndGenerate - retrieval + generation in one metered call. The Router cost-guards
+  // this call (ADR-0007).
   async generate(query: Query): Promise<Result<Draft, RetrievalError>> {
     try {
       const generationConfiguration = this.generationConfiguration();
@@ -132,7 +131,7 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
     }
   }
 
-  // Maps the R&G response to a Draft. Two deliberate refusal-eligible cases (docs/11 D5) return
+  // Maps the R&G response to a Draft. Two deliberate refusal-eligible cases (D-37) return
   // an EMPTY Draft rather than an error, so AnswerPolicy issues its standard graceful refusal:
   //  1. an in-call guardrail intervened (guardrailAction) - logged via trace. No in-call guardrail
   //     is attached today (D-49); ticket 15's non-grounding guardrail makes this live again;

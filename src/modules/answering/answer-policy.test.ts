@@ -1,5 +1,5 @@
 // AnswerPolicy tests: prove grounding/refusal behavior is centralized and independent of
-// Bedrock Guardrails before the real GroundingPort adapter exists.
+// Bedrock Guardrails (AGENTS.md rule 5).
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
@@ -84,7 +84,7 @@ describe('AnswerPolicy', () => {
 
   // Verifies ungrounded answers become graceful refusals, because ADR-0008 forbids returning
   // confident guesses or block pages.
-  it('refuses gracefully (not a block) when ungrounded (invariant R1/G1)', async () => {
+  it('refuses gracefully (not a block) when ungrounded (ADR-0008)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(false));
     const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
@@ -128,7 +128,7 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.refused).toBe(true);
   });
 
-  // Verifies refusal traces are preserved for audit logging, because ticket #10 requires every
+  // Verifies refusal traces are preserved for audit logging, because ADR-0008 requires every
   // grounding block to be logged with its trace event for threshold tuning.
   it('carries grounding trace on graceful refusal for audit logging', async () => {
     const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
@@ -168,9 +168,9 @@ describe('AnswerPolicy', () => {
   // asymmetry is the whole point. The judge answers "is this a soft refusal?", so losing it costs
   // a nicety and availability wins. Guardrails answers "is this answer supported by the evidence?",
   // which is the question the system exists to answer; losing it means we cannot tell, and shipping
-  // an answer we cannot vouch for is exactly what ADR-0008 and invariant #6 forbid.
+  // an answer we cannot vouch for is exactly what ADR-0008 and AGENTS.md rule 5 forbid.
   //
-  // This had NO test. Deleting `if (!checked.ok) return checked;` left all 458 tests green, so a
+  // This had NO test. Deleting `if (!checked.ok) return checked;` left the whole suite green, so a
   // Guardrails outage would have shipped unverified answers as grounded, silently. The risk is not
   // hypothetical: the two behaviours sit five lines apart in one file, and the fail-OPEN one is the
   // documented one - someone making them "consistent" would flip this with nothing going red.

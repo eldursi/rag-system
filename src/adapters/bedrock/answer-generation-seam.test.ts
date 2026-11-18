@@ -139,7 +139,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
         expect(!res.ok && res.error.kind).toBe('retrieval/backend-unavailable');
       });
 
-      // One failure vocabulary across engines (invariant #4): SDK errors become typed values.
+      // One failure vocabulary across engines (AGENTS.md rule 4): SDK errors become typed values.
       for (const [name, kind] of [
         ['ValidationException', 'retrieval/invalid-query'],
         ['AccessDeniedException', 'retrieval/permanent'],

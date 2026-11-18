@@ -1,11 +1,7 @@
-// The failure vocabulary both production adapters share.
-//
-// `toRetrievalError` is 28 lines of pure classification with no AWS dependency. Until ticket 43
-// (D-53) the Router failed soft on a *transient* retrieval error when exact evidence existed, so
-// the transient/permanent split had a consequence and these tests read it out of the Router. Every
-// question is now generated, grounded and capped: the Router has no degrade path, and the split
-// only names the failure for the audit record and the operator. The first test pins that the
-// degrade path stays gone.
+// The failure vocabulary both production adapters share. `toRetrievalError` is pure
+// classification with no AWS dependency. Since D-53 the Router has no degrade path: the split only
+// names the failure for the audit record and the operator. The first test pins that the degrade
+// path stays gone.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { toRetrievalError } from './retrieval-error-map.js';
@@ -52,19 +48,48 @@ describe('the individual mappings', () => {
 
   it('classifies by name and does not read the message', () => {
     // A message that mentions a different failure must not move the classification: message text
-    // is operator-facing detail (D-36), never a control signal.
+    // is operator-facing detail (D-36). The one exception is the provider-refusal test below.
     expect(toRetrievalError(awsError('ThrottlingException', 'AccessDenied for role X')).kind).toBe(
       'retrieval/backend-unavailable',
     );
   });
 });
 
+describe('a provider access or Legacy-model refusal (dev deploy, 2026-11-18, D-86)', () => {
+  // RetrieveAndGenerate reported a 404 "Access denied. This Model is marked by provider as Legacy"
+  // under a ValidationException name, and the map called it our query bug. It is config: the
+  // model ARN must change, so it is permanent.
+  const legacy =
+    'Access denied. This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days.';
+
+  it('maps a ValidationException carrying the Legacy refusal to permanent', () => {
+    expect(toRetrievalError(awsError('ValidationException', legacy)).kind).toBe('retrieval/permanent');
+  });
+
+  it('matches the refusal by message pattern, whatever its exact wording around it', () => {
+    expect(
+      toRetrievalError(awsError('ValidationException', 'x: This model is MARKED BY PROVIDER AS LEGACY.')).kind,
+    ).toBe('retrieval/permanent');
+  });
+
+  it('matches an access-denied error by name shape', () => {
+    for (const n of ['AccessDeniedException', 'AccessDenied', 'ModelAccessDeniedException']) {
+      expect(toRetrievalError(awsError(n, legacy)).kind).toBe('retrieval/permanent');
+    }
+  });
+
+  it('keeps a plain ValidationException as our query bug', () => {
+    expect(toRetrievalError(awsError('ValidationException', 'query too long')).kind).toBe(
+      'retrieval/invalid-query',
+    );
+  });
+});
+
 describe('what happens to an error the map has never seen', () => {
   // A DELIBERATE default, pinned so changing it is a decision rather than an accident: an
-  // unrecognised failure is treated as transient. That is survivable here — the Router only
-  // degrades when it already holds exact evidence, and records the kind in the ADR-0009 audit, so
-  // the degradation is observable rather than silent. It is written down because the repo's
-  // instinct elsewhere is the opposite (D-33, D-41 both closed fail-open defaults).
+  // unrecognised failure is treated as transient. That is survivable: no path degrades (D-53), and
+  // an unknown failure is a 502 with the detail in the audit record. It is written down because the
+  // repo's instinct elsewhere is the opposite (D-33, D-41 both closed fail-open defaults).
   it.each([
     ['an unrecognised service error', awsError('SomeNewException')],
     ['a plain Error with no AWS name', new Error('socket hang up')],
@@ -75,7 +100,7 @@ describe('what happens to an error the map has never seen', () => {
     expect(toRetrievalError(thrown).kind).toBe('retrieval/backend-unavailable');
   });
 
-  it('never throws, whatever it is handed (invariant #4)', () => {
+  it('never throws, whatever it is handed (AGENTS.md rule 4)', () => {
     // The adapters call this inside a catch. If it threw, the typed Result contract would be
     // broken at the one point that exists to uphold it.
     for (const thrown of [null, undefined, 0, '', {}, [], Symbol('s'), new Error('x')]) {

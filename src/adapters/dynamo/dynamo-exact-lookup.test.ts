@@ -49,8 +49,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     }
     // composite key wiring
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ pk: 'jira-key#PROJ-1234' }]);
-    // Withdrawn/deprecated docs have their exact rows deleted; a stale replica must not let this
-    // lane cite one (invariant #10). Same class as the freshness-gate control read.
+    // Withdrawn/deprecated docs have their exact rows deleted; a stale replica must not return one
+    // as a `related` link (D-31, AGENTS.md rule 7). Same class as the freshness-gate control read.
     expect(client.inputs[0].RequestItems[TABLE].ConsistentRead).toBe(true);
   });
 
@@ -70,8 +70,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     }
   });
 
-  // A MISS (identifier not in the index) is OMITTED, not an error - the Router's answer
-  // generation and the Answer policy handle it (the lookup only adds `related` links, D-53).
+  // A MISS (identifier not in the index) is OMITTED, not an error: the answer is generated either
+  // way, and a miss only means no `related` link (D-53).
   it('omits identifiers that are not in the index (miss is not an error)', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA, FLAG]);
@@ -96,8 +96,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('lookup/backend-unavailable');
   });
 
-  // A non-default partition-key attribute is read on BOTH request and response (Codex M:
-  // previously the response read a hardcoded `pk`, silently dropping all hits).
+  // A non-default partition-key attribute is read on BOTH request and response (previously the
+  // response read a hardcoded `pk`, silently dropping all hits).
   it('honours a non-default partitionKeyName on request and response', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ identifierKey: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, { tableName: TABLE, partitionKeyName: 'identifierKey' }).lookup([JIRA]);
@@ -106,8 +106,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ identifierKey: 'jira-key#PROJ-1234' }]);
   });
 
-  // Matches are returned in REQUESTED order regardless of DynamoDB response order (Codex M:
-  // the Router uses the first passage as the answer).
+  // Matches are returned in REQUESTED order regardless of DynamoDB response order, so the
+  // `related` links have a stable order.
   it('returns matches in requested order, not response order', async () => {
     const client = mockClient(() => ({
       Responses: {
@@ -123,8 +123,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     if (res.ok) expect(res.value.map((m) => m.identifier)).toEqual([JIRA, FLAG]);
   });
 
-  // A row that EXISTS but is missing `text` is a corrupt index entry → fail loudly, never cite
-  // empty evidence (Codex M).
+  // A row that EXISTS but is missing `text` is a corrupt index entry → fail loudly, never link an
+  // empty entry.
   it('fails when a matched row is missing text', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, sourceUri: 's3://x' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);

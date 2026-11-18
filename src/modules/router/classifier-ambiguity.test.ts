@@ -1,7 +1,7 @@
 // The classifier's deliberate v1 imprecision, pinned.
 //
-// `classifier.ts` says it plainly: "precise error-code detection needs the catalogue from ticket #8
-// and is deliberately left out of v1 (a bare CODE-1234 is ambiguous with a Jira key by regex)".
+// `classifier.ts` says it plainly: "precise error-code detection needs an error-code catalogue and
+// is deliberately left out of v1 (a bare CODE-1234 is ambiguous with a Jira key by regex)".
 // That is a trade-off, not a bug — docs/01 §7 says not to over-build the classifier ahead of the
 // eval-harness-gated router scope (ADR-0002).
 //
@@ -103,30 +103,11 @@ describe('the parts that are unambiguous still work', () => {
     ).toEqual([]);
   });
 
-  // The eval harness's `exact-identifier` category has three cases, and only ONE exercises the
-  // exact lane. Verified by routing each golden question through `classify`:
-  //   e1  "what service serves /api/payments?"        -> exact, route IS indexed     - real
-  //   e2  "what does error code AUTH-4031 mean?"      -> exact, no row, falls back   - partial
-  //   e3  "what is the feature flag new_checkout_v2?" -> AGENTIC, zero identifiers   - not at all
-  //
-  // e3 is the sharper case and was unrecorded. It is not an exact lookup that misses; it never
-  // reaches the exact lane, so a question labelled `exact-identifier` is scored purely on semantic
-  // retrieval. That makes the category's accuracy number largely a measurement of something else -
-  // the same class of defect as D-43, where the harness scored a different system than users hit.
-  //
-  // And it is invisible, because e3 most likely PASSES. The three exact-identifier cases carry no
-  // `expectAnswerContains` - they are scored on citing `expectSource` alone - and e3's expected
-  // source is `services/checkout-api.md`, which both declares and discusses `new_checkout_v2`.
-  // Semantic retrieval will find it. A miscategorised case that FAILS gets investigated; one that
-  // passes for the wrong reason just quietly inflates the number it was supposed to measure.
-  //
-  // Curating the golden set is E1, an owner task parked by ADR-0002, so this is flagged rather than
-  // re-labelled. Pinned here so that "fixing" the classifier to accept bare snake_case flags turns
-  // this red and the golden set is revisited in the same change.
-  //
-  // Since D-53 there is no exact lane: e1 and e2 are generated too, and the lookup adds only
-  // `related` links. The table above records the routing before that change. What still holds for
-  // e3: it detects zero identifiers, so it gets no exact lookup at all.
+  // Golden case e3 ("what is the feature flag new_checkout_v2?") is labelled `exact-identifier`
+  // but detects zero identifiers, so it gets no exact lookup and is scored on semantic retrieval
+  // alone (the D-43 class of defect: the harness measures something other than its label). Since
+  // D-53 every question is generated; the lookup adds only `related` links. Curating the golden set
+  // is owner task E1 (ADR-0002): this goes red if bare snake_case flags become detectable.
   it('golden case e3 detects no identifier, despite its exact-identifier label', () => {
     const c = classify(q('what is the feature flag new_checkout_v2?'));
     expect(c.tier).toBe('agentic');

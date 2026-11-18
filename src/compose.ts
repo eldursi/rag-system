@@ -1,7 +1,6 @@
-// Composition root - the one place wiring is allowed to name concrete adapters (so the rest
-// of the app depends only on ports). This is the FAKE wiring (the "stub router on fakes",
-// slice-0 exit): the whole query path runs with zero AWS (ADR-0013). The production
-// composition root (post-gate) swaps these for the AWS adapters behind the same ports.
+// Composition root: the only file that names adapters (AGENTS.md rule 3). `createProductionApp`
+// wires production from env; `createFakeRouter` wires fakes for tests, so the whole query path
+// runs with zero AWS (ADR-0013).
 import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';
 import { FakeAnswerGeneration } from './adapters/fake/fake-answer-generation.js';
@@ -22,7 +21,7 @@ import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
 import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
 import { makeDynamoDocumentClient } from './adapters/dynamo/client.js';
 import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
-import { NoopFeedback } from './adapters/fake/noop-feedback.js';
+import { NoopFeedback } from './adapters/noop/noop-feedback.js';
 import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
@@ -50,9 +49,7 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
 // The fully-wired production app: the Router + the AuditLogPort the serving handler needs. This is
 // the ONE place production adapters are named (everything else depends on ports). Building the
 // SDK clients here has no side effects / no network - calls happen only when a request arrives, so
-// this stays AWS-free until used. The single-stack proof is deployed; `foundationModel` stays
-// MANAGED here unless a modelArn is pinned - the FM choice is still ADR-0004/0006's open measured
-// comparison, separate from ADR-0017's (now-decided) retrieval-engine choice.
+// this stays AWS-free until used.
 export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;
@@ -75,7 +72,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     return v;
   };
   // Validate numeric config at cold start so a bad value fails fast here rather than becoming a
-  // runtime 502 (NaN/Infinity/whitespace would otherwise slip through Number()) - Codex MEDIUM.
+  // runtime 502 (NaN/Infinity/whitespace would otherwise slip through Number()).
   const requiredPositiveInt = (name: string): number => {
     const v = required(name).trim();
     const n = Number(v);
@@ -100,7 +97,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   };
 
   const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
-  // MANAGED unless a modelArn is pinned (invariant #7) - ADR-0004/0006's open measured FM
+  // Legacy engine: MANAGED unless a modelArn is pinned - ADR-0004/0006's open measured FM
   // comparison decides CUSTOM, not ADR-0017 (which decided the retrieval engine).
   const modelArn = env.MODEL_ARN;
   const foundationModel: FoundationModel | undefined = modelArn
@@ -120,8 +117,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
   // Engine selection (ADR-0017): 'managed-kb' is the legacy live engine; 's3-vectors' is the
-  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN becomes REQUIRED,
-  // holding the eu. Haiku inference-profile ARN proven at the first dev deploy).
+  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN becomes REQUIRED:
+  // the tagged application inference profile, D-45, D-56).
   // REQUIRED, deliberately un-defaulted. This used to default to 'managed-kb', which fails OPEN:
   // that adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently
   // stops applying (an ADR-0010 corpus-governance control), and the answerability judge below is
@@ -158,12 +155,12 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
           suppressDeprecated: env.SUPPRESS_DEPRECATED !== 'false',
-          queryDecomposition: env.QUERY_DECOMPOSITION === 'on', // R2, default OFF
+          queryDecomposition: env.QUERY_DECOMPOSITION === 'on', // docs/14 R2, default OFF
           generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
           generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
           // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
           // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
-          // a custom value is validated (must contain $search_results$) - see resolveGenerationPromptTemplate.
+          // a custom value must contain both placeholders (D-58) - see resolveGenerationPromptTemplate.
           generationPromptTemplate: resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE),
         })
       : new BedrockRetrieval(agentRuntime, {

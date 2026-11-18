@@ -1,16 +1,13 @@
 // DynamoCostGuard: the production CostGuardPort adapter. Enforces the org-wide daily query-count
 // cap + kill-switch (ADR-0005/0007) as ONE atomic DynamoDB transaction - no per-team logic, no
-// per-call cost reserve/reconcile (the cap is a flat count because MANAGED pricing is flat).
-//
-// Current proof: the cost table is provisioned by the single RagStack, and the cap + kill-switch
-// path is live-verified. The final daily cap number should still be reconciled after measured
-// usage and billing.
+// per-call cost reserve/reconcile: the cap is a query count, not a cost estimate (ADR-0007,
+// AGENTS.md rule 6). The final daily cap number should still be reconciled after measured usage.
 //
 // The transaction has two items, so authorize+record is atomic and race-free:
 //   1. ConditionCheck the kill-switch item is not engaged   -> fail => blocked (kill-switch)
 //   2. Update today's counter ADD 1, condition count < cap  -> fail => blocked (over cap)
 // DynamoDB reports which item's condition failed via CancellationReasons (same order), so we map
-// the outcome precisely. Invariants: #1 (eu-west-1 client), #2 (AWS types here), #4 (no throwing).
+// the outcome precisely. AGENTS.md rules: 1 (eu-west-1 client), 3 (AWS types here), 4 (no throwing).
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type CostGuardError } from '../../core/errors/errors.js';
@@ -18,6 +15,8 @@ import type { Authorization, CostGuardPort } from '../../modules/ports/cost-guar
 import type { AwsSendClient } from '../aws-send-client.js';
 
 export type DocClient = AwsSendClient;
+
+const SECONDS_PER_DAY = 86_400;
 
 export interface DynamoCostGuardConfig {
   readonly tableName: string;
@@ -56,13 +55,13 @@ export class DynamoCostGuard implements CostGuardPort {
 
   async authorizeAgenticCall(): Promise<Result<Authorization, CostGuardError>> {
     // A non-positive cap means "allow nothing" - block before any write so the missing-counter
-    // branch can't slip the first call through (Codex H2).
+    // branch can't slip the first call through.
     if (this.config.dailyCap <= 0) {
       return ok({ decision: 'blocked', reason: 'org-wide daily cap reached', cause: 'cap' });
     }
     const day = this.today();
     const now = this.nowSec();
-    const counterTtl = now + this.counterTtlDays * 86_400;
+    const counterTtl = now + this.counterTtlDays * SECONDS_PER_DAY;
     try {
       await this.client.send(
         new TransactWriteCommand({

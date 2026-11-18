@@ -5,8 +5,8 @@ import type { Identifier, Query, QueryClassification } from '../../core/entities
 
 // Deterministic identifier patterns (docs/01 §7). Kept intentionally small -
 // "don't over-engineer the classifier" (docs/01 §7). Each pattern that matches contributes
-// one Identifier. NOTE: precise error-code detection needs the catalogue from ticket #8 and
-// is deliberately left out of v1 (a bare CODE-1234 is ambiguous with a Jira key by regex).
+// one Identifier. NOTE: precise error-code detection needs an error-code catalogue and is
+// deliberately left out of v1 (a bare CODE-1234 is ambiguous with a Jira key by regex).
 const IDENTIFIER_PATTERNS: ReadonlyArray<{ kind: Identifier['kind']; re: RegExp }> = [
   { kind: 'jira-key', re: /\b[A-Z][A-Z0-9]+-\d+\b/ }, // PROJ-1234
   { kind: 'feature-flag', re: /\b[a-z0-9]+(?:[._-][a-z0-9]+)*_flag\b/ }, // new_checkout_flag
@@ -30,5 +30,5 @@ export function detectIdentifiers(text: string): Identifier[] {
 // are loose ("read/write" matches as a repo), which is harmless now: a false match costs one
 // lookup that misses, not an ungenerated answer.
 export function classify(query: Query): QueryClassification {
-  return { tier: 'agentic', mode: 'answer', identifiers: detectIdentifiers(query.text) };
+  return { tier: 'agentic', identifiers: detectIdentifiers(query.text) };
 }

@@ -1,14 +1,11 @@
 // CloudWatchAuditLog: the production AuditLogPort adapter. Writes each /query audit event to a
 // dedicated CloudWatch Logs group/stream - the immutable audit trail that substitutes for
-// per-user audit in the no-SSO MVP (ADR-0009).
-//
-// Current proof: the log group/stream IAM is provisioned by the single RagStack, and the /query
-// path records audit events. Tests still use injected clients and make zero live AWS calls.
+// per-user audit in the no-SSO MVP (ADR-0009, restated in ADR-0019).
 //
 // Modern CloudWatch Logs PutLogEvents no longer requires a sequenceToken, so there is no token
 // bookkeeping. The only lifecycle concern is a missing stream: we lazily CreateLogStream on the
-// first ResourceNotFoundException and retry once. Invariants: #1 (eu-west-1 client), #2 (AWS types
-// here), #4 (no throwing across the boundary - failures become a typed AuditLogError).
+// first ResourceNotFoundException and retry once. AGENTS.md rules: 1 (eu-west-1 client), 3 (AWS
+// types here), 4 (no throwing across the boundary - failures become a typed AuditLogError).
 import { PutLogEventsCommand, CreateLogStreamCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type AuditLogError } from '../../core/errors/errors.js';
@@ -55,24 +52,24 @@ export class CloudWatchAuditLog implements AuditLogPort {
           );
         } catch (createError) {
           // A concurrent writer may have created it first - that's success, proceed to the retry
-          // put. Any other create failure is fatal (Codex M3).
+          // put. Any other create failure is fatal.
           if ((createError as { name?: string } | null)?.name !== 'ResourceAlreadyExistsException') {
-            return err({ kind: 'audit/backend-unavailable', message: this.message(createError) });
+            return err({ kind: 'audit/backend-unavailable', message: errorMessage(createError) });
           }
         }
         try {
           return this.checkRejected(await put());
         } catch (retryError) {
-          return err({ kind: 'audit/backend-unavailable', message: this.message(retryError) });
+          return err({ kind: 'audit/backend-unavailable', message: errorMessage(retryError) });
         }
       }
-      return err({ kind: 'audit/backend-unavailable', message: this.message(e) });
+      return err({ kind: 'audit/backend-unavailable', message: errorMessage(e) });
     }
   }
 
   // PutLogEvents can SUCCEED at the request level while rejecting the event (bad/old/new timestamp,
   // expired retention). We send exactly one event, so any rejection means the audit was NOT
-  // recorded → fail closed rather than return ok (ADR-0009; Codex M4).
+  // recorded → fail closed rather than return ok (ADR-0019).
   private checkRejected(resp: { rejectedLogEventsInfo?: unknown }): Result<void, AuditLogError> {
     const info = resp.rejectedLogEventsInfo as
       | { tooNewLogEventStartIndex?: number; tooOldLogEventEndIndex?: number; expiredLogEventEndIndex?: number }
@@ -93,9 +90,5 @@ export class CloudWatchAuditLog implements AuditLogPort {
   private eventMillis(event: QueryAuditEvent): number {
     const parsed = Date.parse(event.timestamp);
     return Number.isNaN(parsed) ? Date.now() : parsed;
-  }
-
-  private message(e: unknown): string {
-    return errorMessage(e);
   }
 }

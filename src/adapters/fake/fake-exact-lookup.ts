@@ -1,5 +1,5 @@
-// FakeExactLookup adapter: simulates the deterministic DynamoDB exact-lookup index. It
-// keeps exact-tier router tests AWS-free while preserving identifier-to-evidence semantics.
+// Fake exact index: returns preset matches, or one synthetic match per identifier, for `related`
+// link tests (D-53). Keeps router tests AWS-free.
 import { ok, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
 import type { LookupError } from '../../core/errors/errors.js';
@@ -7,7 +7,7 @@ import type { ExactLookupPort } from '../../modules/ports/exact-lookup-port.js';
 
 // In-memory fake of the DynamoDB exact-lookup index (test double - ADR-0012).
 export class FakeExactLookup implements ExactLookupPort {
-  // Accepts preset matches so tests can pin exact evidence, while default behavior keeps the
+  // Accepts preset matches so tests can pin the `related` links, while default behavior keeps the
   // lookup usable in broad router tests.
   constructor(private readonly preset: ExactMatch[] = []) {}
 

@@ -6,16 +6,14 @@
 // Real GitLab population with approved projects is pre-launch source configuration, not a
 // missing adapter.
 //
-// Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no throwing
+// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
 // across the boundary - failures become a typed LookupError in a Result).
 //
-// MISS vs FAILURE (flagged for Codex): an identifier that is simply not in the index is returned
-// as an OMITTED match (the result array just excludes it), NOT a lookup/not-found error - the
-// answer is generated either way and a miss only means no `related` link. A real backend FAILURE
-// (table missing, IAM, throttle, timeout, unprocessed keys) returns lookup/backend-unavailable,
-// which the Router surfaces - never silently skipped, because a missing link reads the same as
-// "no document owns this identifier". `lookup/
-// not-found` is left in the contract for a future stricter policy but is intentionally not emitted.
+// MISS vs FAILURE: an identifier that is simply not in the index is OMITTED from the result - the
+// answer is generated either way and a miss only means no `related` link (no not-found kind
+// exists, D-86). A real backend FAILURE (table missing, IAM, throttle, timeout, unprocessed keys)
+// returns lookup/backend-unavailable, which the Router surfaces - never silently skipped, because
+// a missing link reads the same as "no document owns this identifier".
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
@@ -70,12 +68,10 @@ export class DynamoExactLookup implements ExactLookupPort {
     // single batch suffices - chunking is unnecessary here (documented, not a silent cap).
     try {
       const resp = (await this.client.send(
-        // Strongly consistent: exact rows are DELETED when a doc is withdrawn or turns deprecated
-        // (invariant #10 - never cite a tombstoned doc). An eventually-consistent replica can
-        // still return a row the ingestion run just removed, and this lane's passage is cited
-        // directly as evidence. The freshness gate only covers withdrawals that latched a pause;
-        // a per-document delete has no such backstop, so close the window here. Cost is 2x RCU on
-        // the handful of keys the classifier detects.
+        // Strongly consistent, so a withdrawn document never appears as a `related` link (D-31).
+        // Exact rows are DELETED when a doc is withdrawn or turns deprecated (AGENTS.md rule 7,
+        // tombstones); an eventually-consistent replica can still return a row the ingestion run
+        // just removed. Cost is 2x RCU on the handful of keys the classifier detects.
         new BatchGetCommand({
           RequestItems: { [this.config.tableName]: { Keys: keys, ConsistentRead: true } },
         }),
@@ -92,8 +88,8 @@ export class DynamoExactLookup implements ExactLookupPort {
       }
       const items = resp.Responses?.[this.config.tableName] ?? [];
       // Index returned items by their composite key, reading the CONFIGURED partition-key attribute
-      // (not a hardcoded `pk`) - Codex M. BatchGet response order is not contractual, so we then
-      // emit matches in the REQUESTED order (the Router uses the first passage as the answer) - Codex M.
+      // (not a hardcoded `pk`). BatchGet response order is not contractual, so we then emit matches
+      // in the REQUESTED order, which gives the `related` links a stable order.
       const itemByKey = new Map<string, ExactIndexItem>();
       for (const item of items) {
         const key = item[this.pkName];
@@ -102,7 +98,7 @@ export class DynamoExactLookup implements ExactLookupPort {
       const matches: ExactMatch[] = [];
       for (const [key, id] of byKey) {
         const item = itemByKey.get(key);
-        if (!item) continue; // miss → omit (Router supplements with Retrieve)
+        if (!item) continue; // miss → omit (no `related` link)
         if (item.exactEvidenceVersion !== 1) {
           // Do not silently accept a legacy title-only item as a valid Exact Match. A deployment
           // must re-index under the writer's v1 evidence contract before this reader is enabled.
@@ -110,7 +106,7 @@ export class DynamoExactLookup implements ExactLookupPort {
         }
         if (!item.text) {
           // A row that EXISTS but has no text is a corrupt index entry - fail loudly rather than
-          // cite empty evidence (data-contract failure, Codex M). Distinct from a miss.
+          // link an empty entry (data-contract failure). Distinct from a miss.
           return err({ kind: 'lookup/backend-unavailable', message: `exact-index row ${key} is missing text` });
         }
         matches.push({
@@ -121,8 +117,7 @@ export class DynamoExactLookup implements ExactLookupPort {
       return ok(matches);
     } catch (e) {
       // Table missing / IAM / throttle / timeout / network → transient-or-config backend failure.
-      // The Router hard-fails on this (never semantic-fallback on a backend FAILURE - invariant #4
-      // keeps it a typed error rather than a throw).
+      // The Router surfaces it as a typed error (AGENTS.md rule 4), never a throw or a skip.
       return err({ kind: 'lookup/backend-unavailable', message: errorMessage(e) });
     }
   }

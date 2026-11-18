@@ -1,5 +1,5 @@
 // FakeCostGuard tests: verify the fake preserves ADR-0007 semantics so Router tests exercise
-// realistic org-wide cap behavior before the DynamoDB adapter exists.
+// realistic org-wide cap behavior.
 import { describe, it, expect } from 'vitest';
 import { FakeCostGuard } from './fake-cost-guard.js';
 

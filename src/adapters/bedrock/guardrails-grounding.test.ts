@@ -43,7 +43,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
-  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ticket #10).
+  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ADR-0008).
   it('returns grounded=false with trace when the guardrail intervenes', async () => {
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',
@@ -66,7 +66,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     }
   });
 
-  // DEFENSE IN DEPTH (Codex full-review H3): the top-level action stayed NONE because the filter is
+  // DEFENSE IN DEPTH: the top-level action stayed NONE because the filter is
   // configured to detect-but-not-block, but the GROUNDING filter itself flags detected=true - the
   // adapter must still refuse, independent of the configured filter action.
   it('returns grounded=false when the GROUNDING filter detected ungroundedness despite action=NONE', async () => {
@@ -91,7 +91,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // FAIL CLOSED: action='NONE' but NO contextual-grounding filter ran (misprovisioned guardrail)
-  // must NOT be reported as grounded - it surfaces a config error instead of failing open (Codex High).
+  // must NOT be reported as grounded - it surfaces a config error instead of failing open.
   it('fails closed (error) when action=NONE but contextual grounding did not run', async () => {
     const client = mockClient(() => ({ action: 'NONE', assessments: [] }));
     const res = await new GuardrailsGrounding(client, CFG).check('the user question','answer', 'evidence');
@@ -100,7 +100,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // A guardrail returning only a RELEVANCE filter (no GROUNDING) must NOT be accepted as grounded -
-  // this port can't drive RELEVANCE, so GROUNDING must have actually run (Codex full review).
+  // the guardrail configures no RELEVANCE filter, so GROUNDING must have actually run.
   it('fails closed when only a RELEVANCE filter ran (no GROUNDING)', async () => {
     const client = mockClient(() => ({
       action: 'NONE',

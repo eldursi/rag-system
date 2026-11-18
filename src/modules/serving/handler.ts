@@ -1,6 +1,7 @@
 // Serving handler module: transport-agnostic /query application logic. The API Gateway Lambda
 // adapter owns HTTP parsing; this module projects each request's one outcome into the response
-// and the audit record (D-69), and applies the ADR-0019 audit failure policy.
+// and the audit record (D-69), and applies the ADR-0019 audit failure policy. The audit sink is
+// hidden behind AuditLogPort, so no AWS types appear here (AGENTS.md rule 3).
 import { randomUUID } from 'node:crypto';
 import { err, match, ok, type Result } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
@@ -11,14 +12,11 @@ import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
 import type { IndexStatus } from '../ports/freshness-gate-port.js';
 import { withRequestDeadline } from './request-deadline.js';
 
-// This is the AWS-FREE half of ticket #6: the post-gate API Gateway + Lambda adapter wraps
-// it, while the concrete audit sink is hidden behind AuditLogPort. No AWS types here.
-
 export interface QueryRequest {
   readonly text: string;
   readonly sourceIp?: string; // carried for the ADR-0009 audit log (written by the adapter)
   readonly idempotencyKey: string; // caller correlation carried into the required audit record
-  // Correlation id echoed back in the response and (later) into the audit log so a user-visible
+  // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
   readonly traceId?: string;
@@ -28,9 +26,9 @@ export interface QueryRequest {
 }
 
 // Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
-// lane, round-trip time, and a correlation id without a second call (response v2, docs/10).
+// lane, round-trip time, and a correlation id without a second call.
 export interface ResponseDiagnostics {
-  readonly lane: Tier; // which tier answered (exact | simple | agentic | live)
+  readonly lane: Tier; // always 'agentic' since D-53; the type is the declared union
   readonly latencyMs: number; // server-measured routing time
   readonly traceId: string; // correlation id for support / log lookup
 }
@@ -44,8 +42,8 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly degraded: boolean;
   // Documents the exact lookup found that the answer does not cite: links, never citations (D-53).
   readonly related: readonly RelatedLink[];
-  // Share of retrieved passages the answer actually cited, 0–100 ("percentage of context" from
-  // docs/10). 0 on a refusal (nothing cited) or when no context was retrieved.
+  // Share of retrieved passages the answer actually cited, 0–100. 0 on a refusal (nothing cited)
+  // or when no context was retrieved.
   readonly contextUsagePercent: number;
   // How old and how complete the index behind this answer or Refusal is (D-75).
   readonly index: IndexStatus;
@@ -77,8 +75,6 @@ function statusForError(error: AppError): number {
     case 'freshness/paused':
     case 'freshness/backend-unavailable':
       return 503; // operator pause (or its state cannot be read): retry after the operator resumes
-    case 'lookup/not-found':
-      return 400;
     case 'retrieval/timeout':
       return 504;
     case 'retrieval/invalid-query': // our query-shaping/backend-contract bug, NOT a caller error
@@ -87,8 +83,6 @@ function statusForError(error: AppError): number {
     case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
-    case 'ingestion/source-unavailable':
-    case 'ingestion/write-failed':
       return 502;
     case 'audit/backend-unavailable':
       return 502;
@@ -99,36 +93,12 @@ function statusForError(error: AppError): number {
   }
 }
 
-// The CALLER-FACING sentence for a typed domain error.
-//
-// This used to return `error.reason` / `error.message` verbatim, which quietly made two internal
-// strings public:
-//
-//   - `freshness/paused` carries `answering is paused: <reason>`, where <reason> is FREE TEXT an
-//     operator types at the CLI when withdrawing a document. An operator pausing answering to pull
-//     a confidential runbook was broadcasting that sentence to every employee who asked a question.
-//   - `retrieval/permanent` and every `*/backend-unavailable` carry the raw AWS SDK message. A real
-//     `AccessDeniedException` reads `User: arn:aws:sts::<account>:assumed-role/... is not
-//     authorized to perform: bedrock:RetrieveAndGenerate on resource: ...knowledge-base/<id>` -
-//     account id, role ARN, knowledge-base id, all rendered in the UI.
-//
-// Fixed HERE rather than in the frontend deliberately. The frontend was faithfully rendering what
-// the API sent; sanitising there would have left the raw string in the HTTP response body, visible
-// in devtools and to every other client of `/query` (the standalone SPA, the `/`-served console,
-// and anything built later). The boundary that owes the caller a safe string is this one.
-//
-// Exhaustive, with no default data arm, mirroring `statusForError` above: a newly added error kind
-// is a COMPILE error here rather than a silent fall-through to a leaky default. The operator detail
-// is NOT discarded - `operatorDetailForError` below carries it into the audit record, which is
-// where an operator can actually act on it. `traceId` is already in every response body, so a user
-// reporting a problem still hands support an exact key into that record.
+// The CALLER-FACING sentence for a typed domain error (D-36). It never echoes `reason` or
+// `message`: those hold the operator's free-text pause reason and raw AWS messages (account id,
+// role ARN, KB id). The boundary that owes the caller a safe string is this one, not the frontend.
+// Exhaustive like `statusForError`; `operatorDetailForError` keeps the detail for the audit record.
 function messageForError(error: AppError): string {
   switch (error.kind) {
-    // Caller-actionable: the identifier is the user's own input, so echoing it tells them which
-    // part of their question we could not resolve.
-    case 'lookup/not-found':
-      return `No indexed document matches ${error.identifier}.`;
-
     // Caller-actionable: they need to know it is a budget, not a fault, and when it clears.
     case 'cost/over-cap':
       return 'The daily query allowance for this service has been used up. It resets tomorrow.';
@@ -152,8 +122,6 @@ function messageForError(error: AppError): string {
     case 'freshness/backend-unavailable':
     case 'grounding/backend-unavailable':
     case 'audit/backend-unavailable':
-    case 'ingestion/source-unavailable':
-    case 'ingestion/write-failed':
     case 'serving/unexpected':
       return 'Something went wrong on our side and the question was not answered. '
         + 'Please try again shortly.';
@@ -170,7 +138,6 @@ function messageForError(error: AppError): string {
 function operatorDetailForError(error: AppError): string {
   if ('reason' in error) return error.reason;
   if ('message' in error) return error.message;
-  if ('identifier' in error) return `identifier not found: ${error.identifier}`;
   return assertNever(error);
 }
 
@@ -220,7 +187,7 @@ function errorResponse(diagnostics: ResponseDiagnostics, error: AppError, index?
   };
 }
 
-// Projection 1: the HTTP response. A graceful refusal is a 200 with refused=true (invariant R1).
+// Projection 1: the HTTP response. A graceful refusal is a 200 with refused=true (ADR-0008).
 function toResponse(served: RoutedQuery): QueryResponse {
   const { outcome } = served;
   const diagnostics = diagnosticsOf(served);

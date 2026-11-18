@@ -5,7 +5,7 @@ import type { AppError, AuditLogError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
 // 'rejected' = the request failed edge validation (bad JSON/body/missing idempotency key) before
-// it reached the Router, so it has no Tier (Codex full-review M9 - ADR-0009 logs EVERY request).
+// it reached the Router, so it has no Tier (ADR-0019 logs EVERY request).
 export type QueryAuditOutcome = 'answered' | 'refused' | 'error' | 'rejected';
 
 export interface QueryAuditEvent {

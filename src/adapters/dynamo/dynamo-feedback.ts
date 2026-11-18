@@ -2,7 +2,7 @@
 // (pk = the answer's traceId, last-write-wins if a user changes their verdict); each item receives
 // a one-month DynamoDB TTL, so harvesters must copy only approved derived cases before expiry.
 //
-// Invariants: #1 (eu-west-1 client, client.ts), #2 (AWS types confined here), #4 (no throwing
+// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
 // across the boundary - failures become a typed FeedbackError in a Result).
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
@@ -12,10 +12,12 @@ import type { AwsSendClient } from '../aws-send-client.js';
 
 export type DocClient = AwsSendClient;
 
+const SECONDS_PER_DAY = 86_400;
+
 export interface DynamoFeedbackConfig {
   readonly tableName: string;
   readonly partitionKeyName?: string; // default 'pk' (stores the traceId)
-  // Raw feedback shares the confirmed one-month retention policy with audit and operational logs.
+  // Raw feedback shares the one-month retention policy with audit and operational logs (D-26).
   // DynamoDB TTL is asynchronous, so this marks the item eligible for deletion after the window.
   readonly retentionDays?: number;
   readonly nowEpochSeconds?: () => number;
@@ -34,7 +36,7 @@ export class DynamoFeedback implements FeedbackPort {
     if (!Number.isInteger(retentionDays) || retentionDays <= 0) {
       throw new Error('retentionDays must be a positive integer');
     }
-    this.retentionSeconds = retentionDays * 86_400;
+    this.retentionSeconds = retentionDays * SECONDS_PER_DAY;
     this.nowSec = config.nowEpochSeconds ?? (() => Math.floor(Date.now() / 1_000));
   }
 

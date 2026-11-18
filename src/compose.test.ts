@@ -78,7 +78,7 @@ describe('composition root', () => {
 
 // D-23's validation is one call - `resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE)`
 // - and nothing exercised it through composition. Proven on 2026-09-28 by replacing that call with
-// the raw env var: all 504 tests still passed. The function itself is tested; its USE was not, and
+// the raw env var: the whole suite still passed. The function itself is tested; its USE was not, and
 // the use is what stands between a template missing `$search_results$` and the failure D-23
 // records - every grounded query refusing, because RetrieveAndGenerate returns empty
 // retrievedReferences and an answer without a resolvable citation is refused.

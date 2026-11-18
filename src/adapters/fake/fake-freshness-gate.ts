@@ -1,3 +1,5 @@
+// Fake freshness gate: returns a chosen index state (current, stale, never synced, partial) or
+// the operator pause, so tests exercise the D-75 rule that only the pause blocks.
 import { err, ok, type Result } from '../../core/result/result.js';
 import type { FreshnessError } from '../../core/errors/errors.js';
 import type { FreshnessAdmission, FreshnessGatePort, IndexStatus } from '../../modules/ports/freshness-gate-port.js';
