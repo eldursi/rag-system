@@ -155,8 +155,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
-  // Engine selection (ADR-0017): 'managed-kb' is the legacy live engine; 's3-vectors' is the
-  // target engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN is REQUIRED: the ARN
+  // Engine selection (ADR-0017): 'managed-kb' is the legacy engine, which no stack deploys since
+  // D-109 deleted RagStack (removing the value is a D-109 follow-up); 's3-vectors' is the deployed
+  // engine (classic KB on S3 Vectors + RetrieveAndGenerate - MODEL_ARN is REQUIRED: the ARN
   // of the tagged application inference profile that the stack creates, D-45, D-107).
   // REQUIRED, deliberately un-defaulted. This used to default to 'managed-kb', which fails OPEN:
   // that adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently
@@ -259,8 +260,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     ),
   });
 
-  // Feedback store: DynamoDB when a table is configured (RetrievalStack), else a no-op (the legacy
-  // RagStack has no /feedback route, so its query Lambda must still compose without a table).
+  // Feedback store: DynamoDB when a table is configured (RagRetrievalStack always passes one), else a
+  // no-op, so a QueryApiConstruct built without a feedback table still composes. The legacy RagStack,
+  // which had no /feedback route, was deleted (D-109).
   const feedbackTableName = config.optional('FEEDBACK_TABLE_NAME');
   const feedback: FeedbackPort = feedbackTableName
     ? new DynamoFeedback(docClient, { tableName: feedbackTableName })

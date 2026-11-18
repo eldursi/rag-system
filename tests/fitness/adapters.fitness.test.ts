@@ -21,8 +21,9 @@ import { CloudWatchAuditLog, type LogsClient } from '../../src/adapters/cloudwat
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
 // Boundary ports keep one production adapter + one fake. AnswerGenerationPort (was RetrievalPort
-// until D-68) has TWO production adapters (BedrockRetrieval + S3VectorsRetrieval), so it IS a real
-// seam - enforced below (ADR-0017). Ticket 16 adds the Converse adapter; ticket 25 deletes the legacy one.
+// until D-68) has THREE production adapters (S3VectorsRetrieval, ConverseGeneration from ticket 16 /
+// D-100, and the legacy BedrockRetrieval), so it IS a real seam - enforced below (ADR-0017). No stack
+// deploys BedrockRetrieval since D-109 deleted RagStack; deleting it is a D-109 follow-up.
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.

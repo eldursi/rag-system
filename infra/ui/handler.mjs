@@ -4,7 +4,8 @@
 //
 // Stdlib-only, no bundler (same pattern as the Python exporters): the handler reads the sibling
 // index.html at cold start and substitutes {{ENGINE_LABEL}} so each deployed engine's console
-// announces which engine it is (managed KB vs S3 Vectors) - the owner runs both side by side.
+// announces which engine it is. Only RagRetrievalStack deploys a console now, on the S3 Vectors
+// engine: the managed-KB engine's stack, the legacy RagStack, was deleted (D-109).
 import { readFileSync } from "node:fs";
 
 // ENGINE_LABEL is substituted into the HTML, so escape it - today only trusted constants are

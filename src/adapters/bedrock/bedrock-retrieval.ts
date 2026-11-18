@@ -1,5 +1,6 @@
 // BedrockRetrieval: the legacy production AnswerGenerationPort adapter over the Managed Knowledge
-// Base. Legacy, deleted by ticket 25. It generates through `AgenticRetrieveStream` only, with
+// Base. Legacy: no stack deploys it since D-109 deleted RagStack; deleting this adapter is the
+// follow-up D-109 lists under "Not done here". It generates through `AgenticRetrieveStream` only, with
 // generateResponse=true; its plain `Retrieve` lane was removed with ticket 47 (D-68). It defaults
 // to foundationModelType MANAGED and accepts an optional CUSTOM modelArn when a slice pins one
 // (ADR-0004/0006's open measured FM comparison).
@@ -117,7 +118,8 @@ export class BedrockRetrieval implements AnswerGenerationPort {
     // Accumulate ACROSS result events rather than overwrite, so multi-event/paged streams do not
     // desync passages from citation indices. Citations are resolved per event against
     // the passage offset at the time.
-    // [VERIFY] the multi-event resultIndex base against a live stream once the console is open.
+    // [VERIFY] the multi-event resultIndex base against a live stream. No stack deploys this
+    // adapter since D-109, so nothing live can settle it before the adapter is deleted.
     const passages: Passage[] = [];
     const citations: Citation[] = [];
     let answer = '';

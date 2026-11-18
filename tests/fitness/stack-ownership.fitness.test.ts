@@ -257,7 +257,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   });
 
   // F4: overlap protection used to begin at StartIngestionJob - after the exporter had already
-  // written S3 objects, exact rows and the manifest. A manual run racing the nightly could let an
+  // written S3 objects, exact rows and the manifest. A manual run racing a scheduled run could let an
   // OLDER export land last and overwrite newer evidence, and Bedrock's ConflictException cannot
   // undo writes that already happened. Each source is now leased before the first mutation and
   // held through indexing.
