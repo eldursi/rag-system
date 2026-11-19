@@ -16,6 +16,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-119"></a>
+### D-119 🟢 Citation cards show only the link; the answer has no footer badges *(2026-11-19, owner decision, brought over from the company-account copy)*
+- **What changed.** A citation card shows its number and its title as a link. The snippet and the "Updated {date}" line are gone. The footer chips (lane label "Multi-step search", "{n}% context", "{n}ms", "trace: {id}") are gone. The owner found the "multi-step search" label misleading. The trace id is still in the view (`traceId`) and still goes to the feedback call.
+- **Alternatives for the card.** (a) Keep `snippet` and `freshness` in `CitationView` and always set them to `null`: smallest diff, but 2 dead fields, 2 dead branches in `CitationCard`, 2 dead CSS rules and 2 dead helpers stay. (b) Hide them in CSS: the data still travels and the test cannot tell. (c) **Chosen:** remove the fields. `CitationCard` is the only consumer (grep over `frontend/` found no other), so the type stays simpler. `previewSnippet`, `formatFreshness` and their tests went with them (no caller left); `isHttpUrl` stays. The wire type `RagCitation` keeps `snippet` and `modifiedAt`: the contract is unchanged and the backend still sends them.
+- **Alternatives for the badges.** (a) Return `badges: []` and keep the footer loop: the type stays, but the loop, the `BadgeView` type and 3 CSS rules are dead. (b) **Chosen:** drop `badges`, `BadgeView`, the footer and the CSS. A later change that needs chips can add them back in `toAnswerView` (D-60).
+- **Kept on purpose.** `laneLabel` and `RAG_LANES` stay: they are part of the wire contract and `contract.test.ts` pins them. Nothing renders them now.
+- **Tests.** `answer-view.test.ts`: the citation test now expects exactly `{index, label, href}`; the 3 badge tests became 1 test that no `badges` key exists. `RagChat.test.tsx`: asserts no snippet, no "Updated", no chip text and no `.rag-chat__meta`. `citation-view.test.ts`: the `previewSnippet` and `formatFreshness` tests were deleted with their code. No assertion was weakened to pass.
+- **Docs.** `frontend/docs/backstage-chat-ui-design.md` (section 3.3 and the layout notes), `frontend/README.md`, `frontend/AGENTS.md`. The dated 2026-09-24 smoke table in `frontend/README.md` is a record of that run and is not edited.
+
+---
 <a id="d-118"></a>
 ### D-118 🟢 The output PII mask no longer covers NAME, and the input-output guardrail version description fingerprints the PII list *(2026-11-19, owner decision 2026-11-18, amends D-99)*
 - **What.** `NAME` leaves `OUTPUT_PII_ENTITIES` (`infra/constructs/query-api-construct.ts`). 9 entities remain: `EMAIL`, `PHONE`, `ADDRESS`, `PASSWORD`, `USERNAME`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`, `CREDIT_DEBIT_CARD_NUMBER`, `UK_NATIONAL_INSURANCE_NUMBER`.

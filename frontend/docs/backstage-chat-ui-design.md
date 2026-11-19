@@ -12,7 +12,7 @@ The design covers 2 surfaces (places where the chat appears). Both show the same
 - **Global widget** (the main surface): `RagChatWidget`. It is a floating button and a slide-in panel on every page.
 - **Full page** (optional): `RagPage`. It is a page with its own address, and it can have a sidebar item.
 
-The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) turns an API reply into the text and badges the reader sees. It owns all wording (D-60).
+The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) turns an API reply into the text the reader sees. It owns all wording (D-60).
 The surfaces only draw what it gives them. This design adds no field that the view-model does not already offer.
 
 ## 2. Layout
@@ -38,7 +38,7 @@ On a desktop screen (600 px and wider), the panel is 420 px wide on the right. T
 |                   |                         |        [Stop] [Ask] |
 |                   |                         | answer / error      |
 |                   |                         | [1] citation card   |
-|                   |                         | chips, index line   |
+|                   |                         | index line          |
 |                   |                         | feedback            |
 +---------------------------------------------+------- 420 px ------+
 ```
@@ -52,7 +52,7 @@ On a 390 px screen (below the MUI `sm` breakpoint, 600 px), the panel is `100vw`
 | Ask a question             |
 | [textarea               ]  |
 |              [Stop] [Ask]  |
-| answer, citations, chips   |
+| answer, citations          |
 | (body scrolls)             |
 +---------- 390 px ----------+
 ```
@@ -121,19 +121,18 @@ Contrast is how well text stands out from its background. In both themes, the ch
 Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
 
 1. Body: `view.body` as Markdown.
-2. Citations: an ordered list labelled "Citations". Each card shows the number `CitationView.index`,
-   the `label` (a link in a new tab when `href` is set), the `snippet`, and "Updated {freshness}".
-3. Chips: `BadgeView[]` in order. The lane label (today only "Multi-step search"),
-   "{n}% context", "{n}ms", and "trace: {traceId}" in a monospace face (tone `trace`).
-4. Index line: `IndexView.age`, for example "Index updated 3 hours ago".
-5. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
+2. Citations: an ordered list labelled "Citations". Each card shows the number `CitationView.index`
+   and the `label` (a link in a new tab when `href` is set). It shows no snippet and no date (D-119).
+   There is no footer with chips: the answer has no badges (D-119).
+3. Index line: `IndexView.age`, for example "Index updated 3 hours ago".
+4. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
 
 ### 3.4 Related links (not built)
 
 The contract fixes `relatedLinkFields` (`title`, `url`, D-53).
 `@rag/chat-core` does not read `related` yet, and the view-model has no field for it.
 A chat-core change must come first. It must read `related` and add a related-links field in `toAnswerView` (D-60).
-When built, the links go in a list after the citations and before the chips.
+When built, the links go in a list after the citations.
 They look like plain links, not numbered cards. A related link is never a citation.
 The proposed heading is "Related pages".
 
@@ -142,7 +141,7 @@ The proposed heading is "Related pages".
 - Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
 - Title: "Couldn't find a grounded answer".
 - Body: the API's sentence, or "This question could not be answered from the indexed corpus."
-- The box uses the `refusal-*` tokens and a dashed border. It shows no citations and no chips.
+- The box uses the `refusal-*` tokens and a dashed border. It shows no citations.
 - It shows the index line when present, and the feedback control.
 
 ### 3.6 Stale or partial index

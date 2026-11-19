@@ -4,14 +4,13 @@
 export { toAnswerView, toCitationView, toErrorView, toIndexView } from './answer-view.js';
 export type {
   AnswerViewModel,
-  BadgeView,
   CitationView,
   ErrorView,
   GroundedAnswerView,
   IndexView,
   RefusalView,
 } from './answer-view.js';
-export { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
+export { isHttpUrl } from './citation-view.js';
 export { RagClient } from './client.js';
 export { isSubmitKey } from './submit-key.js';
 export type { SubmitKeyInput } from './submit-key.js';

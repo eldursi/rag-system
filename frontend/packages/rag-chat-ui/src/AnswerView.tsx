@@ -1,5 +1,5 @@
 // Draws one answer from `toAnswerView` (D-60) for both surfaces.
-// Must not decide wording or badges; that is `rag-chat-core`.
+// Must not decide wording; that is `rag-chat-core`.
 import ReactMarkdown from 'react-markdown';
 import { toAnswerView } from '@rag/chat-core';
 import type { IndexView, RagAnswer, RagClient } from '@rag/chat-core';
@@ -29,7 +29,7 @@ export function IndexNotice({ index }: { index?: IndexView }): React.JSX.Element
 /**
  * Draws a single `/query` answer from the `@rag/chat-core` view-model. A refused answer gets a
  * visually and structurally distinct surface (ADR-0008 honesty) - never the normal answer bubble
- * with citations/badges. What to show is decided in `toAnswerView`, not here.
+ * with citations. What to show is decided in `toAnswerView`, not here.
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
   const view = toAnswerView(answer);
@@ -58,17 +58,6 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
           ))}
         </ol>
       )}
-
-      <footer className="rag-chat__meta">
-        {view.badges.map((badge) => (
-          <span
-            key={badge.label}
-            className={badge.tone === 'trace' ? 'rag-chat__badge rag-chat__badge--trace' : 'rag-chat__badge'}
-          >
-            {badge.label}
-          </span>
-        ))}
-      </footer>
 
       <IndexNotice index={view.index} />
 

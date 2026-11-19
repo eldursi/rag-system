@@ -280,38 +280,6 @@ a.rag-chat__citation-title {
   text-decoration: underline;
 }
 
-.rag-chat__citation-snippet {
-  margin: 0.2rem 0 0;
-  font-size: 0.85rem;
-  color: var(--rag-chat-muted);
-}
-
-.rag-chat__citation-freshness {
-  margin: 0.2rem 0 0;
-  font-size: 0.75rem;
-  color: var(--rag-chat-muted);
-}
-
-.rag-chat__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.rag-chat__badge {
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.2rem 0.55rem;
-  color: var(--rag-chat-muted);
-  background: var(--rag-chat-bg);
-  border: 1px solid var(--rag-chat-border);
-  border-radius: 999px;
-}
-
-.rag-chat__badge--trace {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
 .rag-chat__feedback {
   display: flex;
   flex-direction: column;
