@@ -106,7 +106,7 @@ Use this status model while reading the rest of the docs:
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy stack and its custom-resource Lambda were deleted on 2026-11-18 (D-109). The `managed-kb` engine value in `src/compose.ts` is still code only, deployed by no stack (ticket 61 decides its removal). Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. The legacy stack and its custom-resource Lambda were deleted on 2026-11-18 (D-109). The managed-KB engine code was removed on 2026-11-19 (D-127). Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
 
 ## Document map
 

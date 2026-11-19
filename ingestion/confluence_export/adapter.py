@@ -65,26 +65,22 @@ class ConfluenceAdapter:
         if (
             not isinstance(parsed, dict)
             or not isinstance(parsed.get("pages", {}), dict)
-            or parsed.get("version", STATE_VERSION) != STATE_VERSION
+            or parsed.get("version") != STATE_VERSION
             or not isinstance(parsed.get("spaces", {}), dict)
         ):
             raise _corrupt("has an unexpected shape")
         entries: dict[str, StateEntry] = {}
         try:
-            if "version" in parsed:
-                for key, e in parsed.get("pages", {}).items():
-                    if not key.startswith(content.PAGE_PREFIX):
-                        raise ValueError("page key outside the Confluence prefix")
-                    fields = ("version", "parentId", "title", "sha", "sidecar_sha")
-                    if any(not isinstance(e.get(f), str) for f in fields):
-                        raise ValueError("page record is missing a string field")
-                    entries[key] = StateEntry(
-                        key=key, body_sha=e["sha"], sidecar_sha=e["sidecar_sha"], version=e["version"],
-                        label=e["title"], parent=e["parentId"],
-                    )
-            else:  # written before D-77: no version, so every page is fetched once
-                for _ref, e in parsed.get("pages", {}).items():
-                    entries[e["key"]] = StateEntry(key=e["key"], body_sha=e.get("sha", ""), sidecar_sha=e.get("sidecar_sha", ""))
+            for key, e in parsed.get("pages", {}).items():
+                if not key.startswith(content.PAGE_PREFIX):
+                    raise ValueError("page key outside the Confluence prefix")
+                fields = ("version", "parentId", "title", "sha", "sidecar_sha")
+                if any(not isinstance(e.get(f), str) for f in fields):
+                    raise ValueError("page record is missing a string field")
+                entries[key] = StateEntry(
+                    key=key, body_sha=e["sha"], sidecar_sha=e["sidecar_sha"], version=e["version"],
+                    label=e["title"], parent=e["parentId"],
+                )
             cursors = {}
             for space, c in parsed.get("spaces", {}).items():
                 if not isinstance(c.get("spaceId"), str) or not c["spaceId"]:

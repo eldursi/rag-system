@@ -103,7 +103,6 @@ export class RetrievalStack extends Stack {
     });
 
     const queryApi = new QueryApiConstruct(this, 'QueryApi', {
-      backend: 's3-vectors',
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn: generationProfile?.arn ?? modelArn,
       answerabilityModelArn: answerabilityProfile?.arn ?? answerabilityModelArn,

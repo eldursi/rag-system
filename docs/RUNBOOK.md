@@ -563,8 +563,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 ## Rollback
 - **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit. This is fast
   (about 30 seconds), because the stack holds only Lambda and API settings. Or set the
-  `modelArn` context (or another context value) back to its old value. `RETRIEVAL_BACKEND` is
-  fixed by the stack, not a context value (`infra/constructs/query-api-construct.ts`).
+  `modelArn` context (or another context value) back to its old value. There is 1 engine and no
+  engine switch to roll back to (D-127).
 - **Cutover rollback (future):** a cutover moves users from the old endpoint to the new one. You can
   reverse the switch in one step (ADR-0017). But the switch is **not in this repo**. It is the
   setting `rag.apiBaseUrl` in the `app-config.yaml` file of the Backstage host. The backend plugin
@@ -656,26 +656,11 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 - **A custom generation prompt template breaks citations** (D-23). Leave `GENERATION_PROMPT_TEMPLATE`
   unset or set to `off`. A custom template makes the `RetrieveAndGenerate` call drop
   `retrievedReferences`, so every answer is refused.
-- **An upgrade of an existing deployment migrates the exact-index rows on the next sync** (D-29). The
-  reader refuses rows that lack `exactEvidenceVersion: 1`. In the past, nothing rewrote the old rows
-  that held only a title. The sync compares identifier writes with the manifest (the saved record of
-  what each source looked like at the last sync). So a document that nobody edited kept its old row.
-  And `start-ingestion-job` never touches DynamoDB. The manifest version is the signal. When the
-  saved state is at version 2, the next sync rewrites every eligible identifier once. Document
-  bodies stay gated by their SHA hash, so nothing is embedded again. The sync then saves the sync
-  state at the current version (GitLab: 4, D-77).
-  **Procedure for an upgrade:**
-
-    1. Deploy.
-    2. Run one full sync. Use the *workflow*, not `start-ingestion-job` (see "Re-ingest / refresh the corpus").
-    3. Check that the run reported a complete export. There must be no `RAG ingestion export incomplete` alert.
-    4. Confirm that an identifier query returns an answer (with a `related` link when the answer does not cite that document), and that its audit record has no `lookupFault` (D-53, D-98). Do this before you open access.
-
-  If the run was incomplete, the migration is deliberately left unfinished, and the manifest stays at
-  the old version. Fix the unreadable source file and run the sync again. Do not open access on a
-  partly migrated index. Documents that the run could not fetch keep their old rows. They migrate on
-  the first run that reads them. A destination account that is truly empty has no manifest and needs
-  none of this.
+- **A sync state in an older format fails closed** (D-127). The exporters read only the format they
+  write today (GitLab manifest version 4, Confluence state version 2). The readers for older formats
+  and the exact-row migration were removed: production never ran, and dev held no state. An older
+  state stops the run with `StateCorruptError`. Remove the state object and its corpus prefix, then
+  run one full sync, as for a first run.
 
 ## Known limits (not yet seen live)
 

@@ -7,13 +7,11 @@
 // to `src` only as a file PATH for esbuild. Nothing but this test makes the two agree.
 //
 // Why that matters more than an ordinary duplication: the failure is not symmetric.
-//   - Drop a REQUIRED name (KNOWLEDGE_BASE_ID, GUARDRAIL_ID, RETRIEVAL_BACKEND, MODEL_ARN on the
-//     s3-vectors engine, ...) and `createProductionApp` throws on the FIRST invocation after
+//   - Drop a REQUIRED name (KNOWLEDGE_BASE_ID, GUARDRAIL_ID, MODEL_ARN, ...) and `createProductionApp` throws on the FIRST invocation after
 //     deploy. Loud, but only in production, and only once traffic arrives.
 //   - Drop an OPTIONAL one and nothing fails at all - the policy silently inverts. A missing
 //     SUPPRESS_DEPRECATED leaves deprecated-document suppression ON (safe), but a missing
-//     TRUSTED_ORIGINS silently disables browser access, and a missing FEEDBACK_TABLE_NAME
-//     silently swaps DynamoFeedback for NoopFeedback - feedback is accepted and discarded.
+//     TRUSTED_ORIGINS silently disables browser access.
 //
 // So this synthesises the real stack, takes the real variable names off the real Lambda, and
 // boots the real composition root with them. It is the only place the two halves meet.
@@ -40,7 +38,7 @@ const PRODUCTION_CONTEXT: Record<string, unknown> = {
   dailyCap: '10',
   allowedOrigins: 'https://backstage.example.test',
   // Non-empty is load-bearing: freshnessSources derives from these two, and an empty pair makes
-  // FRESHNESS_REQUIRED_SOURCES empty, which compose rejects outright on the s3-vectors engine.
+  // FRESHNESS_REQUIRED_SOURCES empty, which compose rejects outright.
   gitlabProjects: 'group/repo',
   gitlabBaseUrl: 'https://gitlab.example.test',
   confluenceSpaces: 'ENG',
@@ -93,19 +91,21 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect(createProductionApp(env).proxySecret).toBeTypeOf('function');
   });
 
-  // The engine gate. `compose.ts` requires MODEL_ARN on the s3-vectors path in TWO places (the
-  // retrieval adapter and the answerability judge), while infra only sets it when the modelArn
-  // prop is present. That conditional is invisible from the application side.
-  it('deploys MODEL_ARN whenever it deploys the s3-vectors engine', () => {
-    const vars = queryLambdaEnv();
-    expect(vars.RETRIEVAL_BACKEND, 'the production engine').toBe('s3-vectors');
-    expect(vars.MODEL_ARN, 's3-vectors requires MODEL_ARN at cold start').toBeDefined();
+  // `compose.ts` requires MODEL_ARN in TWO places (the generation adapter and the answerability
+  // judge), while infra only sets it when the modelArn prop is present. That conditional is
+  // invisible from the application side.
+  it('deploys MODEL_ARN on the production context', () => {
+    expect(queryLambdaEnv().MODEL_ARN, 'compose requires MODEL_ARN at cold start').toBeDefined();
+  });
+
+  // D-127: one engine, so no engine switch. The managed-KB engine and RETRIEVAL_BACKEND were removed.
+  it('deploys no RETRIEVAL_BACKEND engine switch', () => {
+    expect(queryLambdaEnv().RETRIEVAL_BACKEND).toBeUndefined();
   });
 
   // The dev default deliberately omits modelArn, and that is FINE - `parseProductionConfig`
   // refuses to build a deploy without it. Pinned so nobody "fixes" the omission by giving
-  // MODEL_ARN a default, which is exactly the fail-open shape RETRIEVAL_BACKEND was un-defaulted
-  // to avoid. The guarantee lives in the deploy gate, not in a fallback value.
+  // MODEL_ARN a default: a fallback value would hide a missing production setting. The guarantee lives in the deploy gate, not in a fallback value.
   it('leaves MODEL_ARN unset on the dev default, where the deploy gate is what enforces it', () => {
     const app = new App();
     const ingestion = buildIngestionStack(app, false);
@@ -116,7 +116,7 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect((fns[0] as any).Properties.Environment.Variables.MODEL_ARN).toBeUndefined();
   });
 
-  // Guards the direction that fails silently rather than loudly. These four change BEHAVIOUR by
+  // Guards the direction that fails silently rather than loudly. These three change BEHAVIOUR by
   // their absence, so a drop is invisible: no throw, no alarm, a healthy-looking deployment.
   it('deploys every variable whose ABSENCE would silently change behaviour', () => {
     const vars = queryLambdaEnv();
@@ -128,8 +128,6 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour refusal is gone (D-75)').toBeUndefined();
     // Absent => entry.ts computes an empty allowlist and every browser request is rejected.
     expect(vars.TRUSTED_ORIGINS, 'browser access').toBe('https://backstage.example.test');
-    // Absent => the application defaults, which is the fail-OPEN case compose deliberately removed.
-    expect(vars.RETRIEVAL_BACKEND, 'engine must be stated, never inferred').toBeDefined();
   });
 
   // D-75: the stale-index threshold is configuration. The context reaches the Lambda, and a value

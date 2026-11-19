@@ -55,11 +55,6 @@ export type RagClientErrorKind = (typeof RAG_ERROR_KIND)[keyof typeof RAG_ERROR_
 export const RAG_TIMEOUT_ABORT_REASON = 'rag:timeout';
 export const RAG_CANCEL_ABORT_REASON = 'rag:cancelled';
 
-/** True when the request ended because someone stopped it, rather than because it failed. */
-export function isRagAbortError(error: RagError): boolean {
-  return error.kind === RAG_ERROR_KIND.timeout || error.kind === RAG_ERROR_KIND.cancelled;
-}
-
 /**
  * The sentence to show a user for a given error.
  *

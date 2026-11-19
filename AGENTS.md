@@ -27,7 +27,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   are being amended (plan row R24); the owner decisions in the plan override them until then.
   Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
   Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
-  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109;
+  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
   output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
   exporter allowlists as bundled files = D-121.
@@ -74,8 +74,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
 5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
-   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. The code-only agentic path
-   (managed-kb, ticket 61) sets `maxAgentIteration` to 2 or 3.
+   (D-49). Contextual grounding needs all 3 inputs: source, query, answer. No answer path runs an
+   agentic loop: the managed-KB agentic path was removed (D-127).
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
    filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
    lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 `TransactWriteItems`). `statusForError`
@@ -97,7 +97,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
     claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
 11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
 12. **No custom-resource KB.** The legacy `RagStack` and its managed-KB custom resource were deleted
-    (D-109). Declare every Bedrock KB as a native CloudFormation resource. A future Managed KB uses
+    (D-109); its engine code went with D-127. Declare every Bedrock KB as a native CloudFormation resource. A future Managed KB uses
     `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED` (ADR-0011 amendment), never a new custom resource.
 
 ## One-way doors (replacement, not configuration)

@@ -20,7 +20,7 @@ describe('fitness: supported Lambda runtime baseline', () => {
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'index.handler',
       Runtime: 'nodejs24.x',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ RETRIEVAL_BACKEND: 's3-vectors' }) }),
+      Environment: Match.objectLike({ Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) }),
     });
   });
 });

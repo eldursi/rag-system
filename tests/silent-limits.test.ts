@@ -128,7 +128,7 @@ describe('the query-decomposition switch is connected to the thing it switches',
     const app = retrievalWith(context);
     const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
     const fns = template.findResources('AWS::Lambda::Function', {
-      Properties: { Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: Match.anyValue() }) } },
+      Properties: { Environment: { Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) } },
     });
     const found = Object.values(fns);
     expect(found.length, 'no query Lambda found - the retrieval stack changed shape').toBe(1);
@@ -158,7 +158,7 @@ describe('generation settings context (D-57)', () => {
     const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
     const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
     const fns = Object.values(template.findResources('AWS::Lambda::Function', {
-      Properties: { Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: Match.anyValue() }) } },
+      Properties: { Environment: { Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) } },
     })) as { Properties: { Environment: { Variables: Record<string, unknown> } } }[];
     return fns[0]!.Properties.Environment.Variables;
   };

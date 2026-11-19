@@ -23,7 +23,7 @@ def seen_keys(docs, extra_seen=()):
 def state_after(docs):
     """The sync state the engine persists after syncing ``docs`` from empty."""
     plan = plan_of(docs, SyncState())
-    return engine.next_state(plan, SyncState(), seen_keys(docs), complete=True)
+    return engine.next_state(plan, SyncState(), seen_keys(docs))
 
 
 def plan_of(docs, prior, extra_seen=()):
@@ -181,7 +181,7 @@ class TestIdentifierPlanning(unittest.TestCase):
         m1 = state_after([doc("a.md", ids=(ident,))])
         a_key = content.s3_key_for("r", "a.md")
         p2 = plan_of([doc("b.md", ids=(ident,))], m1, extra_seen=(a_key,))
-        m2 = engine.next_state(p2, m1, seen_keys([doc("b.md", ids=(ident,))], (a_key,)), complete=True)
+        m2 = engine.next_state(p2, m1, seen_keys([doc("b.md", ids=(ident,))], (a_key,)))
         # route#/x is owned only by a.md in the manifest (b.md never indexed it).
         owners = [k for k, e in m2.entries.items() if ident in e.identifiers]
         self.assertEqual(owners, [a_key])

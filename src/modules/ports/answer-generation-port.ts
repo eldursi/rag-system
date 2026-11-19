@@ -9,9 +9,7 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 // The project's one REAL SEAM (ADR-0012). Production adapters, selected in `compose.ts`:
 //   - `S3VectorsRetrieval` (src/adapters/bedrock/s3-vectors-retrieval.ts): RetrieveAndGenerate on
 //     the S3 Vectors Knowledge Base, the default and the rollback (ADR-0017).
-//   - `BedrockRetrieval` (src/adapters/bedrock/bedrock-retrieval.ts): the legacy managed KB,
-//     deleted by ticket 25.
-//   - The Converse adapter (ticket 16) goes next to them: `Retrieve` through
+//   - The Converse adapter (ticket 16): `Retrieve` through
 //     `knowledge-base-retrieval.ts`, optional Rerank as a step inside the adapter (not a port),
 //     then Converse. Citation-marker parsing (`parseCitationMarkers`) lives in that adapter,
 //     `converse-generation.ts` (D-100); the Answer policy only sees the resulting Draft.

@@ -31,22 +31,17 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
 
   // Verifies the query console is served from the SAME REST API (GET /), so it shares the
   // API's one URL (ADR-0019), and that its Lambda has no corpus/data access - it
-  // only renders a static page (it carries ENGINE_LABEL but never KNOWLEDGE_BASE_ID/COST_TABLE).
+  // only renders a static page (no environment, so never KNOWLEDGE_BASE_ID/COST_TABLE).
   it('serves the console on GET / from a data-free UI Lambda', () => {
     const template = synth();
     template.hasResourceProperties('AWS::ApiGateway::Method', {
       HttpMethod: 'GET',
       AuthorizationType: 'NONE',
     });
-    const uiFns = template.findResources('AWS::Lambda::Function', {
-      Properties: { Environment: { Variables: Match.objectLike({ ENGINE_LABEL: Match.anyValue() }) } },
-    });
+    const uiFns = template.findResources('AWS::Lambda::Function', { Properties: { Handler: 'handler.handler' } });
     const ids = Object.keys(uiFns);
     expect(ids).toHaveLength(1);
-    const vars = (uiFns[ids[0]].Properties as { Environment: { Variables: Record<string, unknown> } })
-      .Environment.Variables;
-    expect(vars).not.toHaveProperty('KNOWLEDGE_BASE_ID');
-    expect(vars).not.toHaveProperty('COST_TABLE_NAME');
+    expect(uiFns[ids[0]].Properties).not.toHaveProperty('Environment');
   });
 
   // ADR-0019: the API is public by owner decision. This pins that decision: no resource policy,
@@ -127,12 +122,8 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
     expect(hits).toEqual([]);
   });
 
-  // The engine choice must be stated, never inferred. It used to default to 'managed-kb' in the
-  // application, which fails OPEN: that adapter sends no retrievalConfiguration, so the
-  // `deprecated != true` filter silently stops applying (ADR-0010 corpus governance) and the
-  // answerability judge is skipped. A dropped variable would have downgraded retrieval and
-  // weakened refusal with no error and no alarm.
-  it('every query Lambda states its retrieval engine explicitly', () => {
+  // The query Lambda must give up before API Gateway's integration timeout (D-33).
+  it('the query Lambda times out before API Gateway', () => {
     const app = new App();
     const ingestion = buildIngestionStack(app, false);
     const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
@@ -141,8 +132,7 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
       (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
     ) as any;
     expect(query, 'RagRetrievalStack query function').toBeDefined();
-    expect(query.Properties.Environment.Variables.RETRIEVAL_BACKEND).toBe('s3-vectors');
-    // And it must give up before API Gateway's integration timeout, so the application returns
+    // It must give up before API Gateway's integration timeout, so the application returns
     // its own typed error with a traceId and an audit record rather than an uncorrelatable 504.
     expect(query.Properties.Timeout).toBeLessThan(29);
     expect(query.Properties.MemorySize).toBeGreaterThan(128);

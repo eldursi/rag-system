@@ -1,16 +1,15 @@
 // SEAM SUITE for AnswerGenerationPort's production adapters (ticket 47, D-68).
 //
-// Answer generation is the project's real seam (ADR-0012): `BedrockRetrieval` (legacy managed KB,
-// deleted by ticket 25) and `S3VectorsRetrieval` (RetrieveAndGenerate, the ADR-0017 target) today;
-// the Converse adapter (ticket 16, D-100) is on this list too. It replaces the D-37 parity suite: until
-// 2026-09-24 the two engines disagreed on an error mode, and each had its own unit test pinning its
-// own behaviour, so both suites were green while the implementations contradicted each other.
+// Answer generation is the project's real seam (ADR-0012): `S3VectorsRetrieval` (RetrieveAndGenerate,
+// ADR-0017) and the Converse adapter (ticket 16, D-100). The managed-KB adapter was removed (D-127).
+// It replaces the D-37 parity suite: until 2026-09-24 two engines disagreed on an error mode, and each
+// had its own unit test pinning its own behaviour, so both suites were green while the implementations
+// contradicted each other.
 //
 // Every test here drives EVERY adapter through the same situation and asserts the same Draft. A
 // future divergence fails here even when each per-adapter suite still passes. Per-adapter suites
 // test only their own API mapping.
 import { describe, it, expect } from 'vitest';
-import { BedrockRetrieval } from './bedrock-retrieval.js';
 import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
 import { ConverseGeneration } from './converse-generation.js';
 import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
@@ -21,10 +20,6 @@ const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-
 const ANSWER = 'The deploy freeze starts Friday.';
 const SOURCE = 's3://corpus-bucket/gitlab/policy.md';
 
-async function* streamOf(...events: unknown[]): AsyncIterable<unknown> {
-  for (const e of events) yield e;
-}
-
 function throwing(name: string) {
   return {
     async send(): Promise<unknown> {
@@ -33,13 +28,10 @@ function throwing(name: string) {
   };
 }
 
-// Each entry builds the SAME upstream situation in whichever wire shape that engine speaks:
-// AgenticRetrieveStream events for the legacy KB, a RetrieveAndGenerate body for S3 Vectors.
-//
-// "A malformed response" is not the same BYTES on both sides. For S3 Vectors it is a
-// RetrieveAndGenerate body with no `output`. For the legacy engine it is a stream that ends with NO
-// result event; a result event with an EMPTY result set is the ordinary "found nothing" case.
-// The suite asserts on the SITUATION, not on a literal payload shape.
+// Each entry builds the SAME upstream situation in whichever wire shape that engine speaks.
+// "A malformed response" is not the same BYTES on both sides: for S3 Vectors it is a
+// RetrieveAndGenerate body with no `output`. The suite asserts on the SITUATION, not on a literal
+// payload shape.
 //
 // For Converse (ticket 16) the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
 // here; its own tests are in converse-generation.test.ts). "An answer with zero references" is a
@@ -65,33 +57,6 @@ const ADAPTERS: ReadonlyArray<{
   malformedResponse: () => AnswerGenerationPort;
   failing: (sdkErrorName: string) => AnswerGenerationPort;
 }> = [
-  {
-    name: 'BedrockRetrieval (legacy managed KB)',
-    citedSpan: { startIndex: 4, endIndex: 16 },
-    citedAnswer: () =>
-      new BedrockRetrieval(
-        {
-          async send() {
-            return {
-              stream: streamOf({
-                result: {
-                  results: [{ content: { text: 'Freeze policy text' }, metadata: { _source_uri: SOURCE, _document_title: 'Policy' } }],
-                  generatedResponse: { answer: ANSWER, citations: [{ startIndex: 4, endIndex: 16, references: [{ resultIndex: 0 }] }] },
-                },
-              }),
-            };
-          },
-        },
-        { knowledgeBaseId: KB },
-      ),
-    answerWithoutReferences: () =>
-      new BedrockRetrieval(
-        { async send() { return { stream: streamOf({ result: { results: [], generatedResponse: { answer: 'an unsupported claim' } } }) }; } },
-        { knowledgeBaseId: KB },
-      ),
-    malformedResponse: () => new BedrockRetrieval({ async send() { return { stream: streamOf() }; } }, { knowledgeBaseId: KB }),
-    failing: (name) => new BedrockRetrieval(throwing(name), { knowledgeBaseId: KB }),
-  },
   {
     name: 'S3VectorsRetrieval (RetrieveAndGenerate, ADR-0017 target)',
     citedSpan: { startIndex: 4, endIndex: 16 },

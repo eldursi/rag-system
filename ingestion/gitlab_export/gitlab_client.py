@@ -133,7 +133,6 @@ class GitLabHttpSource:
                 Diff(
                     old_path=str(d["old_path"]),
                     new_path=str(d["new_path"]),
-                    new_file=d.get("new_file") is True,
                     renamed_file=d.get("renamed_file") is True,
                     deleted_file=d.get("deleted_file") is True,
                 )

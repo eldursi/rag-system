@@ -123,7 +123,6 @@ graph LR
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
         A1["bedrock/s3-vectors-retrieval.ts - RetrieveAndGenerate, input-output guardrail in-call"]
-        A2["bedrock/bedrock-retrieval.ts - legacy, code only, deployed by no stack"]
         A0["bedrock/converse-generation.ts - Retrieve, optional Rerank, Converse - generationPath converse"]
         AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -147,7 +146,6 @@ graph LR
     CMP --> POL
     CMP --> A1
     CMP --> A0
-    CMP --> A2
     CMP --> AFG
     CMP --> A4
     CMP --> A3
@@ -168,7 +166,6 @@ graph LR
     POL --> PA
 
     A1 -.implements.-> PR
-    A2 -.implements.-> PR
     A0 -.implements.-> PR
     AFG -.implements.-> PFG
     A4 -.implements.-> PC

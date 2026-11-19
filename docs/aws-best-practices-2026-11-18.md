@@ -164,7 +164,7 @@ Its question 2 asks the owner whether a WAF (about 5 USD a month, `[VERIFY]` the
 | Guardrail versioning | Live: the query Lambda pins `GUARDRAIL_VERSION: 2` and `IO_GUARDRAIL_VERSION: 1`, both `READY`; versions are `AWS::Bedrock::GuardrailVersion` resources, never `DRAFT`. | Met | None. |
 | GENSEC03 Monitor model access (invocation logging) | Bedrock model invocation logging is **off**. Live: `get-model-invocation-logging-configuration` returns no configuration. The audit log keeps the question but not the passages or the answer, on purpose (a second copy of document text, `audit-log-port.ts`). | Not met | No decision records this. Fix: proposed ticket 66, a decision-log entry that either keeps it off (privacy: logs would copy prompts and passages) or turns it on with text delivery disabled, if that gives metadata only (`[VERIFY]` in the Bedrock user guide). A CloudTrail trail (Security, SEC04) records the control-plane calls either way. |
 | GENSEC04 Sanitize user input | The edge refuses questions over 4,000 characters; the input guardrail blocks prompt attacks; grounding inputs are clamped ([D-32](decision-log.md#d-32)). | Met | None. |
-| GENSEC05 Excessive agency | No tools or actions. The code-only agentic path sets `maxAgentIteration` to 2 or 3 (AGENTS.md rule 5). | Met | None. |
+| GENSEC05 Excessive agency | No tools or actions, and no agentic loop: the managed-KB agentic path was removed (D-127). | Met | None. |
 | GENSEC06 Data poisoning | No training. Only owner-approved, employee-readable sources are indexed ([ADR-0010](adr/0010-index-only-employee-readable-corpus.md)). | N/A | None. |
 | GENREL01 Throughput | The EU profile spreads calls over 6 EU Regions; the throttle alarm pages. | Met | None. |
 | GENREL03 Recover prompt flows; timeouts | Every failure becomes a typed error; checks fail closed (NFR-7); a 25 s Lambda timeout. | Met | None. |
@@ -174,7 +174,7 @@ Its question 2 asks the owner whether a WAF (about 5 USD a month, `[VERIFY]` the
 | GENPERF04 / GENCOST04 Vector size | Live index: `dimension 1024`, `cosine`, `float32`; Titan V2 also offers 512 and 256. | Partly | Smaller vectors cost less to store and query. The dimension is a one-way door: a change replaces the index ([D-22](decision-log.md#d-22)). Fix: measure recall at 512 with the golden set before the next planned index rebuild. No ticket now. |
 | GENCOST01 Right-size the model | Haiku 4.5, the small Claude model, for generation. | Met | None. |
 | GENCOST03 Cost-aware prompting (prompt caching?) | `maxTokens` is set (800). Prompt caching is not used. | Met | Caching is not worth it here. A Haiku 4.5 cache point needs at least 4,096 tokens of identical prefix, and the prefix here is a short built-in prompt followed by passages that change per question. `RetrieveAndGenerate` has no cache-point setting (`[VERIFY]`). |
-| GENCOST05 Stopping conditions | `maxAgentIteration` and the timeouts above. | Met | None. |
+| GENCOST05 Stopping conditions | The timeouts above. No call repeats (the agentic path was removed, D-127). | Met | None. |
 | GENSUS01-03 Serverless and small models | Managed Bedrock, serverless compute, a small generation model. | Met | None. |
 
 The framework also has a new organisation-level section, Foundations (`FND01` to `FND07`): accounts,

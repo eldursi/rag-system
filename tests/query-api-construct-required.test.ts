@@ -1,5 +1,5 @@
-// Ticket 24: the query construct has no fail-open defaults. The engine and the freshness table
-// must be passed explicitly; omitting either fails at synth.
+// Ticket 24: the query construct has no fail-open defaults. The freshness table must be passed
+// explicitly; omitting it fails at synth. (The engine prop went with the managed-KB engine, D-127.)
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
@@ -11,9 +11,9 @@ function build(override: Record<string, unknown>): void {
   const table = (id: string) => new Table(stack, id, { partitionKey: { name: 'pk', type: AttributeType.STRING } });
   const base = {
     knowledgeBaseId: 'KB123',
-    backend: 'managed-kb',
     costTable: table('Cost'),
     freshnessTable: table('Fresh'),
+    feedbackTable: table('Feedback'),
     exactTable: table('Exact'),
     auditLogGroup: new LogGroup(stack, 'Audit'),
     dailyCap: 10,
@@ -22,11 +22,8 @@ function build(override: Record<string, unknown>): void {
 }
 
 describe('QueryApiConstruct required props (ticket 24)', () => {
-  it('constructs with an explicit engine and freshness table', () => {
+  it('constructs with an explicit freshness table', () => {
     expect(() => build({})).not.toThrow();
-  });
-  it('fails without an engine', () => {
-    expect(() => build({ backend: undefined })).toThrow(/backend/);
   });
   it('fails without a freshness table', () => {
     expect(() => build({ freshnessTable: undefined })).toThrow(/freshnessTable/);

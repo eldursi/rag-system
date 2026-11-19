@@ -33,9 +33,8 @@ function feedbackPathFromEntrypoint(): string {
 /**
  * Path parts of every API Gateway resource in the synthesized retrieval stack.
  *
- * The context below is deliberately production-shaped rather than the CDK defaults: the feedback
- * resource only exists when a feedback table is provided, and a default synth produces a stack
- * that never ships. Mirrors `tests/fitness/env-contract.fitness.test.ts`, for the same reason.
+ * The context below is deliberately production-shaped rather than the CDK defaults: a default
+ * synth produces a stack that never ships. Mirrors `tests/fitness/env-contract.fitness.test.ts`, for the same reason.
  */
 function synthesizedResourcePaths(): string[] {
   const app = new App({

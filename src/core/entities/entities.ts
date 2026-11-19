@@ -80,7 +80,7 @@ export interface ResponseCitation {
   readonly modifiedAt?: number;
 }
 
-// Per-step record of the agentic loop, surfaced by us for diagnosis (managed-owned).
+// Per-step record of answer generation (for example `no-evidence`, D-108), surfaced for diagnosis.
 export interface TraceEvent {
   readonly step: number;
   readonly type: string;

@@ -68,12 +68,11 @@ approval.
 
 | Package | Range | What it is for | Where it is imported |
 |---|---|---|---|
-| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | `RetrieveAndGenerate` and `Retrieve` on the Knowledge Base; Rerank | `src/adapters/bedrock/` (`client.ts`, `s3-vectors-retrieval.ts`, `converse-generation.ts`, `knowledge-base-retrieval.ts`, `bedrock-retrieval.ts`) |
+| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | `RetrieveAndGenerate` and `Retrieve` on the Knowledge Base; Rerank | `src/adapters/bedrock/` (`client.ts`, `s3-vectors-retrieval.ts`, `converse-generation.ts`, `knowledge-base-retrieval.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | `Converse` and `ApplyGuardrail` (the grounding check and the answerability judge) | `src/adapters/bedrock/` (`client.ts`, `guardrails-grounding.ts`, `bedrock-answerability.ts`, `converse-generation.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | Writing the audit record; reading it back in the evaluation runner | `src/adapters/cloudwatch/`; `infra/lambdas/eval-runner/index.ts`; `eval/run_live_eval.mjs` |
 | `@aws-sdk/client-dynamodb` | `^3.1170.0` | The low-level DynamoDB client under the document client | `src/adapters/dynamo/client.ts`; `infra/lambdas/circuit-breaker/index.ts` |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | The cost guard, freshness gate, exact lookup and feedback tables | `src/adapters/dynamo/`; `infra/lambdas/circuit-breaker/index.ts`; `scripts/freshness-control.ts` |
-| `@aws-sdk/client-bedrock-agent` | `^3.1170.0` | **Unused since D-109.** It served the deleted Managed KB custom resource. No file imports it (`grep` on 2026-11-18). Ticket 61 decides its removal, because removing a dependency needs the owner. | none |
 
 AGENTS.md rule 3 keeps every `@aws-sdk` import in `src/adapters/**` and `infra/**`.
 

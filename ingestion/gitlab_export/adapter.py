@@ -53,7 +53,7 @@ class GitLabAdapter:
             try:
                 head = self._source.head(project)
                 diffs = None
-                if prior and prior["defaultBranch"] == head.branch and not state.rewrite_exact_rows:
+                if prior and prior["defaultBranch"] == head.branch:
                     if prior["sha"] == head.sha:
                         seen |= stored  # unchanged: 2 calls, nothing fetched
                         cursors[prefix] = prior
@@ -80,8 +80,8 @@ class GitLabAdapter:
         )
 
     def _walk(self, project: str, head: ProjectHead, state: SyncState):
-        """The full tree: fetch a file whose blob id differs from the stored one (all of them while
-        the exact-row rewrite window is open); every listed file is seen."""
+        """The full tree: fetch a file whose blob id differs from the stored one; every listed
+        file is seen."""
         refs: dict[str, GitLabFile] = {}
         versions: dict[str, str] = {}
         seen: set[str] = set()
@@ -90,7 +90,7 @@ class GitLabAdapter:
             seen.add(key)
             versions[key] = f.blob_id  # the quarantine token (D-61)
             entry = state.entries.get(key)
-            if state.rewrite_exact_rows or entry is None or entry.version != f.blob_id:
+            if entry is None or entry.version != f.blob_id:
                 refs[key] = f
         return refs, seen, versions
 

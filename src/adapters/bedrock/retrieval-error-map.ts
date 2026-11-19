@@ -1,5 +1,5 @@
 // Shared Bedrock→RetrievalError mapping used by every AnswerGenerationPort production adapter
-// (bedrock-retrieval.ts, s3-vectors-retrieval.ts) and the Knowledge Base retrieval module, so every
+// (s3-vectors-retrieval.ts, converse-generation.ts) and the Knowledge Base retrieval module, so every
 // engine reports one failure vocabulary (AGENTS.md rule 4 - no throwing across the boundary).
 //
 // The split names the failure for the audit record and the operator only; no path degrades (D-53):

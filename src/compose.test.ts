@@ -1,7 +1,7 @@
 // compose tests: the production wiring must fail fast on missing config and otherwise build the
 // app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
 import { describe, it, expect } from 'vitest';
-import { answerabilityModelArn, createFakeRouter, createProductionApp, readConfig } from './compose.js';
+import { createFakeRouter, createProductionApp, readConfig } from './compose.js';
 import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 
@@ -10,6 +10,7 @@ const FULL_ENV = {
   EXACT_TABLE_NAME: 'exact',
   COST_TABLE_NAME: 'cost',
   FRESHNESS_TABLE_NAME: 'freshness',
+  FEEDBACK_TABLE_NAME: 'feedback',
   FRESHNESS_REQUIRED_SOURCES: 'gitlab,confluence',
   INDEX_WARN_AFTER_HOURS: '48',
   DAILY_CAP: '2000',
@@ -19,7 +20,7 @@ const FULL_ENV = {
   IO_GUARDRAIL_VERSION: '1',
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
-  RETRIEVAL_BACKEND: 'managed-kb',
+  MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
 } as NodeJS.ProcessEnv;
 
 describe('composition root', () => {
@@ -38,39 +39,33 @@ describe('composition root', () => {
     expect(app.auditLog).toBeDefined();
   });
 
-  // The engine is never inferred. It used to default to 'managed-kb', which fails OPEN: that
-  // adapter sends no retrievalConfiguration, so the `deprecated != true` filter silently stops
-  // applying (ADR-0010 corpus governance), and the answerability judge is skipped. A dropped
-  // variable would have downgraded retrieval and weakened refusal with no error and no alarm.
-  it('refuses to choose a retrieval engine on the caller\'s behalf', () => {
-    const { RETRIEVAL_BACKEND: _omit, ...partial } = FULL_ENV;
-    expect(() => createProductionApp(partial)).toThrow(/RETRIEVAL_BACKEND/);
-  });
-
-  it('still rejects an unknown engine name', () => {
-    expect(() => createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 'pinecone' })).toThrow(
-      /RETRIEVAL_BACKEND/,
-    );
+  // D-127: one engine. The managed-KB engine and its RETRIEVAL_BACKEND switch were removed, so a
+  // stray RETRIEVAL_BACKEND is an unlisted variable and is ignored like any other.
+  it('has one engine: no RETRIEVAL_BACKEND switch', () => {
+    const generationOf = (env: NodeJS.ProcessEnv): unknown =>
+      (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
+    expect(generationOf(FULL_ENV)).toBeInstanceOf(S3VectorsRetrieval);
+    expect(generationOf({ ...FULL_ENV, RETRIEVAL_BACKEND: 'managed-kb' })).toBeInstanceOf(S3VectorsRetrieval);
   });
 
   // The index age (D-75) is read per configured source. With NO sources configured there is no age
   // to report, and every response would say `updatedAt: null` on a deployment that looks healthy.
   // The production deploy script already rejects empty source lists, but that is a check in a
   // different program; the serving application refuses the configuration itself.
-  it('refuses to serve the target engine with no freshness sources to enforce', () => {
+  it('refuses to serve with no freshness sources to enforce', () => {
     expect(() =>
-      createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: '' }),
+      createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: '' }),
     ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
   });
 
   it('also refuses when the list is present but contains only separators', () => {
     expect(() =>
-      createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: ' , , ' }),
+      createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: ' , , ' }),
     ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
   });
 
   it('still builds when sources are configured', () => {
-    const app = createProductionApp({ ...FULL_ENV, RETRIEVAL_BACKEND: 's3-vectors', MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/x', FRESHNESS_REQUIRED_SOURCES: 'gitlab' });
+    const app = createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: 'gitlab' });
     expect(app.router).toBeDefined();
   });
 
@@ -87,27 +82,22 @@ describe('composition root', () => {
 // records - every grounded query refusing, because RetrieveAndGenerate returns empty
 // retrievedReferences and an answer without a resolvable citation is refused.
 describe('the generation-prompt guard is wired, not merely exported', () => {
-  const S3V = {
-    ...FULL_ENV,
-    RETRIEVAL_BACKEND: 's3-vectors',
-    MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
-  } as NodeJS.ProcessEnv;
 
   it('refuses a template without $search_results$ during composition', () => {
-    expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).toThrow(
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).toThrow(
       /\$search_results\$/,
     );
   });
 
   it('refuses a template without $output_format_instructions$ during composition', () => {
-    expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: 'use $search_results$ to answer' })).toThrow(
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: 'use $search_results$ to answer' })).toThrow(
       /\$output_format_instructions\$/,
     );
   });
 
   it("still accepts 'off' and a valid template, so the escape hatch keeps working", () => {
     for (const value of ['off', 'use $search_results$ to answer. $output_format_instructions$']) {
-      expect(() => createProductionApp({ ...S3V, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
+      expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
     }
   });
 });
@@ -116,7 +106,8 @@ describe('the generation-prompt guard is wired, not merely exported', () => {
 // contract. Missing required -> named at cold start; unknown in env -> ignored; unlisted read -> throws.
 describe('readConfig (the env contract reader)', () => {
   it('names each missing required variable at cold start', () => {
-    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'RETRIEVAL_BACKEND', 'INDEX_WARN_AFTER_HOURS']) {
+    // FEEDBACK_TABLE_NAME: required since D-127 removed the no-op store (every stack has a feedback table).
+    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
       expect(() => readConfig(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }
@@ -138,20 +129,28 @@ describe('readConfig (the env contract reader)', () => {
 });
 
 // The answerability judge is a yes/no call, so it can run on a cheaper model than generation.
+// Tested through the composed app (D-127 removed a test-only copy of this fallback).
 describe('answerability judge model selection', () => {
-  const MODEL = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.gen';
   const JUDGE = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.judge';
+  const judgeOf = (env: NodeJS.ProcessEnv): { config: { modelArn: string } } | undefined =>
+    (createProductionApp(env).router as unknown as { deps: { answerPolicy: { answerability?: { config: { modelArn: string } } } } })
+      .deps.answerPolicy.answerability;
 
   it('uses ANSWERABILITY_MODEL_ARN when set', () => {
-    expect(answerabilityModelArn({ MODEL_ARN: MODEL, ANSWERABILITY_MODEL_ARN: JUDGE } as NodeJS.ProcessEnv)).toBe(JUDGE);
+    expect(judgeOf({ ...FULL_ENV, ANSWERABILITY_MODEL_ARN: JUDGE })?.config.modelArn).toBe(JUDGE);
   });
 
   it('falls back to MODEL_ARN when unset', () => {
-    expect(answerabilityModelArn({ MODEL_ARN: MODEL } as NodeJS.ProcessEnv)).toBe(MODEL);
+    expect(judgeOf(FULL_ENV)?.config.modelArn).toBe(FULL_ENV.MODEL_ARN);
   });
 
-  it('fails fast when neither is set', () => {
-    expect(() => answerabilityModelArn({} as NodeJS.ProcessEnv)).toThrow(/MODEL_ARN/);
+  it('has no judge when ANSWERABILITY_CHECK is off', () => {
+    expect(judgeOf({ ...FULL_ENV, ANSWERABILITY_CHECK: 'off' })).toBeUndefined();
+  });
+
+  it('fails fast when MODEL_ARN is not set', () => {
+    const { MODEL_ARN: _omit, ...partial } = FULL_ENV;
+    expect(() => createProductionApp(partial)).toThrow(/MODEL_ARN/);
   });
 });
 
@@ -175,31 +174,25 @@ describe('API protection mode', () => {
   });
 });
 
-// Ticket 16 (D-100): GENERATION_PATH selects the generation adapter on the s3-vectors engine.
+// Ticket 16 (D-100): GENERATION_PATH selects the generation adapter.
 // Unset is RetrieveAndGenerate, today's behaviour and the rollback; an unknown value fails at cold start.
 describe('generation path switch', () => {
-  const S3V = {
-    ...FULL_ENV,
-    RETRIEVAL_BACKEND: 's3-vectors',
-    MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
-  } as NodeJS.ProcessEnv;
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
     (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
 
   it('keeps RetrieveAndGenerate when the switch is unset or says so', () => {
-    expect(generationOf(S3V)).toBeInstanceOf(S3VectorsRetrieval);
-    expect(generationOf({ ...S3V, GENERATION_PATH: 'retrieve-and-generate' })).toBeInstanceOf(S3VectorsRetrieval);
+    expect(generationOf(FULL_ENV)).toBeInstanceOf(S3VectorsRetrieval);
+    expect(generationOf({ ...FULL_ENV, GENERATION_PATH: 'retrieve-and-generate' })).toBeInstanceOf(S3VectorsRetrieval);
   });
 
   it('wires the Converse adapter when the switch says converse, with or without a reranker', () => {
-    expect(generationOf({ ...S3V, GENERATION_PATH: 'converse' })).toBeInstanceOf(ConverseGeneration);
+    expect(generationOf({ ...FULL_ENV, GENERATION_PATH: 'converse' })).toBeInstanceOf(ConverseGeneration);
     expect(
-      generationOf({ ...S3V, GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: 'arn:aws:bedrock:eu-central-1::foundation-model/r' }),
+      generationOf({ ...FULL_ENV, GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: 'arn:aws:bedrock:eu-central-1::foundation-model/r' }),
     ).toBeInstanceOf(ConverseGeneration);
   });
 
-  it('fails fast on an unknown path, and on converse with the legacy engine', () => {
-    expect(() => createProductionApp({ ...S3V, GENERATION_PATH: 'invoke' })).toThrow(/GENERATION_PATH/);
-    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PATH: 'converse' })).toThrow(/GENERATION_PATH/);
+  it('fails fast on an unknown path', () => {
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PATH: 'invoke' })).toThrow(/GENERATION_PATH/);
   });
 });

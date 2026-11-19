@@ -48,7 +48,8 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
-  F4 = lease before the first write; F5 = the exact-row rewrite window.
+  F4 = lease before the first write. The F5 exact-row rewrite window was removed with the
+  pre-D-77 state readers (D-127): an older sync-state format fails closed.
 - The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.

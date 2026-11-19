@@ -53,9 +53,8 @@ The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrie
   An unknown marker gives an empty Draft, so the answer policy refuses. It is built but off: context
   `generationPath` (D-100).
 
-`src/compose.ts` picks the adapter from 2 settings: `RETRIEVAL_BACKEND` and `GENERATION_PATH`. A third
-class, `BedrockRetrieval`, served the deleted Managed KB stack. It stays in the code until ticket 61
-decides it. All production adapters pass 1 shared test:
+`src/compose.ts` picks the adapter from 1 setting, `GENERATION_PATH`. The Managed KB adapter and its
+`RETRIEVAL_BACKEND` switch were removed (D-127). All production adapters pass 1 shared test:
 `src/adapters/bedrock/answer-generation-seam.test.ts`.
 
 ### The env contract: every query Lambda setting in 1 file

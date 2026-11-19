@@ -33,12 +33,8 @@ The retrieval core that Bedrock manages. It reads the documents, cuts them into 
 _Avoid_: vector store, index, KB (in prose)
 
 **Agentic Retrieval**:
-Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. This is the `AgenticRetrieveStream` path. Only the `managed-kb` engine in `src/compose.ts` uses it, and no stack deploys that engine now. By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
+Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. The system does not use it: the managed-KB engine, the only user of the `AgenticRetrieveStream` path, was removed (D-127). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
 _Avoid_: multi-hop search, agent loop
-
-**Managed mode / Custom mode** _(legacy; remove with ticket 61)_:
-The 2 choices of foundation model (the large AI model) inside the agentic retrieval path. **Managed** uses the planning model that AWS selects. **Custom** uses our own model, and AWS bills it per token. This is a choice about price and runtime inside one retrieval option. It is not the whole architecture decision.
-_Avoid_: architecture winner, BYO model
 
 **Evidence**:
 The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
@@ -48,11 +44,8 @@ _Avoid_: context, chunks, results, sources
 What answer generation hands to the Answer policy. It holds 3 things: the generated text, its Evidence, and the retrieval trace. The retrieval trace lists each retrieved source's key, its score (where the engine returns one), and whether the answer cited it. The system can refuse an empty text.
 _Avoid_: candidate answer, raw answer
 
-**Sufficiency** _(legacy; remove with ticket 61)_:
-The judgement of the agentic loop that the Evidence is enough to answer. The managed loop makes this judgement, not our code.
-
-**TraceEvent** _(legacy; remove with ticket 61)_:
-A record of one step that the agentic loop emits (planning, retrieval, expansion or status). We use these records to find faults.
+**TraceEvent**:
+A record of one step in answering a question, for example a `no-evidence` event or a grounding result. It goes to the audit record. We use these records to find faults.
 
 ### Query routing
 

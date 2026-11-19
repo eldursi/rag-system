@@ -45,8 +45,6 @@ versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHE
   need about 24 minutes at 0.3 s per call [VERIFY]. That is more than 1 run: the run times out,
   nothing is saved, and the next run lists again. Ticket 69 (design v4, batches, not built) fixes it.
   Until then, keep a first GitLab list well below that size (the design suggests at most 300).
-- The exact-row rewrite window (after a sync-state format change) reads every document again on
-  each run until 1 run completes. On a corpus larger than 1 run, it does not close.
 - To resume sooner than the next scheduled run, start the sync state machine by hand. The
   incomplete run released its lease.
 

@@ -15,7 +15,6 @@
 | Label | Meaning |
 |---|---|
 | **Current** | Built in this repository on 2026-11-18. Locally verified only until destination acceptance is recorded. |
-| **Legacy** | Code only: no stack deploys it. The `managed-kb` engine adapter is the one case (ticket 61 decides its removal). Do not build on it. |
 | **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet. |
 
 ---
@@ -311,7 +310,6 @@ flowchart LR
     end
     subgraph Adapters["Adapters - AWS only here"]
         A2[S3VectorsRetrieval - RetrieveAndGenerate]
-        A1[BedrockRetrieval - legacy, code only, deployed by no stack]
         A0[ConverseGeneration - generationPath converse, D-100]
         A3[dynamo freshness, exact, cost]
         A5[guardrails-grounding - ApplyGuardrail]
@@ -329,7 +327,7 @@ flowchart LR
     ROUTER --> FP & CP & EP & GP
     ROUTER --> ANS --> GRP
     SRV --> AP
-    GP --> A2 & A1 & A0
+    GP --> A2 & A0
     FP --> A3
     EP --> A3
     CP --> A3
@@ -398,8 +396,8 @@ next source still syncs. The run still ends in `SyncFailed`, so `SyncFailedExecu
 *Deleted on 2026-11-18, D-109.* This section had a sequence diagram of the legacy `RagStack` query
 path. The stack was deleted, so the diagram was removed. The section number stays, so links to
 sections 10 to 14 keep working. The old design ran the same Router with the Managed KB adapter
-(`BedrockRetrieval`). That adapter is still code, but no stack deploys it. Its history is in
-[D-80](decision-log.md) and [D-109](decision-log.md).
+(`BedrockRetrieval`). That adapter was removed from the code on 2026-11-19 (D-127). Its history
+is in [D-80](decision-log.md), [D-109](decision-log.md) and [D-127](decision-log.md).
 
 ---
 
@@ -420,16 +418,12 @@ flowchart LR
         CNV[Converse<br/>citation markers 1 to k]
         RET --> RR --> CNV
     end
-    subgraph Old["BedrockRetrieval - legacy, code only, deployed by no stack"]
-        AG[AgenticRetrieveStream<br/>maxAgentIteration 2-3]
-    end
     D[Draft<br/>text · Evidence · retrieval trace]
     POL[Answer policy]
 
     Q -->|default| RAG --> D
     Q -->|converse| RET
     CNV --> D
-    Q --> AG --> D
     D --> POL
 ```
 
@@ -520,7 +514,7 @@ flowchart TB
 ```
 
 **Justification.** Blockers come from each ticket's `Blocked by` line. Ticket 25 is done
-(D-109); the engine-switch removal (ticket 61) is the follow-up.
+(D-109); the engine-switch removal (ticket 61) followed on 2026-11-19 (D-127).
 
 ---
 

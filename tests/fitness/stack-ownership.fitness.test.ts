@@ -93,14 +93,13 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     });
   });
 
-  // Verifies the serving stack runs the s3-vectors engine: /query REST API present, the query
-  // Lambda selects the engine via RETRIEVAL_BACKEND, and RetrieveAndGenerate is granted (the
-  // managed engine's AgenticRetrieveStream '*' grant must NOT exist on this stack).
+  // Verifies the serving stack runs the s3-vectors engine: /query REST API present, a query
+  // Lambda on the KB, and RetrieveAndGenerate granted. The managed-KB engine was removed (D-127).
   it('RetrievalStack serves /query on the s3-vectors engine', () => {
     retrievalTemplate.resourceCountIs('AWS::ApiGateway::RestApi', 1);
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Environment: Match.objectLike({
-        Variables: Match.objectLike({ RETRIEVAL_BACKEND: 's3-vectors' }),
+        Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }),
       }),
     });
     retrievalTemplate.hasResourceProperties('AWS::IAM::Policy', {
@@ -110,17 +109,6 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
         ]),
       }),
     });
-    const policies = retrievalTemplate.findResources('AWS::IAM::Policy');
-    for (const [id, policy] of Object.entries(policies)) {
-      const statements = (policy.Properties as { PolicyDocument: { Statement: { Action: unknown }[] } })
-        .PolicyDocument.Statement;
-      for (const s of statements) {
-        const actions = Array.isArray(s.Action) ? s.Action : [s.Action];
-        if (actions.includes('bedrock:AgenticRetrieveStream')) {
-          throw new Error(`RetrievalStack policy ${id} grants AgenticRetrieveStream - wrong engine`);
-        }
-      }
-    }
   });
 
   // P6b: raw feedback must age out, and the target audit sink must share the same one-month

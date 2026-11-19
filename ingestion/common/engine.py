@@ -47,8 +47,8 @@ fetched for it. ``StateEntry.version`` holds the source's change token (GitLab b
 page version) and ``StateEntry.parent`` the Confluence parent page. Per scope (a key prefix ending
 in "/") the adapter reports a cursor in ``Changes.cursors``; the engine stores it only when no
 document under that prefix was left unread. The state is written only when its encoded bytes
-change (I1). Each adapter encodes its own persisted format and still reads the format it wrote
-before D-77; the quarantine and stale records share one encoding (``encode_side_records``).
+change (I1). Each adapter encodes its own persisted format and reads only that format (an older one
+fails closed, D-127); the quarantine and stale records share one encoding (``encode_side_records``).
 
 Run budget (D-96). The engine fetches, writes and saves the state 1 scope at a time, so a run that
 stops (a crash, a Lambda timeout) keeps every completed scope's entries and cursor, and the next
@@ -56,8 +56,7 @@ run resumes from them. Each step plans only that scope's documents against the s
 refs not fetched yet count as seen and unread. Given ``remaining_ms`` (the Lambda's remaining
 time), no new scope starts with less than ``reserve_ms`` left: the run reports the scopes not
 reached (``SyncResult.scopes_not_reached``), logs one ``RAG_INGEST_BUDGET_STOP`` line and is
-incomplete, so the workflow withholds the watermark. While the exact-row rewrite window is open,
-every scope is walked again on each run, so a corpus too large for 1 run cannot close it.
+incomplete, so the workflow withholds the watermark.
 """
 from __future__ import annotations
 
@@ -235,9 +234,6 @@ class SyncState:
     quarantined: dict[str, Quarantine] = field(default_factory=dict)
     stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record (ticket 07)
     cursors: dict[str, dict[str, str]] = field(default_factory=dict)  # scope key prefix -> cursor (ticket 18)
-    # True while the stored exact rows predate the current row contract: every eligible
-    # identifier is rewritten until one complete run closes the window (F5).
-    rewrite_exact_rows: bool = False
 
 
 class SourceAdapter(Protocol):
@@ -390,7 +386,7 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
     Owners are fetched documents PLUS documents that still exist but were not fetched this run;
     their stored identifiers are untouchable (``preserved``). A claim on a preserved identifier,
     or a claim by more than one fetched document, is a conflict: not indexed, existing row left.
-    Puts are diffed (new identifier or changed owner) except while ``rewrite_exact_rows`` is set.
+    Puts are diffed (new identifier or changed owner).
     Deletes remove stored identifiers nobody claims any more, never a preserved one."""
     prior_keys: set[str] = set()
     preserved: set[str] = set()
@@ -427,7 +423,7 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
     puts = tuple(
         (ident, doc)
         for ident_key, (ident, doc) in desired.items()
-        if prior.rewrite_exact_rows or ident_key not in prior_keys or not by_key[doc.key].unchanged
+        if ident_key not in prior_keys or not by_key[doc.key].unchanged
     )
     delete_keys = (prior_keys - set(desired)) - preserved
     deletes: list[Identifier] = []
@@ -438,11 +434,9 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
     return puts, tuple(deletes), conflicts
 
 
-def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str], complete: bool) -> SyncState:
+def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str]) -> SyncState:
     """New state for every fetched document; seen-but-unfetched documents keep their stored
-    state (so they are not Tombstoned next run); Tombstoned ones are dropped. The exact-row
-    rewrite window closes only after a complete run, because an unread document's identifiers
-    were not rewritten."""
+    state (so they are not Tombstoned next run); Tombstoned ones are dropped."""
     entries: dict[str, StateEntry] = {}
     for d in plan.docs:
         doc = d.document
@@ -452,7 +446,7 @@ def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str], comp
     for key in seen_keys:
         if key not in entries and key in prior.entries:
             entries[key] = prior.entries[key]
-    return SyncState(entries=entries, rewrite_exact_rows=prior.rewrite_exact_rows and not complete)
+    return SyncState(entries=entries)
 
 
 @dataclass(frozen=True)
@@ -636,8 +630,7 @@ class _Run:
             withdrawn[key] = replace(entry, identifiers=(), sidecar_sha=sha or entry.sidecar_sha)
         self.superseded = set()
 
-        # A stale scope's exact rows were not rewritten either, so the rewrite window stays open.
-        state = next_state(plan, self.state, seen, not held and not self.stale)
+        state = next_state(plan, self.state, seen)
         state.entries.update(withdrawn)
         state.quarantined = self.quarantined
         state.stale = self.stale

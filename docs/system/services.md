@@ -75,9 +75,6 @@ Each version description names the tier, so a tier change cuts new versions.
 - `RetrieveAndGenerate` — `src/adapters/bedrock/s3-vectors-retrieval.ts`; the search settings it
   shares with the Converse path are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (includes `orchestrationConfiguration.queryTransformationConfiguration.type = 'QUERY_DECOMPOSITION'`
   when enabled, and a `notEquals` metadata filter on `deprecated` for freshness).
-- `AgenticRetrieveStream` (legacy engine, code only: no stack deploys it) — `src/adapters/bedrock/bedrock-retrieval.ts`.
-  IAM note recorded live: `bedrock:AgenticRetrieveStream` does not support resource-level
-  permissions and must be granted on `*`.
 - `ApplyGuardrail`, `Converse` — `src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`.
 - `Retrieve`, `Converse`, `Rerank` — `src/adapters/bedrock/converse-generation.ts`, only with
   context `generationPath=converse` ([D-100](../decision-log.md#d-100)). `Rerank` runs only when
@@ -268,7 +265,6 @@ on unresolvable credentials. Not a runtime dependency.
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
 | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`; `MODEL_ARN` overrides it. Since 2026-11-18 the dev account passes a tagged application inference profile copied from this profile, so model spend carries `project=rag-system` (D-56). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 | *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `docs/deploy-dev-from-a-laptop.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `docs/deploy-dev-from-a-laptop.md` Step 6, `docs/17_secrets_and_tokens.md` §2 |
-| *(none — `foundationModel: { type: 'MANAGED' }`)* | Legacy engine generation (code only: no stack deploys it). AWS selects the model; no customer model ID and no customer model access needed | `src/modules/agentic/agentic-config.ts`, `src/compose.ts` |
 
 **No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states S3 Vectors
 is semantic-only; the accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata
@@ -343,9 +339,8 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `RETRIEVAL_BACKEND`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` | `MODEL_ARN` and `IO_GUARDRAIL_*` (required when `RETRIEVAL_BACKEND=s3-vectors`), `FRESHNESS_REQUIRED_SOURCES`, `FEEDBACK_TABLE_NAME`, `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME` | `MODEL_ARN`, `IO_GUARDRAIL_*` and `FRESHNESS_REQUIRED_SOURCES` (optional in the contract, but compose requires them), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
-**Console Lambda**: `ENGINE_LABEL`.
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
 
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)

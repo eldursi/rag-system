@@ -4,8 +4,7 @@
 // allowlist was removed). Backstage is the intended route, not an enforced boundary.
 //
 // Ownership: instantiated once, by RagRetrievalStack (infra/retrieval-stack.ts), the ADR-0016
-// split. The legacy RagStack, which built the 'managed-kb' engine, was deleted (D-109); the
-// 'managed-kb' branch below has no deployed caller and is removed in a follow-up.
+// split. One engine: the classic KB on S3 Vectors (ADR-0017). The managed-KB engine was removed (D-127).
 import { createHash } from 'node:crypto';
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -97,32 +96,27 @@ const DURATION_ALARM_SHARE_OF_TIMEOUT = 0.8;
 
 export interface QueryApiConstructProps {
   readonly knowledgeBaseId: string;
-  // Engine selection (ADR-0017), required - no default: 'managed-kb' (legacy - Retrieve +
-  // AgenticRetrieveStream) or 's3-vectors' (target - Retrieve + RetrieveAndGenerate on the classic KB).
-  readonly backend: 'managed-kb' | 's3-vectors';
-  // s3-vectors only: the generation inference-profile ARN (context `modelArn`, D-45). This file
+  // The generation inference-profile ARN (context `modelArn`, D-45). This file
   // names no model (AGENTS.md rule 2). If unset, the env var is omitted and the query Lambda fails
   // FAST at cold start ("missing required env var: MODEL_ARN") instead of failing at Bedrock.
   readonly modelArn?: string;
-  // s3-vectors only: optional separate model for the answerability judge; unset = modelArn.
+  // Optional separate model for the answerability judge; unset = modelArn.
   readonly answerabilityModelArn?: string;
-  // s3-vectors only: the source profiles that modelArn and answerabilityModelArn were copied from
+  // The source profiles that modelArn and answerabilityModelArn were copied from
   // (D-107). Invoking an application profile also needs bedrock:InvokeModel on its source.
   readonly modelSourceArns?: readonly string[];
-  // s3-vectors only: false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default
+  // false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default
   // (on). Settable so no variable is read that infrastructure cannot set (D-104); ticket 42 decides
   // whether the judge stays.
   readonly answerabilityCheck?: boolean;
   readonly costTable: ITable;
-  // Required, no fallback to costTable. The target stack passes its evidence-owned freshness table.
-  // The legacy stack passes its cost table explicitly (urgent-pause item only, no source watermarks).
+  // Required, no fallback to costTable. RetrievalStack passes the evidence-owned freshness table.
   readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
   // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS (D-75). Default 48.
   readonly indexWarnAfterHours?: number;
-  // /feedback verdict store (eval harvesting, ADR-0002). Optional: the S3 Vectors RetrievalStack
-  // provides one (enabling /feedback); without it there is no /feedback route.
-  readonly feedbackTable?: ITable;
+  // /feedback verdict store (eval harvesting, ADR-0002).
+  readonly feedbackTable: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   readonly dailyCap: number;
@@ -134,10 +128,7 @@ export interface QueryApiConstructProps {
   // Guardrail safeguard tier, raw context `guardrailTier` (ticket 15, D-99): `classic` (default) or
   // `standard`, which routes both guardrails through the EU guardrail profile. Unknown fails synth.
   readonly guardrailTier?: string;
-  // Human label shown in the served console so the owner can tell the two deployed engines apart
-  // while testing them side by side (ADR-0017). Defaults from `backend`.
-  readonly engineLabel?: string;
-  // s3-vectors runtime toggles surfaced as first-class IaC, so they're tuned via
+  // Runtime toggles surfaced as first-class IaC, so they're tuned via
   // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
   readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
@@ -181,14 +172,11 @@ export class QueryApiConstruct extends Construct {
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
     const stack = Stack.of(this);
-    // Fail at synth, not at runtime: a missing value here would silently pick a legacy default.
-    // (Untyped callers and JS bypass the required props, so check the values too.)
-    if (!props.backend) throw new Error('QueryApiConstruct: backend is required (managed-kb or s3-vectors)');
+    // Fail at synth, not at runtime. (Untyped callers and JS bypass the required props, so check the value too.)
     if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
-    const backend = props.backend;
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
-    const converse = backend === 's3-vectors' && props.generationPath === 'converse';
+    const converse = props.generationPath === 'converse';
 
     // Guardrail: contextual grounding, BLOCK-only (AGENTS.md rule 5, ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
@@ -207,7 +195,9 @@ export class QueryApiConstruct extends Construct {
       : {};
     const guardrail = new CfnGuardrail(this, 'Guardrail', {
       ...crossRegionConfig,
-      name: `rag-grounding-guardrail-${backend}`,
+      // The `-s3-vectors` suffixes on the guardrail and API names date from the 2-engine split (removed,
+      // D-127). They stay: a rename changes deployed names and the API's CloudWatch metrics.
+      name: 'rag-grounding-guardrail-s3-vectors',
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
@@ -256,12 +246,11 @@ export class QueryApiConstruct extends Construct {
 
     // Ticket 15 (D-99): a second, NON-grounding guardrail that RetrieveAndGenerate applies in-call to
     // the question (prompt attack, content filters) and the answer (PII masking). It carries no
-    // grounding filter: grounding stays the single check in the Answer policy (D-49). s3-vectors only;
-    // the legacy engine is deleted at cutover. Versioned like the grounding guardrail; the
-    // description names the tier, so a tier change cuts a new version.
-    const ioGuardrail = backend === 's3-vectors' ? new CfnGuardrail(this, 'InputOutputGuardrail', {
+    // grounding filter: grounding stays the single check in the Answer policy (D-49). Versioned like
+    // the grounding guardrail; the description names the tier, so a tier change cuts a new version.
+    const ioGuardrail = new CfnGuardrail(this, 'InputOutputGuardrail', {
       ...crossRegionConfig,
-      name: `rag-input-output-guardrail-${backend}`,
+      name: 'rag-input-output-guardrail-s3-vectors',
       blockedInputMessaging: 'This request cannot be processed.',
       blockedOutputsMessaging: 'This answer cannot be shown.',
       contentPolicyConfig: {
@@ -279,15 +268,15 @@ export class QueryApiConstruct extends Construct {
           type, action: 'ANONYMIZE', inputEnabled: false, outputEnabled: true, outputAction: 'ANONYMIZE',
         })),
       },
-    }) : undefined;
-    const ioGuardrailVersion = ioGuardrail ? new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
+    });
+    const ioGuardrailVersion = new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
       guardrailIdentifier: ioGuardrail.attrGuardrailId,
       description: ioGuardrailVersionDescription(guardrailTier, [
         ...OUTPUT_PII_ENTITIES,
         `PROMPT_ATTACK=${PROMPT_ATTACK_STRENGTH}`,
         ...Object.entries(INPUT_CONTENT_FILTERS).map(([type, strength]) => `${type}=${strength}`),
       ]),
-    }) : undefined;
+    });
     // On `standard`, guardrail calls may run in each documented destination region of the EU
     // profile, and the role needs ApplyGuardrail on the profile ARN in every one of them.
     const guardrailProfileResources = guardrailTier === 'standard'
@@ -295,8 +284,8 @@ export class QueryApiConstruct extends Construct {
       : [];
 
     // The query Lambda IS the composed app (entry.ts → createProductionApp). Bundle the @aws-sdk
-    // clients (do NOT externalize) so the pinned AgenticRetrieveStream-capable SDK ships, rather
-    // than relying on the runtime's bundled version.
+    // clients (do NOT externalize) so the pinned SDK version ships, rather than relying on the
+    // runtime's bundled version.
     // Must stay BELOW API Gateway's integration timeout. It was 30s with no explicit integration
     // timeout set, so the account default applies and the Lambda was not provably the first to
     // give up. When the integration times out first, the caller gets an API Gateway 504 it cannot
@@ -339,34 +328,26 @@ export class QueryApiConstruct extends Construct {
         FRESHNESS_TABLE_NAME: freshnessTable.tableName,
         FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
         INDEX_WARN_AFTER_HOURS: String(props.indexWarnAfterHours ?? DEFAULT_INDEX_WARN_AFTER_HOURS),
-        ...(props.feedbackTable ? { FEEDBACK_TABLE_NAME: props.feedbackTable.tableName } : {}),
+        FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
         DAILY_CAP: String(props.dailyCap),
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
-        ...(ioGuardrail && ioGuardrailVersion
-          ? { IO_GUARDRAIL_ID: ioGuardrail.attrGuardrailId, IO_GUARDRAIL_VERSION: ioGuardrailVersion.attrVersion }
-          : {}),
+        IO_GUARDRAIL_ID: ioGuardrail.attrGuardrailId,
+        IO_GUARDRAIL_VERSION: ioGuardrailVersion.attrVersion,
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
-        // Stated for BOTH engines: the application no longer defaults, so silence here is a
-        // cold-start failure rather than a silent downgrade to the weaker adapter.
-        RETRIEVAL_BACKEND: backend,
-        ...(backend === 's3-vectors'
-          ? {
-              ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
-              ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
-              ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
-              ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
-              ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
-              ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
-              ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
-              ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
-              ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
-              GENERATION_PATH: props.generationPath ?? 'retrieve-and-generate',
-              ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
-            }
-          : {}),
+        ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
+        ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
+        ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
+        ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
+        ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
+        ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
+        ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
+        ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
+        ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
+        GENERATION_PATH: props.generationPath ?? 'retrieve-and-generate',
+        ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
       }),
     });
 
@@ -374,90 +355,51 @@ export class QueryApiConstruct extends Construct {
     props.exactTable.grantReadData(queryFn);
     props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/kill-switch items
     // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
-    // cap+kill-switch as ONE TransactWrite - without this grant the first agentic
+    // cap+kill-switch as ONE TransactWrite - without this grant the first query's
     // authorize AccessDenies.
     props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
     freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
-    props.feedbackTable?.grantWriteData(queryFn); // PutItem for /feedback verdicts (when enabled)
+    props.feedbackTable.grantWriteData(queryFn); // PutItem for /feedback verdicts
     proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
-    if (backend === 'managed-kb') {
-      // Bedrock runtime access. The agentic loop streams (AgenticRetrieveStream → underlying
-      // Retrieve + model invocations + document fetches), so it needs more than plain Retrieve
-      // InvokeModelWithResponseStream (the streamed planning LLM) and
-      // GetDocumentContent (the loop reads source docs) alongside Retrieve/ApplyGuardrail/InvokeModel.
-      // `bedrock:AgenticRetrieveStream` is the agentic op's IAM action - CONFIRMED live 2026-06-23
-      // from the first agentic call's AccessDenied (it names the action verbatim). Scoped to the KB +
-      // guardrail + FMs, not '*'.
-      queryFn.addToRolePolicy(
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          actions: [
-            'bedrock:Retrieve',
-            'bedrock:ApplyGuardrail',
-            'bedrock:InvokeModel',
-            'bedrock:InvokeModelWithResponseStream',
-            'bedrock:GetDocumentContent',
-          ],
-          resources: [
-            stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
-            guardrail.attrGuardrailArn,
-            ...guardrailProfileResources,
-            `arn:aws:bedrock:${stack.region}::foundation-model/*`,
-          ],
-        }),
-      );
-      // bedrock:AgenticRetrieveStream does NOT authorize against the knowledge-base ARN (confirmed
-      // live 2026-06-23: grant scoped to the KB ARN still AccessDenied'd) - the action does not
-      // support resource-level permissions yet, so it must be granted on '*'. [VERIFY] tighten to a
-      // condition key (e.g. a KB tag) if/when AWS adds resource-level support for this action.
-      queryFn.addToRolePolicy(
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          actions: ['bedrock:AgenticRetrieveStream'],
-          resources: ['*'],
-        }),
-      );
-    } else {
-      // s3-vectors engine (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
-      // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
-      // regions, so the underlying foundation-model grant is region-wildcarded. LIVE-VERIFIED at the
-      // first dev deploy (2026-07-28): RetrieveAndGenerate with an inference-profile ARN also needs
-      // `bedrock:GetInferenceProfile` on the profile to RESOLVE it (without it: "Not authorized to
-      // call GetInferenceProfile"). Actions split by resource: model/profile actions target models
-      // + profiles; GetInferenceProfile targets only the profile.
-      queryFn.addToRolePolicy(
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          actions: [
-            'bedrock:Retrieve',
-            'bedrock:RetrieveAndGenerate',
-            'bedrock:ApplyGuardrail',
-            'bedrock:InvokeModel',
-            'bedrock:InvokeModelWithResponseStream',
-            'bedrock:GetInferenceProfile',
-          ],
-          resources: [
-            stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
-            guardrail.attrGuardrailArn,
-            ...(ioGuardrail ? [ioGuardrail.attrGuardrailArn] : []),
-            ...guardrailProfileResources,
-            `arn:aws:bedrock:*::foundation-model/*`,
-            ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
-            ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
-            ...(props.modelSourceArns ?? []),
-          ],
-        }),
-      );
-      // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
-      // eu-central-1 through the region-wildcarded foundation-model grant above, which Rerank needs
-      // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
-      // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
-      // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).
-      if (converse) {
-        queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
-      }
+    // Bedrock grants (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
+    // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
+    // regions, so the underlying foundation-model grant is region-wildcarded. LIVE-VERIFIED at the
+    // first dev deploy (2026-07-28): RetrieveAndGenerate with an inference-profile ARN also needs
+    // `bedrock:GetInferenceProfile` on the profile to RESOLVE it (without it: "Not authorized to
+    // call GetInferenceProfile"). Actions split by resource: model/profile actions target models
+    // + profiles; GetInferenceProfile targets only the profile.
+    queryFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'bedrock:Retrieve',
+          'bedrock:RetrieveAndGenerate',
+          'bedrock:ApplyGuardrail',
+          'bedrock:InvokeModel',
+          'bedrock:InvokeModelWithResponseStream',
+          'bedrock:GetInferenceProfile',
+        ],
+        resources: [
+          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
+          guardrail.attrGuardrailArn,
+          ioGuardrail.attrGuardrailArn,
+          ...guardrailProfileResources,
+          `arn:aws:bedrock:*::foundation-model/*`,
+          ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
+          ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
+          ...(props.modelSourceArns ?? []),
+        ],
+      }),
+    );
+    // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
+    // eu-central-1 through the region-wildcarded foundation-model grant above, which Rerank needs
+    // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
+    // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
+    // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).
+    if (converse) {
+      queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
     }
 
     // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
@@ -470,12 +412,11 @@ export class QueryApiConstruct extends Construct {
     // so no `policy` is set and API Gateway itself admits every request.
     const api = new RestApi(this, 'QueryApi', {
       ...protection.restApi,
-      // Distinct per engine: CloudWatch keys API metrics on ApiName. While the legacy RagStack ran
-      // (deleted, D-109), a shared name let each stack's 5xx alarm aggregate the OTHER engine's
-      // errors. The suffix stays: renaming the API changes its metrics and dashboard.
-      restApiName: `rag-query-api-${backend}`,
+      // CloudWatch keys API metrics on ApiName. The suffix dates from the 2-engine split (D-109,
+      // D-127) and stays: renaming the API changes its metrics and dashboard.
+      restApiName: 'rag-query-api-s3-vectors',
       // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
-      // the (paid) agentic path - defence in depth with the Lambda reserved concurrency + cost cap.
+      // the (paid) Bedrock calls - defence in depth with the Lambda reserved concurrency + cost cap.
       deployOptions: {
         stageName: 'prod',
         throttlingRateLimit: STAGE_THROTTLE_RATE,
@@ -508,16 +449,13 @@ export class QueryApiConstruct extends Construct {
     });
     // POST /feedback: same Lambda (entry.ts dispatches by resource path), same public API. Records
     // an up/down verdict on an answer (by traceId) for eval harvesting (ADR-0002). Never touches the
-    // answer path - a feedback failure can't affect a query. Only when a feedback table is provided
-    // (S3 Vectors RetrievalStack).
-    if (props.feedbackTable) {
-      const feedbackResource = cors
-        ? api.root.addResource('feedback', { defaultCorsPreflightOptions: cors })
-        : api.root.addResource('feedback');
-      feedbackResource.addMethod('POST', new LambdaIntegration(queryFn), {
-        authorizationType: AuthorizationType.NONE,
-      });
-    }
+    // answer path - a feedback failure can't affect a query.
+    const feedbackResource = cors
+      ? api.root.addResource('feedback', { defaultCorsPreflightOptions: cors })
+      : api.root.addResource('feedback');
+    feedbackResource.addMethod('POST', new LambdaIntegration(queryFn), {
+      authorizationType: AuthorizationType.NONE,
+    });
 
     // The query console (GET /), dev only (ticket 20, D-51): a static, self-contained page served by a
     // stdlib-only Lambda from the SAME API, so it shares one URL and one protection switch with /query
@@ -530,9 +468,6 @@ export class QueryApiConstruct extends Construct {
         timeout: Duration.seconds(10),
         memorySize: 128,
         logGroup: opsLogGroup(this, 'UiFnLogs'), // bounded retention
-        environment: {
-          ENGINE_LABEL: props.engineLabel ?? (backend === 's3-vectors' ? 'S3 Vectors engine' : 'Managed KB engine'),
-        },
       });
       api.root.addMethod('GET', new LambdaIntegration(uiFn), {
         authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)

@@ -50,7 +50,7 @@ def modified(path):
 
 
 def added(path):
-    return Diff(path, path, new_file=True)
+    return Diff(path, path)
 
 
 def deleted(path):
@@ -210,37 +210,23 @@ class TestGitLabChangeOnly(unittest.TestCase):
         self.assertEqual(self.gitlab.reads, [])
 
 
-class TestUpgradeFromTheManifest(unittest.TestCase):
-    """A state written before D-77 loads; its first run reads everything once and writes no object."""
+class TestStateWrittenBeforeD77FailsClosed(unittest.TestCase):
+    """D-127: no deployment holds a state written before D-77 (production never ran; the dev corpus
+    bucket was empty on 2026-11-19), so its readers were removed. Such a state now fails closed
+    (D-50) like any other unknown shape: the run stops and forgets nothing."""
 
-    def test_a_version_3_gitlab_manifest_walks_once_without_rewriting_objects(self):
-        store, gitlab = Store(), FakeGitLab({"a.md": "# a"})
-        sync(gitlab, store)
-        current = json.loads(store.objects[GitLabAdapter.state_key])
-        legacy = {"version": 3, "entries": [
-            {**{k: v for k, v in e.items() if k != "blob_id"}, "commit_sha": "c0"} for e in current["entries"]
-        ]}
-        store.objects[GitLabAdapter.state_key] = json.dumps(legacy).encode()
-        store.puts.clear()
-        gitlab.calls.clear()
-        result = sync(gitlab, store)
-        self.assertIn("tree", gitlab.calls)
-        self.assertEqual((gitlab.reads, result.written, result.sidecars_written), (["a.md"], 0, 0))
-        self.assertEqual(store.puts, [GitLabAdapter.state_key])  # only the state, now version 4
-        self.assertEqual(cursor(store)["sha"], "s1")
+    def test_a_version_2_or_3_gitlab_manifest_fails_closed(self):
+        for version in (2, 3):
+            store, gitlab = Store(), FakeGitLab({"a.md": "# a"})
+            store.objects[GitLabAdapter.state_key] = json.dumps({"version": version, "entries": []}).encode()
+            with self.assertRaises(engine.StateCorruptError):
+                sync(gitlab, store)
 
-    def test_a_pre_d77_confluence_manifest_fetches_each_page_once_without_rewriting_objects(self):
+    def test_an_unversioned_confluence_manifest_fails_closed(self):
         store, source = Store(), FakeConfluence({"ENG": [summary("1")]})
-        confluence_sync(source, store)
-        current = json.loads(store.objects[confluence_content.MANIFEST_KEY])
-        legacy = {"pages": {f"ENG:{k.rsplit('/', 1)[1][:-3]}": {"key": k, "sha": e["sha"], "sidecar_sha": e["sidecar_sha"]}
-                            for k, e in current["pages"].items()}}
-        store.objects[confluence_content.MANIFEST_KEY] = json.dumps(legacy).encode()
-        store.puts.clear()
-        source.reads.clear()
-        result = confluence_sync(source, store)
-        self.assertEqual((source.reads, result.written, result.tombstoned), (["1"], 0, 0))
-        self.assertEqual(store.puts, [confluence_content.MANIFEST_KEY])
+        store.objects[confluence_content.MANIFEST_KEY] = json.dumps({"pages": {}}).encode()
+        with self.assertRaises(engine.StateCorruptError):
+            confluence_sync(source, store)
 
 
 class TestGitLabScope(unittest.TestCase):

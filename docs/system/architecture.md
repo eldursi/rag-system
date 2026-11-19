@@ -110,8 +110,7 @@ adapter plus one fake, and is only a "real seam" with two *production* adapters
 | Router | `src/modules/router/` | `classifier.ts` (deterministic identifier detection), `router.ts` (the one answer lane: freshness gate, cost guard, exact lookup for `related` links, retrieve, Answer policy) |
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
 | Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`) |
-| Agentic config | `src/modules/agentic/agentic-config.ts` | `FoundationModel` typing and the bounded-iteration config |
-| Adapters | `src/adapters/` | `bedrock/` (3 answer-generation adapters: `s3-vectors-retrieval.ts`, `converse-generation.ts` (D-100) and the legacy `bedrock-retrieval.ts`; grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `noop/` (`NoopFeedback`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
+| Adapters | `src/adapters/` | `bedrock/` (2 answer-generation adapters: `s3-vectors-retrieval.ts` and `converse-generation.ts` (D-100); grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
 **Public surface.** Three exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` — the Lambda export, dispatching `/feedback` vs
@@ -121,8 +120,8 @@ the environment only through `readConfig`, which is built from
 `contracts/query-lambda-env.contract.json`. A missing required variable fails at cold start and
 names it ([D-104](../decision-log.md#d-104)).
 
-**Dependencies.** Six AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
-`client-bedrock-runtime`, `client-bedrock-agent`, `client-cloudwatch-logs`, `client-dynamodb`,
+**Dependencies.** Five AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
+`client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb`,
 `lib-dynamodb` (`package.json` — `package.json` is the dev-dependency block). No RAG
 framework: `langchain`/`langgraph` are explicitly rejected because the managed runtime owns
 retrieval orchestration (AGENTS.md rule 11). Adapters share one hand-rolled narrow client shape,
@@ -351,14 +350,13 @@ silently failed to embed" class (`infra/constructs/s3-vectors-kb-construct.ts`).
 
 **Legacy engine (deleted):** a Bedrock *Managed* Knowledge Base with a managed vector store, provisioned by a
 Lambda-backed custom resource. The stack, the construct and the handler were deleted on 2026-11-18
-([D-109](../decision-log.md#d-109)). The `managed-kb` engine value in `src/compose.ts` is code only,
-deployed by no stack (ticket 61 decides its removal). A future Managed KB uses the native
+([D-109](../decision-log.md#d-109)). Its engine code in `src/` was removed on 2026-11-19 (D-127). A future Managed KB uses the native
 `Type: MANAGED` (ADR-0011 amendment, AGENTS.md rule 12), never a custom resource.
 
 ### Stage 5 — Retrieval
 
-Selected at composition time by `RETRIEVAL_BACKEND` (`src/compose.ts`), which is set by the
-CDK construct (`infra/constructs/query-api-construct.ts`). Each adapter has one operation,
+Selected at composition time by `GENERATION_PATH` (`src/compose.ts`), which is set from context
+`generationPath` by the CDK construct (`infra/constructs/query-api-construct.ts`). Each adapter has one operation,
 `AnswerGenerationPort.generate(query)`; the old `simple` (plain `Retrieve`) mode was removed
 ([D-68](../decision-log.md#d-68)).
 
@@ -366,7 +364,6 @@ CDK construct (`infra/constructs/query-api-construct.ts`). Each adapter has one 
 |---|---|---|
 | S3 Vectors, default (`generationPath=retrieve-and-generate`) | `RetrieveAndGenerateCommand`, with the input-output guardrail in-call (D-99) | `src/adapters/bedrock/s3-vectors-retrieval.ts` |
 | S3 Vectors, experiment (`generationPath=converse`, D-100) | `Retrieve`, optional `Rerank` (eu-central-1), `Converse` | `src/adapters/bedrock/converse-generation.ts`, `knowledge-base-retrieval.ts` |
-| Legacy Managed KB (code only, deployed by no stack) | `AgenticRetrieveStream`, `maxAgentIteration` 2–3 | `src/adapters/bedrock/bedrock-retrieval.ts` |
 | Exact identifiers (for `related` links) | DynamoDB `BatchGetItem` on `kind#value` | `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 
 Both S3 Vectors paths share one vector-search configuration
@@ -671,22 +668,20 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 
 ## 7. Extension points and seams
 
-**Real seam (three production adapters).**
-`AnswerGenerationPort` — `BedrockRetrieval` (legacy Managed KB; code only, deployed by no stack), `S3VectorsRetrieval` (target engine,
-RetrieveAndGenerate) and `ConverseGeneration` (target engine, Retrieve → optional Rerank → Converse,
-[D-100](../decision-log.md#d-100)). `RETRIEVAL_BACKEND` picks the engine and `GENERATION_PATH` picks
-between the 2 target adapters, both at `src/compose.ts`. `RETRIEVAL_BACKEND` comes from the CDK prop
-`backend` at `infra/constructs/query-api-construct.ts`. A fourth adapter means one new class
+**Real seam (two production adapters).**
+`AnswerGenerationPort` — `S3VectorsRetrieval` (RetrieveAndGenerate) and `ConverseGeneration`
+(Retrieve → optional Rerank → Converse, [D-100](../decision-log.md#d-100)). `GENERATION_PATH` picks
+between them at `src/compose.ts`. The Managed KB adapter and `RETRIEVAL_BACKEND` were removed (D-127). A third adapter means one new class
 in `src/adapters/bedrock/` and one new branch here — nothing in `modules/` or `core/` changes.
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
 one-file change plus one line in the composition root: `ExactLookupPort`, `CostGuardPort`,
-`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. Two of
-them already ship a production *null* implementation for graceful degradation — `NoopFeedback`
-and `NoopKbSync` on the Python side.
+`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. The
+Python side ships one production *null* implementation, `NoopKbSync`. `NoopFeedback` was removed
+(D-127): every stack has a feedback table.
 
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
-`RETRIEVAL_BACKEND`, `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
+`MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
 `QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`,
 `GENERATION_PATH` and `RERANKER_MODEL_ARN` (D-100), `IO_GUARDRAIL_ID` and `IO_GUARDRAIL_VERSION` (D-99),
 `FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). Every variable
@@ -696,7 +691,7 @@ writes from that list and `readConfig` reads through it. Two tiers:
 | Tier | Settings | How it is changed |
 |---|---|---|
 | `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); the guardrail versions, re-cut by context `guardrailTier` (D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value — no code change |
-| Fixed by the stack | `RETRIEVAL_BACKEND`, pinned to `'s3-vectors'` (`infra/constructs/query-api-construct.ts`); `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
+| Fixed by the stack | `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 

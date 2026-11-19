@@ -5,8 +5,8 @@ project it keeps the default branch and HEAD SHA the last good sync read (``proj
 document its blob id (the change token a tree walk diffs against), its body and sidecar SHAs (the
 engine's I1 write gate) and its indexed identifiers (exact-row ownership). Quarantines keep their
 blob id (D-61); stale projects keep their reason and last good sync (D-74). The file keeps its key
-and its historical "manifest" name; versions 2 and 3 (written before D-77) still load and make the
-next run walk every project's tree.
+and its historical "manifest" name. Only version 4 loads: the readers for versions 2 and 3 (written
+before D-77) were removed, because no deployment holds one (D-127); an older version fails closed.
 
 The planning itself - SHA gates, Tombstones, exact-index ownership - lives in ``common.engine``
 (D-50). This module maps the persisted manifest to and from the engine's ``SyncState`` and renders
@@ -27,17 +27,9 @@ from .models import Identifier, IDENTIFIER_KINDS, SourceDoc
 # inclusionPrefixes to ``gitlab/`` so this state prefix is never seen.
 MANIFEST_KEY = "ingestion-state/gitlab/manifest.json"
 
-# Version 3 marks state whose exact-index rows carry the `exactEvidenceVersion: 1` contract.
-# Version 2 is the same entry shape written BEFORE that contract existed, so its rows are the
-# legacy title-only ones the reader now refuses. Loading a v2 manifest therefore means "migrate
-# the projection once" rather than "fail closed" - see to_state and common.engine (F5).
-# Version 4 (D-77) adds ``projects`` and a blob id per entry; a version 3 state has neither, so its
-# first run walks every tree and reads every file once (the SHA gate keeps the objects unwritten).
+# Version 4 (D-77): ``projects`` and a blob id per entry. Any other version is unreadable state and
+# must NOT drive a destructive reconciliation (fail closed, D-50).
 MANIFEST_VERSION = 4
-LEGACY_EXACT_MANIFEST_VERSION = 2
-# Anything outside this set is still unreadable state and must NOT drive a destructive
-# reconciliation (fail closed, D-50). Widening it is a deliberate compatibility decision.
-SUPPORTED_MANIFEST_VERSIONS = (LEGACY_EXACT_MANIFEST_VERSION, 3, MANIFEST_VERSION)
 
 
 @dataclass(frozen=True)
@@ -49,22 +41,15 @@ class ManifestEntry:
     s3_key: str  # the .md object key (sidecar is s3_key + '.metadata.json') AND the manifest key
     body_sha: str  # sha256 of the cleaned Markdown body actually written/embedded
     sidecar_sha: str  # sha256 of the .metadata.json bytes
-    blob_id: str  # the file's blob id when it was last written; "" in a state written before D-77
+    blob_id: str  # the file's blob id when it was last written
     identifiers: tuple[Identifier, ...] = ()
 
 
 @dataclass
 class Manifest:
-    """The persisted GitLab sync state: s3_key -> ManifestEntry, plus the side records.
-
-    ``version`` is the schema version this state was LOADED at (a fresh manifest defaults to the
-    current one). It is the migration signal: state written before the exact-evidence contract
-    means the DynamoDB rows under it predate `exactEvidenceVersion` and must be rewritten once,
-    even for documents nobody edited (F5). See LEGACY_EXACT_MANIFEST_VERSION.
-    """
+    """The persisted GitLab sync state: s3_key -> ManifestEntry, plus the side records."""
 
     entries: dict[str, ManifestEntry] = field(default_factory=dict)
-    version: int = MANIFEST_VERSION
     quarantined: dict[str, engine.Quarantine] = field(default_factory=dict)  # s3_key -> failed blob (D-61)
     stale: dict[str, engine.StaleScope] = field(default_factory=dict)  # project -> stale record (D-74)
     # project -> {"defaultBranch", "sha"}: what the last good sync of that project read (D-77)
@@ -76,8 +61,7 @@ def corrupt(detail: str) -> engine.StateCorruptError:
 
 
 def to_state(manifest: Manifest) -> engine.SyncState:
-    """The engine's view of a loaded manifest. A legacy (v2) manifest opens the exact-row
-    rewrite window (F5)."""
+    """The engine's view of a loaded manifest."""
     return engine.SyncState(
         entries={
             key: engine.StateEntry(
@@ -86,7 +70,6 @@ def to_state(manifest: Manifest) -> engine.SyncState:
             )
             for key, e in manifest.entries.items()
         },
-        rewrite_exact_rows=manifest.version <= LEGACY_EXACT_MANIFEST_VERSION,
         quarantined=dict(manifest.quarantined),
         stale=dict(manifest.stale),
         cursors={content.s3_key_for(project, ""): dict(c) for project, c in manifest.projects.items()},
@@ -94,8 +77,7 @@ def to_state(manifest: Manifest) -> engine.SyncState:
 
 
 def from_state(state: engine.SyncState) -> Manifest:
-    """The manifest to persist. The version advances only when the rewrite window closed, i.e.
-    after a complete run: a run that could not read a file kept that file's legacy rows."""
+    """The manifest to persist."""
     return Manifest(
         entries={
             key: ManifestEntry(
@@ -104,7 +86,6 @@ def from_state(state: engine.SyncState) -> Manifest:
             )
             for key, e in state.entries.items()
         },
-        version=LEGACY_EXACT_MANIFEST_VERSION if state.rewrite_exact_rows else MANIFEST_VERSION,
         quarantined=dict(state.quarantined),
         stale=dict(state.stale),
         projects={_project_of(prefix): dict(c) for prefix, c in state.cursors.items()},
@@ -135,10 +116,7 @@ def document_for(doc: SourceDoc) -> engine.Document:
 
 def serialize_manifest(manifest: Manifest) -> str:
     payload = {
-        # The manifest's OWN version, not the module constant: an incomplete migration run
-        # deliberately persists at the older version to keep the migration window open, and
-        # hardcoding the constant here would silently discard that (from_state).
-        "version": manifest.version,
+        "version": MANIFEST_VERSION,
         "entries": [
             {
                 "path": e.path,
@@ -170,7 +148,7 @@ def deserialize_manifest(text: str | None) -> Manifest:
         raise corrupt("is corrupt") from exc
 
     version = payload.get("version") if isinstance(payload, dict) else None
-    if not isinstance(payload, dict) or version not in SUPPORTED_MANIFEST_VERSIONS:
+    if not isinstance(payload, dict) or version != MANIFEST_VERSION:
         raise corrupt("has an unsupported shape or version")
     raw_entries = payload.get("entries")
     if not isinstance(raw_entries, list):
@@ -208,8 +186,7 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 s3_key=raw["s3_key"],
                 body_sha=raw["body_sha"],
                 sidecar_sha=raw["sidecar_sha"],
-                # Before D-77 an entry held its commit SHA instead: "" makes the next walk read it.
-                blob_id=raw.get("blob_id", "") if version == MANIFEST_VERSION else "",
+                blob_id=raw.get("blob_id", ""),
                 identifiers=ids,
             )
         except (KeyError, TypeError, ValueError) as exc:
@@ -218,13 +195,11 @@ def deserialize_manifest(text: str | None) -> Manifest:
         quarantined, stale = engine.decode_side_records(payload, f"{content.S3_PREFIX}/")
     except ValueError as exc:
         raise corrupt("has an invalid quarantine or stale record") from exc
-    raw_projects = payload.get("projects", {}) if version == MANIFEST_VERSION else {}
+    raw_projects = payload.get("projects", {})
     if not isinstance(raw_projects, dict) or any(
         not isinstance(c, dict) or any(not isinstance(c.get(f), str) or not c[f] for f in ("defaultBranch", "sha"))
         for c in raw_projects.values()
     ):
         raise corrupt("has an invalid projects record")
     projects = {project: {"defaultBranch": c["defaultBranch"], "sha": c["sha"]} for project, c in raw_projects.items()}
-    # Report the version this state was LOADED at - that is the migration signal. Reporting the
-    # current version here would silently skip the one run that rewrites legacy exact rows (F5).
-    return Manifest(entries=entries, version=version, quarantined=quarantined, stale=stale, projects=projects)
+    return Manifest(entries=entries, quarantined=quarantined, stale=stale, projects=projects)

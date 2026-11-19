@@ -48,14 +48,13 @@ requirements file itself.
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-All six resolve to the same pinned SDK version, and all are **bundled into the Lambda artifacts**
+All five resolve to the same pinned SDK version, and all are **bundled into the Lambda artifacts**
 (`bundling: { externalModules: [] }`) rather than taken from the Lambda runtime's built-in SDK —
-deliberate, because the Managed-KB and agentic shapes post-date the runtime SDK.
+deliberate, so the pinned SDK version ships, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
-| `@aws-sdk/client-bedrock-agent` | `^3.1073.0` | 3.1073.0 | No importer since D-109 deleted the managed-KB custom resource; removal is a dependency change for the owner |
-| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1073.0` | 3.1073.0 | `Retrieve`, `RetrieveAndGenerate`, `AgenticRetrieveStream` (`src/adapters/bedrock/{bedrock,s3-vectors}-retrieval.ts`) |
+| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1073.0` | 3.1073.0 | `Retrieve`, `RetrieveAndGenerate`, `Rerank` (`src/adapters/bedrock/{s3-vectors-retrieval,converse-generation,knowledge-base-retrieval}.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1073.0` | 3.1073.0 | `ApplyGuardrail` (grounding) and `Converse` (answerability judge) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1073.0` | 3.1073.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
 | `@aws-sdk/client-dynamodb` | `^3.1073.0` | 3.1073.0 | Base client for cost guard / exact lookup / feedback |
@@ -209,9 +208,9 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    frontend surfaces (`frontend/` and the Backstage plugin) are still on `vitest 2.1.9` and TypeScript 5.9.3, while the
    standalone app builds with Vite 8 and runs on Node 24; D-66 left `frontend/` to a follow-up.
 9. **Every Lambda bundles its own AWS SDK.** `bundling: { externalModules: [] }` on the query Lambda
-   and the circuit breaker forces the six pinned `@aws-sdk/*` clients
-   *into* each artifact instead of using the runtime's copy. Deliberate and documented (the Managed-KB /
-   agentic shapes are newer than the runtime SDK), but it means: larger cold-start artifacts, and an
+   and the circuit breaker forces the five pinned `@aws-sdk/*` clients
+   *into* each artifact instead of using the runtime's copy. Deliberate and documented (the pinned SDK
+   version ships, not the runtime's), but it means: larger cold-start artifacts, and an
    AWS SDK CVE requires a **redeploy of every function**, not just a runtime rollover.
 10. **`boto3==1.43.34` is a pin that nothing deploys.** `ingestion/requirements.txt` pins boto3 for
     local parity only; the deployed Python Lambdas use whatever boto3 the `PYTHON_3_12` runtime ships.

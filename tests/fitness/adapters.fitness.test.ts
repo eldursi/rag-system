@@ -10,8 +10,9 @@ import { FakeFeedback } from '../../src/adapters/fake/fake-feedback.js';
 import { FakeAuditLog } from '../../src/adapters/fake/fake-audit-log.js';
 import { BedrockAnswerability } from '../../src/adapters/bedrock/bedrock-answerability.js';
 import { DynamoFeedback } from '../../src/adapters/dynamo/dynamo-feedback.js';
-import { BedrockRetrieval, type RuntimeClient } from '../../src/adapters/bedrock/bedrock-retrieval.js';
+import type { AwsSendClient as RuntimeClient } from '../../src/adapters/aws-send-client.js';
 import { S3VectorsRetrieval } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
+import { ConverseGeneration } from '../../src/adapters/bedrock/converse-generation.js';
 import { GuardrailsGrounding, type GuardrailClient } from '../../src/adapters/bedrock/guardrails-grounding.js';
 import { DynamoExactLookup, type DocClient as ExactDocClient } from '../../src/adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard, type DocClient as CostDocClient } from '../../src/adapters/dynamo/dynamo-cost-guard.js';
@@ -21,9 +22,8 @@ import { CloudWatchAuditLog, type LogsClient } from '../../src/adapters/cloudwat
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
 //  - Real seam: a port is a real seam ONLY with >=2 PRODUCTION adapters (a fake never counts).
 // Boundary ports keep one production adapter + one fake. AnswerGenerationPort (was RetrievalPort
-// until D-68) has THREE production adapters (S3VectorsRetrieval, ConverseGeneration from ticket 16 /
-// D-100, and the legacy BedrockRetrieval), so it IS a real seam - enforced below (ADR-0017). No stack
-// deploys BedrockRetrieval since D-109 deleted RagStack; deleting it is a D-109 follow-up.
+// until D-68) has 2 production adapters (S3VectorsRetrieval, and ConverseGeneration from ticket 16 /
+// D-100), so it IS a real seam - enforced below (ADR-0017). The managed-KB adapter was removed (D-127).
 describe('fitness: adapter rule (ADR-0012)', () => {
   // Verifies every current port has a fake, because the AWS-free skeleton must be testable
   // before real adapters are implemented.
@@ -44,7 +44,6 @@ describe('fitness: adapter rule (ADR-0012)', () => {
       CostDocClient;
     const logsClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies LogsClient;
 
-    expect(new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-test' })).toBeInstanceOf(BedrockRetrieval);
     expect(
       new GuardrailsGrounding(guardrailClient, { guardrailIdentifier: 'gr-test', guardrailVersion: '1' }),
     ).toBeInstanceOf(GuardrailsGrounding);
@@ -58,17 +57,20 @@ describe('fitness: adapter rule (ADR-0012)', () => {
   });
 
   // Real-seam rule satisfied (ADR-0012/0017, D-68): AnswerGenerationPort has TWO production
-  // adapters - the Managed KB engine (BedrockRetrieval) and the S3 Vectors engine
-  // (S3VectorsRetrieval). Both constructible against the same port with injected clients (zero AWS
+  // adapters - RetrieveAndGenerate (S3VectorsRetrieval) and Retrieve + Converse
+  // (ConverseGeneration). Both constructible against the same port with injected clients (zero AWS
   // calls); both pass src/adapters/bedrock/answer-generation-seam.test.ts.
   it('AnswerGenerationPort is a real seam: 2 production adapters', () => {
     const runtimeClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
-    const managed = new BedrockRetrieval(runtimeClient, { knowledgeBaseId: 'kb-a' });
+    const converse = new ConverseGeneration(runtimeClient, runtimeClient, {
+      knowledgeBaseId: 'kb-a',
+      modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
+    });
     const s3Vectors = new S3VectorsRetrieval(runtimeClient, {
       knowledgeBaseId: 'kb-b',
       modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
     });
-    expect(managed).toBeInstanceOf(BedrockRetrieval);
+    expect(converse).toBeInstanceOf(ConverseGeneration);
     expect(s3Vectors).toBeInstanceOf(S3VectorsRetrieval);
   });
 });

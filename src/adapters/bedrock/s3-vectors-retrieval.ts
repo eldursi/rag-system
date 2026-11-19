@@ -22,8 +22,6 @@ import { toRetrievalError } from './retrieval-error-map.js';
 import { toPassage, vectorSearchConfiguration, type KnowledgeBaseSettings } from './knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
-// Same narrow client surface as BedrockRetrieval: trivially mockable, no live calls in tests.
-export type RuntimeClient = AwsSendClient;
 
 // knowledgeBaseId, numberOfResults ("top-k", default 12) and suppressDeprecated (slice 5, default
 // ON) come from KnowledgeBaseSettings, so RetrieveAndGenerate and Retrieve filter identically.
@@ -82,7 +80,7 @@ export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be proces
 
 export class S3VectorsRetrieval implements AnswerGenerationPort {
   constructor(
-    private readonly client: RuntimeClient,
+    private readonly client: AwsSendClient, // narrow surface: trivially mockable, no live calls in tests
     private readonly config: S3VectorsRetrievalConfig,
   ) {}
 

@@ -58,7 +58,6 @@ class Diff:
 
     old_path: str
     new_path: str
-    new_file: bool = False
     renamed_file: bool = False
     deleted_file: bool = False
 

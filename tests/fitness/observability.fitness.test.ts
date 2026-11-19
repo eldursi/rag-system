@@ -166,7 +166,7 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
 
     it('enables X-Ray on the query Lambda and the API stage', () => {
       retrievalT.hasResourceProperties('AWS::Lambda::Function', {
-        Environment: { Variables: Match.objectLike({ RETRIEVAL_BACKEND: 's3-vectors' }) },
+        Environment: { Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) },
         TracingConfig: { Mode: 'Active' },
       });
       retrievalT.hasResourceProperties('AWS::ApiGateway::Stage', { TracingEnabled: true });

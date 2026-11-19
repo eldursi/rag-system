@@ -37,8 +37,8 @@ answer engine sits behind it and returns the same thing: a **Draft**.
 `src/compose.ts` picks the adapter. It is the only file that names adapters (AGENTS.md rule 3).
 `answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.
 
-Neither adapter repeats a search. So the system has no agentic loop in production.
-`BedrockRetrieval` (the legacy engine) is still in the code, but no stack deploys it (D-109).
+Neither adapter repeats a search. So the system has no agentic loop. The legacy managed-KB
+adapter was removed from the code (D-127).
 
 ## The chain from question to answer
 
@@ -90,8 +90,7 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
   (NFR-FRESH-05).
 - **B1 - Budget:** the org-wide daily query cap (default 10 per UTC day, `DEFAULT_DAILY_CAP` in
   `infra/config.ts`) cannot be exceeded. It is an atomic counter, not a cost estimate per call
-  (ADR-0005/0007). The legacy agentic engine also had to set `maxAgentIteration` (rule 5); no
-  stack deploys that engine now.
+  (ADR-0005/0007).
 
 ## What stays ours, and why
 
