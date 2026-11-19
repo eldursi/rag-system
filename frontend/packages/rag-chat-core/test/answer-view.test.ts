@@ -1,4 +1,4 @@
-// The one answer view-model. Every display decision (refusal wording, which badges show, how a
+// The one answer view-model. Every display decision (refusal wording, how a
 // cap or pause reads) is made here; both render surfaces only draw the result.
 import { describe, it, expect } from 'vitest';
 import { toAnswerView, toErrorView } from '../src/answer-view.js';
@@ -17,7 +17,7 @@ const answer = (over: Partial<RagAnswer> = {}): RagAnswer => ({
 });
 
 describe('toAnswerView: answer', () => {
-  it('maps an answer to body, citations, badges and trace id', () => {
+  it('maps an answer to body, citations and trace id', () => {
     const view = toAnswerView(
       answer({
         citations: [
@@ -30,42 +30,21 @@ describe('toAnswerView: answer', () => {
     if (view.kind !== 'answer') throw new Error('expected an answer view');
     expect(view.body).toBe('Rotate the key monthly.');
     expect(view.traceId).toBe('trace-1');
-    expect(view.citations).toHaveLength(3);
-    expect(view.citations[0]).toMatchObject({
-      index: 1,
-      label: 'Runbook',
-      href: 'https://docs.example.com/r',
-      snippet: 'Step one.',
-    });
-    expect(view.citations[0]?.freshness).toMatch(/2023/);
+    // A card carries only its number, label and link: no snippet, no freshness (D-119).
     // An s3:// URI is shown as text, never as a link.
-    expect(view.citations[1]).toMatchObject({ index: 2, label: 's3://corpus/x.md', href: null });
-    expect(view.citations[2]).toMatchObject({ index: 3, label: 'Source 3', snippet: null, freshness: null });
-  });
-
-  it('lists lane, context and latency badges, then the trace badge last', () => {
-    const view = toAnswerView(answer());
-    if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.badges).toEqual([
-      { label: 'Multi-step search', tone: 'plain' },
-      { label: '12% context', tone: 'plain' },
-      { label: '840ms', tone: 'plain' },
-      { label: 'trace: trace-1', tone: 'trace' },
+    expect(view.citations).toEqual([
+      { index: 1, label: 'Runbook', href: 'https://docs.example.com/r' },
+      { index: 2, label: 's3://corpus/x.md', href: null },
+      { index: 3, label: 'Source 3', href: null },
     ]);
   });
 
-  it('hides the lane badge for an unknown lane', () => {
-    const view = toAnswerView(answer({ lane: 'unknown' }));
-    if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.badges.map((b) => b.label)).toEqual(['12% context', '840ms', 'trace: trace-1']);
-  });
-});
-
-describe('toAnswerView: degraded (always false since D-53)', () => {
-  it('shows no degraded badge, even if a backend sends the flag', () => {
-    const view = toAnswerView(answer({ degraded: true }));
-    if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.badges.map((b) => b.label)).not.toContain('degraded');
+  it('has no footer badges, whatever the lane, context use, latency or degraded flag (D-119)', () => {
+    for (const over of [{}, { lane: 'unknown' as const }, { degraded: true }]) {
+      const view = toAnswerView(answer(over));
+      if (view.kind !== 'answer') throw new Error('expected an answer view');
+      expect(view).not.toHaveProperty('badges');
+    }
   });
 });
 

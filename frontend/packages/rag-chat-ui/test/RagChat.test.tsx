@@ -89,8 +89,11 @@ describe('<RagChat>', () => {
 
     expect(await screen.findByText(/Rayleigh scattering/)).toBeInTheDocument();
     expect(screen.getByText('Sky FAQ')).toBeInTheDocument();
-    expect(screen.getByText(/Blue light scatters more/)).toBeInTheDocument();
-    expect(screen.getByText('trace: trace-grounded-1')).toBeInTheDocument();
+    // D-119: a card shows only its link; there is no snippet, no date and no footer chips.
+    expect(screen.queryByText(/Blue light scatters more/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Updated/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/trace:|% context|\d+ms/)).not.toBeInTheDocument();
+    expect(document.querySelector('.rag-chat__meta')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sky FAQ' })).toHaveAttribute(
       'href',
       'https://docs.example.com/sky'

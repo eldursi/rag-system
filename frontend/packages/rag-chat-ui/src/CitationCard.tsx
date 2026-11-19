@@ -1,5 +1,5 @@
 // Draws one numbered source card from a `CitationView` (D-60).
-// Must not decide the label, link or freshness text; that is `rag-chat-core`.
+// Must not decide the label or link; that is `rag-chat-core`.
 import type { CitationView } from '@rag/chat-core';
 
 export interface CitationCardProps {
@@ -8,7 +8,7 @@ export interface CitationCardProps {
 
 /**
  * A single numbered citation source card, drawn from a `CitationView` (the view-model decides the
- * label, whether it is a link, the preview and the freshness date).
+ * label and whether it is a link).
  *
  * The number is a `<span>`, not a button: there is no behaviour behind the marker; the LINK is the
  * control.
@@ -33,8 +33,6 @@ export function CitationCard({ citation }: CitationCardProps): React.JSX.Element
         ) : (
           <span className="rag-chat__citation-title">{citation.label}</span>
         )}
-        {citation.snippet && <p className="rag-chat__citation-snippet">{citation.snippet}</p>}
-        {citation.freshness && <p className="rag-chat__citation-freshness">Updated {citation.freshness}</p>}
       </div>
     </li>
   );

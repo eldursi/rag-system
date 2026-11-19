@@ -2,31 +2,23 @@
  * The answer view-model: every display decision for a `/query` result, made once (D-60).
  *
  * `@rag/chat-ui` and the Backstage plugin used to each decide for themselves what a Refusal says,
- * which badges show and how a cap or pause reads. Each surface now only draws what this returns.
+ * how a cap or pause reads. Each surface now only draws what this returns.
  * A new display field (index age, related links, ...) is added HERE, in `toAnswerView`, and both
  * surfaces pick it up; it is not added to each surface.
  *
  * Pure and framework-free. Part of the base `@rag/chat-core` entry point, because the Backstage
  * plugin vendors chat-core by rewriting exactly two specifiers.
  */
-import { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
+import { isHttpUrl } from './citation-view.js';
 import { ragErrorMessage } from './errors.js';
-import { errorTitle, errorTone, laneLabel } from './types.js';
+import { errorTitle, errorTone } from './types.js';
 import type { RagAnswer, RagCitation, RagError, RagErrorTone, RagIndexStatus } from './types.js';
 
-/** One numbered source card. `href` is set only for an http(s) URL. */
+/** One numbered source card: a number and a title that links out. `href` is set only for an http(s) URL (D-119). */
 export interface CitationView {
   index: number;
   label: string;
   href: string | null;
-  snippet: string | null;
-  freshness: string | null;
-}
-
-/** A footer chip. `trace` is the support id; every other chip is `plain`. */
-export interface BadgeView {
-  label: string;
-  tone: 'plain' | 'trace';
 }
 
 /**
@@ -50,7 +42,6 @@ export interface GroundedAnswerView {
   kind: 'answer';
   body: string;
   citations: CitationView[];
-  badges: BadgeView[];
   index?: IndexView;
   traceId: string;
 }
@@ -70,8 +61,6 @@ export function toCitationView(citation: RagCitation, index: number): CitationVi
     index,
     label: citation.title?.trim() || citation.sourceUri || `Source ${index}`,
     href: isHttpUrl(citation.sourceUri) ? citation.sourceUri : null,
-    snippet: previewSnippet(citation.snippet),
-    freshness: formatFreshness(citation.modifiedAt),
   };
 }
 
@@ -112,7 +101,7 @@ function indexField(index: RagIndexStatus | undefined, now: number): { index?: I
 }
 
 export function toAnswerView(answer: RagAnswer, now: number = Date.now()): AnswerViewModel {
-  // ADR-0008 honesty: a Refusal is its own view, never the answer body with citations and badges.
+  // ADR-0008 honesty: a Refusal is its own view, never the answer body with citations.
   if (answer.refused) {
     return {
       kind: 'refusal',
@@ -123,20 +112,10 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
     };
   }
 
-  // No `degraded` badge: the backend always sends `degraded: false` since D-53 (D-89).
-  const badges: BadgeView[] = [];
-  // `laneLabel` is null for a tier this build does not know: hide the badge rather than show it raw.
-  const lane = laneLabel(answer.lane);
-  if (lane) badges.push({ label: lane, tone: 'plain' });
-  badges.push({ label: `${answer.contextUsagePercent}% context`, tone: 'plain' });
-  badges.push({ label: `${answer.latencyMs}ms`, tone: 'plain' });
-  badges.push({ label: `trace: ${answer.traceId}`, tone: 'trace' });
-
   return {
     kind: 'answer',
     body: answer.answer,
     citations: answer.citations.map((citation, i) => toCitationView(citation, i + 1)),
-    badges,
     ...indexField(answer.index, now),
     traceId: answer.traceId,
   };
