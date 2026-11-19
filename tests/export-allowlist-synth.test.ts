@@ -3,8 +3,8 @@
 // 4 KB in total (https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html), and 960
 // GitLab project paths join to about 47 KB. These tests pin: a company-size list synthesises, the
 // list stays out of the environment, and the exact list lands in the bundle that the Lambda runs.
-import { describe, it, expect } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { describe, it, expect, afterAll } from 'vitest';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
@@ -16,8 +16,15 @@ type Resource = { Type: string; Properties: Record<string, any> };
 const projects = Array.from({ length: 960 }, (_, i) => `company/division-${i % 12}/team-${i % 40}/project-${String(i).padStart(4, '0')}`);
 const spaces = Array.from({ length: 127 }, (_, i) => `~personal${String(i).padStart(3, '0')}0123456789abcdef`);
 
+// Each synth writes a cloud assembly into its own outdir. Remove them all when the file ends (M2).
+const outdirs: string[] = [];
+afterAll(() => {
+  for (const dir of outdirs) rmSync(dir, { recursive: true, force: true });
+});
+
 function synth(context: Record<string, unknown>) {
   const outdir = mkdtempSync(join(tmpdir(), 'rag-synth-'));
+  outdirs.push(outdir);
   const app = new App({ outdir, context });
   const template = Template.fromStack(buildIngestionStack(app, false)).toJSON() as { Resources: Record<string, Resource> };
   const functions = Object.values(template.Resources).filter((r) => r.Type === 'AWS::Lambda::Function' && r.Properties.Handler?.includes('_export.'));
@@ -87,5 +94,34 @@ describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
   it('drops blank and repeated entries, keeping the first position', () => {
     const s = synth({ gitlabProjects: 'team/b, team/a ,team/b,,', confluenceSpaces: 'ENG' });
     expect(JSON.parse(s.bundleFile(s.byHandler('gitlab_export.handler.lambda_handler'), 'allowed-projects.json')!)).toEqual(['team/b', 'team/a']);
+  });
+});
+
+// M2: the exporter copies `ingestion/` to a temp folder before CDK stages it. CDK copies the folder
+// into the cloud assembly inside the Lambda constructor, so the temp folder is dead after that call.
+describe('the staged temp folder does not outlive the synth (M2, D-123)', () => {
+  const stagedCount = (root: string) => readdirSync(root).filter((n) => n.startsWith('rag-export-asset-')).length;
+  const hashes = (context: Record<string, unknown>) => {
+    const s = synth(context);
+    return ['gitlab_export', 'confluence_export'].map((n) => s.byHandler(`${n}.handler.lambda_handler`).Properties.Code.S3Key);
+  };
+
+  it('leaves no rag-export-asset folder after a synth, and the asset hash is the same as with the folder kept', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rag-m2-'));
+    outdirs.push(root);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root; // os.tmpdir() reads TMPDIR on each call
+    try {
+      const context = { gitlabProjects: 'team/a', confluenceSpaces: 'ENG' };
+      const cleaned = hashes(context);
+      expect(stagedCount(root)).toBe(0);
+      // With staging disabled, CDK points the Lambda at the temp folder itself, so it must stay.
+      const kept = hashes({ ...context, 'aws:cdk:disable-asset-staging': true });
+      expect(stagedCount(root)).toBe(2);
+      expect(kept).toEqual(cleaned);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
   });
 });

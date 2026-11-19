@@ -19,7 +19,8 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
@@ -86,10 +87,16 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   // rather than vanishing.
   const dlq = new Queue(scope, props.dlqId, { retentionPeriod: Duration.days(14) });
 
+  // CDK copies the asset into the cloud assembly inside the Function constructor below (AssetStaging
+  // hashes and copies synchronously), so the temp folder is dead right after it (M2, D-123). With
+  // staging disabled CDK uses the source path itself, so the folder must stay for that run.
+  const stagedDir = props.bundledFiles ? stageAsset(props.bundledFiles) : undefined;
+  const stagingDisabled = Boolean(stack.node.tryGetContext(DISABLE_ASSET_STAGING_CONTEXT));
+
   // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling.
   const fn = new LambdaFunction(scope, props.fnId, {
     runtime: Runtime.PYTHON_3_14,
-    code: Code.fromAsset(props.bundledFiles ? stageAsset(props.bundledFiles) : ASSET, { exclude: ASSET_EXCLUDE }),
+    code: Code.fromAsset(stagedDir ?? ASSET, { exclude: ASSET_EXCLUDE }),
     handler: props.handler,
     timeout: EXPORT_TIMEOUT,
     memorySize: EXPORT_MEMORY_MB,
@@ -97,6 +104,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
     environment: props.environment,
   });
+  if (stagedDir && !stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
 
   fn.addToRolePolicy(
     new PolicyStatement({
