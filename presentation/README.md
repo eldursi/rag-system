@@ -49,10 +49,9 @@ Changes of 2026-11-19 (owner brief: a mixed audience, an easy RAG introduction w
   replaced on 2026-11-18 after the owner's review.
 
 Changes of 2026-11-19, final pass (owner decisions; Claude review `.claude/reports/slide-review-2026-11-19-claude.md`):
-- The sync slides show the target design, design 69 v5
+- The sync slides (15 and 16, `components/SyncV5.vue`) show the built design 69 Shape C, labelled "Built, not deployed yet"
   (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`,
-  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`), labelled "Target design, being built" at that time. On 2026-11-19 (document pass) the label became "Built, not deployed yet" and the numbers follow D-133 and D-134: timeouts 24 h, lock 24 h 30 min, an unknown job outcome alerts and holds.
-  2 new slides (ExportAll, IngestAll) replace the 3 slides of today's state machine.
+  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`). The numbers follow D-133, D-134 and D-135: timeouts 24 h, lock 24 h 30 min, an unknown job outcome alerts and holds.
   Confluence pages are stored as rendered HTML (v5 decision D12).
 - The guardrail slides show the D-125 settings as the live settings (owner decision).
 - The system prompt slide is gone; its point is in consideration 3. Considerations 1 and 5 are

@@ -4,12 +4,9 @@ The owner said the titles read like riddles and the diagrams looked poor. This p
 the old and new title, the phrases removed, the diagram verdict and the fix. Checks used: one idea per
 slide, a full-sentence title that states the idea, and the 3-second glance test
 (`docs/research/architecture-presentation-practices-2026-11-18.md`, sections 1.3 and 4.2, checklist rules 2, 5 and 18).
-All 27 slides were screenshotted at 1920 px wide and viewed. Originals of the changed diagram files
-are kept outside the repo (scratchpad `dk/ArchDiagram.orig.vue`, `dk/sync-state-machine.orig.svg`).
-
-What is on the slides: the architecture diagram is an inline SVG (`ArchDiagram.vue`) and the state machine
-is an SVG file (`sync-state-machine.svg`), so no PNG is upscaled. The AWS-icon PNG and the proposal graph in
-`docs/diagrams/` are not on any slide.
+All 27 slides were screenshotted at 1920 px wide and viewed. 
+What is on the slides: the architecture diagram is an inline SVG (`ArchDiagram.vue`) and the sync is an
+inline SVG (`SyncV5.vue`), so no PNG is upscaled. The AWS-icon PNG in `docs/diagrams/` is not on any slide.
 
 | Slide | Old title | New title | Phrases removed | Diagram verdict | Fix applied |
 |---|---|---|---|---|---|

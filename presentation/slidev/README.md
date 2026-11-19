@@ -83,8 +83,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   "Built, not deployed yet"; updated 2026-11-19 to the numbers of D-133 and D-134): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
   the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
   "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
-  OpsAlerts (email)", "Record the watermark in DynamoDB". The old single state machine is no longer in
-  the deck; `public/sync-state-machine.svg` and `sync-states-notes.md` keep it for questions.
+  OpsAlerts (email)", "Record the watermark in DynamoDB".
 - `components/MiniFlow.vue` draws the small left-to-right flows (slides 14 and 18). `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
 - The opening and the RAG introduction have 5 components in the same style (white background, thin grey boxes,
