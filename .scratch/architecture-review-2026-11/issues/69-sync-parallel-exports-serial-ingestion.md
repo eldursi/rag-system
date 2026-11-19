@@ -50,6 +50,21 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
 ## Comments
 - 2026-11-18: the one-job-per-KB rule is from the Bedrock quotas page; that `ConflictException` is
   what a busy KB returns is inferred from today's retry comment, to confirm in the live proof.
+- 2026-11-19: the design of record is now v4.1,
+  `../design-69-sync-shape-c-v4.md` (edited in place; section 1.0 maps each Codex finding to its fix).
+  It follows the 2 Codex reviews of 2026-11-19: v3 rejected
+  (`.claude/reports/codex-design-69-v3-review-2026-11-19.md`), then v4 approved with changes
+  (`.claude/reports/codex-design-69-v4-review-2026-11-19.md`: H1 staged policy migration, H2
+  absolute IngestAll deadline, M1 pure `deploy:review` gate validator, L1 `ArnNotEquals`). v4.1
+  splits 69c into 69c-A (deploy A: remove every exporter `AWS::Lambda::Permission`) and 69c-B
+  (deploy B: aliases and `AWS::Lambda::ResourcePolicy`). Estimate about 20 build days (v4: 18.25).
+  The build plan in v4.1 section 19 replaces the 69a-69f plan in the build handoff below.
+  Gates still open before any build:
+  1. The owner approves the redrawn diagram for v4.1 (2 machines, the batch Map, the ingest deadline).
+  2. The owner answers the questions in v4.1 section 23 (questions 8 and 9 changed; 13 and 14 are new).
+  3. Live proof: gate G1 (ticket 69d, dev scale proof) before 69c-B reaches production, and gate G2
+     (ticket 69h) before the Shape C cutover reaches production. Production also needs the
+     `policyStageA` record (deploy A plus the `get-policy` check) before 69c-B.
 
 ## Build handoff (2026-11-18, for a fresh agent)
 

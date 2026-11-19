@@ -1,12 +1,16 @@
-# Design 69 v4: Shape C at company scale (960 GitLab projects, 127 Confluence spaces)
+# Design 69 v4.1: Shape C at company scale (960 GitLab projects, 127 Confluence spaces)
 
-Status: draft v4 for Codex and the owner (2026-11-19). Not built. This document changes no code.
+Status: draft v4.1 for the owner (2026-11-19). Codex approved v4 with changes; v4.1 makes those
+changes (section 1.0). Not built. This document changes no code.
 It is a complete design. It replaces v3 (`design-69-sync-shape-c-v3.md`) and v2
 (`design-69-sync-shape-c-v2.md`). You do not need to read v2 or v3 to build from it. Where this
 document repeats a v2 rule, it says so, so a reviewer can trace it.
 
 Inputs:
 
+- Codex's review of v4 (approve with changes):
+  `/Users/hibaeldursi/Library/Mobile Documents/com~apple~CloudDocs/Desktop/Work/AI Projects/rag-system/.claude/reports/codex-design-69-v4-review-2026-11-19.md`
+  ("Codex v4": H1, H2, M1, L1).
 - Codex's review of v3 (reject):
   `/Users/hibaeldursi/Library/Mobile Documents/com~apple~CloudDocs/Desktop/Work/AI Projects/rag-system/.claude/reports/codex-design-69-v3-review-2026-11-19.md`
   ("Codex v3": B1, H1-H3, M1-M4, L1-L3).
@@ -25,7 +29,7 @@ Inputs:
 
 How to read this document:
 
-1. Section 1: every Codex finding and where v4 closes it.
+1. Section 1: every Codex finding and where v4 and v4.1 close it (1.0 is the newest round).
 2. Section 2: what happens today, and what cures the GitLab failure loop (H2).
 3. Section 3: facts and assumptions.
 4. Sections 4 to 6: the shape and every state of both machines (B1, M3).
@@ -70,10 +74,29 @@ How to read this document:
 - **Run summary**: a small JSON record per source and run (section 15.3).
 - **Tail**: the states after the last wait of a source: stop the job, email, commit or release.
 - **Gate**: a condition that blocks a deploy until evidence exists (section 20).
+- **Ingest deadline**: an absolute time, computed once when IngestAll starts, after which no
+  source starts a new wait or a new task. Only the tail may run after it (section 12.4).
+- **Hard bound**: a limit that AWS enforces (a machine timeout, a task timeout) or that follows by
+  arithmetic from such limits. **Target**: a limit we design for and measure, but that depends on
+  something AWS does not limit (for example the time a Choice state takes).
 
 ---
 
 # 1. Changes from v3
+
+## 1.0 Codex round 2 changes (2026-11-19, v4 -> v4.1)
+
+Codex approved v4 with changes and found no new Blocker. v4.1 closes each finding as follows.
+
+| Codex v4 | Finding, short | v4.1 fix | Sections |
+|---|---|---|---|
+| **H1** | v4 removed `NightlySchedule` (an `AWS::Lambda::Permission`) and added `AWS::Lambda::ResourcePolicy` in 1 deploy. AWS says not to mix the 2 on 1 function (F15). | A staged migration. **Deploy A** (ticket 69c-A) removes every exporter `AWS::Lambda::Permission` and adds nothing; the deployer then reads each exporter's live policy and records "no policy". **Deploy B** (ticket 69c-B) adds the aliases and the `AWS::Lambda::ResourcePolicy` resources. Synth assertions pin both states. The pure gate validator refuses a production deploy of B until the stage-A record names the production account. Rollback is staged the same way. | 8.3, 8.5, 18.5, 19.1, 19.2, 20.1, 21.3 |
+| **H2** | 13,724 s is not a hard bound: Choice and Pass transitions have no AWS maximum. | An absolute **ingest deadline**, computed in the first IngestAll state from `$$.Execution.StartTime`. Terminal stop-and-release time (532 s) is reserved before the machine timeout. Each source checks a cutoff before every wait and every task in its loops, and stops (job stopped, lease released) before the deadline. The simulator and the bound read the same `SYNC_TIMING` constants. Section 12.4 says which part is hard and which is a target. | 6.2, 6.3, 12.1, 12.4, 18.2, 18.4 |
+| **M1** | The `deploy:review` gate was planned only. | A pure validator, `validateSyncGates`, runs in `deploy:review` and `deploy` before any AWS call. Tests cover missing, null, malformed and valid G1 and G2 records, plus the stage-A record, plus a test that no child process runs when the gate refuses. | 20.1, 18.7 |
+| **L1** | `StringNotEquals` on an ARN key. | `ArnNotEquals` for the `aws:PrincipalArn` Deny; the IAM synth assertion pins the operator. | 8.2, 18.5 |
+
+Effort: about 18.25 -> **about 20 build days** (19.1). Owner questions 8 and 9 changed; 13 and 14
+are new (23).
 
 ## 1.1 Every Codex v3 finding
 
@@ -95,7 +118,7 @@ How to read this document:
 
 | Codex v2 | v4 status | Section |
 |---|---|---|
-| M1 per-source stop and release before the IngestAll timeout | Closed with derived bounds: 2 x 6,832 + 60 = 13,724 s against 14,400 s. | 12.4 |
+| M1 per-source stop and release before the IngestAll timeout | v4: derived target 2 x 6,832 + 60 = 13,724 s against 14,400 s. v4.1 (Codex v4 H2): plus an absolute ingest deadline at 13,868 s with 532 s reserved for stop and release. | 12.4 |
 | M2 swapped ARN strands a lease | Closed: authority fields leave the input; `LoadConfig` supplies them; the settle tasks call alias ARNs from config. | 6.2 |
 | M3 owner asserted, not authenticated | Closed: H1 (aliases plus deny policies) plus the v3 structural owner assertions and the StartExecution restriction. | 8, 18.3 |
 | L1 task timeouts | Closed: every task, both machines. | 12.3 |
@@ -159,15 +182,15 @@ not fit under the proposed GitLab Free limit (100 per minute): it would need at 
 |---|---|---|
 | Engine per-document time check (E2, ticket 69b) | **No.** The check runs after the listing; the listing itself is uninterruptible. | Yes. |
 | Listing reserve (E3, 69b) | **No.** It checks before or after the listing, never inside. | No. |
-| **Batch-scoped invocation through a Map (69c)** | **Yes.** Each invocation lists 30 projects (about 45 s on a first run at p50; 198 s at the p95 assumption). | Yes, with E2. |
+| **Batch-scoped invocation through a Map (69c-B)** | **Yes.** Each invocation lists 30 projects (about 45 s on a first run at p50; 198 s at the p95 assumption). | Yes, with E2. |
 | A resumable listing protocol (not chosen, section 24) | Yes, in principle. | No. |
 
 **Statement for every ticket:** the GitLab permanent failure is cured only by batch-scoped
-invocation, which first ships in ticket 69c. No earlier ticket claims a GitLab fix. 69b ships the
+invocation, which first ships in ticket 69c-B. No earlier ticket claims a GitLab fix. 69b ships the
 exporter protocol and E2; on today's machine it fixes the Confluence large-space loop and nothing
 else.
 
-Interim risk: until 69c reaches production, a first real sync with all 960 projects will loop.
+Interim risk: until 69c-B reaches production, a first real sync with all 960 projects will loop.
 Owner question 1 proposes a reduced list (at most 300 projects) for the deployer's first sync.
 
 ## 2.5 Runs to the first full index (45 min deadline)
@@ -253,18 +276,20 @@ ExportAll (schedule 03:00, 15:00 UTC; timeout 90 min)
   AnyExportFailed? -> NotifyExportsAborted | NotifyIngestNotStarted | ExportAllFailed | ExportAllSucceeded
 
 IngestAll (started by ExportAll only; timeout 240 min)
-  LoadConfig -> InputValid? -> IngestSources (inline Map, MaxConcurrency 1, 1 item per source)
-    Usable? -> slot loop (WaitForKbSlot, KbSlotFree?, KbSlotWait, CountSlotCheck)
-            -> StartIngestionJob -> JobStarted?
-            -> poll loop (WaitIngestion, GetIngestionJob, IngestionDone?, CountPollCheck, PollBudgetLeft?)
+  ComputeIngestDeadline (JSONata: deadline, startBy, pollBy) -> LoadConfig -> InputValid?
+  -> IngestSources (inline Map, MaxConcurrency 1, 1 item per source)
+    Usable? -> slot loop (SlotWindowOpen?, WaitForKbSlot, KbSlotFree?, KbSlotWait, CountSlotCheck)
+            -> StartWindowOpen? -> StartIngestionJob -> JobStarted?
+            -> poll loop (PollWindowOpen?, WaitIngestion, GetIngestionJob, IngestionDone?, CountPollCheck, PollBudgetLeft?)
+            -> a closed window: DeadlineBeforeJob or DeadlineJobRunning -> stop path -> release
             -> commit path | incomplete path | stop path | failure path, each ending in a Pass
   AnyFailed? -> IngestAllFailed | IngestAllSucceeded
 ```
 
-## 4.2 Interim (ticket 69c): the cure on today's machine
+## 4.2 Interim (ticket 69c-B): the cure on today's machine
 
 Today's machine (`sync-workflow-construct.ts`) keeps its shape: GitLab, then Confluence, each
-exporting, indexing and committing in 1 execution (D-98). 69c replaces only each branch's
+exporting, indexing and committing in 1 execution (D-98). 69c-B replaces only each branch's
 `Export-<s>` task with the same generated subgraph `Acquire-<s>` ... `SourceOutcome?-<s>` (built
 once by `exportBatches()` in `sync-steps.ts`). `SourceOutcome?-<s>` routes `ok` and `incomplete`
 into today's existing index path with `$.export` set to the export summary, and everything else to
@@ -358,8 +383,11 @@ Payload budget: the Map output is at most 45 x (1,024 + 64) bytes = 49 KB. With 
 | Machine | Fixed | Per source | Per data source | Total (2 sources, 2 data sources) |
 |---|---|---|---|---|
 | ExportAll | 10 (5.1) | 23 (22 in the branch + `ReleaseLeasesStillHeld-<s>`) | 0 | 56 |
-| IngestAll | 32 (8 in 6.2, 24 in 6.3) | 0 | 1 (`ListIngestionJobs-<prefix>`) | 34 |
-| **Both** | | | | **90** |
+| IngestAll | 38 (9 in 6.2, 29 in 6.3) | 0 | 1 (`ListIngestionJobs-<prefix>`) | 40 |
+| **Both** | | | | **96** |
+
+v4.1 adds 6 IngestAll states for the ingest deadline (H2): `ComputeIngestDeadline`,
+`SlotWindowOpen?`, `StartWindowOpen?`, `PollWindowOpen?`, `DeadlineBeforeJob`, `DeadlineJobRunning`.
 
 Today's machine has 33. A 3rd source adds 23 generated states to ExportAll and 1 to IngestAll if it
 has its own data source. The batch items travel as data, so the definition does not grow with the
@@ -398,11 +426,12 @@ Rules (pinned by `contracts/ingest-all-input.contract.json`, 69g):
 
 | State | Type | What it does | Fields | Why |
 |---|---|---|---|---|
+| `ComputeIngestDeadline` | Pass, `QueryLanguage: "JSONata"` (the only JSONata state) | The first state. Computes the ingest deadline and 2 cutoffs once, from the execution start time. | `Output`: `$merge([$states.input, {"clock": {"deadline": <start + 13,868 s>, "startBy": <start + 13,103 s>, "pollBy": <start + 13,793 s>}}])`, each time as `$fromMillis($toMillis($states.context.Execution.StartTime) + <offset ms>)` (RFC 3339 with `T` and `Z`, F11). Next `LoadConfig`. The offsets come from `ingestDeadlineOffsets(SYNC_TIMING)` (12.4) and are written into the expression at synth. | H2. JSONPath has no timestamp arithmetic. A per-state query language avoids a Lambda call (section 12.4, alternatives). `[VERIFY with TestState]` (22 item 22). |
 | `LoadConfig` | Pass | The synth-time authority table. | `Result: [{source, dataSourceId, releaseFunctionArn, commitFunctionArn}, ...]` in configured order (the 2 ARNs are alias ARNs); `ResultPath: $.config` | Codex v2 M2: a hand-made input cannot aim a commit at another Lambda. |
 | `InputValid?` | Choice | Refuse an untrusted document. | 1 `And`: `IsPresent $.version`, `== 2`; `IsPresent $.sources[N-1]`; `Not IsPresent $.sources[N]`; per index `i`: `IsPresent $.sources[i].source`, `== "<configured i>"`, `IsPresent $.sources[i].outcome`, `Not IsPresent $.sources[i].exportFunctionArn`, `Not IsPresent $.sources[i].dataSourceId`, and (not usable, or `IsPresent $.sources[i].export.exportComplete`) -> `IngestSources`; default -> `NotifyInputRejected` | v2 R3 plus M2. |
 | `NotifyInputRejected` | Task, `notify()` | Emails ops. | `notify`; catch -> `InputRejected` | - |
 | `InputRejected` | Fail | No release: the document cannot be trusted to name a source. | Error `InputRejected` | Leases expire (6 h). |
-| `IngestSources` | Map, inline, `MaxConcurrency: 1` | 1 iteration per source. | `ItemsPath: $.sources`; `ItemSelector: {"owner.$": "$$.Execution.Name", "item.$": "$$.Map.Item.Value", "config.$": "States.ArrayGetItem($.config, $$.Map.Item.Index)", "counters": {"slotChecks": 0, "pollChecks": 0}}`; `ResultPath: $.results` | `States.ArrayGetItem` in `ItemSelector` is `[VERIFY with TestState]`. |
+| `IngestSources` | Map, inline, `MaxConcurrency: 1` | 1 iteration per source. | `ItemsPath: $.sources`; `ItemSelector: {"owner.$": "$$.Execution.Name", "item.$": "$$.Map.Item.Value", "config.$": "States.ArrayGetItem($.config, $$.Map.Item.Index)", "clock.$": "$.clock", "counters": {"slotChecks": 0, "pollChecks": 0}}`; `ResultPath: $.results` | `States.ArrayGetItem` in `ItemSelector` is `[VERIFY with TestState]`. |
 | `AnyFailed?` | Choice | Did this stage fail? | Or over `i`: And(`IsPresent $.results[i].outcome`, `== failed`) -> `IngestAllFailed`; default -> `IngestAllSucceeded` | v2 R3. |
 | `IngestAllFailed` | Fail | - | Error `IngestAllFailed` | Alarm. |
 | `IngestAllSucceeded` | Succeed | - | - | - |
@@ -413,20 +442,25 @@ Every task's timeout and retrier name refers to `SYNC_TIMING.tasks` (12.2).
 
 | State | Type | What it does | Fields | Retry | Catch | Why |
 |---|---|---|---|---|---|---|
-| `Usable?` | Choice | Skip unusable sources. | usable -> `WaitForKbSlot`; default -> `NotIngested` | - | - | - |
+| `Usable?` | Choice | Skip unusable sources. | usable -> `SlotWindowOpen?`; default -> `NotIngested` | - | - | - |
+| `SlotWindowOpen?` | Choice | Is there time to check the slot and still start a job? (H2) | `TimestampGreaterThanEqualsPath`: `$$.State.EnteredTime` vs `$.clock.startBy` -> `DeadlineBeforeJob`; default -> `WaitForKbSlot` | - | - | Reached from `Usable?` and `CountSlotCheck`, so every slot-loop round passes it. If no job can start, waiting for a slot is pointless. |
+| `StartWindowOpen?` | Choice | Does `StartIngestionJob` at its worst (760 s) end before the deadline? (H2) | the same test against `$.clock.startBy` -> `DeadlineBeforeJob`; default -> `StartIngestionJob` | - | - | Reached from `KbSlotFree?` (free) and from the `WaitForKbSlot` catch. |
+| `DeadlineBeforeJob` | Pass | Marks the stop. No job exists. | `Result: {"Error": "IngestDeadlineReached", "Cause": "no job started"}`, `ResultPath: $.error`; next `NotifyFailure` | - | - | The source fails and releases its lease before the deadline. |
 | `NotIngested` | Pass, End | `{source, outcome: "notIngested", exportOutcome}` | - | - | - | v2. |
-| `WaitForKbSlot` | Parallel, 1 branch per data source | Any job running on the Knowledge Base? | `ResultPath: $.kbSlot` | none | `States.ALL` -> `StartIngestionJob`, `ResultPath: $.kbSlotError` | v2 D10: the check degrades to the start. |
+| `WaitForKbSlot` | Parallel, 1 branch per data source | Any job running on the Knowledge Base? | `ResultPath: $.kbSlot` | none | `States.ALL` -> `StartWindowOpen?`, `ResultPath: $.kbSlotError` | v2 D10: the check degrades to the start (through the deadline check). |
 | `ListIngestionJobs-<prefix>` | Task, `bedrockagent:listIngestionJobs` | Running jobs of 1 data source. | Filter `STATUS EQ [STARTING, IN_PROGRESS, STOPPING]`, `MaxResults: 1`; `TimeoutSeconds: 10` | **none** (X5) | the Parallel catch | Any error starts the job, so a retry buys nothing and lengthens the bound. |
-| `KbSlotFree?` | Choice | Free, busy, busy too long. | `busy` = Or over `i`: `IsPresent $.kbSlot[i].IngestionJobSummaries[0]`. 1: And(busy, `slotChecks >= 15`) -> `NotifyFailure`. 2: busy -> `KbSlotWait`. Default -> `StartIngestionJob`. | - | - | v2. |
+| `KbSlotFree?` | Choice | Free, busy, busy too long. | `busy` = Or over `i`: `IsPresent $.kbSlot[i].IngestionJobSummaries[0]`. 1: And(busy, `slotChecks >= 15`) -> `NotifyFailure`. 2: busy -> `KbSlotWait`. Default -> `StartWindowOpen?`. | - | - | v2. |
 | `KbSlotWait` | Wait 60 s | - | - | - | - | - |
-| `CountSlotCheck` | Pass | `slotChecks + 1` | `ResultPath: $.counters` | - | - | v2. |
+| `CountSlotCheck` | Pass | `slotChecks + 1`; next `SlotWindowOpen?` | `ResultPath: $.counters` | - | - | v2. |
 | `StartIngestionJob` | Task, `bedrockagent:startIngestionJob` | Starts the job. | `DataSourceId.$: $.config.dataSourceId`; `ClientToken.$: States.Hash(States.Format('{}-{}', $.owner, $.item.source), 'SHA-256')`; `TimeoutSeconds: 30`; `ResultPath: $.start` | `START_JOB_THROTTLE_RETRY`, then `KB_BUSY_RETRY` | `States.ALL` -> `NotifyFailure`, `ResultPath: $.error` | v2 D7, D8. |
-| `JobStarted?` | Choice | Job id present? | `IsPresent $.start.IngestionJob.IngestionJobId` -> `WaitIngestion`; default -> `NotifyFailure` | - | - | v2 R1. |
+| `JobStarted?` | Choice | Job id present? | `IsPresent $.start.IngestionJob.IngestionJobId` -> `PollWindowOpen?`; default -> `NotifyFailure` | - | - | v2 R1. |
+| `PollWindowOpen?` | Choice | Does 1 more poll round (60 s wait + 10 s get) end before the deadline? (H2) | the same test against `$.clock.pollBy` -> `DeadlineJobRunning`; default -> `WaitIngestion` | - | - | Reached from `JobStarted?` and `PollBudgetLeft?`, so every poll round passes it. |
+| `DeadlineJobRunning` | Pass | Marks the stop of a running job. | `Result: {"Error": "IngestDeadlineReached", "Cause": "job stopped"}`, `ResultPath: $.error`; next `StopIngestionJob` | - | - | The stop path then notifies and releases (224 s worst, inside the reserve). |
 | `WaitIngestion` | Wait 60 s | - | - | - | - | - |
 | `GetIngestionJob` | Task, `bedrockagent:getIngestionJob` | Reads the job. | `TimeoutSeconds: 10`; `ResultPath: $.poll` | **none** (X5) | 1: `BedrockAgent.ThrottlingException` -> `CountPollCheck`, `ResultPath: $.pollError`. 2: `States.ALL` -> `NotifyFailure`, `ResultPath: $.error`. | A throttled poll counts as a poll. |
 | `IngestionDone?` | Choice | The D-27 verdict. | 1: `Not IsPresent $.poll.IngestionJob.Status` -> `NotifyFailure`. 2: `COMPLETE` and And(`IsPresent NumberOfDocumentsFailed`, `== 0`) -> `ExportWasComplete?`. 3: `FAILED`, `STOPPED`, or another `COMPLETE` -> `NotifyFailure`. Default (running) -> `CountPollCheck`. | - | - | The bound moved to `PollBudgetLeft?`. |
 | `CountPollCheck` | Pass | `pollChecks + 1` | `ResultPath: $.counters` | - | - | - |
-| `PollBudgetLeft?` | Choice | Poll bound. | `$.counters.pollChecks >= 64` -> `StopIngestionJob`; default -> `WaitIngestion` | - | - | New (X5). Reached from both a running status and a throttled poll, so a throttle storm still hits the bound. |
+| `PollBudgetLeft?` | Choice | Poll bound. | `$.counters.pollChecks >= 64` -> `StopIngestionJob`; default -> `PollWindowOpen?` | - | - | New (X5). Reached from both a running status and a throttled poll, so a throttle storm still hits the bound. |
 | `StopIngestionJob` | Task, `bedrockagent:stopIngestionJob` | Stops an overlong job. | `TimeoutSeconds: 10`; `ResultPath: $.stop` | `BEDROCK_STOP_RETRY` | `States.ALL` -> `NotifyFailure`, `ResultPath: $.stopError` | M1: now has a timeout. Next: `NotifyFailure`. |
 | `ExportWasComplete?` | Choice | May this job move the watermark? | `$.item.export.exportComplete == true` -> `CommitSource`; default -> `NotifyIncomplete` | - | - | `InputValid?` guaranteed the field. |
 | `CommitSource` | Task, `lambda:invoke` with `FunctionName.$: $.config.commitFunctionArn` (alias `commit`) | The D-70 transaction. | `{action: "commit", owner, source, export, jobId}`; `TimeoutSeconds: 30`; `ResultPath: $.commit` | `LAMBDA_SERVICE_RETRY`, then `COMMIT_FUNCTION_RETRY` | `States.ALL` -> `NotifyFailure` | Idempotent (D-70). |
@@ -441,6 +475,12 @@ Every task's timeout and retrier name refers to `SYNC_TIMING.tasks` (12.2).
 
 Every iteration path ends in 1 of 4 Pass states: `NotIngested`, `Ingested`, `IngestedIncomplete`,
 `Failed`. The same graph walk as 5.3 pins it.
+
+Every Wait and every Task in the 2 loops is entered only after a window check (v4.1, H2):
+`ListIngestionJobs-*` and `KbSlotWait` after `SlotWindowOpen?`; `StartIngestionJob` after
+`StartWindowOpen?`; `WaitIngestion` and `GetIngestionJob` after `PollWindowOpen?`. A structural
+test (18.3 item 11) pins this. The states after the loops (commit, publish, stop, notify, release)
+are the tail; they have no window check, because the reserve (12.4) pays for them.
 
 ---
 
@@ -519,7 +559,7 @@ So 1 function on 1 ARN cannot tell ExportAll from IngestAll from an operator.
 
 ## 8.2 The design: 3 aliases per exporter, a deny policy on each, a code check
 
-| Alias (ARN suffix) | Actions the code accepts on it | Who may invoke it (Shape C) | Who may invoke it (interim, 69c to 69g) |
+| Alias (ARN suffix) | Actions the code accepts on it | Who may invoke it (Shape C) | Who may invoke it (interim, 69c-B to 69g) |
 |---|---|---|---|
 | `:export` | `acquire`, `exportBatch`, `summarise` | ExportAll role only | `SyncMachine` role only |
 | `:release` | `release` | ExportAll role and IngestAll role | `SyncMachine` role only |
@@ -539,15 +579,20 @@ Three layers, each needed:
      "Principal": "*",
      "Action": "lambda:InvokeFunction",
      "Resource": "<alias ARN>",
-     "Condition": { "StringNotEquals": { "aws:PrincipalArn": ["<allowed role ARN>", "..."] } }
+     "Condition": { "ArnNotEquals": { "aws:PrincipalArn": ["<allowed role ARN>", "..."] } }
    }
    ```
    The unqualified policy has no condition: it denies everyone. Why a Deny is required: in 1
    account, an Allow in **either** the identity policy or the resource policy is enough (F16). Any
    admin or CI role with `lambda:InvokeFunction` on `*` could otherwise invoke. An explicit Deny
    overrides every Allow (F16). `aws:PrincipalArn` is the role ARN for an assumed-role session such
-   as a Step Functions execution (F17). A request without the key matches `StringNotEquals`, so the
-   Deny applies (F18).
+   as a Step Functions execution (F17). A request without the key makes a negated operator true, so
+   the Deny applies (F18; `[VERIFY]` 22 item 25 for the ARN operator, proved live by G1 item 8).
+
+   Why `ArnNotEquals`, not `StringNotEquals` (Codex v4 L1): `aws:PrincipalArn` holds an ARN, and
+   the ARN operators compare it as an ARN, field by field. `StringNotEquals` compares raw text, so
+   it works today but states the wrong type. Alternative: `ArnNotLike` with wildcards. Rejected:
+   the allowed roles are exact, and a wildcard could admit a role with a similar name.
 3. **The code check.** IAM cannot see the payload, so the ExportAll role could still send
    `action: "commit"` to `:export`. `run_export` reads the qualifier from
    `context.invoked_function_arn` (F12) and refuses an action that is not in that alias's row
@@ -561,13 +606,16 @@ before the code runs.
 
 ## 8.3 What else changes with it
 
-- **The legacy direct export is removed (69c).** An event without `action` raises
+- **The legacy direct export is removed (69c-B).** An event without `action` raises
   `UnsupportedAction`. `workflow_will_release` and the "console test" path go. Today's machine stops
   using that path in the same ticket.
-- **The `NightlySchedule` EventBridge rule is removed (69c).** It is disabled since D-109, but it
-  carries an `AWS::Lambda::Permission` for `events.amazonaws.com`, and AWS says not to mix that
-  resource with `AWS::Lambda::ResourcePolicy` on one function (F15). The exporter DLQ stays: it is
-  stateful and its removal is outside this ticket (mentioned, not changed).
+- **The `NightlySchedule` EventBridge rule is removed, in its own deploy (69c-A).** It is
+  disabled since D-109, but its `LambdaTarget` creates an `AWS::Lambda::Permission` for
+  `events.amazonaws.com` (`python-export-lambda.ts`, the `new Rule(scope, 'NightlySchedule', ...)`
+  block). AWS says not to mix that resource with `AWS::Lambda::ResourcePolicy` on 1 function
+  (F15). Section 8.5 stages the change in 2 deploys (Codex v4 H1). The exporter DLQ stays: it is
+  stateful and its removal is outside this ticket (mentioned, not changed). The DLQ is an
+  asynchronous-invoke setting on the function and its role, not a Lambda permission.
 - **The `bedrock:StartIngestionJob` grant on the exporter** is unrelated and stays (noted in v2).
 - **Errors alarm.** `IngestionExportErrorsAlarm` watches the function's `Errors` metric. That an
   alias invocation counts in the function-level metric is `[VERIFY]`; gate G1's forced failed batch
@@ -591,6 +639,76 @@ Residual risk, stated: a principal with `lambda:PutResourcePolicy` can rewrite t
 a deliberate, CloudTrail-logged change, and such a principal can already write DynamoDB directly.
 Hand-starting either machine stays unsupported (runbook).
 
+## 8.5 The staged policy migration (closes Codex v4 H1)
+
+The problem: on 1 exporter function, 1 CloudFormation update must never remove an
+`AWS::Lambda::Permission` and add an `AWS::Lambda::ResourcePolicy` at the same time. AWS says the
+2 resource types can overwrite each other's statements or fail the deploy (F15). A `ResourcePolicy`
+owns the whole policy document; a `Permission` adds 1 statement to the same document.
+
+**State 0 (today).** Each exporter has 1 `AWS::Lambda::Permission` (from the `NightlySchedule`
+target). No alias. No `ResourcePolicy`. A code read on 2026-11-19 found no other
+`addPermission`, `grantInvoke` or event-source call on the exporters
+(`python-export-lambda.ts`, `ingestion-construct.ts`, `confluence-ingestion-construct.ts`,
+`sync-workflow-construct.ts`, `ingestion-stack.ts`). Step Functions invokes through its role's
+identity policy, which creates no `Permission`. Deploy A still removes **every** exporter
+`Permission` it finds at synth, not only this one, and the synth assertion proves none is left.
+
+**Deploy A (ticket 69c-A): remove, add nothing.**
+
+1. Delete the `NightlySchedule` rule from `python-export-lambda.ts` (and its `schedule` and
+   `scheduleEnabled` props). CloudFormation deletes the rule and its `Permission`.
+2. Synth assertion A (`tests/fitness/sync-iam.fitness.test.ts`, helper
+   `assertNoExporterLambdaPermission`): the `RagIngestionStack` template has no
+   `AWS::Lambda::Permission` whose `FunctionName` refers to an exporter function or any of its
+   versions or aliases; no `AWS::Lambda::ResourcePolicy`; no `AWS::Lambda::Alias` on an exporter;
+   no `AWS::Events::Rule` that targets an exporter.
+3. Deploy A to dev, then to production, each as its own deploy of the 69c-A merge commit. Nothing
+   else changes, so A has no gate: it removes a disabled rule.
+4. **Check the resulting policy.** After each deploy, for each exporter:
+   `aws lambda get-policy --function-name <exporter function name>`. Expected: the error
+   `ResourceNotFoundException` (no policy at all). Any statement left is a stop: find its source
+   before deploy B. The builder runs this in dev (ticket 69c-A); the deployer runs it in the
+   company account (a `DEPLOYER.md` step). The result goes into a dated verification file.
+5. Record it: `infra/constructs/sync-measurements.json` field `policyStageA` (20.1) gets
+   `{accountId, recordedIn, basis: "stageADeployed"}` for the production account.
+
+**Deploy B (ticket 69c-B): add.** The 3 aliases per exporter, the 4 `AWS::Lambda::ResourcePolicy`
+resources per exporter (8.2), and the rest of 69c-B (19.1). Its changeset adds policy resources
+and removes no `Permission`, because A already removed them all.
+
+- Synth assertion B: `assertNoExporterLambdaPermission` still holds (it stays in the test file for
+  good, so a later `grantInvoke` or schedule fails the build), plus the full matrix of 18.5.
+- **Enforcement in production:** the pure gate validator (20.1) refuses `deploy:review` and
+  `deploy` of any revision that contains B unless `policyStageA.accountId` equals
+  `expectedAccountId` in `deployment/production.json`. Why: production deploys are rare, so 69c-A
+  and 69c-B could both be merged before the next production run; without the gate, production
+  would jump from state 0 to B in 1 changeset, the exact mix AWS warns about.
+- **A new account** has no exporter yet, so B's first deploy creates the function and its
+  policies together, with no `Permission` to remove. The deployer records
+  `basis: "freshAccount"`, after `aws cloudformation describe-stacks --stack-name RagIngestionStack`
+  returns "does not exist".
+- Dev has no code gate: the builder deploys A, checks, then B, in that order (ticket 69c-A, then
+  69c-B). A wrong order in dev costs a failed or overwritten dev deploy (S41), not production.
+
+**Shape C cutover (69g)** changes only the role lists inside the existing `ResourcePolicy`
+resources: an update of the same resource type, with no `Permission` involved, so it needs no
+staging. Assertion B still runs.
+
+**Rollback** is staged the same way, in reverse (21.3): from B, redeploy the 69c-A commit (it
+removes the policies and adds no `Permission`). Never redeploy a commit older than 69c-A while B
+is live: that changeset would remove the policies and re-add the `Permission` together.
+
+Alternatives considered:
+
+| Alternative | Why rejected |
+|---|---|
+| 1 deploy (v4) | F15 warns against it; Codex v4 H1. |
+| Keep `NightlySchedule` and express the EventBridge allow inside the `ResourcePolicy` | The rule is disabled and nothing uses it; keeping it keeps a second invoke path that the deny matrix must then allow. |
+| A deployer-set flag in `production.json` that switches B on | It can be set without the live check, and it leaves a setting in the deployer's list forever. The record in `sync-measurements.json` names the account and the evidence file, and the gate checks it. |
+| A live `lambda:GetPolicy` check inside `deploy:review` | Strong, but it adds a permission to the CI review role and an AWS call to a step that M1 wants pure and first. The recorded check gives the same order guarantee with no new permission. |
+| Procedure only (a `DEPLOYER.md` line) | Blocks nothing (the same reasoning as 20.1). |
+
 ---
 
 # 9. The lease, the batch claim and the release
@@ -605,7 +723,7 @@ Hand-starting either machine stays unsupported (runbook).
 2. Why "already mine" is safe now, although `lease.py` forbids it today (comment at
    `_ACQUIRE_CONDITION`): that rule exists because 2 exporter processes with 1 owner could write at
    once. In v4, `acquire_run` writes nothing but the lease item, and every writer must hold the
-   batch claim (point 3). The old strict `acquire` stays for the legacy path until 69c removes it.
+   batch claim (point 3). The old strict `acquire` stays for the legacy path until 69c-B removes it.
 3. Each `exportBatch` claims before its first write, in the writing process, with 1 conditional
    `UpdateItem` on `lock#<source>`:
    - `SET claimId = :batch, claimUntil = :until`;
@@ -715,8 +833,15 @@ understated. A failed batch never stops the next batch (5.3) or the other source
   `JitterStrategy: FULL` only lowers each wait (F10), so the bound holds with jitter.
 - `maxTaskSeconds(t) = (1 + sum of maxAttempts over t's retriers) x t.timeoutSeconds + sum of maxRetryWaitSeconds`.
   Each retrier keeps its own count (F10), so the total attempts are at most 1 plus the sum.
-- `ingestSliceSeconds(T)`, `ingestAllBoundSeconds(T, nSources)`, `exportAllBoundSeconds(T)`
-  (12.4, 12.5).
+- `ingestSliceSeconds(T)`, `ingestAllTargetSeconds(T, nSources)`, `exportAllBoundSeconds(T)`
+  (12.4, 12.5). v4 called the second one `ingestAllBoundSeconds`; v4.1 renames it, because it is a
+  target, not a hard bound (Codex v4 H2).
+- `ingestDeadlineOffsets(T)` returns `{deadline, startBy, pollBy}` in seconds after the execution
+  start (12.4). The builder writes these numbers into the `ComputeIngestDeadline` expression; the
+  simulator computes the same clock with the same function. A structural test asserts the
+  expression text equals the rendering of the offsets, so the 2 cannot drift.
+- New constants in `SYNC_TIMING.ingestAll`: `timeoutSeconds: 14400`, `tailAllowanceSeconds: 60`,
+  `checkMarginSeconds: 5`. Everything else in 12.4 is derived from them and the task table.
 - `transitionsOf(path)` and `historyEventsOf(path)` (section 14).
 
 Users of the object, all reading the same values:
@@ -727,7 +852,8 @@ Users of the object, all reading the same values:
    must hold (18.4).
 3. The simulator's virtual clock: each Wait adds its seconds; each attempt in a "worst" scenario
    adds its task timeout; each retry adds its maximum wait (18.1). A test asserts the simulated
-   worst run equals `ingestSliceSeconds` to the second.
+   worst run equals `ingestSliceSeconds` to the second. A "slow transitions" mode adds a chosen
+   number of seconds to every Choice and Pass, to test the ingest deadline (18.2 cases 37-39).
 4. The live proof records actual durations next to these bounds (20).
 
 ## 12.2 Retriers (`MaxAttempts` = retries, F10)
@@ -794,16 +920,78 @@ The tail, every end path after the loops:
 
 v3 put 4 min (240 s) on the tail and looked only at the stop path. The commit path is the longest.
 
-`ingestAllBoundSeconds = 60 (fixed states) + N x INGEST_SLICE = 60 + 2 x 6,832 = 13,724 s = 228.7 min`.
+`ingestAllTargetSeconds = 60 (fixed states) + N x INGEST_SLICE = 60 + 2 x 6,832 = 13,724 s = 228.7 min`.
 `INGEST_ALL_TIMEOUT = 240 min = 14,400 s`. Spare: 676 s (11.3 min).
 
-So every source reaches a terminal Pass, after `StopIngestionJob` and its release when the job
-overran, before the machine timeout. The simulator case (18.2 case 30) runs both sources at every
-bound on the virtual clock and asserts source 2 reaches `Failed` or `Ingested` by 13,724 s.
+The counters (15 slot checks, 64 polls) keep this target. They also keep the run fair: source 1
+cannot use source 2's time. But the 60 s state allowance is not a bound: AWS publishes no maximum
+time for a Choice or Pass transition (Codex v4 H2). So v4.1 adds an absolute deadline.
+
+### 12.4.1 The ingest deadline (v4.1, closes Codex v4 H2)
+
+`ComputeIngestDeadline`, the first IngestAll state, computes 3 times from
+`$$.Execution.StartTime` (`start`). They come from `ingestDeadlineOffsets(SYNC_TIMING)`:
+
+| Name | Formula | Offset from `start` |
+|---|---|---|
+| Tail reserve | longest tail (472, commit path) + `tailAllowanceSeconds` (60) | 532 s |
+| `deadline` | `timeoutSeconds` - tail reserve = 14,400 - 532 | **13,868 s** |
+| `startBy` | `deadline` - `maxTaskSeconds(StartIngestionJob)` (760) - `checkMarginSeconds` (5) | 13,103 s |
+| `pollBy` | `deadline` - (60 s wait + 10 s get) - 5 | 13,793 s |
+
+The rules, in the ASL (6.3):
+
+1. A source starts a slot-loop round (`ListIngestionJobs-*`, `KbSlotWait`) only if
+   `SlotWindowOpen?` sees `now < startBy`. If no job can start, waiting for a slot is pointless.
+2. A source calls `StartIngestionJob` only if `StartWindowOpen?` sees `now < startBy`. A start
+   entered by `startBy + 5 s` ends, at its worst, by `deadline`.
+3. A source starts a poll round (`WaitIngestion`, `GetIngestionJob`) only if `PollWindowOpen?`
+   sees `now < pollBy`. A round entered by `pollBy + 5 s` ends by `deadline`.
+4. A closed window sends the source to its stop path at once: `DeadlineJobRunning` ->
+   `StopIngestionJob` -> `NotifyFailure` -> `ReleaseLeaseOnFailure` -> `Failed` (224 s), or, with
+   no job, `DeadlineBeforeJob` -> `NotifyFailure` -> release -> `Failed` (188 s). A source that
+   has not begun when the window closes (source 2 after a long source 1) takes the second path at
+   `SlotWindowOpen?`, so it is still released.
+5. After `deadline`, only tail states run. The longest tail is the commit path (472 s), which can
+   start only from a poll round that ended by `deadline`. So the last source reaches its Pass by
+   `deadline + 472 s + tail transitions` = 14,340 s + tail transitions.
+
+`now` is `$$.State.EnteredTime` of the window Choice. The 3 times are RFC 3339 strings, compared
+with `TimestampGreaterThanEqualsPath` (F11).
+
+### 12.4.2 Which part is hard and which is a target
+
+| Claim | Kind | Why |
+|---|---|---|
+| The machine stops at 14,400 s | **Hard** | The machine `timeout`; AWS enforces it. The lease proof (12.6) rests on this alone, as in v4. |
+| No loop wait or loop task is entered from a window check made at or after its cutoff | **Hard** | AWS evaluates the Choice from `$$.State.EnteredTime`; the guarded state is reachable only through it (structural test 18.3 item 11). |
+| Each task ends within `maxTaskSeconds`; each Wait within its seconds | **Hard** | `TimeoutSeconds` and the retriers (12.2, 12.3). |
+| Loop work ends by `deadline` (13,868 s) | Hard **if** the guarded state starts within 5 s of its check | The 5 s covers 1 or 2 transitions (`SlotWindowOpen?` -> `WaitForKbSlot` -> `ListIngestionJobs-*` is the longest). `[VERIFY]` 22 item 24. |
+| Every source reaches its Pass, stopped and released, by 14,400 s | **Target** | It needs the tail's 5 to 7 Choice and Pass transitions to take at most 60 s in total. AWS gives no maximum. G2 measures it. |
+| A normal worst run ends by 13,724 s and never meets the deadline | **Target** | The counters and the 60 s per-slice allowance (12.4 table). 13,724 < 13,868, so the deadline fires only when transitions are slower than designed. |
+
+If a target fails, the machine timeout fires. The lease then expires on its own (6 h, 12.6), so
+safety does not change. A running job is then not stopped by this run; the next run's slot loop
+waits for it (v2 D10). Gate G2 records the real transition times next to these numbers.
+
+Fitness tests (18.4) pin the arithmetic: `deadline + 472 + 60 == 14,400`;
+`ingestAllTargetSeconds <= deadline`; `startBy` and `pollBy` equal their formulas.
+
+### 12.4.3 Alternatives for the deadline
+
+| Alternative | Why rejected |
+|---|---|
+| Counters only (v4) | Not absolute: untimed transitions add up with no limit (Codex v4 H2). |
+| **1 JSONata Pass state (chosen)** | JSONPath has no timestamp arithmetic. Step Functions lets 1 state set its own `QueryLanguage` `[VERIFY]` 22 item 22. The rest of both machines stays JSONPath (v2 D1). |
+| The `jsonata` npm package in the simulator, to run the real expression | A new dependency needs the owner (owner rule). Instead the simulator runs `ingestDeadlineOffsets`, a test pins the expression text to it, and `TestState` runs the real expression (G1 item 12). |
+| A Lambda `clock` action | It needs a 4th alias or an action on `:release`, which breaks the alias table (8.2), and adds a Lambda call that can fail at the first step. |
+| ExportAll computes the deadline and passes it in the input | Anchored at ExportAll, it shrinks IngestAll's window by up to 77.7 min (12.5), and `InputValid?` would have to trust input data for timing. |
+| A watchdog branch (a Parallel with a Wait, then a Fail) | A Parallel waits for all branches, so the work branch would need a forced Fail to end. The watchdog cancels tasks in flight, and the Catch output loses the job id, so the stop path would have to find the running job again. |
 
 The job gets at least 64 x 60 s = 64 min of waits before it is stopped.
 
-A 3rd source: the slice must drop to (14,400 - 60) / 3 = 4,780 s, so 34 polls (34 min). A fitness
+A 3rd source: the slice must drop to (13,868 - 60) / 3 = 4,602 s, so 32 polls (32 min:
+2,352 + 32 x 70 = 4,592 s). A fitness
 test requires at least 30 min of polls per source; a 3rd source is an owner decision (polls or
 lease).
 
@@ -826,12 +1014,18 @@ After the Parallel, the worst path is `StartIngestAll` fails (134) + 2 releases 
 `exportAllBoundSeconds = 4,146 + 456 + 60 = 4,662 s = 77.7 min`. `EXPORT_ALL_TIMEOUT = 90 min`.
 Spare 12.3 min. With a 60 min deadline the bound would be 92.7 min (X1).
 
+The same distinction as 12.4.2 applies here: 4,662 s includes 2 transition allowances (30 s and
+60 s), so it is a target. The hard limits are the export deadline (checked in ASL by
+`DeadlinePassed?` and in the Lambda by E4), each task's timeout, and the 90 min machine timeout.
+ExportAll needs no extra deadline state: its loop already stops at the export deadline, and its
+spare (12.3 min) is 8 times the allowances.
+
 ## 12.6 The lease proof (Shape C)
 
 ```
 EXPORT_DEADLINE    = 45 min
 EXPORT_ALL_TIMEOUT = 90 min   (bound 77.7 min, 12.5)
-INGEST_ALL_TIMEOUT = 240 min  (bound 228.7 min, 12.4)
+INGEST_ALL_TIMEOUT = 240 min  (target 228.7 min; ingest deadline 231.1 min, 12.4)
 LEASE_MARGIN       = 30 min   (>= 16 min: the longest Lambda that can outlive a machine timeout)
 SOURCE_LEASE       = 90 + 240 + 30 = 360 min (SOURCE_LEASE_SECONDS = 21600)
 FRESHNESS_ALARM_WINDOW_HOURS = 12 (schedule gap) + 6 (lease) + 2 = 20 h
@@ -843,13 +1037,15 @@ FRESHNESS_ALARM_WINDOW_HOURS = 12 (schedule gap) + 6 (lease) + 2 = 20 h
 4. So every IngestAll step ends by `t_acquire + 330 min`, 30 min before the lease expires.
 5. Every claim starts before the deadline (E3, V5) and ends 16 min later, so by `t_acquire + 61 min`.
 
-Safety rests on the machine timeouts (points 2, 3). The bounds of 12.4 and 12.5 give liveness: a
-normal worst run finishes inside the timeouts, so no run times out by design.
+Safety rests on the machine timeouts (points 2, 3). The targets of 12.4 and 12.5 give liveness: a
+normal worst run finishes inside the timeouts, so no run times out by design. The ingest deadline
+(12.4.1) adds that each source stops its job and releases its lease before the IngestAll timeout,
+unless the tail's transitions take over 60 s (12.4.2).
 
 Cadence: gap 12 h > lease 6 h (`sync-cadence.fitness.test.ts`); the lease is 24 times the 15 min
 exporter timeout (`stack-ownership.fitness.test.ts` asks for 10).
 
-## 12.7 Interim timing (today's machine, 69c to 69g)
+## 12.7 Interim timing (today's machine, 69c-B to 69g)
 
 Today's machine keeps `SYNC_MACHINE_TIMEOUT` = 4 h = `SOURCE_LEASE` (D-28). Each branch now
 exports for at most 134 + 2,700 + 960 + 30 + 134 = 3,958 s (66 min), then indexes. 2 serial branches
@@ -870,8 +1066,9 @@ regression. The interim keeps today's unbounded poll loop; Shape C bounds it.
 - GitLab: p95 listing 6.6 s (A1) -> `B <= 30.7`; steady 0.6 s -> `B <= 135`. **Initial size 30**
   (32 batches). p95 listing then uses 198 s (24 %).
 - **40 is not approved.** It needs a measured p95 listing of at most 0.25 x 810 / 40 = 5.06 s per
-  project. A fitness test reads `infra/constructs/sync-measurements.json` (`p95ListingSeconds`,
-  `recordedIn`) and fails if the configured size breaks the rule for the recorded value.
+  project. A fitness test reads `infra/constructs/sync-measurements.json` (the measured
+  `p95ListingSeconds` in `g2` or `g1`, else `assumptions`; 18.4) and fails if the configured size
+  breaks the rule for that value.
 - Confluence: p95 listing 7.7 s -> `B <= 26`; steady 1.8 s -> `B <= 45`. **Size 10** (13
   batches). A first-run batch can still need several invocations; E2 makes that safe.
 
@@ -917,11 +1114,11 @@ stored per batch, so sizes can change between runs without a migration.
 
 ## Item 6. Cost
 
-Section 14.3: first index about **$3.60**; steady state about **$5.20 per month**.
+Section 14.3: first index about **$3.65**; steady state about **$5.25 per month** (v4.1).
 
 ## Item 7. Execution history
 
-Section 14.2: worst ExportAll about 760 events; worst IngestAll about 2,500 events. Inline is safe.
+Section 14.2: worst ExportAll about 760 events; worst IngestAll about 2,800 events. Inline is safe.
 
 ## Item 8. Observability per batch
 
@@ -968,18 +1165,20 @@ batch: 3 transitions.
 
 | Scenario | ExportAll transitions | IngestAll transitions | Total transitions | Worst history events |
 |---|---|---|---|---|
-| Steady run (45 batches done; 2 jobs of 15 polls, A9) | 45 x 5 + 2 x 6 + 5 = 242 | 2 x (14 + 5 x 14) + 5 = 173 | **415** | - |
-| First-index run (2 jobs of 64 polls) | 242 | 2 x (14 + 5 x 63) + 5 = 663 | **905** | - |
-| Worst run (every bound, every retry) | about 250 | about 760 | about 1,010 | ExportAll about 760; IngestAll about 2,500 (per source: slot about 320 + start 26 + polls 64 x 13 + tail about 70) |
+| Steady run (45 batches done; 2 jobs of 15 polls, A9) | 45 x 5 + 2 x 6 + 5 = 242 | 2 x (17 + 6 x 14) + 6 = 208 | **450** | - |
+| First-index run (2 jobs of 64 polls) | 242 | 2 x (17 + 6 x 63) + 6 = 796 | **1,038** | - |
+| Worst run (every bound, every retry) | about 250 | about 900 | about 1,150 | ExportAll about 760; IngestAll about 2,800 (per source: slot about 350 + start 28 + polls 64 x 15 + tail about 70) |
 
-IngestAll per source in the steady scenario: `Usable?`, `WaitForKbSlot` plus 2 branch tasks,
-`KbSlotFree?`, `StartIngestionJob`, `JobStarted?` (7); then 14 polls of 5 states (`WaitIngestion`,
-`GetIngestionJob`, `IngestionDone?`, `CountPollCheck`, `PollBudgetLeft?`), 70; then the last poll's 3
-states and `ExportWasComplete?`, `CommitSource`, `PublishWatermark`, `Ingested` (7). Total 84 =
-14 + 5 x (J - 1) with J = 15 polls.
+IngestAll per source in the steady scenario (v4.1): `Usable?`, `SlotWindowOpen?`, `WaitForKbSlot`
+plus 2 branch tasks, `KbSlotFree?`, `StartWindowOpen?`, `StartIngestionJob`, `JobStarted?` (9);
+then 14 polls of 6 states (`PollWindowOpen?`, `WaitIngestion`, `GetIngestionJob`, `IngestionDone?`,
+`CountPollCheck`, `PollBudgetLeft?`), 84; then the last poll's 4 states and `ExportWasComplete?`,
+`CommitSource`, `PublishWatermark`, `Ingested` (8). Total 101 = 17 + 6 x (J - 1) with J = 15
+polls. The fixed part rises from 5 to 6 (`ComputeIngestDeadline`). v4 had 84 per source and 415
+in total; the 3 window checks cost 35 transitions per steady run.
 
-History limit 25,000 (F1): the worst run uses 3 % (ExportAll) and 10 % (IngestAll). 5 sources with
-5 data sources reach about 7,300 IngestAll events, still safe, although such a configuration fails
+History limit 25,000 (F1): the worst run uses 3 % (ExportAll) and 11 % (IngestAll). 5 sources with
+5 data sources reach about 8,100 IngestAll events, still safe, although such a configuration fails
 the timing rule first (12.4).
 
 ## 14.3 Cost
@@ -995,8 +1194,8 @@ Prices: US East figures (Ireland `[VERIFY]`).
 | S3 Vectors PUT | 1.34 GB x $0.20 | $0.27 |
 | Lambda | about 13,000 GB-s | $0.22 |
 | KB scan of S3 per job | 121,000 objects x $0.0004 per 1,000 x 8 `[VERIFY]` | $0.39 |
-| Step Functions | 905 transitions x 8 runs = 7,240 x $0.000025 | $0.18 |
-| **Total** | | **about $3.60** |
+| Step Functions | 1,038 transitions x 8 runs = 8,304 x $0.000025 | $0.21 |
+| **Total** | | **about $3.65** |
 
 **Steady state, per month (60 runs):**
 
@@ -1005,16 +1204,17 @@ Prices: US East figures (Ireland `[VERIFY]`).
 | KB scan of S3 per job | 121,000 x $0.0004 per 1,000 x 60 `[VERIFY]` | $2.90 |
 | Embedding | about 1.18 M tokens per day | $0.71 |
 | Lambda | about 500 GB-s per run x 60 | $0.50 |
-| **Step Functions** | **415 x 60 = 24,900 transitions x $0.000025 (free tier not counted: the account is shared, D-21)** | **$0.62** |
+| **Step Functions** | **450 x 60 = 27,000 transitions x $0.000025 (free tier not counted: the account is shared, D-21)** | **$0.68** |
 | S3 requests | about 800 PUTs per run x 60 | $0.24 |
 | S3 Vectors | storage and PUT | $0.18 |
 | CloudWatch Logs | about 1 MB per run `[VERIFY]` | $0.03 |
 | DynamoDB | about 5,400 claim writes plus leases | $0.01 |
-| **Total** | | **about $5.20** |
+| **Total** | | **about $5.25** |
 
 Retries are priced separately: the worst run adds about 600 transitions ($0.015); a month of worst
 runs would add $0.90. Codex's $1.10 for Step Functions assumed 800 transitions per run; the counted
-figure is 415 (with the free tier, $0.52).
+figure is 450 in v4.1 (415 in v4, which Codex verified: 415 x 60 x $0.000025 = $0.6225). With the
+free tier, $0.58.
 
 ---
 
@@ -1023,7 +1223,7 @@ figure is 415 (with the free tier, $0.52).
 ## 15.1 Alarms
 
 No new alarm. Shape C keeps v2's 30 (27 today: 6 `SyncWorkflow*` removed, 9 per-machine added in
-69g). The interim (69c) changes no alarm. A CloudWatch alarm notifies on a state change, so 32
+69g). The interim (69c-A, 69c-B) changes no alarm. A CloudWatch alarm notifies on a state change, so 32
 failing batches raise `IngestionExportErrorsAlarm` once.
 
 ## 15.2 Emails
@@ -1102,6 +1302,8 @@ replaced by M2 (the input carries no ARN). New rows:
 | S41 | **A resource policy denies the machine itself (misconfiguration).** | Every sync this run. | `States.Permissions` -> failure path; G1 catches it before production. | Rollback: remove the policy (update, no interruption, F15). |
 | S42 | **An action arrives through the wrong alias (code bug).** | That task fails `WrongInvokePath`; nothing written. | Errors alarm. | none |
 | S43 | **The Map itself fails (for example output over 256 KiB).** | That source: `NotifyFailure` -> release -> `Failed`. | Email. | none (M3) |
+| S44 | **The ingest deadline closes a window (v4.1, H2).** | That source this run: job stopped (or never started), lease released, `Failed` with `IngestDeadlineReached`. | Email; `IngestAllFailedExecutionsAlarm`. | Expected only when transitions are slower than designed; G2 records why. |
+| S45 | **Deploy B reaches an account that still has an exporter `Permission` (v4.1, H1).** | The deploy fails, or a policy statement is overwritten. | The gate refuses production without `policyStageA` for that account (20.1); dev: CloudFormation events. | Dev only: redeploy the 69c-A commit, check, then B. |
 
 ---
 
@@ -1121,6 +1323,10 @@ replaced by M2 (the input carries no ARN). New rows:
 6. Context paths: `$$.State.EnteredTime` (from the virtual clock), `$$.Map.Item.Index`,
    `$$.Map.Item.Value`; `ItemsPath` from a path; `States.ArrayGetItem`.
 7. Path recorder for `transitionsOf` and `historyEventsOf`.
+8. (v4.1) `$$.Execution.StartTime` from the virtual clock. The 1 JSONata state,
+   `ComputeIngestDeadline`, is run by a named handler that calls `ingestDeadlineOffsets` (12.1);
+   any other JSONata state fails the simulation, so a second one cannot slip in untested.
+9. (v4.1) "Slow transitions": an option that adds N seconds to every Choice and Pass.
 
 ## 18.2 Cases (`tests/fitness/sync-machines.fitness.test.ts`)
 
@@ -1138,15 +1344,19 @@ v2 cases 1 to 20 stay (case 18 adds "entry carries `exportFunctionArn`"; case 19
 | **27** | **M3: batch 7 is caught with each shape:** `{Error, Cause}`, `{Error}`, `{Cause}`, `{}` | the first 2: `BatchFailed`; the last 2: `BatchFailedUnnamed`; batch 8 runs; Confluence unaffected |
 | 28 | Batch 7 raises `States.DataLimitExceeded` | `CaughtErrorNamed?` -> `BatchFailed`; batch 8 runs |
 | 29 | The Map raises `States.DataLimitExceeded` | Map catch -> `NotifyFailure-gitlab` -> release -> `Failed-gitlab`; Confluence unaffected |
-| 30 | **M1: both IngestAll sources at every bound** (16 slot checks at 10 s, 7 start failures at 30 s, 64 polls, commit path with every retry) | source 2 reaches its Pass at exactly `ingestAllBoundSeconds` = 13,724 s; below 14,400 |
+| 30 | **M1: both IngestAll sources at every bound** (16 slot checks at 10 s, 7 start failures at 30 s, 64 polls, commit path with every retry) | source 2 reaches its Pass at exactly `ingestAllTargetSeconds` = 13,724 s; no window check closes; below 14,400 |
 | 31 | Every `GetIngestionJob` throttles | `PollBudgetLeft?` reaches `StopIngestionJob` after 64 checks |
 | 32 | `Acquire` returns `acquired: true` without `deadline`, or with an empty `batches` | `Acquired?` default -> `NotifyFailure`; no `States.Runtime` |
 | 33 | `Exports` Parallel fails (forced) | `ReleaseLeasesStillHeld-*` -> `NotifyExportsAborted` -> `ExportsAborted` |
 | 34 | M2: input with `exportFunctionArn` or `dataSourceId` | `InputRejected` |
 | 35 | History and cost | `historyEventsOf(worst) < 20,000` per machine; `transitionsOf(steady)` equals the cost table input |
 | 36 | ExportAll at every bound | ends by `exportAllBoundSeconds` = 4,662 s; below 5,400 |
+| **37** | **H2: case 30 with slow transitions** (2 s per Choice and Pass) | source 2's job is stopped through `PollWindowOpen?` -> `DeadlineJobRunning` -> `StopIngestionJob`; its lease is released; it ends `Failed` with `IngestDeadlineReached`; no loop task or Wait is entered at or after its cutoff; `StopIngestionJob` is entered before `deadline` |
+| **38** | **H2: source 1 uses its whole slice and transitions are slow (5 s)** so source 2 begins after `startBy` | source 2 goes `SlotWindowOpen?` -> `DeadlineBeforeJob` -> `NotifyFailure` -> release -> `Failed`; no `StartIngestionJob` call |
+| **39** | **H2: a poll round ends `COMPLETE` just before `deadline`, then the commit path takes every retry** | the commit path runs (no window check in the tail); source ends `Ingested` by `deadline + 472` = 14,340 s |
+| **40** | **H2: clock shared** | the simulator's `deadline`, `startBy` and `pollBy` equal `ingestDeadlineOffsets(SYNC_TIMING)` added to `$$.Execution.StartTime`, to the second |
 
-The same cases 21-29 run against the **interim** machine in 69c (the subgraph is shared).
+The same cases 21-29 run against the **interim** machine in 69c-B (the subgraph is shared).
 
 ## 18.3 Structural assertions
 
@@ -1168,17 +1378,28 @@ The same cases 21-29 run against the **interim** machine in 69c (the subgraph is
    `$$.Execution.Name` (Codex v2 M3).
 9. `ExportBatch-<s>` has no `Retry`. `ListIngestionJobs-*` and `GetIngestionJob` have no `Retry`.
 10. 23 states per source in ExportAll (Codex v2 L3).
+11. (v4.1, H2) In the IngestAll iteration, every path from `StartAt` to `ListIngestionJobs-*`,
+    `KbSlotWait` or `StartIngestionJob` passes `SlotWindowOpen?` or `StartWindowOpen?` within the
+    last 2 states, and every path to `WaitIngestion` passes `PollWindowOpen?` in the state just
+    before. `GetIngestionJob` follows only `WaitIngestion`.
+12. (v4.1, H2) `ComputeIngestDeadline` is the `StartAt` of IngestAll, the only state with
+    `QueryLanguage: "JSONata"`, and its expression text equals the rendering of
+    `ingestDeadlineOffsets(SYNC_TIMING)`.
 
 ## 18.4 Timing and gate tests (`tests/fitness/sync-cadence.fitness.test.ts`)
 
-- `ingestAllBoundSeconds(SYNC_TIMING, N) <= INGEST_ALL_TIMEOUT` for the configured `N`.
+- `ingestAllTargetSeconds(SYNC_TIMING, N) <= deadline offset` (13,868 s) for the configured `N`.
+- (v4.1, H2) `deadline offset + longest tail + tailAllowanceSeconds == INGEST_ALL_TIMEOUT`
+  (13,868 + 472 + 60 = 14,400); `startBy` and `pollBy` equal their formulas (12.4.1); the longest
+  tail is computed from the task table, not typed.
 - `exportAllBoundSeconds(SYNC_TIMING) <= EXPORT_ALL_TIMEOUT`.
 - `EXPORT_ALL_TIMEOUT + INGEST_ALL_TIMEOUT + LEASE_MARGIN == SOURCE_LEASE`; `LEASE_MARGIN >= 16 min`.
 - Polls per source give at least 30 min of waits.
 - `maxBatchesPerSource x MAX_BATCH_SUMMARY_BYTES <= 128 KiB`.
 - **H3:** each source's batch size satisfies the 25 % and 10 % rules for the values in
-  `sync-measurements.json`. Today the file holds the assumptions (6.6 s, 7.7 s) and
-  `recordedIn: null`, so 30 and 10 pass and 40 fails.
+  `sync-measurements.json`: the measured `p95ListingSeconds` of the newest recorded gate (G2, then
+  G1), else `assumptions.p95ListingSeconds`. Today the file holds the assumptions (6.6 s, 7.7 s)
+  and `g1: null`, so 30 and 10 pass and 40 fails.
 
 ## 18.5 IAM synth assertions (`tests/fitness/sync-iam.fitness.test.ts`)
 
@@ -1188,8 +1409,22 @@ Walk every `AWS::IAM::Policy` and every `AWS::Lambda::ResourcePolicy` in the syn
    aliases in the role's column (16). No statement names the unqualified ARN, `:*` or `*`.
 2. Per exporter: exactly 4 `AWS::Lambda::ResourcePolicy` resources (unqualified, `export`,
    `release`, `commit`); each is 1 Deny for `Principal: *` on `lambda:InvokeFunction`; the
-   condition role list equals the column; the unqualified one has no condition.
-3. No `AWS::Lambda::Permission` on any exporter (F15). No `NightlySchedule` rule.
+   condition operator is `ArnNotEquals` on `aws:PrincipalArn` (Codex v4 L1; `StringNotEquals`
+   fails the test); the role list equals the column; the unqualified one has no condition.
+3. No `AWS::Lambda::Permission` on any exporter, its versions or its aliases (F15). No
+   `NightlySchedule` rule. No `AWS::Events::Rule` targets an exporter.
+
+Both migration states (8.5) have their own assertion, in 1 helper file
+(`tests/support/exporter-policy-assertions.ts`):
+
+| State | Ticket | Assertions |
+|---|---|---|
+| A (after deploy A) | 69c-A | item 3; and no `AWS::Lambda::ResourcePolicy`, no `AWS::Lambda::Alias` on an exporter |
+| B (after deploy B, and every later ticket) | 69c-B onward | items 1 to 5 (item 3 stays, so a later `grantInvoke` or schedule fails the build) |
+
+69c-A's test calls `assertStateA`; 69c-B changes that 1 call to `assertStateB` with its
+decision-log entry (the fitness-test rule). A unit test feeds each helper a hand-made template
+with 1 stray `Permission` and expects a refusal, so neither helper can pass vacuously.
 4. Only the ExportAll role has `states:StartExecution` on IngestAll; only the schedule role has it
    on ExportAll.
 5. The exporter role has no `lambda:InvokeFunction`.
@@ -1203,6 +1438,36 @@ table (11), 1 test per row, plus malformed batch entries; every batch summary at
 `test_handler.py`: each action on each alias, the unqualified ARN, a version number, a missing
 `action`.
 
+## 18.7 The gate validator (v4.1, closes Codex v4 M1)
+
+Files: `tests/sync-gates.test.ts` (the validator) and `tests/deploy-production.test.ts` (its
+place in `main`). The validator is described in 20.1. Each row is 1 test.
+
+| # | Input | Expected |
+|---|---|---|
+| 1 | `sync-measurements.json` missing | refuse: "sync-measurements.json not found" |
+| 2 | the file is not JSON | refuse, naming the file |
+| 3 | G1 required; the `g1` key is absent | refuse: "G1 not recorded" |
+| 4 | G1 required; `g1: null` | refuse: "G1 not recorded" |
+| 5 | G1 malformed: `recordedIn` not a string; not of the form `docs/verification-YYYY-MM-DD.md`; the file does not exist | refuse, 1 message per field |
+| 6 | G1 malformed: `recordedAt` not a date, or later than today | refuse |
+| 7 | G1 malformed: `executionArns` empty, or an entry not starting `arn:aws:states:` | refuse |
+| 8 | G1 malformed: `p95ListingSeconds.gitlab` or `.confluence` missing, a string, 0 or negative | refuse |
+| 9 | G1 malformed: `itemsPassed` missing any of 1 to 13 | refuse, naming the missing items |
+| 10 | G1 with an unknown field (a typo such as `recordedin`) | refuse (strict schema) |
+| 11 | G1 valid; G2 not required | pass |
+| 12 | G1 valid; G2 required; `g2: null` or absent | refuse: "G2 not recorded" |
+| 13 | G2 malformed (the same field checks as 5 to 10, items 1 to 3 of 20.3; item 4 is the release step) | refuse |
+| 14 | G1 and G2 valid; both required | pass |
+| 15 | B required; `policyStageA` null, or its `accountId` differs from `expectedAccountId` | refuse: "deploy A not recorded for account <id>" |
+| 16 | `policyStageA` with `basis` not `stageADeployed` or `freshAccount` | refuse |
+| 17 | Several faults at once | 1 refusal that lists every fault |
+| 18 | `main(['review', ...])` with a refusing gate | throws the gate message; `execFileSync` (git, `aws sts`, `cdk diff`) is never called (spy) |
+| 19 | `main(['deploy', ...])` in CI with a refusing gate | the same: throws before any child process |
+| 20 | `main(['validate', ...])` | the gate does not run (validate is structural only) |
+
+The validator takes `fileExists` as a parameter, so tests 1 to 17 need no disk and no AWS.
+
 ---
 
 # 19. Build order (closes H2)
@@ -1210,24 +1475,36 @@ table (11), 1 test per row, plus malformed batch entries; every batch summary at
 ## 19.1 The order and why
 
 **Plain statement:** the GitLab permanent failure is cured only by batch-scoped invocation. The
-first ticket that ships it is **69c**. Tickets 69a and 69b do not cure GitLab and say so.
+first ticket that ships it is **69c-B**. Tickets 69a, 69b and 69c-A do not cure GitLab and say so.
 
 | Order | Ticket | What it ships | Cures GitLab loop? | Deploys | Days |
 |---|---|---|---|---|---|
-| 1 | **69a** | `SYNC_TIMING` and its functions, `sync-steps.ts` builders, simulator additions (18.1), `sync-measurements.json`. Template identical. | No | no change | 1.75 |
-| 2 | **69b** | Exporter protocol in Python: actions (10.1), `acquire_run`, the claim, claim conditions, E1-E11, run summary. Legacy no-action export and unqualified settle kept for today's machine. New actions refuse every invoke until 69c adds the aliases. | **No.** E2 fixes the Confluence large-space loop on today's machine; nothing else changes. | Python only | 3 |
-| 3 | **69c** | **The cure.** 3 aliases and 4 resource policies per exporter; the `NightlySchedule` rule removed; today's machine uses `exportBatches()` and the `commit`/`release` aliases; legacy export path removed; deadline 45 min; sizes 30 and 10; the `deploy:review` gate rule (20.1); IAM synth assertions; cases 21-29 on the interim machine. | **Yes** | dev only, until G1 | 2 |
-| 4 | **69d** | Gate G1: the scale proof in dev (20.2). Fills `sync-measurements.json`; resets sizes by the rule. G1 lifts: 69c may deploy to production. | (proves it) | dev; then production of 69c | 1.5 |
-| 5 | **69e** | `export-all-construct.ts` (unwired), reusing `exportBatches()`; the Parallel catch release chain. | - | no change | 1.5 |
-| 6 | **69f** | `ingest-all-construct.ts` (unwired): `LoadConfig`, `PollBudgetLeft?`, timeouts and retriers from `SYNC_TIMING`, case 30. | - | no change | 2.25 |
-| 7 | **69g** | Input contract v2, `CONTEXT.md` terms, wiring and cutover (`sync-workflow-construct.ts` deleted), resource policies switch to the ExportAll and IngestAll roles, alarms 27 -> 30, runbook, failure modes, diagrams, slide, `DEPLOYER.md`. | - | dev; production after G2 | 2.75 |
-| 8 | **69h** | Gate G2: Shape C proof in dev (v2 proofs A, B, C and the `TestState` items) plus the company-account measurements recorded by the deployer. | - | evidence | 1.5 |
+| 1 | **69a** | `SYNC_TIMING` and its functions (including `ingestDeadlineOffsets`, v4.1), `sync-steps.ts` builders, simulator additions (18.1, including the JSONata-state handler and slow transitions), `sync-measurements.json` with `assumptions`, `g1: null`, `g2: null`, `policyStageA: null`. Template identical. | No | no change | 2 (v4: 1.75) |
+| 2 | **69b** | Exporter protocol in Python: actions (10.1), `acquire_run`, the claim, claim conditions, E1-E11, run summary. Legacy no-action export and unqualified settle kept for today's machine. New actions refuse every invoke until 69c-B adds the aliases. | **No.** E2 fixes the Confluence large-space loop on today's machine; nothing else changes. | Python only | 3 |
+| 3 | **69c-A** (v4.1, H1) | **Deploy A.** Remove the `NightlySchedule` rule and every other exporter `AWS::Lambda::Permission`; synth assertion state A (18.5); the pure gate validator `validateSyncGates` wired into `deploy:review` and `deploy` with `REQUIRED_SYNC_GATES = []` and its tests (18.7); the `DEPLOYER.md` step "deploy A, then `aws lambda get-policy` per exporter, then record `policyStageA`". The builder runs deploy A and the check in dev and records them. | No | dev; production allowed (no gate) | 1 |
+| 4 | **69c-B** | **Deploy B, the cure.** 3 aliases and 4 resource policies per exporter (`ArnNotEquals`, L1); synth assertion state B; `REQUIRED_SYNC_GATES = ['policyStageA', 'G1']`; today's machine uses `exportBatches()` and the `commit`/`release` aliases; legacy export path removed; deadline 45 min; sizes 30 and 10; cases 21-29 on the interim machine. | **Yes** | dev only (after 69c-A in dev), until G1 | 2 |
+| 5 | **69d** | Gate G1: the scale proof in dev (20.2). Fills `g1` in `sync-measurements.json`; resets sizes by the rule. G1 lifts: 69c-B may deploy to production, once production has deployed 69c-A and recorded `policyStageA`. | (proves it) | dev; then production of 69c-B | 1.5 |
+| 6 | **69e** | `export-all-construct.ts` (unwired), reusing `exportBatches()`; the Parallel catch release chain. | - | no change | 1.5 |
+| 7 | **69f** | `ingest-all-construct.ts` (unwired): `ComputeIngestDeadline` and the 3 window checks (v4.1, H2), `LoadConfig`, `PollBudgetLeft?`, timeouts and retriers from `SYNC_TIMING`, cases 30 and 37-40, structural items 11 and 12. | - | no change | 2.75 (v4: 2.25) |
+| 8 | **69g** | Input contract v2, `CONTEXT.md` terms, wiring and cutover (`sync-workflow-construct.ts` deleted), resource policies switch to the ExportAll and IngestAll roles (same resource type, no staging, 8.5), `REQUIRED_SYNC_GATES` adds `'G2'`, alarms 27 -> 30, runbook, failure modes, diagrams, slide, `DEPLOYER.md`. | - | dev; production after G2 | 2.75 |
+| 9 | **69h** | Gate G2: Shape C proof in dev (v2 proofs A, B, C and the `TestState` items) plus the company-account measurements recorded by the deployer, including the IngestAll transition times (12.4.2). | - | evidence | 1.5 |
 | | | Codex correction allowance | | | 2 |
-| | | **Total** | | | **about 18.25** |
+| | | **Total** | | | **about 20** (v4: 18.25) |
+
+Why the estimate rose by 1.75 days (v4.1): 69c-A is new (+1: deploy A, its live check and the
+state-A assertion, about 0.5; the pure gate validator and its 20 tests, about 0.5). 69c-B keeps
+v4's 2 days for 69c: the schedule removal and the planned gate rule moved out of it, the alias
+work stays. The ingest deadline adds 0.5 to 69f; `ingestDeadlineOffsets` and the simulator
+handler add 0.25 to 69a.
+
+Why the gate validator ships in 69c-A, before it gates anything: it must exist and be tested
+before the first revision that needs it (69c-B). With `REQUIRED_SYNC_GATES = []` it refuses
+nothing, so 69c-A stays deployable to production.
 
 Every ticket runs all 4 green-checkpoint commands and records the counts.
 
-Mapping from v3 letters: v3 69a -> 69a; v3 69g -> 69b (protocol) plus 69c (cure); v3 69f -> 69d
+Mapping from v3 letters: v3 69a -> 69a; v3 69g -> 69b (protocol) plus 69c (cure; split into
+69c-A and 69c-B in v4.1); v3 69f -> 69d
 (G1) plus 69h (G2); v3 69b -> 69e; v3 69c -> 69f; v3 69d and 69e -> 69g. Letters now follow the
 build order (AGENTS.md: tickets numbered in build order).
 
@@ -1242,14 +1519,21 @@ Alternatives considered for the order:
 ## 19.2 Deployability after every merge
 
 69a changes no resource. 69b changes Python only; today's machine still sends legacy payloads,
-which 69b keeps. 69c is a dev cutover of the export path, blocked from production by G1. 69e and
-69f add unwired constructs. 69g is the only Shape C cutover, blocked from production by G2.
+which 69b keeps. 69c-A removes a disabled rule and its permission; it may go to production on its
+own, and must, before 69c-B (8.5). 69c-B is a dev cutover of the export path, blocked from
+production by G1 and by `policyStageA`. 69e and 69f add unwired constructs. 69g is the only Shape C
+cutover, blocked from production by G2.
+
+Production order, enforced by the gate: (1) a pipeline run on the 69c-A merge commit; (2) the
+deployer's `get-policy` check and the `policyStageA` record (a repo change through the builder);
+(3) G1 recorded; (4) a pipeline run that contains 69c-B.
 
 ## 19.3 Decision-log entries
 
 D-121 is taken (allowlist files). The chief of staff assigns numbers at dispatch: 69b (exporter
-batch protocol and the claim), 69c (aliases, deny policies and the interim batch Map), 69d (G1
-evidence), 69e (ExportAll), 69f (IngestAll and the slice), 69g (Shape C cutover, with the
+batch protocol and the claim), 69c-A (staged policy migration, deploy A, and the gate validator),
+69c-B (aliases, deny policies and the interim batch Map), 69d (G1
+evidence), 69e (ExportAll), 69f (IngestAll, the slice and the ingest deadline), 69g (Shape C cutover, with the
 alternatives the ticket requires), 69h (G2 evidence).
 
 ---
@@ -1260,13 +1544,43 @@ alternatives the ticket requires), 69h (G2 evidence).
 
 | Gate | Blocks | Lifts when | Mechanism |
 |---|---|---|---|
-| **G1** | Any production deploy that contains the batched export (69c onward) | `docs/verification-<date>.md` records every G1 item (20.2) and `sync-measurements.json` names that file in `recordedIn` | A blocking rule in `pnpm run deploy:review` (the production pipeline's review step): it refuses when `recordedIn` is `null`. Dev deploys are not affected. |
-| **G2** | Production cutover to Shape C (69g); any batch size above 30 or 10 | G2 items recorded (20.3) | The same rule reads a second field, `shapeCRecordedIn`; the H3 fitness test reads the measured p95. |
+| **policyStageA** (v4.1, H1) | Any production deploy that contains the aliases and resource policies (69c-B onward) | The deployer recorded deploy A and the empty `get-policy` result for the production account (8.5) | `policyStageA: {accountId, recordedIn, basis}` must name `expectedAccountId`. |
+| **G1** | Any production deploy that contains the batched export (69c-B onward) | `docs/verification-<date>.md` records every G1 item (20.2) and `sync-measurements.json` field `g1` names that file | `g1` must be a valid record. Dev deploys are not affected. |
+| **G2** | Production cutover to Shape C (69g); any batch size above 30 or 10 | G2 items recorded (20.3) | `g2` must be a valid record; the H3 fitness test reads the measured p95. |
+
+### 20.1.1 The validator (v4.1, closes Codex v4 M1)
+
+`infra/sync-gates.ts` exports 1 pure function:
+
+```ts
+validateSyncGates(raw: unknown, required: readonly SyncGateId[], expectedAccountId: string,
+                  fileExists: (repoPath: string) => boolean): Result<void, string[]>
+```
+
+- `raw` is the parsed `infra/constructs/sync-measurements.json` (or a read error).
+- `required` is `REQUIRED_SYNC_GATES`, a constant in the same file. The ticket that ships a gated
+  feature adds its gate there: 69c-A `[]`, 69c-B `['policyStageA', 'G1']`, 69g adds `'G2'`. A
+  fitness test ties the constant to the code: if the template has an exporter alias,
+  `'policyStageA'` and `'G1'` must be listed; if `ExportAllMachine` exists, `'G2'` must be listed.
+  So nobody can ship the feature and forget the gate.
+- The record shapes are strict (unknown fields refused): `g1` and `g2` are
+  `{recordedIn, recordedAt, executionArns, p95ListingSeconds: {gitlab, confluence}, itemsPassed}`;
+  `policyStageA` is `{accountId, recordedIn, basis}`.
+- No AWS call, no network, no child process. It returns every fault at once.
+
+Where it runs: in `scripts/deploy-production.ts` `main`, for `review` and `deploy`, right after
+`readDeploymentConfig` and before `assertDeployableProductionConfig` and `assertIdentity` (the first
+AWS call, `aws sts get-caller-identity`). This follows the file's own rule at the top of `main`:
+"Refuse the thing that can be refused for free, FIRST". `validate` does not run it, because
+`validate` checks the config's structure only. The `deploy` command runs it again, although
+`review` already did: it costs nothing and protects a hand-run deploy. Tests: 18.7.
 
 Why a code gate, not a note: the deployer follows `DEPLOYER.md` and changes only
 `deployment/production.json`. A rule in the existing review step stops a production deploy without
 relying on anyone reading this document. Alternative: a runbook line only. Rejected: Codex M4 asks
-that wiring "stays blocked", and a line blocks nothing.
+that wiring "stays blocked", and a line blocks nothing. Alternative: run the gate after the
+identity check. Rejected: a refusal that needs no credentials must not wait for them (Codex v4 M1),
+and the existing tests already call `main` without an AWS session.
 
 ## 20.2 G1: the scale proof in dev (ticket 69d)
 
@@ -1291,6 +1605,11 @@ G1 records, with execution ARNs and quoted history events:
 9. The run summary carries `packageSha256`, `functionVersion`, `batchSize`, `batchCount`.
 10. `historyEventsOf` against the real history length (within 10 %).
 11. `TestState` on `DeadlinePassed?` with a real `$$.State.EnteredTime` and an exporter deadline.
+12. (v4.1) `TestState` on `ComputeIngestDeadline` (the JSONata state inside a JSONPath machine)
+    and on `PollWindowOpen?` with its output: the 3 times equal start + 13,868 / 13,103 / 13,793 s
+    and compare correctly with `$$.State.EnteredTime` (closes `[VERIFY]` 22, 23).
+13. (v4.1) The deploy A check in dev: `aws lambda get-policy` on each exporter returns
+    `ResourceNotFoundException` after 69c-A, and returns only the 69c-B statements after 69c-B.
 
 Then the builder recomputes the batch sizes with the item 1 rule from the p95 values, and checks
 `EXPORT_DEADLINE` against the measured job throughput. If p95 listing exceeds 6.6 s, the GitLab
@@ -1304,7 +1623,10 @@ size drops below 30.
 2. In the company account, by the deployer, on the real lists, with the G1-approved sizes: the same
    measurements as G1 items 1-4 and 9, runs to the first full index, and whether a stopped job
    keeps what it indexed.
-3. Only then: Shape C to production, and any size increase (40 needs p95 listing at most 5.06 s).
+3. (v4.1, H2) From the dev IngestAll histories: the longest gap between a window Choice and the
+   state it guards (target at most 5 s), and the total time of the tail's Choice and Pass
+   transitions (target at most 60 s). Either above target fails G2 and raises the constants.
+4. Only then: Shape C to production, and any size increase (40 needs p95 listing at most 5.06 s).
 
 ---
 
@@ -1315,15 +1637,17 @@ size drops below 30.
 | File | Change | Ticket |
 |---|---|---|
 | `infra/constructs/sync-timing.ts` | New: `SYNC_TIMING`, bound and count functions | 69a |
-| `infra/constructs/sync-steps.ts` | New: `notify()`, `settle()`, `failurePath()`, `exportBatches()` | 69a, 69c |
+| `infra/constructs/sync-steps.ts` | New: `notify()`, `settle()`, `failurePath()`, `exportBatches()` | 69a, 69c-B |
 | `infra/constructs/sync-measurements.json` | New: assumptions now, measurements after G1/G2 | 69a, 69d, 69h |
 | `tests/support/asl-simulator.ts` | Moved and extended | 69a |
 | `ingestion/common/{handler,lease,engine,http}.py`, adapters, `config.py` | Protocol, claim, E1-E11 | 69b |
-| `infra/constructs/python-export-lambda.ts` | Aliases, resource policies, `NightlySchedule` removed | 69c |
-| `infra/constructs/sync-workflow-construct.ts` | Interim: `exportBatches()`, alias settle | 69c; deleted 69g |
+| `infra/constructs/python-export-lambda.ts` | `NightlySchedule` removed (deploy A); aliases and resource policies (deploy B) | 69c-A; 69c-B |
+| `infra/sync-gates.ts`, `scripts/deploy-production.ts`, `tests/sync-gates.test.ts` | The pure gate validator and its call in `main` | 69c-A |
+| `tests/support/exporter-policy-assertions.ts` | `assertStateA`, `assertStateB` | 69c-A, 69c-B |
+| `infra/constructs/sync-workflow-construct.ts` | Interim: `exportBatches()`, alias settle | 69c-B; deleted 69g |
 | `infra/constructs/export-all-construct.ts`, `ingest-all-construct.ts` | New | 69e, 69f |
 | `contracts/ingest-all-input.contract.json`, `contracts/source-record.contract.json` | New; `lastRun` | 69g |
-| Deploy review rule | G1/G2 | 69c |
+| `REQUIRED_SYNC_GATES` in `infra/sync-gates.ts` | `[]`; then `policyStageA`, `G1`; then `G2` | 69c-A; 69c-B; 69g |
 | Docs (`docs/RUNBOOK.md`, `docs/system/*`, `DEPLOYER.md`, slide, `CONTEXT.md`) | As v2 7.1, plus "First full index" and S26-S43 | 69g |
 
 ## 21.2 Deploy window
@@ -1334,11 +1658,16 @@ executions (v2 7.3).
 
 ## 21.3 Rollback
 
-- **69c (interim):** redeploy the commit before 69c inside the window. The aliases, policies and
-  the interim subgraph go; today's legacy path returns with 69b's Python, which kept it. Leases held
-  by a batched run expire within 4 h.
+- **69c-B (interim):** redeploy the **69c-A** merge commit inside the window, never an older one
+  (8.5). The aliases, policies and the interim subgraph go, and no `Permission` comes back, so the
+  changeset only removes. Today's legacy path returns with 69b's Python, which kept it. Leases held
+  by a batched run expire within 4 h. The gate does not block this rollback: 69c-A requires no gate.
+- **69c-A:** a rollback to before 69c-A re-adds the disabled `NightlySchedule` rule and its
+  `Permission`. Do it only from state A (no `ResourcePolicy` live), never directly from state B.
+  There is no reason to do it: the rule is disabled.
 - **69g (Shape C):** redeploy the commit before 69g. The interim machine returns. Leases expire
-  within 6 h; do not delete them by hand.
+  within 6 h; do not delete them by hand. The resource policies stay (only their role lists
+  change), so no staging is needed.
 - **A broken resource policy (S41):** remove or fix the `AWS::Lambda::ResourcePolicy` (an update
   without interruption, F15).
 - No data migration in any direction: `FreshnessTable`, `CorpusBucket` and the Knowledge Base keep
@@ -1373,7 +1702,8 @@ Still open (each with the gate that closes it):
 14. An alias invocation error counts in the function-level `Errors` metric (G1 item 5).
 15. CDK `LambdaInvoke` with an alias grants only the alias ARN (synth test).
 16. Events per state type in `historyEventsOf` (G1 item 10).
-17. The 60 s state-transition allowance per slice (G2 timestamps).
+17. The 60 s state-transition allowance per slice (G2 timestamps). In v4.1 this is a target only;
+    the ingest deadline (12.4.1) no longer depends on it.
 18. A 10 MB sync state decodes within 2 s at 512 MB.
 19. `dynamo-freshness-gate.ts` ignores `lastRun`.
 20. CloudWatch Logs cost.
@@ -1381,17 +1711,33 @@ Still open (each with the gate that closes it):
     lifetime; the `ExecutionAlreadyExists` error name; `SnsPublish` dynamic subject; a new alarm
     starts in OK; old histories stay readable; indexed `IsPresent` paths (G2).
 
+New in v4.1:
+
+22. A JSONPath machine accepts 1 state with `QueryLanguage: "JSONata"`, and that state can read
+    `$states.context.Execution.StartTime` and use `$toMillis` and `$fromMillis` (`TestState`, G1
+    item 12). Fallback if it fails: the ExportAll-supplied anchor (12.4.3), with its shorter
+    window, chosen by the owner.
+23. The JSONata time string compares correctly with `$$.State.EnteredTime` in
+    `TimestampGreaterThanEqualsPath` (G1 item 12).
+24. A window Choice's guarded state starts within 5 s; the tail's transitions take at most 60 s
+    in total (G2 item 3).
+25. F18's rule (a missing key makes a negated operator true) for `ArnNotEquals` on
+    `aws:PrincipalArn`. Low stakes: the key is present for every signed request (F17). G1 item 8
+    proves the deny matrix live.
+26. `aws lambda get-policy` returns `ResourceNotFoundException` for a function with no policy
+    statements left after deploy A (G1 item 13).
+
 ---
 
 # 23. Open questions for the owner
 
-1. **Interim mitigation (new).** Until 69c reaches production, a first real sync with all 960
+1. **Interim mitigation (new).** Until 69c-B reaches production, a first real sync with all 960
    projects loops (2.1). Should the deployer's first real sync use at most 300 projects (listing
-   about 450 s, so it finishes and catches up), or wait for 69c? **Recommendation: 300 projects.**
+   about 450 s, so it finishes and catches up), or wait for 69c-B? **Recommendation: 300 projects.**
    It measures real latency early and cannot loop.
 2. **Build order (replaces v2 question 4 and v3 question 8).** v2's answer was "69a-69c now, the
-   rest after the deployer's first real sync". **Recommendation: build 69a-69d now** (the cure and
-   its gate), then 69e-69h. Waiting would leave GitLab unindexable at company scale.
+   rest after the deployer's first real sync". **Recommendation: build 69a-69d now** (69a, 69b, 69c-A,
+   69c-B, 69d: the cure, its staged policy migration and its gate), then 69e-69h. Waiting would leave GitLab unindexable at company scale.
 3. **Corpus numbers and GitLab type.** Can the deployer give Markdown files per project, pages per
    space, the largest space, the GitLab plan, and whether GitLab is gitlab.com or self-managed
    (`production.json` holds a placeholder URL)? They set sizes and pacing.
@@ -1403,14 +1749,28 @@ Still open (each with the gate that closes it):
    **Recommendation: yes.**
 7. **Export deadline 45 min** (was 60): Confluence first index takes 8 runs, not 6.
    **Recommendation: yes** (X1).
-8. **Remove the disabled `NightlySchedule` rule** from both exporters. Required to use deny
-   policies (F15). **Recommendation: yes.**
-9. **The production gate in `deploy:review`** (20.1). **Recommendation: yes.**
+8. **(changed in v4.1) Remove the disabled `NightlySchedule` rule in its own deploy, first**
+   (69c-A, 8.5). Production must then run a pipeline on the 69c-A commit by itself, and the
+   deployer must run `aws lambda get-policy` per exporter and record the result, before any
+   revision with 69c-B can deploy. This adds 1 production deploy and 1 deployer step. Required to
+   use deny policies safely (F15, Codex v4 H1). **Recommendation: yes.**
+9. **(changed in v4.1) The production gate**: a pure validator in `deploy:review` and `deploy`
+   that refuses before any AWS call unless the required records exist (`policyStageA`, then G1,
+   then G2) (20.1.1). **Recommendation: yes.**
 10. **Serial batches per source** (V3). **Recommendation: yes.**
 11. **Optional hardening:** fixed machine names so each role's trust policy can require
     `aws:SourceArn` (8.4). **Recommendation: not now**; revisit if the account gains more admins.
 12. Still open from v2, recommendations unchanged: an all-skipped run succeeds; a partial export
     failure fails ExportAll after it starts IngestAll.
+13. **(new in v4.1) The ingest deadline** (12.4.1): when IngestAll nears its timeout, a source
+    stops its running job (the job's work so far may be lost, `[VERIFY]` 22 item 4) and fails
+    with `IngestDeadlineReached`, so its lease is released and ops get 1 email. The alternative is
+    v4's behaviour: the machine timeout kills the run, the job keeps running, and the lease waits
+    6 h. In a normal worst run the deadline never fires (12.4.2). **Recommendation: yes.**
+14. **(new in v4.1) 1 JSONata state in a JSONPath machine** for the deadline arithmetic (12.4.3).
+    The simulator runs it through the shared `ingestDeadlineOffsets` function, with no new npm
+    dependency; `TestState` proves the real expression. The alternative is adding the `jsonata`
+    package to the simulator. **Recommendation: 1 JSONata state, no new package.**
 
 Closed since v3: Confluence in a bundled file, and where the real lists live (both settled by
 D-121).
@@ -1431,4 +1791,9 @@ D-121).
 | Identity policies only | Same-account Allow in either policy suffices (F16) | 8.4 |
 | Retries inside counted loops | The loop bound grows with the retry count | 12.4 |
 | 60 min deadline | ExportAll bound 92.7 min > 90 | 12.5 |
+| Remove the `Permission` and add the `ResourcePolicy` in 1 deploy | F15; Codex v4 H1 | 8.5 |
+| A deployer flag or a live `GetPolicy` call to order deploys A and B | A flag skips the check; a live call adds a CI permission and an AWS call before the pure gate | 8.5 |
+| Counters only as the IngestAll bound | Untimed transitions have no AWS maximum (Codex v4 H2) | 12.4.3 |
+| A Lambda clock, an ExportAll-supplied anchor, or a watchdog branch for the deadline | Breaks the alias table; shrinks the window; cancels tasks and loses the job id | 12.4.3 |
+| The gate after the identity check | A free refusal must not wait for credentials (Codex v4 M1) | 20.1.1 |
 | 1 machine with a Parallel export state (Shape B); a child per source (Shape A); 2 schedules; a DynamoDB semaphore; an EventBridge hand-off; a `.sync` start | As v2 section 10 | v2 |
