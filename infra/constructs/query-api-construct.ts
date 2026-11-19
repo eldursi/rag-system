@@ -6,6 +6,7 @@
 // Ownership: instantiated once, by RagRetrievalStack (infra/retrieval-stack.ts), the ADR-0016
 // split. The legacy RagStack, which built the 'managed-kb' engine, was deleted (D-109); the
 // 'managed-kb' branch below has no deployed caller and is removed in a follow-up.
+import { createHash } from 'node:crypto';
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
@@ -60,9 +61,20 @@ const INPUT_CONTENT_FILTERS = ['SEXUAL', 'VIOLENCE', 'HATE', 'INSULTS', 'MISCOND
 // PII the input-output guardrail masks in the answer (ANONYMIZE, output only). The corpus is
 // employee-readable docs; contact details and credentials are the PII most likely to appear in it.
 const OUTPUT_PII_ENTITIES = [
-  'EMAIL', 'PHONE', 'NAME', 'ADDRESS', 'PASSWORD', 'USERNAME',
+  'EMAIL', 'PHONE', 'ADDRESS', 'PASSWORD', 'USERNAME',
   'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER', 'UK_NATIONAL_INSURANCE_NUMBER',
 ] as const;
+// NAME is not masked (D-118): team names double as first names and came back as `{NAME}`.
+//
+// The version description names the tier and a short fingerprint of the PII list (D-118).
+// `Description` is the only property that makes CloudFormation replace the version, so a changed
+// list must change it, or the old version stays live. Order does not matter. Only letters, digits,
+// spaces, commas, dots and hyphens are used; the Bedrock limit is 1-200 characters
+// (https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-guardrailversion.html).
+export function ioGuardrailVersionDescription(tier: GuardrailTier, entities: readonly string[]): string {
+  const fingerprint = createHash('sha256').update([...entities].sort().join(',')).digest('hex').slice(0, 8);
+  return `Input filters and output PII masking, tier ${tier}, PII list ${fingerprint}, D-118. New version cut per tier or PII list change.`;
+}
 // Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
 const QUERY_MEMORY_MB = 512;
 // Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
@@ -263,7 +275,7 @@ export class QueryApiConstruct extends Construct {
     }) : undefined;
     const ioGuardrailVersion = ioGuardrail ? new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
       guardrailIdentifier: ioGuardrail.attrGuardrailId,
-      description: `Input filters and output PII masking, tier ${guardrailTier} (D-99). New version cut per tier change.`,
+      description: ioGuardrailVersionDescription(guardrailTier, OUTPUT_PII_ENTITIES),
     }) : undefined;
     // On `standard`, guardrail calls may run in each documented destination region of the EU
     // profile, and the role needs ApplyGuardrail on the profile ARN in every one of them.
