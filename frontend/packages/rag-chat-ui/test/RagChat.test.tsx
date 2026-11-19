@@ -373,9 +373,11 @@ describe('<RagChat> conversation thread (ticket 70)', () => {
     render(<RagChat client={client} />);
 
     await askQuestion('why is the sky blue?');
-    await screen.findByText('trace: trace-1');
+    // The trace badge is gone (D-119): wait for answer 1 to be in the thread instead.
+    await waitFor(() => expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(1));
     await askQuestion('and at sunset?');
-    await screen.findByText('trace: trace-2');
+    // The trace badge is gone (D-119): wait for answer 2 to be in the thread instead.
+    await waitFor(() => expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(2));
 
     // Both questions and both answers stay in the thread, in order.
     const questions = [...document.querySelectorAll('.rag-chat__question')].map((q) => q.textContent);
