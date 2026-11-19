@@ -1,19 +1,21 @@
 """Exclusive source ownership for the ingestion sync (F4, D-28).
 
 Two overlapping executions must never both write, or an older snapshot can overwrite newer
-evidence. A source is therefore leased before the first mutation and held through indexing:
+evidence. Design 69 v5.3 (section 3): 1 lock item per source, and each workflow adds and removes
+its own hold on it:
 
-* The exporter takes the lease as its FIRST action, in the same process that does the writing, so
-  there is no window between proving ownership and using it.
-* The lease ends only after the branch has recorded (or deliberately withheld) the source
-  watermark, so a run that lost ownership can never mark its source fresh.
-* Expiry is safe by construction rather than by timing luck: the lease outlives the exporter's own
-  Lambda timeout by a wide margin, so a lapsed lease proves the writer is dead, not merely slow.
-  An expired owner cannot still be writing when ownership transfers.
+* ExportAll adds an ``export#<run>`` hold (the ``acquire`` action) before its first write and
+  removes it at the end of that source's branch. ``exportBatch`` re-reads the lock before its first
+  read and at every checkpoint (``LockLost``).
+* IngestAll adds an ``ingest#<run>`` hold before it starts the job; the commit removes it in the
+  same transaction as the watermark, so a run that lost ownership can never mark its source fresh.
+* Expiry is safe by construction rather than by timing luck: the lock (``SOURCE_LOCK``, 24 h 30
+  min) outlives each machine's 24 h timeout plus 1 exporter call, so a lapsed lock proves the
+  holder has stopped, not merely slowed down.
 
 One writer (ticket 49, D-70): this module is the only writer of the source record - the lease
-(`lock#<source>`) and the Source Watermark (`source#<source>`). The sync workflow writes no
-DynamoDB item; it invokes the exporter Lambda again with `action` set (see common.handler):
+(`lock#<source>`) and the Source Watermark (`source#<source>`). The sync machines write no
+DynamoDB item; they invoke the exporter Lambda with `action` set (see common.protocol):
 
 * `commit` after a COMPLETE job with zero document failures and a complete export: ONE
   TransactWriteItems puts the watermark and deletes the lease on the condition that this run
@@ -41,23 +43,13 @@ WATERMARK_PK_PREFIX = "source#"
 OWNER_ATTR = "leaseOwner"
 EXPIRES_ATTR = "leaseExpiresAt"
 
-# Free only when nobody holds it or the incumbent's lease has lapsed.
-#
-# There is deliberately NO "or I already own it" clause. It reads like harmless idempotence and is
-# the opposite: a Step Functions task retry carries the same execution name, and
-# `Lambda.ClientExecutionTimeoutException` means the SDK stopped waiting while the first
-# invocation is STILL RUNNING. A self-matching condition would let the retry take the lease and
-# write S3 objects, exact rows and the manifest alongside the invocation it was meant to replace -
-# the exact lost update this lease exists to prevent, sourced from one execution instead of two.
-# The export task also disables those retries (see sync-workflow-construct.ts); this is the second
-# lock on the same door, so re-enabling them cannot silently reopen the hole.
-_ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now"
 _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
-# Design 69 v5.3 (section 3.5): the `acquire` action of the new protocol adds "or I own it". Each
-# exporter then runs with reserved concurrency 1 (D20, slice 69e), so a retried acquire can never
-# run beside the first call, and it writes no S3 object. Until 69e removes today's machine, its
-# export keeps the condition above.
-_ACQUIRE_OR_OWN_CONDITION = f"{_ACQUIRE_CONDITION} OR {_RELEASE_CONDITION}"
+# Free when nobody holds it, the holder's lock has lapsed, or this owner already holds it (design
+# 69 v5.3 section 3.5). The "or own" clause makes a retried `acquire` succeed. It is safe because
+# each exporter runs with reserved concurrency 1 (D20): a retry can never run beside the first
+# call, and `acquire` writes no S3 object. Slice 69e removed the old whole-source export, the only
+# caller that took the lock without this clause (D-133).
+_ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now OR {_RELEASE_CONDITION}"
 
 
 class SourceLocked(Exception):
@@ -65,9 +57,8 @@ class SourceLocked(Exception):
 
     Deliberately NOT used as a Step Functions catch selector. AWS documents that unhandled Lambda
     errors "were historically reported only as `Lambda.Unknown`", so matching a Python exception
-    class name in `ErrorEquals` is runtime-dependent. The handler therefore catches this and
-    RETURNS `sourceLocked: true` instead, which the workflow branches on with a Choice - the same
-    deterministic, integration-independent shape used for `exportComplete`.
+    class name in `ErrorEquals` is runtime-dependent. The `acquire` action therefore catches this
+    and RETURNS `{acquired: false, heldBy}`, which the machines branch on with a Choice.
     """
 
 
@@ -125,17 +116,17 @@ class DynamoSourceLease:
         self._table = table
         self._lease_seconds = lease_seconds
 
-    def acquire(self, source: str, owner: str, now: datetime | None = None, *, or_own: bool = False) -> str:
+    def acquire(self, source: str, owner: str, now: datetime | None = None) -> str:
         """Take exclusive ownership of ``source``, or raise :class:`SourceLocked`.
 
         Returns the lease expiry, which the caller may log. Any error that is NOT a conditional
         check failure propagates unchanged: an unavailable control table is an outage, not a
-        licence to export without ownership. ``or_own`` also accepts a lock that ``owner``
-        already holds (design 69, the ``acquire`` action only).
+        licence to export without ownership. A lock that ``owner`` already holds is taken again
+        (a retried ``acquire``, design 69 section 3.5).
         """
         moment = now or datetime.now(timezone.utc)
         expires_at = utc_iso(moment + timedelta(seconds=self._lease_seconds))
-        values = {":now": utc_iso(moment), **({":me": owner} if or_own else {})}
+        values = {":now": utc_iso(moment), ":me": owner}
         try:
             self._table.put_item(
                 Item={
@@ -144,7 +135,7 @@ class DynamoSourceLease:
                     EXPIRES_ATTR: expires_at,
                     "acquiredAt": utc_iso(moment),
                 },
-                ConditionExpression=_ACQUIRE_OR_OWN_CONDITION if or_own else _ACQUIRE_CONDITION,
+                ConditionExpression=_ACQUIRE_CONDITION,
                 ExpressionAttributeValues=values,
             )
         except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
@@ -221,66 +212,6 @@ class DynamoSourceLease:
                 log.warning("lease for %s was no longer owned by %s; leaving it alone", source, owner)
                 return
             raise
-
-
-def lease_source(table_factory, env, event, request_id: str) -> tuple[object | None, str, str]:
-    """Composition-root helper: take the source lease if this deployment has a control table.
-
-    Returns ``(lease, source, owner)``; ``lease`` is None when no control table is configured,
-    which is the standalone/legacy shape that predates the sync workflow and has only ever had a
-    single writer. Raises :class:`SourceLocked` when another live execution owns the source - the
-    caller must then export nothing.
-
-    ``owner`` is the Step Functions execution name when the workflow invoked us. Falling back to
-    the Lambda request id keeps a direct invocation exclusive too, rather than sharing one
-    anonymous owner that every caller could displace.
-    """
-    source = env.get("SOURCE_NAME", "")
-    if not source:
-        raise ValueError("SOURCE_NAME must be configured so the export can lease its source")
-    table_name = env.get("CONTROL_TABLE_NAME")
-    if not table_name:
-        return None, source, ""
-    owner = (event or {}).get("owner") or request_id
-    # No default on purpose: infra derives `SOURCE_LEASE_SECONDS` from `SYNC_MACHINE_TIMEOUT` and
-    # sets it with CONTROL_TABLE_NAME. A guessed duration shorter than the workflow timeout would
-    # break the rule that an expired lease proves the writer is dead.
-    lease_seconds = env.get("SOURCE_LEASE_SECONDS")
-    if not lease_seconds:
-        raise ValueError(
-            "SOURCE_LEASE_SECONDS must be configured wherever CONTROL_TABLE_NAME is: the lease must "
-            "outlive the sync workflow's own timeout, and that duration is not ours to guess"
-        )
-    lease = DynamoSourceLease(table_factory(table_name), lease_seconds=int(lease_seconds))
-    lease.acquire(source, owner=owner)
-    return lease, source, owner
-
-
-def workflow_will_release(event) -> bool:
-    """True when the sync workflow invoked us and therefore owns releasing the lease.
-
-    A DIRECT invocation - a console test, a DLQ redrive, debugging - has no workflow behind it,
-    so nothing would ever release what it took and the source would sit locked until the lease
-    lapsed. The caller releases in that case; see ``common.handler.run_export``.
-    """
-    return bool((event or {}).get("owner"))
-
-
-def locked_summary(captured_at: str) -> dict:
-    """What an exporter returns when another execution already owns the source.
-
-    A contended run is not a failure: the owner is doing the work. Reporting it as data lets the
-    workflow skip the branch deterministically, without depending on how the Lambda integration
-    happens to name a Python exception. `exportComplete` is false so that no path can read this as
-    a verified snapshot even if the branch were ever rewired.
-    """
-    return {
-        "sourceLocked": True,
-        "exportComplete": False,
-        "incomplete": 0,
-        "ingest_triggered": False,
-        "snapshotCapturedAt": captured_at,
-    }
 
 
 def settle_source(table_factory, env, event) -> dict:

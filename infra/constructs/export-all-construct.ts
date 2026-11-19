@@ -1,14 +1,21 @@
 // ExportAll: the export machine of Shape C (design 69 v5.3, section 4.2, slice 69c). 1 Parallel branch
-// per source (`exportBranch`), then 1 `StartIngestAll` with the same execution name (D21). Not wired
-// into any stack yet: 69e adds the schedule and the cutover. Tests: tests/fitness/sync-machines.fitness.test.ts.
+// per source (`exportBranch`), then 1 `StartIngestAll` with the same execution name (D21).
+// Slice 69e (D-133) adds what starts it: 1 EventBridge Scheduler schedule (D9) with its own role, DLQ
+// and DLQ alarm, plus the 3 execution alarms. Tests: tests/fitness/sync-machines.fitness.test.ts,
+// tests/fitness/sync-cadence.fitness.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
+import { Duration, Stack } from 'aws-cdk-lib';
+import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
+import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
+import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { LogLevel, Choice, Condition, DefinitionBody, Fail, JsonPath, Parallel, StateMachine, Succeed, TaskInput, type IStateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { StepFunctionsStartExecution } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
+import { executionAlarms, opsAlarm } from './ops-alarm.js';
 import { notify, exportBranch, releaseLock } from './sync-steps.js';
-import { SNS_RETRY, SYNC_TIMING } from './sync-timing.js';
+import { SNS_RETRY, SYNC_SCHEDULE_EXPRESSION, SYNC_TIMING } from './sync-timing.js';
 
 export interface ExportAllProps {
   /** 1 entry per source, in configured order (the IngestAll input keeps this order). */
@@ -44,6 +51,9 @@ export class ExportAll extends Construct {
       associateWithParent: true,
       resultPath: JsonPath.DISCARD,
     });
+    // States.TaskFailed also matches ExecutionAlreadyExists, so a 0-attempt retrier for it comes first
+    // (D-132 item 2): the Catch below then takes it at once. [VERIFY] the error name live.
+    startIngestAll.addRetry({ errors: ['StepFunctions.ExecutionAlreadyExistsException'], maxAttempts: 0 });
     startIngestAll.addRetry({ ...SNS_RETRY, errors: ['States.TaskFailed'] }); // same name and input: idempotent
     startIngestAll
       .addCatch(anyExportFailed, { errors: ['StepFunctions.ExecutionAlreadyExistsException'], resultPath: JsonPath.DISCARD })
@@ -72,6 +82,39 @@ export class ExportAll extends Construct {
       definitionBody: DefinitionBody.fromChainable(exports.next(anyExportUsable)),
       timeout: SYNC_TIMING.exportAllTimeout,
       logs: { destination: opsLogGroup(this, 'Logs'), level: LogLevel.ERROR },
+    });
+    executionAlarms(this, this.stateMachine, topic, 'ExportAll');
+
+    // D9: 1 EventBridge Scheduler schedule, UTC, flexible window off, 2 retries inside 1 h, then the
+    // DLQ. Scheduler sends to the DLQ with the schedule's execution role, so the role may send there.
+    // If Scheduler cannot start the machine, no execution exists to fail: the DLQ alarm is the only signal.
+    const dlq = new Queue(this, 'ScheduleDlq', { retentionPeriod: Duration.days(14) });
+    const role = new Role(this, 'ScheduleRole', {
+      // Confused-deputy guard: only schedules of this account may assume the role.
+      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
+        conditions: { StringEquals: { 'aws:SourceAccount': Stack.of(this).account } },
+      }),
+    });
+    role.addToPolicy(new PolicyStatement({ actions: ['states:StartExecution'], resources: [this.stateMachine.stateMachineArn] }));
+    role.addToPolicy(new PolicyStatement({ actions: ['sqs:SendMessage'], resources: [dlq.queueArn] }));
+    const schedule = new CfnSchedule(this, 'Schedule', {
+      scheduleExpression: SYNC_SCHEDULE_EXPRESSION,
+      scheduleExpressionTimezone: 'UTC',
+      flexibleTimeWindow: { mode: 'OFF' },
+      target: {
+        arn: this.stateMachine.stateMachineArn,
+        roleArn: role.roleArn,
+        input: '{}', // ExportAll reads only the context object (section 5.1)
+        retryPolicy: { maximumRetryAttempts: 2, maximumEventAgeInSeconds: Duration.hours(1).toSeconds() },
+        deadLetterConfig: { arn: dlq.queueArn },
+      },
+    });
+    schedule.node.addDependency(role); // the role's policy exists before the first run
+    opsAlarm(this, 'ScheduleDlqAlarm', {
+      topic,
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      threshold: 1,
+      alarmDescription: 'EventBridge Scheduler could not start ExportAll - events in the sync schedule DLQ',
     });
   }
 }

@@ -2,13 +2,17 @@
 // (slice 69c) starts it with 1 entry per source. Per source, in configured order, it adds the
 // ingest hold, starts the ingestion job, polls every 60 s until the job ends (no poll limit, D18),
 // then commits or removes the hold. A failed source never stops the next one (D-98).
-// NOT wired into RagIngestionStack: slice 69e does that. Tests: tests/ingest-all-construct.test.ts.
+// It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
+// publishes the watermark heartbeat. Wired into RagIngestionStack in slice 69e (D-133).
+// Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
 //
 // Shape note: section 4.3 draws 1 Map over the sources. The shared builders take a fixed Lambda
 // (`exporterCall`, `releaseLock`), so CDK grants the invoke and no ARN travels in the input (D2).
 // A Map would need `FunctionName.$`. So this builds 1 chain of states per source, one after the
 // other: the same order as `MaxConcurrency: 1`, with `-<source>` on every state id.
 import { Stack } from 'aws-cdk-lib';
+import { ComparisonOperator, Metric, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import {
   Choice, Condition, DefinitionBody, Fail, JsonPath, LogLevel, Pass, Result, StateMachine, StateMachineType,
   Succeed, Timeout, Wait, WaitTime, type IChainable, type INextable,
@@ -17,11 +21,25 @@ import { CallAwsService } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
+import { executionAlarms, opsAlarm } from './ops-alarm.js';
 import { exporterCall, notify, releaseLock } from './sync-steps.js';
 import {
-  COMMIT_RETRY, KB_BUSY_RETRY, METRIC_RETRY, START_JOB_THROTTLE_RETRY, SYNC_TIMING,
+  COMMIT_RETRY, FRESHNESS_ALARM_EVALUATION_PERIODS, FRESHNESS_ALARM_PERIOD, FRESHNESS_ALARM_WINDOW_HOURS,
+  KB_BUSY_RETRY, METRIC_RETRY, START_JOB_THROTTLE_RETRY, SYNC_TIMING,
 } from './sync-timing.js';
-import { SYNC_METRIC_NAMESPACE, WATERMARK_METRIC_NAME, type SyncBranch } from './sync-workflow-construct.js';
+
+// The watermark heartbeat (D-40). The DynamoDB watermark is what /query reads, but a CloudWatch alarm
+// cannot read an item, so `PublishWatermark-<s>` publishes this metric after the commit only, and the
+// freshness alarm watches its SILENCE.
+export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
+export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
+
+/** 1 configured source: its name, its exporter Lambda and its KB data source. */
+export interface SyncBranch {
+  readonly name: string; // e.g. 'gitlab' - used in state names and result paths
+  readonly exportFn: IFunction;
+  readonly dataSourceId: string;
+}
 
 export interface IngestAllConstructProps {
   readonly knowledgeBaseId: string;
@@ -94,6 +112,30 @@ export class IngestAllConstruct extends Construct {
       timeout: SYNC_TIMING.ingestAllTimeout, // a backstop only (D19)
       logs: { destination: opsLogGroup(this, 'IngestAllLogs'), level: LogLevel.ERROR },
     });
+    executionAlarms(this, this.stateMachine, props.opsTopic, 'IngestAll');
+
+    // D-40: the alarm that catches what the execution metrics cannot. An incomplete export SUCCEEDS,
+    // a skipped source SUCCEEDS, and a schedule that never fired has no execution at all; each
+    // withholds the heartbeat. BREACHING is the load-bearing argument: the metric is published only
+    // on success, so NOT_BREACHING would sit in OK through total silence. Before the first commit
+    // the alarm is in ALARM, which is the correct reading: there is no fresh evidence yet.
+    for (const { name } of props.branches) {
+      opsAlarm(this, `SourceFreshnessAlarm-${name}`, {
+        topic: props.opsTopic,
+        metric: new Metric({
+          namespace: SYNC_METRIC_NAMESPACE, metricName: WATERMARK_METRIC_NAME, dimensionsMap: { Source: name },
+          statistic: 'Sum', period: FRESHNESS_ALARM_PERIOD,
+        }),
+        threshold: 1,
+        comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
+        evaluationPeriods: FRESHNESS_ALARM_EVALUATION_PERIODS,
+        treatMissingData: TreatMissingData.BREACHING,
+        alarmDescription:
+          `No verified ${name} watermark for ${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
+          'the index stale once it passes indexWarnAfterHours (D-75). Covers a failed, timed-out, aborted, ' +
+          'incomplete or repeatedly skipped sync AND a schedule that never fired.',
+      });
+    }
   }
 
   /** Sets `$.error.Error` for a path that reaches NotifyFailure from a Choice, not from a Catch. */

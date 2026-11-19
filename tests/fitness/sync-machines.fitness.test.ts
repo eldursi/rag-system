@@ -1,5 +1,6 @@
-// Pins design 69 v5.3 section 4.2 and slice 69c (D-130): the ExportAll machine, built but not wired.
-// The IngestAll cases join this file in slice 69d. Runs the synthesized definition in the ASL simulator.
+// Pins design 69 v5.3 section 4.2 and slices 69c (D-132) and 69e (D-133): the ExportAll machine, its
+// schedule, and its wiring into RagIngestionStack. Runs the synthesized definition in the ASL simulator.
+// IngestAll's cases are in tests/ingest-all-construct.test.ts.
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -8,6 +9,7 @@ import { Topic } from 'aws-cdk-lib/aws-sns';
 import { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { ExportAll } from '../../infra/constructs/export-all-construct.js';
 import { buildApp } from '../../infra/app.js';
+import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { definitions, simulate, TaskFailure, type AslDefinition, type AslState, type TaskCall } from '../support/asl-simulator.js';
 
 const SOURCES = ['gitlab', 'confluence'] as const;
@@ -110,13 +112,36 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
     expect(run.end.state).toBe('ExportAllFailed');
   });
 
-  it('StartIngestAll returns ExecutionAlreadyExists: counted as started', () => {
+  it('StartIngestAll returns ExecutionAlreadyExists: counted as started, never retried', () => {
     const run = simulate(DEF, exporter(({ state }) => {
       if (state === 'StartIngestAll') throw new TaskFailure('StepFunctions.ExecutionAlreadyExistsException');
       return undefined;
     }));
+    // D-132 item 2: States.TaskFailed also matches this error, so a 0-attempt retrier sits first.
+    expect(DEF.States.StartIngestAll!.Retry![0]).toMatchObject({ ErrorEquals: ['StepFunctions.ExecutionAlreadyExistsException'], MaxAttempts: 0 });
+    expect(callsTo(run.calls, 'StartIngestAll').length).toBe(1);
     expect(names(run.calls, /^Notify/)).toEqual([]);
     expect(run.end).toEqual({ state: 'ExportAllSucceeded', type: 'Succeed' });
+  });
+
+  // D-132 item 3: no branch state can fail the Parallel by itself (every Task has a Catch), so the
+  // test removes 1 Catch from a copy of the definition to make a branch fail as an uncaught error
+  // would. The Exports catch must then run both releases and the email, in order.
+  it('a branch that fails uncaught: the Exports catch releases both sources, then emails', () => {
+    const branches = DEF.States.Exports!.Branches!.map((b, i) => (i !== 0 ? b : {
+      ...b, States: { ...b.States, 'NotifyFailure-gitlab': { ...b.States['NotifyFailure-gitlab']!, Catch: undefined, Retry: undefined } },
+    }));
+    const def = { ...DEF, States: { ...DEF.States, Exports: { ...DEF.States.Exports!, Branches: branches } } };
+    const run = simulate(def, exporter(({ state }) => {
+      if (state === 'ExportBatch-gitlab') throw new TaskFailure('States.Timeout');
+      if (state === 'NotifyFailure-gitlab') throw new TaskFailure('SNS.InternalErrorException');
+      return undefined;
+    }));
+    expect(names(run.calls, /^(ReleaseOnAbort|NotifyExportsAborted)/))
+      .toEqual(['ReleaseOnAbort-gitlab', 'ReleaseOnAbort-confluence', 'NotifyExportsAborted']);
+    expect(email(callsTo(run.calls, 'NotifyExportsAborted')[0]!).error).toBe('SNS.InternalErrorException');
+    expect(callsTo(run.calls, 'StartIngestAll')).toEqual([]);
+    expect(run.end.state).toBe('ExportAllFailed');
   });
 
   it('StartIngestAll fails: 1 email, no release call, IngestAllNotStarted', () => {
@@ -182,17 +207,59 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
       }
     });
 
-    it('the machine times out after 24 h; only this role may start IngestAll', () => {
+    it('the machine times out after 24 h; only its own role may start IngestAll', () => {
       expect((DEF as AslDefinition & { TimeoutSeconds: number }).TimeoutSeconds).toBe(86_400);
-      const policies = JSON.stringify(template.findResources('AWS::IAM::Policy'));
-      expect([...policies.matchAll(/states:StartExecution/g)].length).toBe(1);
-      expect(policies).toContain(INGEST_ARN);
+      const starters = startExecutionGrants(template);
+      expect(starters.filter((g) => JSON.stringify(g.resource).includes(INGEST_ARN)).map((g) => g.role))
+        .toEqual([expect.stringMatching(/^ExportAllMachineRole/)]);
     });
   });
+});
 
-  it('is not wired: the deployed stacks hold no ExportAll state', () => {
-    for (const s of buildApp({}).node.children.filter((c): c is Stack => c instanceof Stack)) {
-      expect(JSON.stringify(Template.fromStack(s).toJSON())).not.toContain('ExportBatches-');
+// Slice 69e (D-133, D-132 item 1): the wired stack. Step Functions has no resource-based policy, so
+// only identity policies can start a machine: the test reads every StartExecution grant in the stack.
+describe('ExportAll and IngestAll wired into RagIngestionStack (slice 69e)', () => {
+  const wired = Template.fromStack(buildIngestionStack(new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false));
+  const machineId = (prefix: string) => Object.keys(wired.findResources('AWS::StepFunctions::StateMachine')).find((id) => id.startsWith(prefix))!;
+
+  it('only the ExportAll role may start IngestAll, and only the schedule role may start ExportAll', () => {
+    const grants = startExecutionGrants(wired);
+    expect(grants).toHaveLength(2);
+    expect(grants.find((g) => JSON.stringify(g.resource) === JSON.stringify({ Ref: machineId('IngestAll') }))?.role)
+      .toMatch(/^ExportAllMachineRole/);
+    expect(grants.find((g) => JSON.stringify(g.resource) === JSON.stringify({ Ref: machineId('ExportAll') }))?.role)
+      .toMatch(/^ExportAllScheduleRole/);
+    const trust = Object.entries(wired.findResources('AWS::IAM::Role')).find(([id]) => id.startsWith('ExportAllScheduleRole'))![1];
+    expect(JSON.stringify(trust.Properties.AssumeRolePolicyDocument)).toContain('scheduler.amazonaws.com');
+    expect(JSON.stringify(trust.Properties.AssumeRolePolicyDocument)).toContain('aws:SourceAccount');
+  });
+
+  it('SyncNoRedrive denies states:RedriveExecution on the executions of both machines (D25)', () => {
+    const [policy] = Object.entries(wired.findResources('AWS::IAM::ManagedPolicy')).filter(([id]) => id.startsWith('SyncNoRedrive'));
+    expect(policy, 'the SyncNoRedrive managed policy').toBeDefined();
+    const statements = policy![1].Properties.PolicyDocument.Statement as { Effect: string; Action: string; Resource: unknown[] }[];
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ Effect: 'Deny', Action: 'states:RedriveExecution' });
+    const resources = JSON.stringify(statements[0]!.Resource);
+    for (const prefix of ['ExportAll', 'IngestAll']) expect(resources).toContain(machineId(prefix));
+    expect(resources.match(/:execution:/g)).toHaveLength(2);
+  });
+
+  it('no stack holds the old sync machine', () => {
+    for (const s of buildApp({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' }).node.children.filter((c): c is Stack => c instanceof Stack)) {
+      const text = JSON.stringify(Template.fromStack(s).toJSON());
+      expect(text).not.toContain('SyncWorkflow');
+      expect(text).not.toContain('NightlySchedule');
     }
   });
 });
+
+// Every IAM statement that allows states:StartExecution, with the role its policy is attached to.
+function startExecutionGrants(t: Template): { resource: unknown; role: string }[] {
+  return Object.values(t.findResources('AWS::IAM::Policy')).flatMap((p) => {
+    const role = (p.Properties.Roles as { Ref: string }[])[0]!.Ref;
+    return (p.Properties.PolicyDocument.Statement as { Action: string | string[]; Resource: unknown }[])
+      .filter((st) => [st.Action].flat().includes('states:StartExecution'))
+      .map((st) => ({ resource: st.Resource, role }));
+  });
+}

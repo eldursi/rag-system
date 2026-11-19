@@ -12,14 +12,15 @@ watermark cannot be recorded by a run that no longer owns the source.
 
 Safety of expiry is by construction, not by hope: the lease outlives the exporter's own Lambda
 timeout, so an expired lease proves the writer is gone rather than merely quiet. That relationship
-is asserted in infra (see the sync-workflow fitness test), and the lease logic itself is here.
+is asserted in infra (tests/fitness/sync-cadence.fitness.test.ts: `SOURCE_LOCK` outlives every
+machine timeout plus 1 exporter call), and the lease logic itself is here.
 """
 from __future__ import annotations
 
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from common.lease import SourceLocked, DynamoSourceLease, lease_source, locked_summary
+from common.lease import SourceLocked, DynamoSourceLease
 
 
 class _ConditionalCheckFailed(Exception):
@@ -128,15 +129,15 @@ class TestAcquire(unittest.TestCase):
         _lease(table, seconds=3600).acquire("gitlab", owner="manual-2", now=NOW + timedelta(hours=2))
         self.assertEqual(table.item["leaseOwner"], "manual-2")
 
-    def test_a_run_cannot_displace_its_own_live_lease(self):
-        # A Step Functions task retry carries the SAME execution name, and
-        # Lambda.ClientExecutionTimeoutException means the first invocation may still be running.
-        # Letting the retry "re-acquire" would put two exporters on one source - the lost update
-        # the lease exists to prevent, wearing the owner's name.
+    def test_a_retry_by_the_same_owner_keeps_its_live_lease(self):
+        # Design 69 v5.3 section 3.5 (D-133): each exporter runs with reserved concurrency 1 (D20),
+        # so a Step Functions retry of `acquire` cannot run beside the first call, and `acquire`
+        # writes no S3 object. A retried acquire by the same owner therefore succeeds.
         table = FakeTable()
-        _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
-        with self.assertRaises(SourceLocked):
-            _lease(table).acquire("gitlab", owner="nightly-1", now=NOW + timedelta(minutes=1))
+        _lease(table).acquire("gitlab", owner="export#run-1", now=NOW)
+        _lease(table).acquire("gitlab", owner="export#run-1", now=NOW + timedelta(minutes=1))
+        self.assertEqual(table.item["leaseOwner"], "export#run-1")
+        self.assertEqual(table.item["acquiredAt"], "2026-09-23T03:01:00Z")
 
     def test_sources_are_locked_independently(self):
         table = FakeTable()
@@ -196,145 +197,5 @@ class TestRelease(unittest.TestCase):
         lease.release("gitlab", owner="nightly-1")  # mapped to a no-op, not re-raised
 
 
-class TestLeaseSourceWiring(unittest.TestCase):
-    """The composition-root helper both exporters call before their first write."""
-
-    def setUp(self):
-        self.table = FakeTable()
-        self.factory = lambda name: self.table
-
-    def _env(self, **over):
-        env = {
-            "SOURCE_NAME": "gitlab",
-            "CONTROL_TABLE_NAME": "control",
-            "SOURCE_LEASE_SECONDS": "14400",
-        }
-        env.update(over)
-        return env
-
-    def test_takes_the_lease_for_the_invoking_execution(self):
-        lease, source, owner = lease_source(
-            self.factory, self._env(), {"owner": "nightly-7"}, "req-1"
-        )
-        self.assertIsNotNone(lease)
-        self.assertEqual((source, owner), ("gitlab", "nightly-7"))
-        self.assertEqual(self.table.item["leaseOwner"], "nightly-7")
-
-    def test_a_direct_invocation_is_still_exclusive(self):
-        # Falling back to the request id keeps two direct invocations from sharing one anonymous
-        # owner that either could displace.
-        _lease_, _source, owner = lease_source(self.factory, self._env(), {}, "req-1")
-        self.assertEqual(owner, "req-1")
-        with self.assertRaises(SourceLocked):
-            lease_source(self.factory, self._env(), {}, "req-2")
-
-    def test_no_control_table_means_no_lease_rather_than_a_crash(self):
-        # The standalone/legacy shape predates the workflow and has only ever had one writer.
-        lease, source, owner = lease_source(
-            self.factory, self._env(CONTROL_TABLE_NAME=""), {}, "req-1"
-        )
-        self.assertIsNone(lease)
-        self.assertEqual(source, "gitlab")
-        self.assertEqual(self.table.puts, [])
-
-    def test_a_missing_source_name_is_a_configuration_error(self):
-        with self.assertRaises(ValueError):
-            lease_source(self.factory, self._env(SOURCE_NAME=""), {}, "req-1")
-
-    def test_a_held_source_stops_the_export_before_it_writes(self):
-        lease_source(self.factory, self._env(), {"owner": "nightly-7"}, "req-1")
-        with self.assertRaises(SourceLocked):
-            lease_source(self.factory, self._env(), {"owner": "manual-8"}, "req-2")
-
-
-class TestLockedOutcomeIsData(unittest.TestCase):
-    """Contention is reported as a RETURNED FIELD, not as a Lambda error name.
-
-    AWS documents that unhandled Lambda errors "were historically reported only as
-    `Lambda.Unknown`", so a Step Functions `ErrorEquals` match on a Python exception class name is
-    runtime-dependent. The workflow branches on `sourceLocked` with a Choice instead, which is
-    deterministic - the same shape already used for `exportComplete`.
-    """
-
-    def test_a_locked_run_reports_itself_and_claims_no_snapshot(self):
-        summary = locked_summary("2026-09-23T03:00:00Z")
-        self.assertIs(summary["sourceLocked"], True)
-        # Belt and braces: even if the branch were rewired, this cannot read as a verified snapshot.
-        self.assertIs(summary["exportComplete"], False)
-        self.assertIs(summary["ingest_triggered"], False)
-
-    def test_a_normal_run_declares_it_is_not_locked(self):
-        # The Choice compares against true, so the field must be present and false on the happy
-        # path rather than absent - an absent field would fail the state at runtime.
-        from common.engine import export_summary
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
-        from gitlab_export.models import SourceDoc
-
-        result = sync_gitlab(
-            FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
-            FakeStore(), FakeExactIndex(), FakeKbSync(),
-        )
-        summary = export_summary(result, "2026-09-23T03:00:00Z")
-        self.assertIs(summary["sourceLocked"], False)
-
-    def test_both_summaries_share_the_fields_the_workflow_branches_on(self):
-        from common.engine import export_summary
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
-        from gitlab_export.models import SourceDoc
-
-        normal = export_summary(
-            sync_gitlab(
-                FakeGitLab([SourceDoc("a.md", "r", "c1", "hello", "http://u/a", "A", ())]),
-                FakeStore(), FakeExactIndex(), FakeKbSync(),
-            ),
-            "2026-09-23T03:00:00Z",
-        )
-        locked = locked_summary("2026-09-23T03:00:00Z")
-        for field in ("sourceLocked", "exportComplete", "snapshotCapturedAt"):
-            self.assertIn(field, normal)
-            self.assertIn(field, locked)
-
-
 if __name__ == "__main__":
     unittest.main()
-
-
-class LeaseSecondsIsRequired(unittest.TestCase):
-    """SOURCE_LEASE_SECONDS is un-defaulted: a lease of a duration nobody chose is worse than a
-    cold-start failure, because a lease shorter than the workflow timeout silently breaks the
-    'expired means dead, not slow' property that makes handing ownership over safe."""
-
-    def setUp(self) -> None:
-        self.table = FakeTable()
-        self.factory = lambda name: self.table
-
-    def _env(self, **overrides):
-        env = {
-            "SOURCE_NAME": "gitlab",
-            "CONTROL_TABLE_NAME": "control",
-            "SOURCE_LEASE_SECONDS": "14400",
-        }
-        env.update(overrides)
-        return env
-
-    def test_missing_lease_seconds_fails_fast_rather_than_assuming_four_hours(self) -> None:
-        env = self._env()
-        del env["SOURCE_LEASE_SECONDS"]
-        with self.assertRaises(ValueError) as caught:
-            lease_source(self.factory, env, {}, "req-1")
-        self.assertIn("SOURCE_LEASE_SECONDS", str(caught.exception))
-
-    def test_empty_lease_seconds_is_treated_as_missing(self) -> None:
-        with self.assertRaises(ValueError):
-            lease_source(self.factory, self._env(SOURCE_LEASE_SECONDS=""), {}, "req-1")
-
-    def test_an_unleased_source_never_reads_it(self) -> None:
-        # No CONTROL_TABLE_NAME means leasing is off entirely, and the exporter returns before it
-        # would need the duration - so the new requirement must not break that path.
-        env = self._env()
-        del env["CONTROL_TABLE_NAME"]
-        del env["SOURCE_LEASE_SECONDS"]
-        lease, source, owner = lease_source(self.factory, env, {}, "req-1")
-        self.assertIsNone(lease)
-        self.assertEqual(source, "gitlab")
-        self.assertEqual(owner, "")

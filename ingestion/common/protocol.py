@@ -104,9 +104,6 @@ def summarise(started_at, batches) -> dict:
 def run_action(event: dict, env, table_factory, build, session) -> dict:
     """Dispatch 1 protocol action. ``build(session, retry)`` returns the source wiring."""
     action, source = event["action"], env.get("SOURCE_NAME", "")
-    # Today's machine (until slice 69e removes it) sends commit and release without a source.
-    if action in ("commit", "release") and "source" not in event:
-        return settle_source(table_factory, env, event)
     if event.get("source") != source:
         raise ValueError(f"event source {event.get('source')!r} is not this Lambda's SOURCE_NAME {source!r}")
     if action in ("commit", "release"):
@@ -128,7 +125,7 @@ def run_action(event: dict, env, table_factory, build, session) -> dict:
 
 def _acquire(lease: DynamoSourceLease, source, owner, plan, protocol, build, session) -> dict:
     try:
-        lease.acquire(source, owner, or_own=True)
+        lease.acquire(source, owner)
     except SourceLocked:
         held = lease.holder(source)
         log.info("%s %s", SKIPPED_LOG_EVENT, json.dumps(

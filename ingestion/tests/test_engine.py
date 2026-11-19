@@ -211,46 +211,29 @@ class TestOneEngine(unittest.TestCase):
 
 
 class TestSharedHandler(unittest.TestCase):
-    """``common.handler.run_export`` takes the source lease before the engine writes anything."""
+    """``common.handler.run_export`` runs only the sync protocol actions (design 69, slice 69e)."""
 
-    def _run(self, env, event, held=None):
+    def test_an_event_without_an_action_is_refused_and_exports_nothing(self):
+        # Slice 69e (D-133): the old machine's whole-source export, which took the lock without
+        # the "or own" clause, is gone. ExportAll and IngestAll always send an action.
         import sys
         import types
         from unittest import mock
 
-        from common.handler import Wiring, run_export
-        from tests.test_source_lease import FakeTable
+        from common.handler import run_export
 
-        table = FakeTable(held)
-        session = types.SimpleNamespace(resource=lambda _name: types.SimpleNamespace(Table=lambda _t: table))
+        def no_table(_name):
+            raise AssertionError("no table may be read")
+
+        def no_wiring(*_args):
+            raise AssertionError("no export wiring may be built")
+
+        session = types.SimpleNamespace(resource=no_table)
         boto3 = types.SimpleNamespace(session=types.SimpleNamespace(Session=lambda **_kw: session))
-        store = Store()
-        build = lambda _session: Wiring(FakeAdapter({"x/a.md": "A"}), store, Exact(), Kb())  # noqa: E731
-        full_env = {"CONTROL_TABLE_NAME": "control", "SOURCE_LEASE_SECONDS": "14400", **env}
-        ctx = types.SimpleNamespace(aws_request_id="req-1")
-        with mock.patch.dict(sys.modules, {"boto3": boto3}), mock.patch.dict("os.environ", full_env, clear=True):
-            return run_export(event, ctx, build), table, store
-
-    def test_workflow_run_takes_the_lease_and_leaves_release_to_the_workflow(self):
-        summary, table, store = self._run({"SOURCE_NAME": "fake"}, {"owner": "exec-1"})
-        self.assertIs(summary["exportComplete"], True)
-        self.assertEqual(table.item["pk"], "lock#fake")
-        self.assertEqual(table.item["leaseOwner"], "exec-1")
-        self.assertIn("x/a.md", store.objects)
-
-    def test_a_contended_source_exports_nothing(self):
-        held = {"pk": "lock#fake", "leaseOwner": "other", "leaseExpiresAt": "9999-01-01T00:00:00Z"}
-        summary, _table, store = self._run({"SOURCE_NAME": "fake"}, {"owner": "exec-2"}, held)
-        self.assertIs(summary["sourceLocked"], True)
-        self.assertEqual(store.puts, [])
-
-    def test_a_direct_invocation_releases_its_own_lease(self):
-        _summary, table, _store = self._run({"SOURCE_NAME": "fake"}, {})
-        self.assertIsNone(table.item)
-
-    def test_source_name_must_match_the_adapter(self):
-        with self.assertRaises(ValueError):
-            self._run({"SOURCE_NAME": "gitlab"}, {"owner": "exec-3"})
+        with mock.patch.dict(sys.modules, {"boto3": boto3}), mock.patch.dict("os.environ", {"SOURCE_NAME": "fake"}, clear=True):
+            for event in ({}, {"owner": "exec-1"}, None):
+                with self.assertRaisesRegex(ValueError, "action"):
+                    run_export(event, None, no_wiring)
 
     def _session_region(self, env):
         import sys

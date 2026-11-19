@@ -5,7 +5,8 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
   `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51). The legacy `RagStack` was deleted (D-109).
-- `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, sync workflow, ops topic.
+- `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, the 2 sync machines
+  (ExportAll, IngestAll; design 69, D-133), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`, D-99), cost guard, audit log, dashboard.
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
@@ -35,11 +36,12 @@ Rules: see the root AGENTS.md.
   parses the context key with a parser from `config.ts` (example: `dailyCap` → `DAILY_CAP`); (5) run
   `../tests/fitness/env-contract.fitness.test.ts`. A production setting also needs `deployment-config.ts`
   and a row in `../DEPLOYER.md`.
-- Sync workflow to exporter: the Lambda payload `action: commit` or `action: release` (D-70).
+- Sync machines to exporter: the Lambda payload `action` (`acquire`, `exportBatch`, `summarise`, `release`,
+  `commit`), always with `source`; shapes in `../contracts/sync-protocol.contract.json` (D-131, D-133).
 
 ## Tests that pin the rules
 - `../tests/fitness/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
-  `sync-alarms`, `sync-cadence`, `source-record`, `observability`, `cost-controls`, `wiring` (`*.fitness.test.ts`).
+  `sync-alarms`, `sync-cadence`, `sync-machines`, `source-record`, `observability`, `cost-controls`, `wiring` (`*.fitness.test.ts`).
 - `../tests/static-stacks.test.ts`, `../tests/deployment-config.test.ts`, `../tests/stack-namespace.test.ts`.
 
 ## Gotchas
@@ -48,25 +50,29 @@ Rules: see the root AGENTS.md.
   `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest (D-104).
 - The reranker (context `rerankerModelArn`, Converse path only, D-100) lives in eu-central-1;
   `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`.
-- `SOURCE_LEASE_SECONDS` derives from `SYNC_MACHINE_TIMEOUT` (`constructs/sync-workflow-construct.ts`). Keep one lease number.
-- Design 69 (Shape C, not wired yet, D-130): every sync timeout, retrier and lock number lives in `SYNC_TIMING`
-  and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda timeout too); the shared states are
-  built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`, `exportBranch`).
-  `constructs/export-all-construct.ts` (`ExportAll`, slice 69c) is the export machine; no stack builds it yet.
-  Pinned by `../tests/fitness/sync-machines.fitness.test.ts`.
+- `SOURCE_LEASE_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
+  30 min. Keep one lock number.
+- Design 69 (Shape C, wired in slice 69e, D-133): every sync timeout, retrier, lock number, the schedule hours and
+  the freshness window live in `SYNC_TIMING` and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda
+  timeout too); the shared states are built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`,
+  `exportBranch`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
+  Scheduler schedule; `constructs/ingest-all-construct.ts` (`IngestAllConstruct`) is the ingest machine with the
+  freshness alarms. Pinned by `../tests/fitness/sync-machines.fitness.test.ts` and `../tests/ingest-all-construct.test.ts`.
   The batch plan numbers (pacer rates, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
   (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package (D-131).
+- Each exporter has `reservedConcurrentExecutions: 1` (D20): the account needs a Lambda concurrency limit of at
+  least 122 (`../DEPLOYER.md`, section 2, check 8).
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
 - OpsAlerts alarms added on 2026-11-18: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
   (`constructs/observability-construct.ts`, D-94), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`, D-97),
-  `BudgetStopAlarm` per exporter (metric `BudgetStops-<source>`, `addBudgetStopAlarm`
-  in `constructs/python-export-lambda.ts`, D-96). Each fires on the first event.
+  and, since slice 69e (D-133), `ExportDurationAlarm` per exporter (`Duration` Maximum at 80 % of the timeout, D23;
+  it replaced the D-96 `BudgetStopAlarm`). Each fires on the first event.
 - The exporter allowlists are bundled files, not env vars (D-121; Lambda env vars hold 4 KB in total, 960
   GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addPythonExportLambda`:
   `allowed-projects.json` and `allowed-spaces.json` in the package root. Never put a list in `environment`.
   Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
-- `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT`, 15 min, the Lambda maximum (D-96).
-  The lease (4 h) must stay at least 10 times that timeout.
+- `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT` (`SYNC_TIMING.exporterLambdaTimeout`), 15 min,
+  the Lambda maximum. The lock (24 h 30 min) must stay at least 10 times that timeout.
 - The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-api-construct.ts` (6 types; no `NAME`, D-118; no `EMAIL`, `PHONE` or `USERNAME`, D-125). Content filter strengths are
   `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`; the version description fingerprints both lists (D-125).
   D-125 is not deployed as of 2026-11-19.

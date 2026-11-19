@@ -46,7 +46,7 @@ stack (ticket 20).
 - Query Lambda: Node.js 24, 512 MB, reserved concurrency 20, **25-second** timeout. The application
   deadline uses remaining invocation time and leaves four seconds for serialisation and the required
   audit write; a deadline returns an audited typed HTTP 504.
-- Export Lambdas: Python 3.14, 15 minutes, the Lambda maximum (D-96). A run that nears the limit stops between scopes; the next run resumes. The listing of all scopes runs before the first time check, so a first GitLab sync of about 960 projects does not finish (known limit, ticket 69). The project and space lists ship as files in the exporter package (D-121).
+- Export Lambdas: Python 3.14, 15 minutes, the Lambda maximum, reserved concurrency 1. The sync machines ExportAll and IngestAll (design 69, D-133) call them 1 batch at a time; a batch saves its progress every 200 documents, so a first GitLab import of about 960 projects ends in 1 run of about 6 hours. The project and space lists ship as files in the exporter package (D-121).
 - API: public and unauthenticated (ADR-0019; the IP allowlist was removed). CORS is emitted only for configured exact
   trusted origins; no wildcard origin is configured by default.
 - Freshness: a stale, missing or partial watermark does not refuse; the answer carries

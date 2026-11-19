@@ -183,6 +183,15 @@ Do each check below. Write down every value: section 3 uses them.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
      GitLab ignores it. Do not edit it.
 
+8. **Lambda concurrency in the account.** The stacks reserve 22 concurrent Lambda instances: 20 for
+   the query Lambda and 1 for each exporter (design 69 D20: a 2nd call to a running exporter is
+   refused, which the sync relies on). AWS lets you reserve up to the unreserved account
+   concurrency minus 100, so the account limit must be at least 122.
+   - Check: `aws lambda get-account-settings --region eu-west-1 --query "AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]" --output text`
+   - Worked when: the second number is at least 122 (before the first deploy). A new account can
+     start with 10: then a human requests a quota increase (Service Quotas, AWS Lambda,
+     "Concurrent executions") and waits for it before the deploy. Otherwise the deploy fails.
+
 ---
 
 ## 3. Settings you may change
@@ -276,13 +285,14 @@ in your steps, and you do not copy the lists anywhere else.
 - **A change needs a redeploy.** The list is part of the deployed code. Edit
   `deployment/production.json`, then run the pipeline again. The next sync uses the new list. A
   removed project or space is tombstoned (its documents are never cited again).
-- **Known limit: a first GitLab sync of about 960 projects does not finish today.** The exporter
-  lists every project before it saves anything, and that listing alone takes longer than 1 run of
-  the 15-minute Lambda. Each run times out and the next run starts the same listing again.
-  [Ticket 69](.scratch/architecture-review-2026-11/issues/69-sync-parallel-exports-serial-ingestion.md)
-  (design v4) fixes it with batches; it is not built. The owner decides what the first sync uses
-  (`docs/owner-checklist.md`, row 7.1): the design recommends at most 300 projects until then.
-  Confluence (127 spaces) is not affected by this listing limit.
+- **A long list is exported in batches.** ExportAll splits each list into batches that fit half
+  of 1 exporter call (15 minutes) and exports them 1 after the other, new projects first. A first
+  import of 960 projects is 48 batches, about 6 hours, in 1 run (design 69 v5.3, section 7). The
+  24-hour run timeout holds about 1,820 GitLab projects when no batch call waits for a busy
+  exporter (840 if every batch waits the most, D-131); a test fails above the first number
+  (`exportBoundSeconds`, `tests/sync-timing.test.ts`), and then the list needs a longer timeout. A
+  first import that runs out of time resumes from its last checkpoint on the next run (owner,
+  2026-11-19).
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
   Lambda fail when it starts, and the alarm `ExportErrorsAlarm` fires. The Lambda never falls back
   to "index everything".
@@ -453,21 +463,28 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: the first command prints `arn:aws:bedrock:eu-west-1:<ACCOUNT_ID>:application-inference-profile/<id>`,
      and the second, with that ARN, prints `rag-system`.
 
-2. **A sync completes.** The sync copies the approved pages into the search index. Start it once,
-   after the tokens are in. A run can take up to 4 hours.
+2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
+   state machines: ExportAll exports both sources at the same time, then starts IngestAll with the
+   same execution name, which indexes them 1 at a time. Start ExportAll once, after the tokens are
+   in. A first import of about 960 GitLab projects takes about 6 hours to export, plus the indexing.
 
    ```bash
-   SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
-     --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)
-   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
-   aws stepfunctions list-executions --region eu-west-1 --state-machine-arn "$SM" --max-results 1 \
-     --query "executions[0].status" --output text
+   RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
+   EXPORT_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
+     --query "stateMachines[?contains(name,'ExportAllMachine')].stateMachineArn" --output text)
+   INGEST_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
+     --query "stateMachines[?contains(name,'IngestAllMachine')].stateMachineArn" --output text)
+   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$EXPORT_SM" --name "$RUN"
+   # Later: ExportAll first, then the IngestAll run with the same name.
+   aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
+     --execution-arn "${EXPORT_SM/:stateMachine:/:execution:}:$RUN"
+   aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
+     --execution-arn "${INGEST_SM/:stateMachine:/:execution:}:$RUN"
    ```
 
-   - Worked when: the last command prints `SUCCEEDED`. `RUNNING` means wait and ask again. `FAILED`
-     means go to section 6.
-   - With about 960 GitLab projects this check fails today (section 3, "Long project and space
-     lists", known limit). Stop and report it with the execution history.
+   - Worked when: both commands print `SUCCEEDED`. `RUNNING` means wait and ask again.
+     `ExecutionDoesNotExist` for IngestAll while ExportAll runs means wait. `FAILED` means go to
+     section 6.
 
 3. **1 question gets a cited answer.** Ask a question that an approved page answers.
 
@@ -495,6 +512,13 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: the email from section 4, step 9 is confirmed, and no alarm is in `ALARM` except
      `SourceFreshnessAlarm` before the first sync.
 
+5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
+   `states:RedriveExecution` on both sync machines (design 69 D25: a redrive resets the machine
+   timeout, and the source locks rely on it). Step Functions has no resource policy, so a human
+   attaches this policy to every role that operators use.
+   - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
+   - Worked when: the human confirms that the policy is attached to the operator roles.
+
 Optional, mode `none` only: the Bruno collection, by [bruno/README.md](bruno/README.md), "Against
 production".
 
@@ -506,17 +530,21 @@ Report every command and its output.
 
 - `Limit exceeded` on the anomaly monitor: set `anomalyMonitorArn` (section 2, item 6), then
   section 4, step 8.
-- Sync 401 in `Export-gitlab`: the token is missing, wrong, or lacks `read_api`. Do section 4,
-  step 9, then section 5, check 2.
+- Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab`: the token is missing, wrong, or lacks
+  `read_api`. Do section 4, step 9, then section 5, check 2.
 - Sync 401 in the Confluence export: the token type and the `confluenceBaseUrl` form do not match,
   or a scope is missing (section 2, item 5).
 - `"partial":true` in `index`: a project or space path is wrong, or a token cannot read it.
   `StaleProjectAlarm` or `QuarantineAlarm` names it.
 - 403 `request/forbidden` from Backstage: Backstage has no proxy secret or the wrong one (section 4,
   step 9).
-- `Export-gitlab` fails on every run, its log says `Task timed out after 900.00 seconds`, and it has no
-  `RAG_INGEST_BUDGET_STOP` line: the project list is too long to list in 1 run (section 3, known
-  limit; ticket 69). Stop and report.
+- `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`, and the alarm
+  `IngestionExportDurationAlarm` fired first): 1 batch holds more work than its estimate. The run
+  saves its progress every 200 documents, so the next run goes on from there. If the same batch
+  times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` lines of the log.
+- The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's
+  UnreservedConcurrentExecution below its minimum value`: the account limit is under 122 (section 2,
+  check 8). Request the quota increase, then deploy again.
 
 Other messages:
 

@@ -18,22 +18,27 @@ import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
 const EXPECTED = [
-  // RagIngestionStack (15)
-  'ConfluenceIngestionBudgetStopAlarm',
+  // RagIngestionStack (18): design 69 v5.3 slice 69e (D-133) removed the 2 BudgetStop and the 6
+  // SyncWorkflow alarms and added 11 (each machine's failed, timed out and aborted; the schedule
+  // DLQ; 2 source freshness; 2 exporter Duration).
+  'ConfluenceIngestionExportDurationAlarm',
   'ConfluenceIngestionExportErrorsAlarm',
   'ConfluenceIngestionQuarantineAlarm',
   'ConfluenceIngestionStaleProjectAlarm',
-  'IngestionBudgetStopAlarm',
+  'ExportAllAbortedExecutionsAlarm',
+  'ExportAllFailedExecutionsAlarm',
+  'ExportAllScheduleDlqAlarm',
+  'ExportAllTimedOutExecutionsAlarm',
+  'IngestAllAbortedExecutionsAlarm',
+  'IngestAllFailedExecutionsAlarm',
+  'IngestAllSourceFreshnessAlarmconfluence',
+  'IngestAllSourceFreshnessAlarmgitlab',
+  'IngestAllTimedOutExecutionsAlarm',
+  'IngestionExportDurationAlarm',
   'IngestionExportErrorsAlarm',
   'IngestionQuarantineAlarm',
   'IngestionStaleProjectAlarm',
   'S3VectorsKbKbIngestionFailureAlarm',
-  'SyncWorkflowSourceFreshnessAlarmconfluence',
-  'SyncWorkflowSourceFreshnessAlarmgitlab',
-  'SyncWorkflowSyncAbortedExecutionsAlarm',
-  'SyncWorkflowSyncFailedExecutionsAlarm',
-  'SyncWorkflowSyncTargetDlqAlarm',
-  'SyncWorkflowSyncTimedOutExecutionsAlarm',
   // RagRetrievalStack (12)
   'CostControlBreakerUnrecognisedAlarm',
   'CostControlCircuitBreakerErrorsAlarm',
@@ -66,9 +71,9 @@ function alarmIds(): string[] {
 describe('fitness: the alarm set is pinned by name (D-114)', () => {
   const ids = alarmIds();
 
-  it('synthesizes exactly the 27 pinned alarms', () => {
+  it('synthesizes exactly the 30 pinned alarms', () => {
     expect(ids).toEqual(EXPECTED);
-    expect(ids).toHaveLength(27);
+    expect(ids).toHaveLength(30);
   });
 
   it('every alarm named in docs/RUNBOOK.md exists in the synth', () => {

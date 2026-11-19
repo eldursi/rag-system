@@ -1,18 +1,19 @@
-// Fitness: the sync runs at 03:00 and 15:00 UTC and the freshness windows follow (D-39, D-40).
+// Fitness: the sync runs at 03:00 and 15:00 UTC and the freshness windows follow (D-39, D-40;
+// design 69 v5.3 sections 6.2 and 6.3, changed on purpose in slice 69e, D-133).
 // FITNESS (author-owned - do not weaken): the sync cadence must survive one bad run.
 //
-// Three numbers have to agree, and they live in three different files, so nothing but this test
-// relates them:
+// The numbers that have to agree live in different files, so nothing but this test relates them:
 //
-//   SYNC_MACHINE_TIMEOUT      how long a run may hold its source lease   (sync-workflow-construct)
-//   SYNC_SCHEDULE_HOURS_UTC   when runs start                            (sync-workflow-construct)
+//   SYNC_SCHEDULE_HOURS_UTC   when ExportAll starts                         (sync-timing.ts)
+//   HEALTHY_RUN_HOURS         how long a healthy run takes, at most        (sync-timing.ts)
+//   SOURCE_LOCK               how long a lock lives without a release      (sync-timing.ts)
 //   INDEX_WARN_AFTER_HOURS    how old the index may be before /query reports it stale  (query-api)
 //
-// The failure this exists to prevent is arithmetic, not a bug in any one of them. With a single
-// run at 03:00 and the old 28-hour refusal, ONE failed sync closed answering the same working
-// morning. D-75 replaced that refusal with a `stale` flag (context indexWarnAfterHours, default 48),
-// but the arithmetic still matters: one failed run must not show every user a stale warning, and
-// ops must be paged before users see one.
+// Slice 69e replaced "the gap between runs must exceed the machine timeout" with the skip rule: a
+// run that finds a source's lock held skips that source (design 69 D17, D27). So the lock no longer
+// bounds the cadence. What must hold instead: an expired lock proves its holder has stopped
+// (SOURCE_LOCK outlives every machine timeout plus 1 exporter call), and the freshness alarm pages
+// inside the 48 h stale-index threshold.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -20,10 +21,11 @@ import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import {
   FRESHNESS_ALARM_WINDOW_HOURS,
+  HEALTHY_RUN_HOURS,
   MAX_HEALTHY_WATERMARK_SILENCE_HOURS,
-  SYNC_MACHINE_TIMEOUT,
   SYNC_SCHEDULE_HOURS_UTC,
-} from '../../infra/constructs/sync-workflow-construct.js';
+} from '../../infra/constructs/sync-timing.js';
+import { definitions } from '../support/asl-simulator.js';
 
 // The waits between consecutive runs, wrapping midnight - a [3, 23] pair is 4 hours apart at the
 // wrap, not 20, and reading only the forward differences would miss that.
@@ -35,11 +37,6 @@ function gapsHours(hours: readonly number[]): number[] {
 
 // Worst-case watermark age after ONE missed run: the largest sum of two consecutive waits, since
 // a miss means the next capture lands two gaps after the last good one.
-//
-// This replaces a first version that used `smallest gap x 2`, which measured the wrong thing. For
-// [3, 18] that gives 18h when the true worst case is 24h - it UNDERSTATES, so it could have
-// passed a schedule that was not actually safe. Caught by a mutation that was supposed to fail
-// and didn't.
 function worstAgeAfterOneMissHours(hours: readonly number[]): number {
   const g = gapsHours(hours);
   return Math.max(...g.map((gap, i) => gap + g[(i + 1) % g.length]!));
@@ -58,6 +55,11 @@ function deployedIndexWarnHours(): number {
   return Number(fn.Properties.Environment.Variables.INDEX_WARN_AFTER_HOURS);
 }
 
+function configured(): Template {
+  const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
+  return Template.fromStack(buildIngestionStack(app, false));
+}
+
 describe('fitness: the sync cadence survives one missed run', () => {
   it('runs more than once per stale-index threshold', () => {
     expect(SYNC_SCHEDULE_HOURS_UTC.length, 'one run a day leaves no slack at all').toBeGreaterThan(1);
@@ -65,9 +67,7 @@ describe('fitness: the sync cadence survives one missed run', () => {
 
   // THE INVARIANT. Miss one run and the next capture lands two gaps after the last good one, so
   // the index stays unflagged through a single failure only while that worst case stays under the
-  // stale-index threshold. At two runs a day it is 24h, whatever the split, because consecutive
-  // gaps always sum to a day. Repeated failures do mark it stale, and should: the pipeline is
-  // broken by then, and users must see that their answers rest on an old index.
+  // stale-index threshold.
   it('one missed run does not mark the index stale', () => {
     const worst = worstAgeAfterOneMissHours(SYNC_SCHEDULE_HOURS_UTC);
     const threshold = deployedIndexWarnHours();
@@ -75,55 +75,53 @@ describe('fitness: the sync cadence survives one missed run', () => {
       .toBeLessThan(threshold);
   });
 
-  // Each run leases its sources for the machine's whole timeout. Runs closer together than that
-  // would have the second exporting nothing and alerting, every day, by design.
-  it('consecutive runs cannot contend for the source lease', () => {
-    const gap = Math.min(...gapsHours(SYNC_SCHEDULE_HOURS_UTC));
-    expect(gap, 'a run must finish, worst case, before the next begins')
-      .toBeGreaterThan(SYNC_MACHINE_TIMEOUT.toHours());
+  // Design 69 section 6.2: a hold starts and ends inside 1 execution, and after a machine timeout
+  // 1 exporter call can still run. So the lock must outlive every machine timeout plus 1 exporter
+  // call, or an expired lock would hand a source to a new run while the old one still writes.
+  // Read off the template: the deployed numbers, not the constants.
+  it('SOURCE_LOCK outlives every machine timeout plus 1 exporter call', () => {
+    const t = configured();
+    const machines = Object.values(definitions(t)) as { TimeoutSeconds?: number }[];
+    expect(machines.length, 'ExportAll and IngestAll').toBe(2);
+    const timeouts = machines.map((m) => m.TimeoutSeconds ?? 0);
+    for (const t of timeouts) expect(t, 'each machine sets its own backstop timeout').toBeGreaterThan(0);
+    const exporters = Object.values(t.findResources('AWS::Lambda::Function'))
+      .filter((f) => String(f.Properties?.Handler).endsWith('_export.handler.lambda_handler'));
+    expect(exporters).toHaveLength(2);
+    for (const fn of exporters) {
+      const lock = Number(fn.Properties.Environment.Variables.SOURCE_LEASE_SECONDS);
+      expect(lock).toBeGreaterThan(Math.max(...timeouts) + fn.Properties.Timeout);
+    }
   });
 
-  // And the schedule actually deployed matches the declared one - the constant above is only
-  // worth checking if the template follows it.
-  //
-  // ENABLED only, deliberately. The exporters keep their OWN schedule rules (logical ID
-  // 'NightlySchedule', default 03:00 UTC) in the template, left
-  // disabled because the workflow is the single sync owner; counting those made the first version
-  // of this test read four runs at [3, 3, 3, 15]. The next assertion pins that they stay off,
-  // since an exporter running on its own schedule would contend for the very lease the workflow
-  // takes.
-  function scheduledRules() {
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
-    const template = Template.fromStack(buildIngestionStack(app, false));
-    return Object.values(template.findResources('AWS::Events::Rule'))
-      .map((r) => (r as any).Properties)
-      .filter((p) => typeof p?.ScheduleExpression === 'string')
-      .map((p) => ({
-        hour: Number(String(p.ScheduleExpression).replace(/^cron\(\s*\d+\s+/, '').split(/\s+/)[0]),
-        enabled: p.State !== 'DISABLED',
-      }));
-  }
-
-  it('deploys exactly the declared schedule', () => {
-    const hours = scheduledRules().filter((r) => r.enabled).map((r) => r.hour).sort((a, b) => a - b);
-    expect(hours).toEqual([...SYNC_SCHEDULE_HOURS_UTC].sort((a, b) => a - b));
+  // Design 69 D9: 1 EventBridge Scheduler schedule starts ExportAll, and nothing else starts a sync.
+  it('deploys exactly the declared schedule, on ExportAll only', () => {
+    const t = configured();
+    const schedules = Object.values(t.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties);
+    expect(schedules).toHaveLength(1);
+    const s = schedules[0]!;
+    const hours = [...SYNC_SCHEDULE_HOURS_UTC].sort((a, b) => a - b).join(',');
+    expect(s.ScheduleExpression).toBe(`cron(0 ${hours} * * ? *)`);
+    expect(s.ScheduleExpressionTimezone).toBe('UTC');
+    expect(s.FlexibleTimeWindow).toEqual({ Mode: 'OFF' });
+    expect(s.Target.RetryPolicy).toEqual({ MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 3600 });
+    expect(s.Target.DeadLetterConfig?.Arn).toBeDefined();
+    const machine = Object.entries(t.findResources('AWS::StepFunctions::StateMachine'))
+      .find(([id]) => id.startsWith('ExportAll'))?.[0];
+    expect(machine, 'the ExportAll machine').toBeDefined();
+    expect(s.Target.Arn).toEqual({ Ref: machine });
   });
 
-  it('leaves the exporters own schedules disabled, so there is one sync owner', () => {
-    const disabled = scheduledRules().filter((r) => !r.enabled);
-    expect(disabled.length, 'the exporter schedules should still exist, switched off').toBeGreaterThan(0);
+  it('no EventBridge rule targets a sync machine or an exporter', () => {
+    const t = configured();
+    const rules = JSON.stringify(t.findResources('AWS::Events::Rule'));
+    expect(rules).not.toMatch(/StateMachine|Machine[0-9A-F]{8}|ExportFn/);
   });
 });
 
 // The freshness alarm is the only thing that tells an operator the index is going stale, and it
-// has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct
-// night, which trains people to ignore it. Too late and users already see a stale index before
-// ops hears of it (D-75: a stale index answers and alarms instead of refusing).
-//
-// This was a live defect, not a hypothetical: the window was a hard-coded 26h, justified as "the
-// 24-hour nightly cadence plus a full 4-hour machine timeout". Moving to two runs a day left that
-// premise false and nothing said so - 26h of silence then meant TWO missed runs, and the page
-// would have arrived roughly two hours before the old 28-hour gate closed instead of half a day.
+// has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct run,
+// which trains people to ignore it. Too late and users already see a stale index (D-75).
 describe('fitness: the freshness alarm warns before users see a stale index', () => {
   it('does not page on the longest silence a healthy system can produce', () => {
     expect(FRESHNESS_ALARM_WINDOW_HOURS,
@@ -131,22 +129,21 @@ describe('fitness: the freshness alarm warns before users see a stale index', ()
       .toBeGreaterThan(MAX_HEALTHY_WATERMARK_SILENCE_HOURS);
   });
 
-  it('pages with real warning left, not as the index turns stale', () => {
+  it('pages inside the 48 h stale-index threshold, with real warning left', () => {
     const window = deployedIndexWarnHours();
+    expect(window).toBe(48);
     expect(FRESHNESS_ALARM_WINDOW_HOURS, 'the alarm must fire before users see a stale index')
       .toBeLessThan(window);
-    // A page that lands minutes before users see the stale flag is not actionable. A quarter of
-    // the threshold is an arbitrary line, but SOME lower bound on warning time has to be asserted
-    // or "before stale" quietly degrades into "as it turns stale".
     expect(window - FRESHNESS_ALARM_WINDOW_HOURS, 'too little warning to act on')
       .toBeGreaterThan(window / 4);
   });
 
-  it('tracks the cadence rather than restating it', () => {
-    // If the schedule changes, the alarm must move with it. Pinning the derivation rather than the
-    // number is the whole point - the previous hard-coded 26h went stale silently.
+  it('derives from the cadence and a healthy run, not from a machine timeout', () => {
+    // Design 69 section 6.3: the 24 h backstop timeouts would push the window past 48 h, so the
+    // window uses HEALTHY_RUN_HOURS (a steady-state run is under 1 h).
     expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(
-      Math.min(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + SYNC_MACHINE_TIMEOUT.toHours(),
+      Math.min(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + HEALTHY_RUN_HOURS,
     );
+    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBe(18);
   });
 });

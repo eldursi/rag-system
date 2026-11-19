@@ -130,11 +130,10 @@ properties keep it going when something fails:
    per run). A permanently bad file is quarantined until its content changes (D-61).
 3. **1 bad project does not stop the others.** A project the token cannot read goes stale, keeps its
    documents, and the answer carries `index.partial: true` (D-74).
-4. **A large first sync resumes.** The engine saves its state after each scope and starts no new
-   scope with less than 90 s left (`BUDGET_RESERVE_MS`). The exporter runs up to 15 minutes. The next
-   run skips finished scopes (D-96). 1 scope larger than 1 run still times out. Known limit: the
-   listing of every scope runs before the first time check, so a first GitLab sync of about 960
-   projects never finishes (ticket 69, design v4, not built; `failure-modes.md` D3.10).
+4. **A large first sync ends in 1 run.** ExportAll splits each list into batches that fit half of 1
+   15-minute exporter call and exports them 1 after the other (design 69, D-133). A batch saves its
+   state every 200 documents, so a timeout loses little and the next run goes on. A first GitLab
+   import of about 960 projects is 48 batches, about 6 hours (`failure-modes.md` D3.10).
 5. **An over-cap sidecar fails 1 document, not the job.** A sidecar (the small JSON metadata file
    next to each document) over 921 bytes or 30 keys is quarantined as `sidecar-over-cap`
    (`SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`, D-61 amendment).

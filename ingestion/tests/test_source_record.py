@@ -264,7 +264,7 @@ class TestWorkflowEntryPoints(unittest.TestCase):
         table = FakeControlTable()
         _leased(table, "exec-1")
         export = _export(FakeAdapter({"x/a.md": "A"}), Store())
-        out = self._invoke(table, {"action": "commit", "owner": "exec-1", "export": export, "jobId": "job-1"})
+        out = self._invoke(table, {"action": "commit", "owner": "exec-1", "source": "gitlab", "export": export, "jobId": "job-1"})
         self.assertEqual(out, {"committed": True, "partial": False})
         self.assertEqual(table.items["source#gitlab"]["jobId"], "job-1")
         self.assertNotIn("lock#gitlab", table.items)
@@ -272,15 +272,15 @@ class TestWorkflowEntryPoints(unittest.TestCase):
     def test_release_deletes_the_lease_only_for_its_owner(self):
         table = FakeControlTable()
         _leased(table, "exec-1")
-        self._invoke(table, {"action": "release", "owner": "exec-2"})
+        self._invoke(table, {"action": "release", "owner": "exec-2", "source": "gitlab"})
         self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "exec-1")
-        self._invoke(table, {"action": "release", "owner": "exec-1"})
+        self._invoke(table, {"action": "release", "owner": "exec-1", "source": "gitlab"})
         self.assertNotIn("lock#gitlab", table.items)
 
     def test_an_entry_point_without_an_owner_is_refused(self):
         table = FakeControlTable()
         with self.assertRaises(ValueError):
-            self._invoke(table, {"action": "release"})
+            self._invoke(table, {"action": "release", "source": "gitlab"})
 
 
 class TestDesign69Locks(unittest.TestCase):
@@ -348,18 +348,27 @@ class TestDesign69Locks(unittest.TestCase):
                 invoke(table, {"action": action, "owner": "export#run-1", "source": "confluence"})
             self.assertEqual(table.items, {})
 
-    def test_the_legacy_acquire_still_refuses_its_own_live_lease(self):
-        # Today's machine (until slice 69e) has no reserved concurrency, so its export keeps the
-        # condition without the "or own" clause (tests/test_source_lease.py explains why).
+    def test_commit_and_release_without_a_source_are_refused(self):
+        # Slice 69e (D-131 item 3, D-133): the exception for the old machine, which sent no
+        # source, is gone. Every action now names its source.
+        from tests.sync_support import invoke
+        for event in ({"action": "release", "owner": "ingest#run-1"},
+                      {"action": "commit", "owner": "ingest#run-1", "export": {}, "jobId": "job-1"}):
+            table = FakeControlTable()
+            _leased(table, "ingest#run-1")
+            with self.assertRaisesRegex(ValueError, "SOURCE_NAME"):
+                invoke(table, event)
+            self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "ingest#run-1")
+
+    def test_acquire_without_a_lock_duration_is_refused(self):
+        # SOURCE_LEASE_SECONDS has no default: a lock shorter than the machine timeout would let an
+        # expired lock hide a live holder (design 69 section 6.2).
+        from tests.sync_support import ENV, invoke
         table = FakeControlTable()
-        _leased(table, "exec-1")
-        with self.assertRaises(engine_locked()):
-            DynamoSourceLease(table, lease_seconds=14400).acquire("gitlab", owner="exec-1", now=LATER)
-
-
-def engine_locked():
-    from common.lease import SourceLocked
-    return SourceLocked
+        with mock.patch.dict(ENV, {"SOURCE_LEASE_SECONDS": ""}):
+            with self.assertRaisesRegex(ValueError, "SOURCE_LEASE_SECONDS"):
+                invoke(table, {"action": "acquire", "owner": "export#run-1", "source": "gitlab", "plan": False})
+        self.assertEqual(table.items, {})
 
 
 if __name__ == "__main__":

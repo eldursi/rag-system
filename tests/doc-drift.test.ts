@@ -22,9 +22,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   SYNC_SCHEDULE_HOURS_UTC,
-  SYNC_MACHINE_TIMEOUT,
+  HEALTHY_RUN_HOURS,
   FRESHNESS_ALARM_WINDOW_HOURS,
-} from '../infra/constructs/sync-workflow-construct.js';
+} from '../infra/constructs/sync-timing.js';
 import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../infra/config.js';
 import { LIVE_DOCS, readDoc, repoPath } from './support/live-docs.js';
 
@@ -50,15 +50,12 @@ describe('the documentation states the sync cadence the code schedules', () => {
   it('every hour these documents attribute to the sync is one the code schedules', () => {
     // Catches the subtler half: dropping the word "nightly" while still naming a single 03:00 run.
     const scheduled = new Set(SYNC_SCHEDULE_HOURS_UTC.map((h) => String(h).padStart(2, '0')));
-    // The per-exporter crons the workflow replaces are real, documented, and disabled while it owns
-    // syncing — so they are legitimate to mention.
-    const perExporter = new Set(['03', '04']);
     const wrong: string[] = [];
     for (const doc of LIVE_DOCS) {
       for (const line of readDoc(doc).split('\n')) {
         if (!/\bsync\b/i.test(line)) continue;
         for (const [, hh] of line.matchAll(/\b(\d{2}):00 UTC/g)) {
-          if (!scheduled.has(hh) && !perExporter.has(hh)) wrong.push(`${doc}: "${line.trim().slice(0, 90)}"`);
+          if (!scheduled.has(hh)) wrong.push(`${doc}: "${line.trim().slice(0, 90)}"`);
         }
       }
     }
@@ -93,7 +90,7 @@ describe('the freshness numbers in the docs are the ones the code enforces', () 
 
   it('ops is paged before users see a stale index, not after', () => {
     expect(FRESHNESS_ALARM_WINDOW_HOURS).toBeLessThan(INDEX_WARN_HOURS);
-    expect(SYNC_MACHINE_TIMEOUT.toHours()).toBeLessThan(FRESHNESS_ALARM_WINDOW_HOURS);
+    expect(HEALTHY_RUN_HOURS).toBeLessThan(FRESHNESS_ALARM_WINDOW_HOURS);
   });
 });
 

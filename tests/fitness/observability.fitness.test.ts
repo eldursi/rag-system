@@ -76,14 +76,18 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
     }
   });
 
-  // Verifies the sync state machine failed-executions alarm appears once the workflow is active.
-  it('IngestionStack adds a sync failed-executions alarm when exporters are configured', () => {
+  // Verifies each sync machine's failed-executions alarm appears once the sync is active
+  // (design 69 slice 69e, D-133: ExportAll and IngestAll replace the 1 sync machine).
+  it('IngestionStack adds a failed-executions alarm per sync machine when exporters are configured', () => {
     const configured = Template.fromStack(
       buildIngestionStack(new App({ context: { gitlabProjects: 'team/repo-a' } }), false),
     );
-    configured.hasResourceProperties('AWS::CloudWatch::Alarm', {
-      AlarmDescription: Match.stringLikeRegexp('sync state machine'),
-    });
+    for (const machine of ['ExportAll', 'IngestAll']) {
+      configured.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        MetricName: 'ExecutionsFailed',
+        AlarmDescription: Match.stringLikeRegexp(`${machine} state machine`),
+      });
+    }
   });
 
   // Ticket 22 (D-76, GENOPS02-BP01/BP02, GENOPS03-BP02): metrics from the audit record, one

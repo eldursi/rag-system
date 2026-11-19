@@ -128,9 +128,21 @@ Whether a run really read every document that the source listing proved to exist
 _Avoid_: partial sync, successful export
 
 **Source Lock**:
-Exclusive ownership of one source for the length of a sync. The exporter (the code that copies documents from the source into S3) takes the lock before its first write and holds it through indexing. A run that cannot take the lock exports nothing. Expiry of the lock is safe by design. The lock lasts longer than the exporter's own runtime. So a lapsed lock means that the writer is gone, not only slow ([[D-28]]).
+The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it (design 69 v5.3, [[D-133]]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([[D-28]]).
 The owner chose "lock" over "lease" (2026-11-19). The built code keeps the older name: `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
 _Avoid_: lease (except in code names), mutex, single-flight
+
+**Hold**:
+One run's possession of the Source Lock, from "add the lock" to "remove the lock". The owner names the machine and the run: `export#<run>` or `ingest#<run>`. A run removes only its own Hold; IngestAll's commit removes it in the same transaction as the Source Watermark.
+_Avoid_: lease, claim
+
+**Skip**:
+A run leaves 1 source alone because another run holds its Source Lock (or the Knowledge Base is busy with a job). It writes nothing for that source and sends no email. A Skip is not a failure: the holder does the work. The exporter logs `RAG_SYNC_SOURCE_SKIPPED`.
+_Avoid_: conflict, locked failure
+
+**Batch plan**:
+The list of batches that 1 run exports for 1 source, 1 after the other. A batch is a list of scopes (GitLab projects or Confluence spaces) whose estimated calls fit half of 1 exporter call. New scopes come first. The plan has no cap: the first import of a large list ends in 1 run (design 69 v5.3, section 7).
+_Avoid_: page, chunk (a chunk is a piece of a document in the Knowledge Base)
 
 ### Cost & evaluation
 

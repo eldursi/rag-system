@@ -133,21 +133,19 @@ a mocking library.
 Three packages: one shared engine and 2 source adapters (D-50). Read the docstring at the top of
 `ingestion/common/engine.py` first; it is the seam.
 
-- `common/` — what every source shares. `engine.py` (`run_sync`: the one sync loop, the
+- `common/` — what every source shares. `engine.py` (`export_batch`: 1 batch of scopes; `run_sync`,
+  the whole source in 1 call, reached only from tests since design 69 slice 69e; the
   `SourceAdapter`, `ObjectStore`, `ExactIndex` and `KbSync` Protocols, SHA gate `content_sha`,
-  Tombstones, sync state, run summary); `handler.py` (`run_export`: lease, engine, summary, or
-  commit and release); `lease.py` (the only writer of the source record, D-70); `retry.py`
-  (transient-error retries, D-61); `http.py` (the one urllib JSON GET); `config.py` (env readers);
-  `metadata.py` (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py`
-  (`S3ObjectStore`, `BedrockKbSync`, `NoopKbSync`). `run_sync` saves the sync state after each
-  scope (GitLab project, Confluence space) and starts no new scope with less than
-  `BUDGET_RESERVE_MS` (90 s) of the Lambda time left, so a first sync larger than 1 run resumes on
-  the next run ([D-96](../decision-log.md#d-96)).
-  **Known limit (ticket 69, not built).** The time check runs only between scopes. Before the first
-  scope, `run_sync` calls `adapter.list_changes(prior)` over every allowlisted scope; that listing has
-  no time check and saves nothing. About 960 GitLab projects do not list inside 1 run, so a first
-  GitLab sync at that size never finishes. Design 69 v4 (batch-scoped invocations) fixes it
-  (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 2.1).
+  Tombstones, sync state, run summary); `protocol.py` (the 5 actions the sync machines send:
+  `acquire` with the batch plan, `exportBatch`, `summarise`, `release`, `commit`; shapes in
+  `contracts/sync-protocol.contract.json`, D-131); `handler.py` (`run_export`: runs 1 action and
+  refuses an event without one, [D-133](../decision-log.md#d-133)); `lease.py` (the only writer of
+  the source record, D-70); `retry.py` (transient-error retries and the request pacer, D-61);
+  `http.py` (the one urllib JSON GET); `config.py` (env readers); `metadata.py`
+  (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py` (`S3ObjectStore`,
+  `BedrockKbSync`, `NoopKbSync`). `export_batch` saves the sync state every 200 documents and
+  re-reads the source lock before each save. No clock decides anything: slice 69e removed the D-96
+  time budget (design 69 D5).
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
   `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
   `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
@@ -181,14 +179,15 @@ split of §2d and one optional docs-site stack (see the stack-count table in §2
 single `RagStack` was deleted on 2026-11-18 ([D-109](../decision-log.md#d-109)):
 
 1. `RagIngestionStack` (`infra/ingestion-stack.ts`) — corpus bucket, exact table, S3 Vectors KB,
-   two exporters, the Step Functions sync, the shared `OpsAlerts` SNS topic.
+   two exporters, the 2 Step Functions sync machines (ExportAll, IngestAll) with their schedule,
+   the `SyncNoRedrive` managed policy, the shared `OpsAlerts` SNS topic.
 2. `RagRetrievalStack` (`infra/retrieval-stack.ts`) — cost table, feedback table, audit log
    group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
 4. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`) — CloudFront + private S3 static docs
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
    changes `cdk synth`. There is no chat-app stack (ticket 20).
 
-Ten constructs and 3 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`) in `infra/constructs/`, plus 2 Lambdas in `infra/lambdas/` (the Budgets circuit
+Ten constructs and 5 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`, `sync-steps.ts`, `sync-timing.ts`) in `infra/constructs/`, plus 2 Lambdas in `infra/lambdas/` (the Budgets circuit
 breaker and the opt-in `eval-runner`) and the static query console in `infra/ui/` (dev only: `queryConsole` is false in prod, ticket 20).
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
 `INDEXED_PREFIXES = ['gitlab/', 'confluence/']` (`infra/config.ts`). `infra/region.ts` (`assertEuWest1`)
@@ -274,12 +273,10 @@ Four invariants are encoded in the engine:
   `repository/compare?straight=true` reports, walking the tree when it must
   (`ingestion/gitlab_export/adapter.py`). Confluence lists pages without bodies (REST v2) and
   fetches only changed versions, parents or titles (`ingestion/confluence_export/adapter.py`).
-- **Unconditional sync trigger.** `kb.start_ingest()` runs every time
-  (`ingestion/common/engine.py`). With the sync workflow on, the exporters get
-  `TRIGGER_INGESTION=false`, so `start_ingest()` is the no-op `NoopKbSync`
-  (`ingestion/common/aws_adapters.py`). The workflow then starts an ingestion job on every
-  scheduled run, even with no source change, so a failed job self-heals on the next run
-  ([D-101](../decision-log.md#d-101)).
+- **Unconditional sync trigger.** IngestAll starts an ingestion job for every source whose export
+  was usable (`ok` or `incomplete`) on every run, even with no source change, so a failed job
+  self-heals on the next run ([D-101](../decision-log.md#d-101)). The exporters get
+  `TRIGGER_INGESTION=false` (`infra/ingestion-stack.ts`), so they never start a job themselves.
 
 Alongside the document body, each exporter writes a **metadata sidecar** at
 `<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
@@ -491,12 +488,13 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
-| **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`EXPORT_TIMEOUT`, the Lambda maximum, D-96); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
-| **Step Functions (Standard)** | The sync: per-branch Export → StartIngestionJob → poll → alert. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 4 h timeout, **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) | `infra/constructs/sync-workflow-construct.ts` |
+| **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
+| **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
+| **EventBridge Scheduler** | 1 schedule, `cron(0 3,15 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
-| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `BudgetStopAlarm` (metric `BudgetStops-<source>`: a run stopped before the timeout and left scopes, D-96); plus `SourceFreshnessAlarm-<branch>`, `SyncFailedExecutionsAlarm`, `SyncTimedOutExecutionsAlarm`, `SyncAbortedExecutionsAlarm`, `SyncTargetDlqAlarm`, `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts` |
+| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout, design 69 D23); per sync machine: `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm`, `AbortedExecutionsAlarm`; plus `ExportAllScheduleDlqAlarm`, `SourceFreshnessAlarm-<source>` (IngestAll) and `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`, D-99), the embedding model from `embeddingModelArn` (default Titan V2, D-104), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). Rerank in eu-central-1 on the Converse path only (D-100) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
@@ -569,41 +567,48 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 
 ### The ingestion path, end to end
 
-At 03:00 and 15:00 UTC an EventBridge rule (one per hour, `SyncSchedule03`/`SyncSchedule15`) starts the Standard state machine. Per configured branch,
-sequentially: invoke the exporter Lambda → `StartIngestionJob` with a **deterministic `ClientToken`**
-derived from the execution name, so a state retry cannot start a duplicate paid job → poll
-`GetIngestionJob` every 60 s → `COMPLETE` continues, `FAILED`/`STOPPED` publishes to `OpsAlerts`,
-releases the lease and marks the branch failed (`MarkFailed-<source>`). A failed branch hands on to
-the next one, so a GitLab outage does not skip Confluence; after the last branch, `AnyBranchFailed`
-ends the execution in `SyncFailed` when any branch failed, else in `SyncComplete`
-([D-98](../decision-log.md#d-98)). A `ConflictException` from `StartIngestionJob` (another job is
-already running on the Knowledge Base) is *retried*: up to 5 attempts, 60 s apart with backoff 2.
-The branch waits for the other job to end; it never attaches to that job, because only a job this
-branch started can prove its own snapshot. If the retries run out, the branch takes its failure
-path (`infra/constructs/sync-workflow-construct.ts`, `startJob.addRetry`).
+At 03:00 and 15:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
+[D-133](../decision-log.md#d-133); `infra/constructs/export-all-construct.ts`). A Parallel state runs
+1 branch per configured source at the same time (`exportBranch`, `infra/constructs/sync-steps.ts`):
+`AddLock-<s>` (the exporter action `acquire` adds the `export#<run>` hold and returns the batch plan)
+→ `ExportBatches-<s>` (an inline Map, 1 batch at a time, each an `exportBatch` call) →
+`Summarise-<s>` → `RemoveLock-<s>`. A source whose lock another run holds is skipped, with no email.
+A failed batch stops that source for the run: the branch removes its hold, emails, and ends `failed`;
+the other source carries on. Then `StartIngestAll` starts **IngestAll** with the same execution name
+and the outcomes (`infra/constructs/ingest-all-construct.ts`). IngestAll checks the input
+(`InputValid?`), then for each usable source, 1 after the other: `AddLock-<s>` (`ingest#<run>`) →
+`StartIngestionJob` with a **deterministic `ClientToken`** (SHA-256 of the owner and source), so a
+state retry cannot start a duplicate paid job → poll `GetIngestionJob` every 60 s with no poll limit
+→ `COMPLETE` with 0 failed documents and a complete export commits (`CommitSource-<s>`: the
+watermark and the lock removal in 1 transaction) and publishes the heartbeat; an incomplete export
+releases the lock; `FAILED`/`STOPPED` emails and releases. A busy Knowledge Base
+(`ConflictException`) is retried, then the source is skipped. A failed source hands on to the next
+one; `AnyFailed?` ends the run in `IngestAllFailed` when any source failed
+([D-98](../decision-log.md#d-98)).
 
 For Confluence, each space listing also reads the space's labels and the pages labelled
 `deprecated`, because a label change does not change a page's version. When a stored document's
 newer version is quarantined, the engine sets `deprecated: true` in its stored sidecar and
 deletes its exact rows, so the retrieval filter drops it ([D-101](../decision-log.md#d-101)).
 
-The exporter saves the sync state after each scope (GitLab project, Confluence space). With less
-than `BUDGET_RESERVE_MS` (90 s) of its 15 minutes left it starts no new scope, logs
-`RAG_INGEST_BUDGET_STOP` (alarm `BudgetStops-<source>`) and returns an incomplete summary; the
-workflow then notifies, sets no watermark and releases the lease, and the next run continues from
-the saved scopes ([D-96](../decision-log.md#d-96)).
+Each `exportBatch` call saves the sync state every 200 documents and re-reads the lock before each
+save, so a timeout loses at most 200 documents and a run that lost its lock writes nothing more.
+There is no in-Lambda time budget (design 69 D5): the batch plan uses half of the 15-minute timeout,
+and `ExportDurationAlarm` warns at 80 %.
 
 **Exactly one sync owner - and exactly one writer per source.** Trigger ownership alone never
 provided mutual exclusion: two executions could both export before either called
 `StartIngestionJob`, racing S3, exact rows and the manifest, and a later `ConflictException`
-cannot undo writes that already landed. Each source is therefore leased (`lock#<source>`) before
-the exporter's first write and held through indexing ([D-28](../decision-log.md#d-28)). When any
-exporter is configured, the workflow owns
-`StartIngestionJob`: the exporters' own schedules are disabled and their in-Lambda trigger is turned
-off via `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
-(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`). The run summary then
-reports `ingest_triggered: false`. The lease is taken by the one shared handler body,
-`ingestion/common/handler.py` `run_export`.
+cannot undo writes that already landed. Each source therefore has 1 lock (`lock#<source>`), and
+each machine adds its own hold before its first write and removes it at the end of that source
+([D-28](../decision-log.md#d-28), design 69 D17). A run that finds the lock held skips the source.
+The lock expires after 24 h 30 min (`SOURCE_LOCK`), longer than each machine's 24 h timeout plus 1
+exporter call, and redrive is denied (it would reset the timeout). Each exporter runs with reserved
+concurrency 1, so a 2nd call while 1 runs is refused and never runs; the machines retry it until the
+running call has ended. When any exporter is configured, IngestAll owns `StartIngestionJob`: the
+exporters get `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
+(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`). The lock is written only
+by the exporter, through the actions in `ingestion/common/protocol.py`.
 
 ## 6. Key architectural decisions and rationale
 
@@ -695,7 +700,7 @@ writes from that list and `readConfig` reads through it. Two tiers:
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 
-**CDK seams.** `SyncWorkflowConstruct` takes a `SyncBranch[]` (a list with 1 entry per source).
+**CDK seams.** `IngestAllConstruct` takes a `SyncBranch[]` (a list with 1 entry per source), and `ExportAll` the same list as `{source, exportFn}` (D-133).
 `INDEXED_PREFIXES` (`infra/config.ts`) drives data-source creation, KB role grants and the seed path
 together. A third source needs more than 1 array entry:
 
@@ -704,7 +709,10 @@ together. A third source needs more than 1 array entry:
    exporter Lambda and its per-source alarms.
 3. The source's S3 prefix in `INDEXED_PREFIXES`, so the KB gets a data source for it.
 4. In `infra/ingestion-stack.ts`: the construct, its data source id, and its entry in `branches`.
-5. Extended tests: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
+5. Its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`,
+   and its name in `SyncSource` (`infra/constructs/sync-timing.ts`).
+6. Extended tests: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
+   `tests/fitness/sync-machines.fitness.test.ts`, `tests/ingest-all-construct.test.ts`,
    `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`, and the pinned alarm list in
    `tests/fitness/alarm-names.fitness.test.ts` (D-114).
 
@@ -731,9 +739,9 @@ below are retained for provenance; they are not the current handoff. In particul
 are now present, target Lambda runtimes/retention/CORS and the freshness workflow have been
 reconciled above, and items 2–6 have since been fixed. Two things this disclaimer previously listed
 as unresolved are now done: the **second sync schedule** landed
-(`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, `infra/constructs/sync-workflow-construct.ts`) and
+(`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`, now `infra/constructs/sync-timing.ts`) and
 **source-age alarm coverage** is per-source
-(`SourceFreshnessAlarm-${branch.name}`, same file). What remains genuinely unresolved is
+(`SourceFreshnessAlarm-${name}`, now `infra/constructs/ingest-all-construct.ts`). What remains genuinely unresolved is
 **destination acceptance** and the **evaluation bars**: the harness runs through `/query` (D-83),
 but the golden set and bars are owner inputs (ticket 13, ADR-0002); see `docs/decision-log.md`.
 Do not use this historical list to override the current sections.

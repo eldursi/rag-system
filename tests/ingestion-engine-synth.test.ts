@@ -2,7 +2,7 @@
 // Moving the Python into one engine must not move anything AWS can see: each exporter keeps its
 // logical ID (a changed ID replaces the function and its stateful DLQ and log group), its own
 // role with only its own prefixes, secret and lease key, its timeout and alarm, and the sync
-// workflow keeps invoking the same two functions.
+// machines (ExportAll, IngestAll; design 69, D-133) invoke the same two functions.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -76,11 +76,13 @@ describe('shared ingestion engine: one deployment per source (ticket 27)', () =>
     expect(JSON.stringify(resources[EXPORTERS[1].policy]!.Properties)).not.toContain('ExactIndexTable');
   });
 
-  it('the sync workflow invokes exactly these two exporters', () => {
+  it('each sync machine (ExportAll, IngestAll) invokes exactly these two exporters', () => {
     const machines = Object.values(resources).filter((r) => r.Type === 'AWS::StepFunctions::StateMachine');
-    expect(machines).toHaveLength(1);
-    const definition = JSON.stringify(machines[0]!.Properties.DefinitionString);
-    const targets = [...new Set(definition.match(/[A-Za-z]*ExportFn[0-9A-F]{8}\b/g) ?? [])].sort();
-    expect(targets).toEqual(EXPORTERS.map((e) => e.fn).sort());
+    expect(machines).toHaveLength(2);
+    for (const machine of machines) {
+      const definition = JSON.stringify(machine.Properties.DefinitionString);
+      const targets = [...new Set(definition.match(/[A-Za-z]*ExportFn[0-9A-F]{8}\b/g) ?? [])].sort();
+      expect(targets).toEqual(EXPORTERS.map((e) => e.fn).sort());
+    }
   });
 });

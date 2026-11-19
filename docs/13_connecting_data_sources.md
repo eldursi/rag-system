@@ -21,32 +21,29 @@ redeploy, not a code change.
 
 ## How ingestion flows (so the config makes sense)
 Each source has an **exporter Lambda** that pulls content, writes clean Markdown + a typed
-`.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`), and the
-**Standard Step Functions sync** runs `StartIngestionJob` on the S3 Vectors KB and polls to terminal,
-alerting `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
+`.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). 2
+**Standard Step Functions machines** drive it (design 69, D-133): **ExportAll** runs every exporter at
+the same time, in batches, then starts **IngestAll**, which runs `StartIngestionJob` on the S3 Vectors
+KB for 1 source at a time and polls to terminal. Both alert `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
 removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
 versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
 
-### Sizing: what 1 run covers (D-96)
-- An exporter run lasts at most 15 minutes, the Lambda maximum. The engine starts no new project or
-  space with less than 90 s left, so a run reads documents for about 13.5 minutes.
-- The engine reads the documents one after the other. The documents per run therefore depend on the
-  source's API latency: at 0.3 s per document, 1 run reads about 2,700 documents (inferred; [VERIFY]
-  with `REPORT Duration` after the first real run).
+### Sizing: what 1 run covers (design 69 v5.3, section 7)
+- ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
+  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the pacer
+  rate: GitLab 80 calls a minute, Confluence 300. New scopes come first. The plan has no cap, so a
+  first import ends in 1 run: 960 new GitLab projects are 48 batches, about 6 hours.
+- The estimates (`plan` in `contracts/sync-protocol.contract.json`) are assumptions: a new GitLab
+  project 30 calls, a known one 3; a new Confluence space 450 calls, a known one 6. The
+  `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
 - Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
-- The first sync of a large corpus can need more than 1 run. The engine saves the sync state after
-  each project or space, and the next run continues with the projects or spaces it did not reach.
-  Until the first complete run, the source has no watermark and `BudgetStopAlarm` pages OpsAlerts.
-- The unit of progress is 1 project or space. One project or space with more documents than 1 run
-  can read never completes; the next step is ticket 35 (fan-out per scope, not built).
-- **Known limit: the listing comes first and saves nothing.** Before it reads any document, the
-  engine lists every project or space (`run_sync` calls `adapter.list_changes`), and the time check
-  runs only after that. A first GitLab listing costs about 5 calls per project, so about 960 projects
-  need about 24 minutes at 0.3 s per call [VERIFY]. That is more than 1 run: the run times out,
-  nothing is saved, and the next run lists again. Ticket 69 (design v4, batches, not built) fixes it.
-  Until then, keep a first GitLab list well below that size (the design suggests at most 300).
-- To resume sooner than the next scheduled run, start the sync state machine by hand. The
-  incomplete run released its lease.
+- A batch saves the sync state every 200 documents. A call that times out fails its source for that
+  run (the alarm `ExportDurationAlarm` warns at 80 % of the timeout); the next run goes on from the
+  last save. There is no in-Lambda time budget (design 69 D5).
+- The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
+  (`exportBoundSeconds`, `tests/sync-timing.test.ts`).
+- To resume sooner than the next scheduled run, start ExportAll by hand. A failed run removed its
+  locks.
 
 ---
 
@@ -100,17 +97,17 @@ the documented next step; the design and the GitLab-side setup are below so it i
 
 *AWS side (the receiver to add):* a Lambda behind API Gateway that (1) constant-time-compares
 `X-Gitlab-Token` to the stored secret and drops anything else, (2) ignores pushes with no `.md`
-changes, (3) `sfn:StartExecution` on the sync state machine with a `ClientToken` so overlapping pushes
-start a sync. Overlap is handled by the per-source lease, not by the trigger: a run that cannot
-take the lease exports nothing and alerts ([D-28](decision-log.md#d-28)). (`StartExecution` takes
+changes, (3) `sfn:StartExecution` on the ExportAll state machine with a `ClientToken` so overlapping pushes
+start a sync. Overlap is handled by the per-source lock, not by the trigger: a run that finds the
+lock held skips that source ([D-28](decision-log.md#d-28), design 69 D17). (`StartExecution` takes
 no `ClientToken`, and coalescing ingestion *jobs* would not have helped anyway - the race was in
 the exporter, before `StartIngestionJob`.) Keep it least-privilege (only `StartExecution` on that
 one state machine) and
 rate-limited. Until it exists, the twice-daily schedule remains the sync trigger.
 
-To change the **cadence** without a webhook, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, one
-EventBridge rule per hour) in `infra/constructs/sync-workflow-construct.ts`. A fitness test bounds the
-gap against the machine timeout and the stale-index threshold.
+To change the **cadence** without a webhook, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, 1
+EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test bounds a missed
+run and the freshness alarm against the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
 
 ---
 

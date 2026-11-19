@@ -94,14 +94,6 @@ class TestConfirmedDeletionInAnIncompleteScope(unittest.TestCase):
         self.assertNotIn(key("b.md"), store.objects)
         self.assertEqual(store.objects[key("a.md")], b"# a\n")  # unread: kept
 
-    def test_a_gitlab_deletion_is_tombstoned_when_the_time_budget_stops_the_run_first(self):
-        store, gitlab = Store(), FakeGitLab({"a.md": "# a", "b.md": "# b"})
-        sync(gitlab, store)
-        gitlab.push("s2", (modified("a.md"), deleted("b.md")), {"a.md": "# a v2"})
-        result = engine.run_sync(GitLabAdapter(gitlab), store, Exact(), Kb(), remaining_ms=lambda: 0)
-        self.assertEqual((result.export_complete, result.tombstoned), (False, 1))
-        self.assertNotIn(key("b.md"), store.objects)
-
     def test_a_page_gone_from_every_space_is_tombstoned_while_another_page_of_the_space_is_unread(self):
         store = Store()
         source = FakeConfluence({"ENG": [summary("1"), summary("2")]})

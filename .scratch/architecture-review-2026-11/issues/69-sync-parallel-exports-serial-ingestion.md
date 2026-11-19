@@ -107,6 +107,18 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
   `EXPORT_ALL_TIMEOUT` and `SOURCE_LOCK`, or a bound that assumes no batch is refused 6 times. Other points the design
   left open are in D-131 (the "or own" clause only on the new action until 69e; "new" = no cursor; the all-stale rule per batch).
 
+- 2026-11-19 (late): **slice 69e built, not deployed** (design v5.3 section 11; D-133). Base `aeffc74`.
+  `RagIngestionStack` now builds ExportAll and IngestAll; `sync-workflow-construct.ts`, the 2 schedule rules, the
+  exporters' `NightlySchedule` rules and the D-96 time budget are deleted. 1 EventBridge Scheduler schedule starts
+  ExportAll; each exporter has reserved concurrency 1; `SOURCE_LEASE_SECONDS` = `SOURCE_LOCK` (88,200 s); the managed
+  policy `SyncNoRedrive` denies redrive; alarms 27 to 30. The old export path (no action, acquire without "or own",
+  commit/release without source) is removed (D-131 items 2, 3). D-132's 4 items are done. Owner (2026-11-19): keep the
+  24 h timeouts; a first import that runs out of time resumes from its checkpoint (closes the D-131 bound question).
+  `cdk diff` against the synth of `aeffc74`: 24 resources added, 26 deleted, 2 exporter functions changed in place, none
+  replaced. 9 fitness tests changed on purpose (D-133 lists each and why). Still open: the dev deploy and its live
+  checks (section 11 "Done when"), and the follow-up that deletes the code now reached only from tests (`run_sync`,
+  `export_summary`, `kb_sync`, `TRIGGER_INGESTION`, the exporter DLQs and their `StartIngestionJob` grant).
+
 ## Build handoff (2026-11-18, for a fresh agent)
 
 Written 2026-11-18 by the chief-of-staff session for a fresh agent. Read this page, then the files it

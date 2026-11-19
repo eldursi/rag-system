@@ -15,7 +15,7 @@ invariant I1), exact-index rows (an identifier is indexed only when exactly one 
 claims it), Tombstones, completeness, saving the sync state, calling the KB trigger on every run
 (the workflow-owned deploy wires a no-op, so the summary reports what the trigger did), and the
 run summary returned to Step Functions. The source record (lease and Source Watermark, D-70) is
-written only by ``common.lease``; ``common.handler`` takes the lease before the engine runs.
+written only by ``common.lease``; the ``acquire`` action takes the lock before ``exportBatch`` runs.
 
 Failure policy (D-61, D-74). Transient HTTP errors are retried inside the source clients by
 ``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
@@ -37,9 +37,9 @@ adapter raises ``SourceUnavailable`` (``fail_closed_when_every_scope_is_stale``)
 Confirmed deletions (D-101). A deletion the source confirmed - a stored key that a listed scope
 no longer reports (a GitLab compare ``deleted`` or rename, a path missing from a walked tree, a
 Confluence page id missing from every configured space) - is Tombstoned in the run's first
-checkpoint, even when the run is incomplete for that scope (another document unread, a time-budget
-stop): completeness withholds the cursor and the watermark, never a confirmed Tombstone. Only a
-stale scope, which could not be listed, keeps its keys.
+checkpoint, even when the run is incomplete for that scope (another document unread):
+completeness withholds the cursor and the watermark, never a confirmed Tombstone. Only a stale
+scope, which could not be listed, keeps its keys.
 
 Change-only (D-77). An adapter lists only what changed since the stored sync state. A key in
 ``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so nothing is
@@ -50,15 +50,13 @@ document under that prefix was left unread. The state is written only when its e
 change (I1). Each adapter encodes its own persisted format and reads only that format (an older one
 fails closed, D-127); the quarantine and stale records share one encoding (``encode_side_records``).
 
-Run budget (D-96). The engine fetches, writes and saves the state 1 scope at a time, so a run that
+Saving per scope. The engine fetches, writes and saves the state 1 scope at a time, so a run that
 stops (a crash, a Lambda timeout) keeps every completed scope's entries and cursor, and the next
 run resumes from them. Each step plans only that scope's documents against the state saved last;
-refs not fetched yet count as seen and unread. Given ``remaining_ms`` (the Lambda's remaining
-time), no new scope starts with less than ``reserve_ms`` left: the run reports the scopes not
-reached (``SyncResult.scopes_not_reached``), logs one ``RAG_INGEST_BUDGET_STOP`` line and is
-incomplete, so the workflow withholds the watermark.
+refs not fetched yet count as seen and unread. No clock decides anything (design 69 D5: slice 69e
+removed the D-96 time budget).
 
-Batches (design 69 v5.3, slice 69b; used by the ``exportBatch`` action, not wired before 69e).
+Batches (design 69 v5.3; the ``exportBatch`` action, which the ExportAll machine sends).
 ``export_batch`` exports only the scopes of 1 batch: it lists each of them, keeps the stored keys,
 cursors and stale records of every other allowlisted scope, and Tombstones the keys of a scope in no
 allowlist entry. Inside a scope it saves the state every ``CHECKPOINT_EVERY_DOCUMENTS`` fetched
@@ -85,8 +83,6 @@ SIDECAR_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
 QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
-BUDGET_STOP_LOG_EVENT = "RAG_INGEST_BUDGET_STOP"  # matched by the exporter's metric filter (D-96)
-BUDGET_RESERVE_MS = 90_000  # no new scope starts with less Lambda time left than this (D-96)
 SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope of a batch: real calls per scope (design 69)
 # Design 69 v5.3 section 8: a batch saves the Sync State every 200 fetched documents inside a scope.
 # At 80 calls a minute, 200 GitLab documents take 150 s: the most a timeout can lose.
@@ -487,7 +483,6 @@ class SyncResult:
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
     quarantined: int = 0  # documents in quarantine after this run
     stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
-    scopes_not_reached: tuple[str, ...] = ()  # scope key prefixes left for the next run (D-96)
 
 
 def run_sync(
@@ -496,15 +491,12 @@ def run_sync(
     exact: ExactIndex | None,
     kb: KbSync,
     last_sync: str = "",
-    remaining_ms: Callable[[], int] | None = None,
-    reserve_ms: int = BUDGET_RESERVE_MS,
 ) -> SyncResult:
     """List, then per scope fetch, plan, write and save state; trigger ingestion. Mutations happen
     before each state save, so a mid-run failure leaves state behind reality and the next run
     re-applies the same idempotent puts and deletes. ``exact`` may be None only for a source with no
     identifiers: identifier work without an exact index raises before any write. ``last_sync`` is
-    the last committed snapshot time, recorded for a scope that goes stale. ``remaining_ms`` is the
-    Lambda's remaining time (D-96): no new scope starts with less than ``reserve_ms`` left."""
+    the last committed snapshot time, recorded for a scope that goes stale."""
     # Validate stored state before asking the source anything: corrupt state must leave every
     # external system alone, because it decides Tombstones and exact-row ownership.
     raw_state = store.get(adapter.state_key)
@@ -517,17 +509,10 @@ def run_sync(
 
     run = _Run(adapter, store, exact, changes, prior, raw_state, stale)
     groups = _scope_groups(changes)
-    not_reached: tuple[str, ...] = ()
-    for i, (prefix, keys) in enumerate(groups):
-        if remaining_ms is not None and remaining_ms() < reserve_ms:
-            not_reached = tuple(p for p, _ in groups[i:])
-            log.warning("%s %s", BUDGET_STOP_LOG_EVENT, json.dumps(
-                {"source": adapter.name, "scopesLeft": list(not_reached), "reserveMs": reserve_ms}
-            ))
-            break
+    for _prefix, keys in groups:
         run.fetch(keys)
         run.checkpoint(keys)
-    if not groups or not_reached:
+    if not groups:
         run.checkpoint(())  # Tombstones and cursors of scopes with nothing to fetch
 
     triggered = kb.start_ingest()
@@ -542,11 +527,10 @@ def run_sync(
         identifiers_removed=t["deletes"],
         conflicts=t["conflicts"],
         ingest_triggered=triggered,
-        export_complete=not run.unread and not not_reached,
+        export_complete=not run.unread,
         incomplete=len(run.unread),
         quarantined=len(run.state.quarantined),
         stale=len(stale),
-        scopes_not_reached=not_reached,
     )
 
 
@@ -638,8 +622,8 @@ def _scope_groups(changes: Changes) -> list[tuple[str, list[str]]]:
 
 class _Run:
     """One run's progress. Each ``checkpoint`` is a complete engine step on its own: it plans the
-    documents fetched since the last one against the state saved last, writes, and saves the state
-    (D-96). Refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and
+    documents fetched since the last one against the state saved last, writes, and saves the state.
+    Refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and
     their scope keeps its prior cursor."""
 
     def __init__(self, adapter, store, exact, changes: Changes, prior: SyncState, raw_state, stale) -> None:
@@ -810,14 +794,6 @@ def export_summary(result: SyncResult, captured_at: str) -> dict:
         "incomplete": result.incomplete,
         "quarantined": result.quarantined,
         "stale": result.stale,
-        "incompleteReason": _incomplete_reason(result),
-        "scopesNotReached": list(result.scopes_not_reached),
+        "incompleteReason": "" if result.export_complete else "unread documents",
         "snapshotCapturedAt": captured_at,
     }
-
-
-def _incomplete_reason(result: SyncResult) -> str:
-    """Why ``exportComplete`` is false, for the operator reading the NotifyIncomplete message."""
-    if result.export_complete:
-        return ""
-    return "time budget" if result.scopes_not_reached else "unread documents"

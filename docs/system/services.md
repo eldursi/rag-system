@@ -14,7 +14,7 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
-| `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine — corpus, exporters, **S3 Vectors KB**, sync workflow, shared ops SNS |
+| `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine — corpus, exporters, **S3 Vectors KB**, the 2 sync machines and their schedule, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine — `/query` + `/feedback`, cost guard, guardrail, audit |
 | `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
 
@@ -81,9 +81,9 @@ Each version description names the tier, so a tier change cuts new versions.
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
   `src/adapters/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
   type, so the query role gets it on `*`, and only on this path.
-- `StartIngestionJob`, `GetIngestionJob` — `infra/constructs/sync-workflow-construct.ts`. A
-  `ConflictException` from `StartIngestionJob` is retried (`startJob.addRetry`); no code calls
-  `ListIngestionJobs`.
+- `StartIngestionJob`, `GetIngestionJob` — `infra/constructs/ingest-all-construct.ts` (IngestAll). A
+  `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` is retried
+  (`KB_BUSY_RETRY`), then the source is skipped; no code calls `ListIngestionJobs`.
 
 ### 4. Amazon Bedrock — Data Automation (BDA)
 Removed (D-71). No construct, grant or setting uses it.
@@ -106,7 +106,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 |---|---|---|
 | `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts` |
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
-| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lease. Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
+| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`, design 69). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set |
 
 ### 8. AWS Lambda
@@ -115,8 +115,8 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template (ticket 20) |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
-| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`EXPORT_TIMEOUT`, D-96), 512 MB | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by the workflow when a GitLab source is configured. Saves the sync state per scope and stops 90 s before the timeout (`BUDGET_RESERVE_MS`, env `EXPORT_RESERVE_SECONDS`) |
-| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min (`EXPORT_TIMEOUT`), 512 MB | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page-text export, invoked by the workflow when spaces are configured |
+| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget (design 69, D-133) |
+| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 
 The 2 Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
@@ -163,8 +163,11 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
 - `BreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
   delivery it cannot read as a Budgets message (`RAG_BREAKER_UNRECOGNISED`, D-97).
 - Per exporter (`infra/constructs/python-export-lambda.ts`): quarantine (`RAG_INGEST_QUARANTINE`), stale
-  project or space (`RAG_INGEST_PROJECT_STALE`) and `BudgetStopAlarm`, metric `BudgetStops-<source>` (`RAG_INGEST_BUDGET_STOP`:
-  a run stopped before the timeout and left scopes for the next run, D-96).
+  project or space (`RAG_INGEST_PROJECT_STALE`) and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of
+  the timeout, design 69 D23).
+- Per sync machine (`executionAlarms` in `infra/constructs/ops-alarm.ts`): failed, timed out and aborted
+  executions; `SourceFreshnessAlarm-<source>` (`infra/constructs/ingest-all-construct.ts`) and
+  `ScheduleDlqAlarm` (`infra/constructs/export-all-construct.ts`).
 
 ### 12. Amazon SNS
 | Logical ID | File | Purpose |
@@ -173,29 +176,33 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 13. Amazon SQS
-Dead-letter queues, 14-day retention, one per Python exporter, wired both as the Lambda DLQ and as the
-EventBridge target DLQ (`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`.
-The workflow invokes the exporters synchronously, so nothing writes to them on the target path (D-87).
-The sync workflow's schedule rules have their own target DLQ, `SyncTargetDlq`, with
-`SyncTargetDlqAlarm` (`infra/constructs/sync-workflow-construct.ts`).
+Dead-letter queues, 14-day retention, one per Python exporter, wired as the Lambda DLQ
+(`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`. The sync machines invoke
+the exporters synchronously, and nothing invokes them asynchronously, so nothing writes to them (D-87).
+The sync schedule has its own DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlqAlarm`
+(`infra/constructs/export-all-construct.ts`).
 
-### 14. Amazon EventBridge (Scheduler rules)
-The target workflow uses `SyncWorkflow/SyncSchedule03` and `SyncWorkflow/SyncSchedule15` — **03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`) — when at least one GitLab project
-or Confluence space is configured. It is the single source-sync owner: exporter schedules are disabled
-and `TRIGGER_INGESTION=false`. The helper can create individual EventBridge rules for legacy/direct
-invocation modes, but those are not the configured-source target path.
+### 14. Amazon EventBridge Scheduler
+1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,15 * * ? *)` in UTC — **03:00 and 15:00 UTC**
+(`SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-timing.ts`) — flexible window off, 2 retries within
+1 h, then the DLQ. Its role (`ExportAll/ScheduleRole`, trusted only for this account) may start ExportAll
+and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
+configured. There is no EventBridge rule (design 69 D9: AWS calls scheduled rules a legacy feature).
 
 ### 15. AWS Step Functions
-`SyncWorkflow/SyncMachine` — a **Standard** state machine (Express's 5-minute cap is too short for
-ingestion-job polling), 4-hour timeout, `ERROR`-level execution logs.
-States per branch take a source lease before export, then run `Export-<n>` →
-`StartIngestionJob-<n>` (deterministic `ClientToken`; a conflict is retried, never attached to a
-different run) → terminal poll. Only a complete export with a successful job and zero document
-failures reaches `CommitSource-<n>` → `PublishWatermark-<n>`. The commit invokes the exporter
-Lambda again: the ingestion engine writes the watermark and releases the lease in one transaction
-(D-70); the workflow writes no DynamoDB item. An incomplete export alerts, deliberately withholds
-its watermark and invokes the engine's release. Created only when at least one exporter is
-configured. File: `infra/constructs/sync-workflow-construct.ts`.
+2 **Standard** state machines (Express's 5-minute cap is too short for ingestion-job polling), each with
+a 24-hour timeout (a backstop) and `ERROR`-level execution logs (design 69 v5.3, D-133). Created only
+when at least one exporter is configured.
+- `ExportAll/Machine` (`infra/constructs/export-all-construct.ts`): a Parallel state, 1 branch per
+  source (`AddLock-<s>` → `ExportBatches-<s>`, an inline Map of `ExportBatch-<s>` → `Summarise-<s>` →
+  `RemoveLock-<s>`), then `StartIngestAll` with the same execution name.
+- `IngestAll/IngestAllMachine` (`infra/constructs/ingest-all-construct.ts`): per source, 1 at a time,
+  `AddLock-<s>` → `StartIngestionJob-<s>` (deterministic `ClientToken`) → poll → only a complete export
+  with a successful job and zero document failures reaches `CommitSource-<s>` → `PublishWatermark-<s>`.
+  The commit invokes the exporter: the engine writes the watermark and removes the lock in one
+  transaction (D-70); no machine writes a DynamoDB item.
+- The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
+  both machines' executions (design 69 D25); the deployer attaches it to operator roles.
 
 ### 16. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
@@ -392,7 +399,7 @@ no tag can partition them:
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
 | **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `RetrieveAndGenerate` / `Retrieve` can be **throttled** by project-agent's Bedrock traffic — surfaced as retrieval errors / raised latency, not as a budget breach |
-| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the exporters, the sync workflow and the circuit breaker itself |
+| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the circuit breaker itself; each exporter reserves 1 instance (design 69 D20) |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
 | **IAM / blast radius** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |
 

@@ -1,10 +1,28 @@
 // Fitness test file: enforces ADR-0016/0017 stack ownership - evidence resources live in
 // IngestionStack, serving resources live in RetrievalStack, and neither drifts into the other.
+// The sync-owner tests changed on purpose in design 69 slice 69e (D-133): 2 machines, new state names.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { definitions, simulate, type AslDefinition, type AslState } from '../support/asl-simulator.js';
+
+// Both sources configured: the 2 sync machines exist (design 69 v5.3, slice 69e).
+function configuredTemplate(): Template {
+  return Template.fromStack(buildIngestionStack(
+    new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false));
+}
+// The 2 machine definitions, keyed by machine: `ExportAll`, `IngestAll`.
+function syncDefinitions(): Record<string, AslDefinition> {
+  return Object.fromEntries(Object.entries(definitions(configuredTemplate()))
+    .map(([id, def]) => [id.startsWith('ExportAll') ? 'ExportAll' : id.startsWith('IngestAll') ? 'IngestAll' : id, def]));
+}
+// Every state, including those inside Parallel branches and Map item processors.
+function allStates(def: AslDefinition): [string, AslState][] {
+  return Object.entries(def.States).flatMap(([n, st]): [string, AslState][] =>
+    [[n, st], ...[...(st.Branches ?? []), ...(st.ItemProcessor ? [st.ItemProcessor] : [])].flatMap(allStates)]);
+}
 
 // FITNESS (ADR-0016/0017, author-owned): the two-stack split. IngestionStack owns the corpus,
 // the exact index, and the S3 Vectors Knowledge Base; RetrievalStack owns /query serving.
@@ -87,8 +105,8 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    // At least the two text-export DLQs. A lower bound, not an exact count: the sync workflow's
-    // EventBridge target needs its own dead-letter queue, and an exact assertion here would make
+    // At least the two text-export DLQs. A lower bound, not an exact count: the sync schedule
+    // (EventBridge Scheduler) needs its own dead-letter queue, and an exact assertion here would make
     // adding required failure-handling a test failure rather than an improvement.
     expect(Object.keys(template.findResources('AWS::SQS::Queue')).length).toBeGreaterThanOrEqual(2);
     template.hasResourceProperties('AWS::Lambda::Function', {
@@ -155,188 +173,100 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     retrievalTemplate.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
   });
 
-  // Verifies sync ownership (docs/11 Part 2): with no exporter configured there is NO state
-  // machine; with exporters configured the Standard workflow exists as the ONE sync owner -
-  // exporter Lambdas run with TRIGGER_INGESTION=false and their schedules stay disabled.
-  it('the Step Functions workflow is the single sync owner when exporters are configured', () => {
+  // Verifies sync ownership (design 69 v5.3, slice 69e, D-133): with no exporter configured there
+  // is NO state machine; with exporters configured 2 Standard machines own the sync - ExportAll
+  // (exports, then starts IngestAll) and IngestAll (1 ingestion job at a time, commit). Exporter
+  // Lambdas run with TRIGGER_INGESTION=false: only IngestAll starts a job.
+  it('ExportAll and IngestAll are the only sync owners when exporters are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
-    configured.resourceCountIs('AWS::StepFunctions::StateMachine', 1);
-    configured.hasResourceProperties('AWS::StepFunctions::StateMachine', {
-      StateMachineType: 'STANDARD', // Express's 5-min cap cannot cover ingestion polling (ADR-0016)
-    });
-    configured.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'gitlab_export.handler.lambda_handler',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
-    });
-    configured.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'confluence_export.handler.lambda_handler',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
-    });
-    // P6a: only the job started by this branch can advance its source watermark. A conflict fails
-    // the workflow (no AttachLatestJob fallback), and COMPLETE with any document failure cannot
-    // flow to the engine commit (D-70: CommitSource replaces the workflow's own MarkFresh PutItem).
-    const definition = JSON.stringify(configured.toJSON());
-    expect(definition).toContain('CommitSource-gitlab');
-    expect(definition).toContain('CommitSource-confluence');
-    expect(definition).toContain('NumberOfDocumentsFailed');
-    // A COMPLETE job with a MISSING failure statistic must not be read as a clean zero. The
-    // presence guard is what makes that fall through to the failure rule instead.
-    expect(definition).toContain('IsPresent');
-    // And the statistic must not be dereferenced in the resultSelector, where a missing path is an
-    // uncatchable States.Runtime error rather than a Choice that simply does not match.
-    expect(definition).not.toContain('IngestionJob.Statistics');
-    expect(definition).toContain('NumericEquals\\\":0');
-    expect(definition).not.toContain('AttachLatestJob');
+    const t = configuredTemplate();
+    t.resourceCountIs('AWS::StepFunctions::StateMachine', 2);
+    for (const machine of Object.values(t.findResources('AWS::StepFunctions::StateMachine'))) {
+      expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
+    }
+    expect(Object.keys(syncDefinitions()).sort()).toEqual(['ExportAll', 'IngestAll']);
+    for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        Handler: handler,
+        Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
+      });
+    }
   });
 
   // F3: a COMPLETE ingestion job with zero document failures proves Bedrock indexed what was in
-  // S3 - NOT that S3 holds the whole source. When the exporter preserved a file it could not read
-  // (H1), re-indexing that retained old body must not renew the watermark, or repeated failures
-  // keep stale evidence looking fresh past the stale-index threshold (D-75).
+  // S3 - NOT that S3 holds the whole source. Only a complete export may advance the watermark, so
+  // the completeness Choice is the ONE entry into the commit.
   it('only a COMPLETE export can advance a source watermark', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
-    const machine = Object.values(
-      configured.findResources('AWS::StepFunctions::StateMachine'),
-    )[0] as { Properties: { DefinitionString: unknown } };
+    const { IngestAll } = syncDefinitions();
+    for (const s of ['gitlab', 'confluence']) {
+      const into = Object.entries(IngestAll!.States).filter(([, st]) => JSON.stringify(st).includes(`"CommitSource-${s}"`));
+      expect(into.map(([name]) => name)).toEqual([`ExportWasComplete?-${s}`]);
+      const gate = IngestAll!.States[`ExportWasComplete?-${s}`]!;
+      expect(JSON.stringify(gate.Choices)).toContain(`"Variable":"$.sources[${s === 'gitlab' ? 0 : 1}].export.exportComplete"`);
+      expect(JSON.stringify(gate.Choices)).toContain('"BooleanEquals":true');
+      expect(gate.Default).toBe(`ReleaseLock-${s}`);
+      // A COMPLETE job must also report zero failed documents, behind a presence guard.
+      const verdict = JSON.stringify(IngestAll!.States[`IngestionDone?-${s}`]!.Choices);
+      expect(verdict).toContain('NumberOfDocumentsFailed');
+      expect(verdict).toContain('"NumericEquals":0');
+    }
+    // The statistic is never dereferenced in a resultSelector (a missing path is States.Runtime).
+    expect(JSON.stringify(IngestAll)).not.toContain('IngestionJob.Statistics');
+  });
 
-    // The definition is a Fn::Join of literal chunks and Refs; flattening the literals back into
-    // one string lets us assert on the real state graph rather than on escaped template JSON.
-    const flatten = (node: unknown): string => {
-      if (typeof node === 'string') return node;
-      if (Array.isArray(node)) return node.map(flatten).join('');
-      if (node && typeof node === 'object') {
-        const join = (node as Record<string, unknown>)['Fn::Join'];
-        if (Array.isArray(join)) return flatten(join[1]);
-        return ''; // a Ref/GetAtt placeholder - not part of the control flow we assert on
-      }
-      return '';
+  // Design 69 v5.3 section 3 (D17): 1 lock item per source, 2 owner kinds. Every exporter call of
+  // a machine names its owner as the kind plus the execution name, so the lock records a real run
+  // and a release or commit can only remove that run's own hold.
+  it('every lock owner is export# or ingest# plus the execution name', () => {
+    const owners: Record<string, string> = {
+      ExportAll: "States.Format('export#{}', $$.Execution.Name)",
+      IngestAll: "States.Format('ingest#{}', $$.Execution.Name)",
     };
-    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
-
-    for (const branch of ['gitlab', 'confluence']) {
-      // The ingestion verdict hands off to the completeness gate, never straight to the commit.
-      expect(definition).toContain(`"Next":"ExportComplete-${branch}"`);
-      expect(definition).toContain(`"ExportComplete-${branch}":{"Type":"Choice"`);
-      expect(definition).toContain(`"Variable":"$.${branch}Export.exportComplete"`);
-      expect(definition).toContain('"BooleanEquals":true');
-
-      // The gate is the ONE entry point: exactly one transition into the commit exists.
-      const intoCommit = definition.split(`"Next":"CommitSource-${branch}"`).length - 1;
-      expect(intoCommit).toBe(1);
-
-      // An incomplete export alerts and continues to the next branch. It must not be a Fail -
-      // one source's unreadable file cannot starve the other source of its own verified snapshot.
-      const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
-      const state = incomplete.slice(0, incomplete.indexOf('}}') + 2);
-      expect(state).toContain('sns:publish'); // alerts ops
-      expect(state).toContain('"Next":'); // ...and hands on rather than ending the execution
-      expect(state).not.toContain('"Type":"Fail"');
+    for (const [machine, def] of Object.entries(syncDefinitions())) {
+      // An exporter call is any payload with an `action` (section 5.2): a Task's Parameters, or the
+      // ItemSelector of the batch Map, whose Task forwards it as is.
+      const exporterCalls = allStates(def).filter(([, st]) =>
+        ((st.ItemSelector ?? st.Parameters) as Record<string, unknown> | undefined)?.action !== undefined);
+      expect(exporterCalls.length, machine).toBe(machine === 'ExportAll' ? 2 * 6 : 2 * 5);
+      for (const [name, st] of exporterCalls) {
+        const params = (st.ItemSelector ?? st.Parameters) as Record<string, unknown>;
+        expect(params['owner.$'], `${machine} ${name}`).toBe(owners[machine]);
+      }
     }
   });
 
-  // F4: overlap protection used to begin at StartIngestionJob - after the exporter had already
-  // written S3 objects, exact rows and the manifest. A manual run racing a scheduled run could let an
-  // OLDER export land last and overwrite newer evidence, and Bedrock's ConflictException cannot
-  // undo writes that already happened. Each source is now leased before the first mutation and
-  // held through indexing.
-  it('each source is leased before export and released only after the watermark decision', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
-    const machine = Object.values(
-      configured.findResources('AWS::StepFunctions::StateMachine'),
-    )[0] as { Properties: { DefinitionString: unknown } };
-    const flatten = (node: unknown): string => {
-      if (typeof node === 'string') return node;
-      if (Array.isArray(node)) return node.map(flatten).join('');
-      if (node && typeof node === 'object') {
-        const join = (node as Record<string, unknown>)['Fn::Join'];
-        if (Array.isArray(join)) return flatten(join[1]);
-        return '';
-      }
-      return '';
-    };
-    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
-
-    for (const branch of ['gitlab', 'confluence']) {
-      // The exporter is told which execution it acts for, so the lease records a real owner.
-      expect(definition).toContain('"owner.$":"$$.Execution.Name"');
-
-      // Contention is decided on a RETURNED FIELD, not on a Lambda error name. AWS documents that
-      // unhandled Lambda errors "were historically reported only as Lambda.Unknown", so an
-      // ErrorEquals match on a Python exception class name would be runtime-dependent; a Choice is
-      // not. Guard against anyone reintroducing the error-name form.
-      expect(definition).not.toContain('"ErrorEquals":["SourceLocked"]');
-      expect(definition).toContain(`"SourceOwned-${branch}":{"Type":"Choice"`);
-      expect(definition).toContain(`"Variable":"$.${branch}Export.sourceLocked"`);
-      expect(definition).toContain(`"Next":"NotifyConflict-${branch}"`);
-
-      // A contended run must not start an ingestion job at all.
-      const owned = definition.slice(definition.indexOf(`"SourceOwned-${branch}":{`));
-      const ownedState = owned.slice(0, owned.indexOf('}}') + 2);
-      expect(ownedState).toContain(`"Default":"StartIngestionJob-${branch}"`);
-      const exportState = definition.slice(definition.indexOf(`"Export-${branch}":{`));
-      expect(exportState).toContain(`"Next":"SourceOwned-${branch}"`);
-
-      // Skipping a contended branch must neither index nor mark fresh, and must NOT release the
-      // lease the other execution is holding.
-      const conflict = definition.slice(definition.indexOf(`"NotifyConflict-${branch}":{`));
-      const conflictState = conflict.slice(0, conflict.indexOf('}}') + 2);
-      expect(conflictState).not.toContain('ReleaseLock');
-      expect(conflictState).not.toContain('CommitSource');
-
-      // D-70: the lease ends through the ENGINE, never a workflow DynamoDB task. The commit and
-      // the release both carry this execution's name, which the engine checks against the lease
-      // owner, so an expired run can never strip the lease from whoever took over.
-      expect(definition).toContain(`"ReleaseLock-${branch}"`);
-      expect(definition).toContain(`"ReleaseLockOnFailure-${branch}"`);
-      expect(definition).toContain('{"action":"release","owner.$":"$$.Execution.Name"}');
-      expect(definition).toContain(
-        `{"action":"commit","owner.$":"$$.Execution.Name","export.$":"$.${branch}Export","jobId.$":"$.${branch}Job.JobId"}`,
-      );
-
-      // The verified path commits (watermark + lease release in one transaction), then publishes
-      // its heartbeat, so a failed commit cannot mask stale state. The withheld path releases.
-      const committed = definition.slice(definition.indexOf(`"CommitSource-${branch}":{`));
-      expect(committed.slice(0, committed.indexOf('"Next"') + 40)).toContain(`"Next":"PublishWatermark-${branch}"`);
-      const incomplete = definition.slice(definition.indexOf(`"NotifyIncomplete-${branch}":{`));
-      expect(incomplete.slice(0, incomplete.indexOf('}}'))).toContain(`ReleaseLock-${branch}`);
-    }
-
-    // D-70 (ticket 49): the workflow writes no DynamoDB item itself - no watermark, no lease.
-    expect(definition).not.toMatch(/dynamodb:/i);
-    expect(definition).not.toContain('source#');
-    expect(definition).not.toContain('lock#');
+  // D27: a source whose lock another run holds is skipped. The skipping run never held the lock,
+  // so it must neither index the source nor release the other run's hold, and it sends no email.
+  it('a skipped source neither indexes nor releases', () => {
+    const { ExportAll, IngestAll } = syncDefinitions();
+    const held = (state: string) => (state.startsWith('AddLock-') ? { acquired: false, heldBy: 'other#run' } : {});
+    const exportRun = simulate(ExportAll!, ({ state }) => held(state));
+    expect(exportRun.calls.map((c) => c.state).filter((s) => !s.startsWith('AddLock-'))).toEqual([]);
+    const input = { version: 2, sources: ['gitlab', 'confluence'].map((source) => ({
+      source, outcome: 'ok', export: { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04Z', quarantined: 0, stale: 0 },
+    })) };
+    const ingestRun = simulate(IngestAll!, ({ state }) => held(state), { input });
+    expect(ingestRun.calls.map((c) => c.state).filter((s) => !s.startsWith('AddLock-'))).toEqual([]);
+    expect((ingestRun.output as { results: unknown[] }).results)
+      .toEqual([{ source: 'gitlab', outcome: 'skipped' }, { source: 'confluence', outcome: 'skipped' }]);
   });
 
-  // The property that makes handing a lapsed lease to another execution SAFE rather than merely
-  // convenient: the lease outlives the writer. If a lease could expire while its owner's Lambda
-  // was still running, an expired owner would keep writing after ownership transferred - exactly
-  // the lost update F4 describes.
+  // D-70 (ticket 49): the machines write no DynamoDB item themselves - no watermark, no lock. The
+  // engine in each exporter is the only writer of its source record.
+  it('no machine writes DynamoDB', () => {
+    const text = JSON.stringify(syncDefinitions());
+    expect(text).not.toMatch(/dynamodb:/i);
+    expect(text).not.toContain('source#');
+    expect(text).not.toContain('lock#');
+  });
+
+  // The property that makes handing a lapsed lock to another execution SAFE rather than merely
+  // convenient: the lock outlives the writer. If a lock could expire while its owner's Lambda
+  // was still running, an expired owner would keep writing after ownership transferred.
   it('a source lease outlives the exporter that holds it', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
     const exporters = Object.values(
-      configured.findResources('AWS::Lambda::Function'),
+      configuredTemplate().findResources('AWS::Lambda::Function'),
     ).filter((fn) => {
       const handler = (fn as { Properties?: { Handler?: string } }).Properties?.Handler ?? '';
       return handler.endsWith('_export.handler.lambda_handler');
@@ -353,39 +283,20 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     }
   });
 
-  // An export is not safely retriable at the task level. CDK retries Lambda service exceptions by
-  // default, and Lambda.ClientExecutionTimeoutException means the SDK stopped waiting while the
-  // function is STILL RUNNING - so a retry starts a second exporter on the same source, carrying
-  // the same execution name. That is the lost update the lease exists to prevent, wearing the
-  // owner's name.
-  it('the export task is never retried, so two exporters cannot run on one source', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
-    const machine = Object.values(
-      configured.findResources('AWS::StepFunctions::StateMachine'),
-    )[0] as { Properties: { DefinitionString: unknown } };
-    const flatten = (node: unknown): string => {
-      if (typeof node === 'string') return node;
-      if (Array.isArray(node)) return node.map(flatten).join('');
-      if (node && typeof node === 'object') {
-        const join = (node as Record<string, unknown>)['Fn::Join'];
-        if (Array.isArray(join)) return flatten(join[1]);
-        return '';
-      }
-      return '';
-    };
-    const definition = flatten(machine.Properties.DefinitionString).replace(/\s+/g, '');
-
-    for (const branch of ['gitlab', 'confluence']) {
-      const exportState = definition.slice(definition.indexOf(`"Export-${branch}":{`));
-      const state = exportState.slice(0, exportState.indexOf(`"Next":"SourceOwned-${branch}"`) + 40);
-      expect(state).not.toContain('"Retry"');
-      expect(state).not.toContain('Lambda.ClientExecutionTimeoutException');
+  // A batch call may have run even when Step Functions reports a Lambda service error, so no
+  // Lambda service retry may restart it (design 69 section 4.2). Only a refused call - reserved
+  // concurrency 1 refused it, so it never ran - is retried.
+  it('an export batch is retried only when the exporter refused it', () => {
+    const { ExportAll } = syncDefinitions();
+    const batches = allStates(ExportAll!).filter(([name]) => name.startsWith('ExportBatch-'));
+    expect(batches.map(([name]) => name).sort()).toEqual(['ExportBatch-confluence', 'ExportBatch-gitlab']);
+    for (const [name, st] of batches) {
+      expect(st.Retry!.map((r) => r.ErrorEquals), name).toEqual([['Lambda.TooManyRequestsException']]);
     }
+    const reserved = Object.values(configuredTemplate().findResources('AWS::Lambda::Function'))
+      .filter((fn) => String(fn.Properties?.Handler).endsWith('_export.handler.lambda_handler'))
+      .map((fn) => fn.Properties.ReservedConcurrentExecutions);
+    expect(reserved).toEqual([1, 1]); // D20: a 2nd call to a running exporter is refused
   });
 
   // The control table also holds the urgent-withdrawal pause. Since D-70 (ticket 49) the engine,
@@ -393,13 +304,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   // `source#<source>`), and nothing else: a blanket table grant would let an exporter bug clear an
   // operator's pause or write the other source's watermark.
   it('exporters can write only their own source record on the control table', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(
-        new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }),
-        false,
-      ),
-    );
-    const policies = Object.values(configured.findResources('AWS::IAM::Policy'));
+    const policies = Object.values(configuredTemplate().findResources('AWS::IAM::Policy'));
     const leaseStatements = policies.flatMap((policy) => {
       const statements = (policy as { Properties?: { PolicyDocument?: { Statement?: unknown[] } } })
         .Properties?.PolicyDocument?.Statement ?? [];

@@ -26,7 +26,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.
   Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
-  Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
+  Lambda env contract = D-104; the sync machines ExportAll and IngestAll (design 69 Shape C, no time budget) = D-133; the tagged model profile copy = D-107;
   alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
   output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
@@ -38,17 +38,24 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Chat UIs** → `frontend/AGENTS.md`
 - **Repo tests and fitness tests** → `tests/AGENTS.md`
 - **Eval harness** → `eval/AGENTS.md`
-- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it saves the state per
-  scope and stops on a time budget, D-96); one adapter per source in `ingestion/<source>_export/adapter.py`;
-  HTTP, config and retries in `ingestion/common/{http,config,retry}.py`. Per-source Lambdas and alarms:
-  `infra/constructs/ingestion-construct.ts` (GitLab) and `confluence-ingestion-construct.ts`.
-  A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`) and a data
-  source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
+- **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it exports 1 batch of
+  scopes and saves the state every 200 documents; no time budget, D-133); the exporter actions are in
+  `ingestion/common/protocol.py` (contract `contracts/sync-protocol.contract.json`); one adapter per source in
+  `ingestion/<source>_export/adapter.py`; HTTP, config and retries in `ingestion/common/{http,config,retry}.py`.
+  Per-source Lambdas and alarms: `infra/constructs/ingestion-construct.ts` (GitLab) and
+  `confluence-ingestion-construct.ts`. The 2 sync machines: `infra/constructs/export-all-construct.ts` (ExportAll,
+  its schedule) and `ingest-all-construct.ts` (IngestAll); their numbers: `infra/constructs/sync-timing.ts`.
+  A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`, from
+  `ingest-all-construct.ts`) and a data source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES`
+  (`infra/config.ts`); its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`;
+  its name in `SyncSource` (`sync-timing.ts`); its key in `grantSourceLease` (`python-export-lambda.ts`).
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
-  `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
-- **Alarms** → defined in 6 files in `infra/constructs/`: `observability-construct.ts`,
+  `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+3 alarms per source),
+  `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
+- **Alarms** → defined in 8 files in `infra/constructs/`: `observability-construct.ts`,
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
-  `sync-workflow-construct.ts`, `s3-vectors-kb-construct.ts`. Full table:
+  `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 3 per sync machine),
+  `s3-vectors-kb-construct.ts`. Full table:
   `docs/system/architecture.md`, "CloudWatch alarms". `tests/fitness/alarm-names.fitness.test.ts` pins
   the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
 - **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.

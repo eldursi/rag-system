@@ -11,35 +11,31 @@ One shared engine runs every source; each source is an adapter (D-50).
 - The architecture map is `docs/system/architecture.md` §3.2.
 
 ## What a run does
-1. `common/handler.py` `run_export` takes the source lease before the first write (D-28, D-70).
-2. The adapter lists only what changed since the sync state (D-77). A project or space that cannot
-   be listed is stale and keeps its documents (D-74). If no scope can be listed, the run aborts.
-3. The engine writes a body or sidecar only when its bytes changed (I1), Tombstones documents that
-   left the listing (F1), and keeps an unread document and marks the run incomplete (F3, D-61).
-4. GitLab only: exact-lookup rows go to DynamoDB for author-declared identifiers. An identifier
-   that more than one document claims is indexed for neither.
-5. The engine calls the KB trigger on every run. With the sync workflow on, infra sets
-   `TRIGGER_INGESTION=false`: the workflow starts the job and the summary reports
-   `ingest_triggered: false`.
-6. The summary goes back to Step Functions, which commits or releases the source record.
+The 2 sync machines (design 69 v5.3, D-133) invoke the exporter Lambda with 1 action at a time
+(`common/protocol.py`; shapes in `contracts/sync-protocol.contract.json`). Each action checks the
+event `source` against `SOURCE_NAME`.
 
-Run budget (D-96). The engine saves the sync state after each project or space, so a run that
-stops keeps the completed ones and the next run resumes. The handler passes the Lambda's remaining
-time (`context.get_remaining_time_in_millis()`); the engine starts no new project or space with
-less than 90 s left (`EXPORT_RESERVE_SECONDS` overrides it). It then logs one
-`RAG_INGEST_BUDGET_STOP` line with the scopes left, and the summary reports `exportComplete: false`,
-`incompleteReason: "time budget"` and `scopesNotReached`. The workflow withholds the watermark and
-releases the lease. The Lambda timeout is 15 minutes. Sizing: `docs/13_connecting_data_sources.md`.
+1. ExportAll sends `acquire` with `plan: true`: the exporter adds the `export#<run>` hold on
+   `lock#<source>` and returns the batch plan (new scopes first, no cap). Held by another run: it
+   returns `acquired: false` and logs `RAG_SYNC_SOURCE_SKIPPED`; the source is skipped.
+2. ExportAll sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
+   the adapter lists only what changed since the sync state (D-77). A project or space that cannot
+   be listed is stale and keeps its documents (D-74). The engine writes a body or sidecar only when
+   its bytes changed (I1), Tombstones documents that left the listing, keeps an unread document and
+   marks the batch incomplete (F3, D-61). It saves the sync state every 200 documents and re-reads
+   the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
+   go to DynamoDB for author-declared identifiers. 1 `RAG_INGEST_SCOPE_DONE` line per scope gives
+   its calls, HTTP 429s and time.
+3. ExportAll sends `summarise` (1 outcome) and `release` (removes its hold), then starts IngestAll.
+4. IngestAll sends `acquire` (`ingest#<run>`), starts the Knowledge Base job itself, and then
+   `commit` (watermark plus lock removal in 1 transaction) or `release`.
 
-Known limit (ticket 69, not built). The time check runs only between scopes. Before the first scope,
-`run_sync` calls `adapter.list_changes(prior)` over every allowlisted project or space, and that listing
-has no time check and saves nothing. At company scale (about 960 GitLab projects, about 5 GitLab calls
-each on a first run) the listing alone takes longer than 1 run, so the Lambda times out, nothing is
-saved, and the next run repeats the same listing. Design 69 v4 cures it with batch-scoped invocations
-(`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 2.1).
+No clock decides anything (design 69 D5): there is no in-Lambda time budget. A batch is planned to
+use half of the 15-minute Lambda timeout; a call that times out fails its source for that run, and
+the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
-The workflow runs at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
-`infra/constructs/sync-workflow-construct.ts`). There is no webhook (D-77).
+ExportAll runs at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
+`infra/constructs/sync-timing.ts`). There is no webhook (D-77).
 
 ## Front-matter contract (GitLab; a constrained subset, not general YAML)
 ```

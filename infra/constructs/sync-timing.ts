@@ -1,8 +1,8 @@
 // Sync timing: every timeout, retrier and lock number of the Shape C sync machines (design 69 v5.3,
 // sections 6.1 to 6.4, slice 69a). No state and no Lambda reads a clock (D5): these numbers are
 // fixed timeouts and retry waits, and the bounds below prove they fit together.
-// Tests: tests/sync-timing.test.ts. The machines that use them come in slices 69c to 69e; today's
-// machine (sync-workflow-construct.ts) still uses its own 4 h timeout and lease.
+// Tests: tests/sync-timing.test.ts, tests/fitness/sync-cadence.fitness.test.ts. Used by ExportAll
+// (export-all-construct.ts), IngestAll (ingest-all-construct.ts) and the exporters (slice 69e).
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
 import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
@@ -36,6 +36,33 @@ export const SOURCE_LOCK = Duration.seconds(
 
 /** A steady-state run is under 1 h. The freshness alarm window derives from this (section 6.3). */
 export const HEALTHY_RUN_HOURS = 4;
+
+// When ExportAll runs, UTC (D-39, design 69 D9). 2 runs a day: 1 missed run never ages the index past
+// 24 h. A run that finds a source's lock held skips that source (D17), so the gap no longer has to
+// exceed a machine timeout.
+export const SYNC_SCHEDULE_HOURS_UTC = [3, 15] as const;
+/** The EventBridge Scheduler expression of `SYNC_SCHEDULE_HOURS_UTC`. */
+export const SYNC_SCHEDULE_EXPRESSION = `cron(0 ${SYNC_SCHEDULE_HOURS_UTC.join(',')} * * ? *)`;
+
+function smallestScheduleGapHours(hours: readonly number[]): number {
+  const sorted = [...hours].sort((a, b) => a - b);
+  return Math.min(...sorted.map((h, i) => (i === sorted.length - 1 ? sorted[0]! + 24 - h : sorted[i + 1]! - h)));
+}
+
+/** The longest silence a healthy system can produce: 1 schedule gap plus 1 healthy run (section 6.3). */
+export const MAX_HEALTHY_WATERMARK_SILENCE_HOURS = smallestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
+// 2-hour periods: CloudWatch caps an alarm's evaluation range at 1 day when the period is under 1 h,
+// and at 7 days otherwise (PutMetricAlarm, `Period`).
+export const FRESHNESS_ALARM_PERIOD = Duration.hours(2);
+const FRESHNESS_ALARM_MARGIN_HOURS = 2;
+export const FRESHNESS_ALARM_EVALUATION_PERIODS = Math.ceil(
+  (MAX_HEALTHY_WATERMARK_SILENCE_HOURS + FRESHNESS_ALARM_MARGIN_HOURS) / FRESHNESS_ALARM_PERIOD.toHours(),
+);
+/** When ops is paged about a source with no new watermark: 18 h, inside the 48 h stale warning. */
+export const FRESHNESS_ALARM_WINDOW_HOURS = FRESHNESS_ALARM_EVALUATION_PERIODS * FRESHNESS_ALARM_PERIOD.toHours();
+
+/** The exporter `Duration` alarm (D23): 80 % of the Lambda timeout, the only early warning (D5). */
+export const EXPORTER_DURATION_ALARM = Duration.millis(SYNC_TIMING.exporterLambdaTimeout.toMilliseconds() * 0.8);
 
 // The 6 retriers (section 6.1). `maxAttempts` counts retries, as in ASL.
 /** A refused call never ran. No jitter: the total wait must stay above 1 exporter call (section 3.4). */

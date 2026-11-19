@@ -161,30 +161,37 @@ You must reset the switch by hand to resume.
 > code. So in a runaway-cost incident, the kill switch alone leaves the larger spend running until
 > the next scheduled sync finishes.
 >
-> There is no single switch that stops ingestion. Do 2 things: disable the 2 schedule rules, and
-> stop any run that is already in progress.
+> There is no single switch that stops ingestion. Do 2 things: disable the 1 schedule, and stop
+> any run that is already in progress (an ExportAll run and the IngestAll run it started).
 >
 > ```bash
-> # The sync fires twice daily (03:00 and 15:00 UTC), so BOTH rules must be disabled.
-> aws events list-rules --name-prefix RagIngestionStack \
->   --query "Rules[?contains(Name,'SyncSchedule')].Name" --output text
-> # then, for each name returned:
-> aws events disable-rule --name "<rule-name>"
+> # The sync fires twice daily (03:00 and 15:00 UTC) from 1 EventBridge Scheduler schedule.
+> NAME=$(aws scheduler list-schedules \
+>   --query "Schedules[?contains(Name,'ExportAllSchedule')].Name" --output text)
+> aws scheduler get-schedule --name "$NAME" --output json > schedule.json
+> # update-schedule replaces the whole schedule, so it repeats every field with the new state.
+> aws scheduler update-schedule --name "$NAME" --state DISABLED \
+>   --schedule-expression "$(jq -r .ScheduleExpression schedule.json)" \
+>   --schedule-expression-timezone UTC --flexible-time-window Mode=OFF \
+>   --target "$(jq -c .Target schedule.json)"
 >
 > # A run already in flight is not stopped by disabling its schedule:
-> SM=$(aws stepfunctions list-state-machines \
->   --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)
-> aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+> for M in ExportAllMachine IngestAllMachine; do
+>   SM=$(aws stepfunctions list-state-machines \
+>     --query "stateMachines[?contains(name,'$M')].stateMachineArn" --output text)
+>   aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+> done
 > aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 > ```
 >
-> Stopping a run part-way has 2 effects. Its source lease stays in place until the lease expires.
-> (A lease is the exclusive claim that one sync holds on one source.) The run also advances no
-> watermark. (A watermark records when a source was last captured and fully indexed.) So the index
-> turns stale after 48 hours, and every answer carries `index.stale: true` (D-75). Answering keeps
-> working. **Re-enable the rules soon.** If you do not, every user gets an ageing index, and you
-> trade a cost incident for a freshness incident. To re-enable a rule, run
-> `aws events enable-rule --name "<rule-name>"`.
+> Stopping a run part-way has 2 effects. Its source locks stay in place until they expire (24 h 30
+> min). (A lock is the claim that one run holds on one source.) The run also advances no watermark.
+> (A watermark records when a source was last captured and fully indexed.) An IngestAll run that you
+> stop leaves its Knowledge Base ingestion job running: stop the job too
+> (`aws bedrock-agent stop-ingestion-job`). The index turns stale after 48 hours, and every answer
+> carries `index.stale: true` (D-75). Answering keeps working. **Re-enable the schedule soon.** If
+> you do not, every user gets an ageing index, and you trade a cost incident for a freshness
+> incident. To re-enable it, run the same `update-schedule` command with `--state ENABLED`.
 
 > **Engage the switch by hand. Do not wait for the automatic path.** The command above always works,
 > because it writes to a table that this stack owns. The automatic path does not work at first.
@@ -336,7 +343,7 @@ Procedure for 1 project, space or file:
    aws s3 rm "s3://$CORPUS_BUCKET/gitlab/<group>/<project>/" --recursive
    ```
 
-4. Run the sync workflow (see "Re-ingest / refresh the corpus" below). Confirm that the Knowledge
+4. Start a sync (see "Re-ingest / refresh the corpus" below). Confirm that the Knowledge
    Base ingestion job ended `COMPLETE`, not `FAILED` or `STOPPED`. A missing S3 object alone does
    not prove that the vectors are gone.
 5. Check 3 things: S3, an identifier query (this tests the exact index), and a question about the
@@ -389,7 +396,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
   subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
   `PendingConfirmation` (D-94).
-- The table lists all 27 alarms (D-114, D-115). The Alarm column gives the logical id without its
+- The table lists all 30 alarms (D-114, D-115). The Alarm column gives the logical id without its
   8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
   the id in the table. Where GitLab and Confluence each have an alarm, 1 row holds both ids: the
   first is GitLab, the second is Confluence. Most alarms fire on the first event (a count of 1 or
@@ -411,20 +418,23 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `CostControlCircuitBreakerErrorsAlarm` | The circuit breaker Lambda failed. A budget breach may then not engage the kill switch. | Read the breaker's log. If a budget breach is happening, engage the kill switch by hand ("Emergency stop", above). Report the error to the builder. |
   | `CostControlBreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
   | `IngestionExportErrorsAlarm`, `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
-  | `IngestionBudgetStopAlarm`, `ConfluenceIngestionBudgetStopAlarm` | An exporter run neared its 15-minute timeout and started no new scope. The run is incomplete; the next run resumes from the saved scopes (D-96). Metric: `BudgetStops-<source>`. | Nothing for 1 stop. Repeated stops mean the corpus is too large for 1 run: report it (per-scope fan-out, ticket 35). |
+  | `IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout, design 69 D23). It may still succeed. The next slow batch may time out; a timeout fails that source for the run and saves its progress every 200 documents. | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
   | `IngestionStaleProjectAlarm`, `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents (D-74). Metric: `StaleProjects-<source>`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
   | `IngestionQuarantineAlarm`, `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). Metric: `QuarantinedDocuments-<source>`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
   | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its sidecar at the source, then start a sync. |
-  | `SyncWorkflowSyncFailedExecutionsAlarm` | A sync run failed (1 or more in 6 hours). The run already sent a failure email naming the source, and it released the lease. | Open the run in the Step Functions console and read the failed step. A 401 means a bad token (see the export errors row). |
-  | `SyncWorkflowSyncTimedOutExecutionsAlarm` | A sync run hit the 4-hour timeout (1 or more in 6 hours). No failure email was sent, and the lease stays until it expires. | Check the Knowledge Base ingestion job state. Inspect the lease as "Concurrent-sync safety" below says. The next scheduled run takes an expired lease. |
-  | `SyncWorkflowSyncAbortedExecutionsAlarm` | Someone stopped a sync run by hand (1 or more in 6 hours). The lease and the old watermark stay. | Confirm the stop was intended. Inspect the lease as "Concurrent-sync safety" below says. |
-  | `SyncWorkflowSyncTargetDlqAlarm` | The schedule could not start the sync. The event went to the dead-letter queue `SyncTargetDlq`. | Read the message in `SyncTargetDlq`; it holds the error. This is usually a permission or deploy problem. Fix it, then start a sync by hand. |
-  | `SyncWorkflowSourceFreshnessAlarmgitlab`, `SyncWorkflowSourceFreshnessAlarmconfluence` | No sync of that source completed in about 18 hours. It also fires on a fresh stack before the first sync (see the next point). | Check the last sync runs in the Step Functions console. Follow the row of the alarm that fired with it. |
+  | `ExportAllFailedExecutionsAlarm` | An ExportAll run ended failed (1 or more in 6 hours): a source failed, the export aborted, or IngestAll did not start. The run already sent an email naming the source and removed its locks. | Open the run in the Step Functions console and read the email's `error`. A 401 means a bad token (see the export errors row). The next scheduled run retries. |
+  | `ExportAllTimedOutExecutionsAlarm` | An ExportAll run hit its 24-hour timeout (a backstop no healthy run reaches). No email was sent, and its locks stay until they expire (24 h 30 min). A first import that runs out of time resumes from its last checkpoint on the next run (owner, 2026-11-19, D-133). | Read the last batch in the run history. Inspect the locks as "Concurrent-sync safety" below says. Do not redrive: redrive is denied (`SyncNoRedrive`). Start a new run after the locks expire, or delete a lock by hand once no exporter call runs. |
+  | `ExportAllAbortedExecutionsAlarm` | Someone stopped an ExportAll run by hand. Its locks and the old watermarks stay. | Confirm the stop was intended. Inspect the locks as "Concurrent-sync safety" below says. |
+  | `ExportAllScheduleDlqAlarm` | EventBridge Scheduler could not start ExportAll. The event went to the dead-letter queue `ScheduleDlq`. | Read the message in the queue; it holds the error. This is usually a permission or deploy problem. Fix it, then start a sync by hand. |
+  | `IngestAllFailedExecutionsAlarm` | An IngestAll run ended failed: an ingestion job failed, a commit was refused, or the input was rejected. Each failed source sent 1 email and removed its own lock; the other sources still ran. | Read the email's `source` and `error`, then the job in the Bedrock console (`aws bedrock-agent get-ingestion-job`). The next scheduled run retries. |
+  | `IngestAllTimedOutExecutionsAlarm` | An IngestAll run hit its 24-hour timeout. Its Knowledge Base ingestion job may still run, and its lock expires 30 minutes after the timeout, so a new export could then write while the old job reads. | **Stop the Knowledge Base job before a rerun:** `aws bedrock-agent stop-ingestion-job` for each data source with a running job. Then inspect the locks as "Concurrent-sync safety" below says. Do not redrive (denied). |
+  | `IngestAllAbortedExecutionsAlarm` | Someone stopped an IngestAll run by hand. Its lock and the old watermark stay, and its ingestion job may still run. | Stop the ingestion job if it still runs. Inspect the locks as "Concurrent-sync safety" below says. |
+  | `IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence` | No verified watermark for that source in about 18 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.** This
   alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
   sync, there is no watermark to see. The alarm goes to ALARM after about 18 hours
   (`FRESHNESS_ALARM_WINDOW_HOURS`). The code derives this value from the gap between scheduled runs,
-  the run timeout and a margin (D-40). It is not a number written down by hand. The delay is
+  a healthy run (`HEALTHY_RUN_HOURS`, 4 h) and a margin (D-40, design 69 section 6.3). It is not a number written down by hand. The delay is
   deliberate. Answers start carrying `index.stale: true` at 48 hours (`indexWarnAfterHours`,
   [D-75](decision-log.md#d-75)). So an alarm at about 18 hours gives roughly 30 hours of warning.
   The alarm clears itself on the first completed sync. The `opsAlarm` helper also sets an OK action,
@@ -511,34 +521,41 @@ deliberately rejects the checked-in recipient `replace-me@example.invalid` befor
 
 ## Concurrent-sync safety - read before any manual ingestion
 
-Each source is leased for the whole sync. (The lease is the item `lock#<source>` on the freshness and
-control table, D-28.) The exporter takes the lease before its first write. It keeps the lease until
-the workflow calls the exporter again with `commit` or `release` (D-70). So if a manual run overlaps
-a scheduled sync, the manual run **exports nothing for that source**. It publishes the alert
-`RAG ingestion skipped (<source>) - source already owned by a running sync` and moves on. This is the
-intended result. It is not a failure that you should retry.
+Each source has 1 lock: the item `lock#<source>` on the freshness and control table (design 69
+section 3). Each sync machine adds its own hold on it and removes it again. ExportAll holds it as
+`export#<run>` while it exports that source. IngestAll holds it as `ingest#<run>` while the
+Knowledge Base job reads that source; the commit removes it in the same transaction as the
+watermark (D-70). A run that finds the lock held **skips that source** for this run: it writes
+nothing for it and sends no email. The log line `RAG_SYNC_SOURCE_SKIPPED` in the exporter log names
+the holder. **A skipped source is normal while another run holds it**, for example during a long
+first import. It is not a failure that you should retry. The holder finishes the work.
 
-Before you start anything by hand, check whether the workflow is already running. **It starts twice
-a day, at 03:00 and 15:00 UTC, and can run for up to 4 hours.** So there are 2 windows to avoid, not
-1 (`SYNC_SCHEDULE_HOURS_UTC`). Run this command to check:
+ExportAll starts twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). A manual run at
+any time is safe: the locks decide. Run this command to see what runs now:
 
 ```bash
-SM=$(aws stepfunctions list-state-machines \
-  --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)
-aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+for M in ExportAllMachine IngestAllMachine; do
+  SM=$(aws stepfunctions list-state-machines \
+    --query "stateMachines[?contains(name,'$M')].stateMachineArn" --output text)
+  aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING
+done
 ```
 
-If an execution is running, wait for it to finish. You can also start an export Lambda **directly**
-(a test in the console, or a redrive from the dead-letter queue). That also takes the lease, but it
-releases the lease when it finishes, so it does not leave the source stuck. A crashed run can leave
-a lease behind. The lease expires on its own after the workflow timeout. Inspect it, and do not
-delete it blindly. **The item does not disappear when the lease expires.** Expiry is a comparison in
-a condition expression (`attribute_not_exists(pk) OR leaseExpiresAt <= :now`). It is not a DynamoDB
-TTL. So an expired lock still shows an `owner` and an `acquiredAt`, and it looks live. **Compare
+**Redrive is denied on both machines** (design 69 D25). A redrive resets the machine timeout, which
+breaks the rule that a lock never outlives its run. The managed policy `SyncNoRedrive` holds the deny;
+the deployer attaches it to the operator roles (`DEPLOYER.md`). Start a new run instead.
+
+A run that ended without its release (a 24-hour timeout, an abort, a failed release) leaves its lock.
+The lock expires on its own after 24 h 30 min (`SOURCE_LOCK`): the longer machine timeout plus a
+margin larger than 1 exporter call, so an expired lock proves that its holder has stopped
+(`ingestion/common/lease.py`). Inspect it, and do not delete it blindly. **The item does not
+disappear when the lock expires.** Expiry is a comparison in a condition expression
+(`attribute_not_exists(pk) OR leaseExpiresAt <= :now OR leaseOwner = :me`). It is not a DynamoDB TTL.
+So an expired lock still shows a `leaseOwner` and an `acquiredAt`, and it looks live. **Compare
 `leaseExpiresAt` to the current time.** A timestamp in the past means that the next run takes the
-lease, and you need to do nothing. Only a timestamp in the future means that the source is really
-held. The lease is safe by design, not by luck. It is set to outlive the exporter's own timeout. So
-an expired owner cannot still be writing when the ownership moves (`ingestion/common/lease.py`).
+lock, and you need to do nothing. Only a timestamp in the future means that the source is really
+held. To rerun at once, delete the lock by hand only after you checked that no run of its owner is
+running and no ingestion job of that source runs.
 
 ```bash
 # Derived here too: this section is an entry point in its own right ("read before any manual
@@ -555,20 +572,19 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
 
 The next 2 commands do **different** things, and the difference once caused a real risk of overlap.
 `start-ingestion-job` re-indexes what is **already in S3**. It never runs the exporters, so it does
-not refresh source content and does not take a lease. Running the state machine (the sync workflow)
-is what actually exports again.
+not refresh source content and does not take a lock. Starting ExportAll is what actually exports
+again.
 
 ## Re-ingest / refresh the corpus
 
-To export again **and** re-index, start the sync workflow. This is the normal "refresh from source"
-action. The workflow takes the source leases and records the watermarks correctly:
+To export again **and** re-index, start ExportAll. This is the normal "refresh from source" action.
+ExportAll takes the source locks, exports, and starts IngestAll with the same execution name;
+IngestAll records the watermarks:
 
 ```bash
-# Derived here too - this is the normal "refresh from source" action and a section an operator jumps
-# straight to, but $SM is otherwise only set by the concurrent-sync check above. Without it this
-# starts nothing and reports an invalid ARN.
-SM="${SM:-$(aws stepfunctions list-state-machines \
-  --query "stateMachines[?contains(name,'SyncMachine')].stateMachineArn" --output text)}"
+# Derived here: this is a section an operator jumps straight to.
+SM=$(aws stepfunctions list-state-machines \
+  --query "stateMachines[?contains(name,'ExportAllMachine')].stateMachineArn" --output text)
 
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
@@ -595,6 +611,10 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`) will tell you.
 
 ## Rollback
+- **Bad sync after the design 69 cutover (slice 69e):** redeploy `RagIngestionStack` at the commit
+  before the cutover, inside the deploy window (no sync running). The old sync machine returns. A
+  lock that ExportAll or IngestAll left expires within 24 h 30 min; delete it by hand to rerun at
+  once ("Concurrent-sync safety").
 - **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit. This is fast
   (about 30 seconds), because the stack holds only Lambda and API settings. Or set the
   `modelArn` context (or another context value) back to its old value. There is 1 engine and no
@@ -612,7 +632,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   both without checking.
 - **Corpus and ingestion state:** there is no one-step rollback for the evidence. The next sync
   brings the S3 objects, the exact index and the manifest forward to the correct state. So recovery
-  means "fix the source, then run the sync workflow again". It does not mean "redeploy the previous
+  means "fix the source, then start a sync again". It does not mean "redeploy the previous
   revision". If you doubt the integrity of the corpus, set the urgent-withdrawal pause first (it
   blocks every answer, see above). Then investigate. Answering stays closed until you resume it on
   purpose. `RETAIN` on a table is not a backup. Test the snapshot and rebuild procedure that you
@@ -625,7 +645,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | Table | If you lost it |
   | --- | --- |
   | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
-  | `FreshnessTable` | PITR restores the pause, watermarks and leases to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
+  | `FreshnessTable` | PITR restores the pause, watermarks and locks to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
   | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design (D-26), so nothing older exists to restore. |
 

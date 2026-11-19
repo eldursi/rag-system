@@ -1,9 +1,11 @@
-// Fitness test file (author-owned, D-70 / ticket 49): the sync workflow writes no source record.
+// Fitness test file (author-owned, D-70 / ticket 49): the sync machines write no source record.
+// Changed on purpose in design 69 slice 69e (D-133): IngestAll commits, ExportAll only releases.
 //
 // The engine (ingestion/common/lease.py) is the only writer of `lock#<source>` and
-// `source#<source>`. The workflow invokes it twice more per branch: CommitSource after a COMPLETE
-// job with zero document failures and a complete export, and a release on every other path. These
-// assertions read the synthesized state graph, so a second, laxer path to the commit fails here.
+// `source#<source>`. IngestAll invokes it with `commit` after a COMPLETE job with zero document
+// failures and a complete export, and with `release` on every other path. ExportAll invokes it only to
+// add and remove its own hold. These assertions read the synthesized state graph, so a second, laxer
+// path to the commit fails here.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -17,18 +19,22 @@ type State = Record<string, unknown> & {
   Choices?: Record<string, unknown>[];
   Catch?: { Next: string }[];
   Parameters?: Record<string, unknown>;
+  Branches?: { States: Record<string, State> }[];
 };
 
-function states(): Record<string, State> {
-  const app = new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } });
-  const t = Template.fromStack(buildIngestionStack(app, false));
-  const machines = Object.values(t.findResources('AWS::StepFunctions::StateMachine'));
-  expect(machines.length).toBe(1);
-  const parts = (machines[0].Properties.DefinitionString as { 'Fn::Join': [string, unknown[]] })['Fn::Join'][1];
-  // Each CloudFormation token becomes its own JSON text (quotes swapped), so two states that name
-  // the same function compare equal and states that name different ones do not.
+const template = Template.fromStack(buildIngestionStack(
+  new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false));
+
+// The states of 1 machine, Parallel branches flattened in. Each CloudFormation token becomes its own
+// JSON text (quotes swapped), so 2 states that name the same function compare equal.
+function states(machine: 'ExportAll' | 'IngestAll'): Record<string, State> {
+  const found = Object.entries(template.findResources('AWS::StepFunctions::StateMachine')).filter(([id]) => id.startsWith(machine));
+  expect(found.length).toBe(1);
+  const parts = (found[0]![1].Properties.DefinitionString as { 'Fn::Join': [string, unknown[]] })['Fn::Join'][1];
   const text = parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p).replace(/"/g, "'"))).join('');
-  return (JSON.parse(text) as { States: Record<string, State> }).States;
+  const flat = (all: Record<string, State>): Record<string, State> =>
+    Object.assign({}, all, ...Object.values(all).flatMap((s) => (s.Branches ?? []).map((b) => flat(b.States))));
+  return flat((JSON.parse(text) as { States: Record<string, State> }).States);
 }
 
 // Every state that can transition into `target`, with the transition that does it.
@@ -43,59 +49,74 @@ function into(all: Record<string, State>, target: string): string[] {
   return from;
 }
 
-describe('fitness: the engine is the only writer of the source record (D-70)', () => {
-  const all = states();
+const OWNER = (kind: string) => `States.Format('${kind}#{}', $$.Execution.Name)`;
 
-  it('the workflow has no DynamoDB task at all', () => {
-    const dynamo = Object.entries(all).filter(([, s]) => (s.Resource ?? '').includes(':dynamodb:'));
-    expect(dynamo.map(([n]) => n)).toEqual([]);
+describe('fitness: the engine is the only writer of the source record (D-70)', () => {
+  const ingest = states('IngestAll');
+  const exportAll = states('ExportAll');
+
+  it('neither machine has a DynamoDB task; only IngestAll commits', () => {
+    for (const all of [ingest, exportAll]) {
+      const dynamo = Object.entries(all).filter(([, s]) => (s.Resource ?? '').includes(':dynamodb:'));
+      expect(dynamo.map(([n]) => n)).toEqual([]);
+    }
+    expect(Object.values(exportAll).filter((s) => s.Parameters?.action === 'commit')).toEqual([]);
   });
 
-  for (const source of ['gitlab', 'confluence']) {
+  ['gitlab', 'confluence'].forEach((source, i) => {
     it(`${source}: the commit runs only after a COMPLETE job with zero failures and a complete export`, () => {
       // Exactly one way in: the completeness gate's true arm.
-      expect(into(all, `CommitSource-${source}`)).toEqual([`ExportComplete-${source}.Choices[0]`]);
-      const gate = all[`ExportComplete-${source}`]!;
-      expect(gate.Choices).toEqual([
-        { Variable: `$.${source}Export.exportComplete`, BooleanEquals: true, Next: `CommitSource-${source}` },
-      ]);
+      expect(into(ingest, `CommitSource-${source}`)).toEqual([`ExportWasComplete?-${source}.Choices[0]`]);
+      const complete = `$.sources[${i}].export.exportComplete`;
+      expect(ingest[`ExportWasComplete?-${source}`]!.Choices).toEqual([{
+        And: [{ Variable: complete, IsPresent: true }, { Variable: complete, BooleanEquals: true }],
+        Next: `CommitSource-${source}`,
+      }]);
 
       // And exactly one way into the gate: COMPLETE, statistic present, zero document failures.
-      expect(into(all, `ExportComplete-${source}`)).toEqual([`IngestionDone-${source}.Choices[0]`]);
+      expect(into(ingest, `ExportWasComplete?-${source}`)).toEqual([`IngestionDone?-${source}.Choices[1]`]);
+      const status = `$.${source}Status.Job.Status`;
       const failed = `$.${source}Status.Job.Statistics.NumberOfDocumentsFailed`;
-      expect(all[`IngestionDone-${source}`]!.Choices![0]).toEqual({
+      expect(ingest[`IngestionDone?-${source}`]!.Choices![1]).toEqual({
         And: [
-          { Variable: `$.${source}Status.Job.Status`, StringEquals: 'COMPLETE' },
+          { Variable: status, IsPresent: true },
+          { Variable: status, StringEquals: 'COMPLETE' },
           { Variable: failed, IsPresent: true },
           { Variable: failed, NumericEquals: 0 },
         ],
-        Next: `ExportComplete-${source}`,
+        Next: `ExportWasComplete?-${source}`,
       });
     });
 
-    it(`${source}: commit and release are engine invocations carrying this execution as owner`, () => {
+    it(`${source}: commit and release are engine invocations carrying this run as owner`, () => {
       // payloadResponseOnly: the Resource is the function itself and the Parameters are the
-      // payload. It is the same Lambda that ran the export: the engine.
-      const engineFn = all[`Export-${source}`]!.Resource;
+      // payload. It is the same Lambda that exports the source: the engine.
+      const engineFn = ingest[`AddLock-${source}`]!.Resource;
       expect(engineFn).toContain(source === 'gitlab' ? "'IngestionExportFn" : "'ConfluenceIngestionExportFn");
-      const commit = all[`CommitSource-${source}`]!;
+      expect(exportAll[`AddLock-${source}`]!.Resource).toBe(engineFn);
+      const commit = ingest[`CommitSource-${source}`]!;
       expect(commit.Resource).toBe(engineFn);
       expect(commit.Parameters).toEqual({
         action: 'commit',
-        'owner.$': '$$.Execution.Name',
-        'export.$': `$.${source}Export`,
+        'owner.$': OWNER('ingest'),
+        source,
+        'export.$': `$.sources[${i}].export`,
         'jobId.$': `$.${source}Job.JobId`,
       });
-      // A refused commit (lease lost) alerts and fails, after the failure-path release.
+      // A refused commit (lock lost) alerts, then the failure path releases.
       expect(commit.Catch?.map((c) => c.Next)).toEqual([`NotifyFailure-${source}`]);
-      expect(all[`NotifyFailure-${source}`]!.Next).toBe(`ReleaseLockOnFailure-${source}`);
+      expect(ingest[`NotifyFailure-${source}`]!.Next).toBe(`ReleaseLockOnFailure-${source}`);
 
-      for (const release of [`ReleaseLock-${source}`, `ReleaseLockOnFailure-${source}`]) {
-        expect(all[release]!.Resource).toBe(engineFn);
-        expect(all[release]!.Parameters).toEqual({ action: 'release', 'owner.$': '$$.Execution.Name' });
+      const releases: [Record<string, State>, string, string][] = [
+        ...['ReleaseLock', 'ReleaseLockOnFailure', 'ReleaseLockKbBusy'].map((r): [Record<string, State>, string, string] => [ingest, r, 'ingest']),
+        ...['RemoveLock', 'ReleaseLockOnFailure', 'ReleaseOnAbort'].map((r): [Record<string, State>, string, string] => [exportAll, r, 'export']),
+      ];
+      for (const [all, release, kind] of releases) {
+        expect(all[`${release}-${source}`]!.Resource, release).toBe(engineFn);
+        expect(all[`${release}-${source}`]!.Parameters, release).toEqual({ action: 'release', 'owner.$': OWNER(kind), source });
       }
       // The withheld-watermark path releases; it never commits.
-      expect(all[`NotifyIncomplete-${source}`]!.Next).toBe(`ReleaseLock-${source}`);
+      expect(ingest[`ExportWasComplete?-${source}`]!.Default).toBe(`ReleaseLock-${source}`);
     });
-  }
+  });
 });

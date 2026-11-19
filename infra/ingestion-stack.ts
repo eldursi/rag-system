@@ -1,12 +1,15 @@
 // IngestionStack (ADR-0016/0017), synthesized as `RagIngestionStack` (D-21): owns the evidence -
 // corpus bucket, GitLab export, exact-lookup table, the S3 Vectors Knowledge Base + data source,
-// and the Standard Step Functions sync workflow (export -> StartIngestionJob -> poll). Fresh
+// and the 2 Standard Step Functions sync machines (design 69 v5.3 Shape C, D-133): ExportAll exports
+// every source in parallel, then starts IngestAll, which runs 1 ingestion job at a time. Fresh
 // resources by design (ADR-0016): nothing was migrated out of the legacy RagStack (deleted, D-109).
 //
 // Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
 // freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
-// ingestion-internal, consumed by the sync workflow. RetrievalStack must not reach deeper.
-import { App, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+// ingestion-internal, consumed by IngestAll. RetrievalStack must not reach deeper.
+import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
@@ -19,7 +22,9 @@ import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { IngestionConstruct } from './constructs/ingestion-construct.js';
 import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
-import { SyncWorkflowConstruct, SOURCE_LEASE_SECONDS, type SyncBranch } from './constructs/sync-workflow-construct.js';
+import { ExportAll } from './constructs/export-all-construct.js';
+import { IngestAllConstruct, type SyncBranch } from './constructs/ingest-all-construct.js';
+import { SOURCE_LOCK } from './constructs/sync-timing.js';
 import { CONFLUENCE_PREFIX, CORPUS_PREFIX, ENV, INDEXED_PREFIXES, parseCsv } from './config.js';
 import { assertEuWest1 } from './region.js';
 
@@ -127,10 +132,9 @@ export class IngestionStack extends Stack {
       removalPolicy,
     });
 
-    // Sync ownership (D-13, D-28): when ANY exporter is configured, the Standard Step
-    // Functions workflow is the ONE sync owner - it runs the exporters and their ingestion
-    // jobs, so the Lambdas' own schedules stay off and their in-Lambda trigger is disabled.
-    // Unconfigured exporters keep the pre-workflow defaults (everything off anyway).
+    // Sync ownership (D-13, design 69 D17): when ANY exporter is configured, the 2 sync machines are
+    // the ONE sync owner - ExportAll runs the exporters, IngestAll starts the ingestion jobs - so the
+    // exporters' in-Lambda trigger is disabled. Nothing else invokes an exporter.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
@@ -146,12 +150,11 @@ export class IngestionStack extends Stack {
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
-      scheduleEnabled: false, // the workflow (or nothing) drives the export - never a second owner
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
-      // D-28: exclusive source ownership, taken before the first write and held through indexing.
+      // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
       controlTable: this.freshnessTable,
-      leaseSeconds: SOURCE_LEASE_SECONDS,
+      leaseSeconds: SOURCE_LOCK.toSeconds(),
     });
 
     // Confluence page text is indexed under confluence/.
@@ -166,23 +169,18 @@ export class IngestionStack extends Stack {
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
-      scheduleEnabled: false, // the workflow (or nothing) drives the export
       triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
-      // D-28: exclusive source ownership, taken before the first write and held through indexing.
+      // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
       controlTable: this.freshnessTable,
-      leaseSeconds: SOURCE_LEASE_SECONDS,
+      leaseSeconds: SOURCE_LOCK.toSeconds(),
     });
 
-    // The Standard sync workflow: export → StartIngestionJob (deterministic ClientToken) → poll
-    // the SAME job to verified terminal completion → source watermark; overlap conflicts fail and
-    // alert instead of attaching to another run. Created only with an enabled source.
-    //
-    // It also owns the freshness ALARMS (D-40), and they are only meaningful here: `freshnessTable`
-    // watermarks are what RetrievalStack reads for `index.updatedAt` and the stale warning (D-75:
-    // a stale index answers and warns; only the operator pause blocks). With no configured source
-    // there is no sync, no watermark and nothing to alarm on; every answer then reports
-    // `index.stale = true`, which is the intended behavior.
+    // The 2 sync machines (design 69 v5.3, slice 69e): ExportAll on the schedule exports every
+    // configured source in parallel, then starts IngestAll with the same execution name, which runs
+    // 1 ingestion job at a time, commits and publishes the heartbeat. Created only with an enabled
+    // source. IngestAll owns the freshness ALARMS (D-40): with no configured source there is no sync,
+    // no watermark and nothing to alarm on; every answer then reports `index.stale = true` (D-75).
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
@@ -191,13 +189,36 @@ export class IngestionStack extends Stack {
       if (allowedSpaces.length > 0) {
         branches.push({ name: 'confluence', exportFn: confluenceIngestion.fn, dataSourceId: this.confluenceDataSourceId });
       }
-      new SyncWorkflowConstruct(this, 'SyncWorkflow', {
+      const ingestAll = new IngestAllConstruct(this, 'IngestAll', {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
         opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
       });
+      const exportAll = new ExportAll(this, 'ExportAll', {
+        branches: branches.map((b) => ({ source: b.name, exportFn: b.exportFn })),
+        topic: this.opsTopic,
+        ingestAll: ingestAll.stateMachine,
+      });
+      denyRedrive(this, [exportAll.stateMachine, ingestAll.stateMachine]);
     }
   }
+}
+
+// Design 69 D25: a redrive resets the machine timeout to 0 (AWS, `redrive-executions.html`), which
+// breaks the lock proof (a hold lasts at most 1 machine timeout, section 6.2). Step Functions has no
+// resource-based policy, so the deny is a managed policy that the deployer attaches to operator
+// roles (DEPLOYER.md). RedriveExecution is authorized on the execution ARN.
+function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
+  new ManagedPolicy(stack, 'SyncNoRedrive', {
+    description: 'Attach to every operator role - redrive of the RAG sync machines is not allowed (design 69 D25)',
+    statements: [new PolicyStatement({
+      effect: Effect.DENY,
+      actions: ['states:RedriveExecution'],
+      resources: machines.map((m) => stack.formatArn({
+        service: 'states', resource: 'execution', resourceName: `${m.stateMachineName}:*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+      })),
+    })],
+  });
 }
 
 // Kept separate from buildApp() so tests can build ONLY this stack cheaply.

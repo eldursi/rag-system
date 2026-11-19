@@ -187,7 +187,7 @@ graph LR
 
 *As of 2026-11-18, D-80.* AWS resources and the one-way stack dependency. `RagRetrievalStack`
 imports five values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
-(freshness, pause, lease), the configured source list and the shared OpsAlerts topic.
+(freshness, pause, lock), the configured source list and the shared OpsAlerts topic.
 
 A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack` (D-51).
 
@@ -208,10 +208,12 @@ graph TD
         FRESH["DynamoDB control table - lock and source items, pause"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
-        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min"]
-        SFN["Step Functions Standard - 03:00 and 15:00 UTC, 4 hour timeout"]
-        DLQ["3 SQS dead letter queues - 2 exporters, 1 schedule target"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
+        SCH["EventBridge Scheduler - 03:00 and 15:00 UTC"]
+        SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
+        SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
+        DLQ["3 SQS dead letter queues - 2 exporters, 1 schedule"]
         OPS["SNS OpsAlerts"]
     end
 
@@ -240,19 +242,24 @@ graph TD
         CFD["CloudFront plus private S3 - MkDocs site"]
     end
 
-    SFN -->|"Export, commit, release"| LGL
+    SCH -->|"start"| SFN
+    SFN -->|"acquire, exportBatch, summarise, release"| LGL
     SFN --> LCF
+    SFN -->|"start, same name"| SFI
+    SFI -->|"acquire, commit, release"| LGL
+    SFI --> LCF
     LGL -->|"changed bodies and sidecars"| BUCK
     LCF --> BUCK
     LGL -->|"exact rows"| EXT
     LGL -->|"source record - only writer"| FRESH
     LCF --> FRESH
-    SFN -->|"StartIngestionJob and poll"| KB
+    SFI -->|"StartIngestionJob and poll"| KB
     KB --> VB
     KB --> BUCK
-    LGL -.->|"quarantine, stale project, budget stop"| OPS
+    LGL -.->|"quarantine, stale project, duration"| OPS
     LCF -.-> OPS
-    SFN -.->|"failed, no heartbeat"| OPS
+    SFN -.->|"failed, timed out, aborted"| OPS
+    SFI -.->|"failed, no heartbeat"| OPS
     DLQ -.-> OPS
 
     APIGW --> QFN
@@ -281,20 +288,16 @@ graph TD
 
 ## 4. Sequence: document ingestion
 
-*As of 2026-11-18, D-80.* One scheduled run of one branch (`n` is `gitlab` or `confluence`).
-The exporter Lambda runs the one engine (`ingestion/common/engine.py`) with its source adapter.
-The engine is the only writer of the source record (D-70): it takes the lease before its first
-write, and the workflow invokes the same Lambda again with `action: commit` or
-`action: release`. The workflow writes no DynamoDB item. The engine saves the sync state after
-each scope and stops before the 15-minute timeout (D-96), so a large first sync resumes on the next run.
-Known limit: `list_changes` (the listing step below) runs before the first time check and saves
-nothing. About 960 GitLab projects do not list inside 1 run, so a first GitLab sync at that size never
-finishes. Ticket 69 (design v4, not built) fixes it with batches.
+*As of 2026-11-19, design 69 v5.3 ([D-133](../decision-log.md#d-133)).* One scheduled run for one
+source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same time (1 Parallel
+branch each); IngestAll runs them 1 after the other. Every exporter call runs the one engine
+(`ingestion/common/engine.py`) through 1 protocol action (`ingestion/common/protocol.py`). The
+engine is the only writer of the source record (D-70); the machines write no DynamoDB item. Each
+machine adds its own hold on `lock#n` and removes it again; a run that finds the lock held skips
+the source with no email (design 69 D17, D27). No clock decides anything (design 69 D5).
 
-The branches are independent (D-98). When one branch fails, its failure path ends in
-`MarkFailed-n`. That state records the failure and hands on to the next source, so a GitLab
-outage no longer skips Confluence. After the last branch, the Choice `AnyBranchFailed` ends the
-execution in `SyncFailed` if any branch failed, else in `SyncComplete`.
+The sources are independent (D-98). A failed source ends its own failure path and the other source
+carries on; the machine ends failed after all sources ran.
 
 Withdrawn content stops being cited (D-101). The Confluence adapter also lists the pages that
 carry the `deprecated` label in each space. When a stored document's newer version is quarantined,
@@ -304,8 +307,9 @@ filter then drops that document.
 
 ```mermaid
 sequenceDiagram
-    participant EB as EventBridge rule
-    participant SF as Step Functions Standard
+    participant EB as EventBridge Scheduler
+    participant EA as ExportAll
+    participant IA as IngestAll
     participant EX as Exporter Lambda - engine plus adapter
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus and sync state
@@ -313,70 +317,70 @@ sequenceDiagram
     participant KB as Bedrock Knowledge Base
     participant SNS as SNS OpsAlerts
 
-    EB->>SF: start execution
-    SF->>EX: Export-n
-    EX->>DDB: take lease, conditional put of the lock item
-    alt lease held by another run
-        EX-->>SF: sourceLocked true
-        SF->>SNS: NotifyConflict, skip this branch
-    else lease taken
-        EX->>S3: read sync state - cursors, quarantine, stale
-        EX->>SRC: list_changes - GitLab HEAD SHA then compare, Confluence page versions
-        opt Confluence - D-101
-            EX->>SRC: list the space's content labels, then the pages labelled deprecated
-        end
-        alt every scope fails to list
-            EX-->>SF: raise - nothing Tombstoned
-            SF->>SNS: NotifyFailure-n
-            SF->>EX: ReleaseLockOnFailure-n - action release
-            SF->>SF: MarkFailed-n - records n failed, hands on - D-98
-        else listing succeeds
-            Note over EX: one scope that fails is stale - kept, logged RAG_INGEST_PROJECT_STALE
-            loop each scope - project or space
-                alt less than 90 seconds of Lambda time left
-                    EX->>EX: log RAG_INGEST_BUDGET_STOP, scopes not reached
-                else time left
-                    loop each changed document of the scope
-                        EX->>SRC: fetch
-                        alt not UTF-8, over 1 MiB, or sidecar over the KB metadata cap
-                            EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
-                            opt an older version is stored - D-101
-                                EX->>S3: set deprecated true in its stored sidecar
-                                EX->>DDB: delete its exact rows
-                            end
-                        else readable
-                            EX->>S3: put body and sidecar only if SHA changed
-                        end
+    EB->>EA: start execution
+    EA->>EX: AddLock-n - acquire, owner export#run, plan true
+    EX->>DDB: conditional put of lock#n - free, expired or own
+    alt lock held by another run
+        EX-->>EA: acquired false - log RAG_SYNC_SOURCE_SKIPPED
+        EA->>EA: Skipped-n - no email
+    else lock taken
+        EX->>S3: read sync state - which scopes are known
+        EX-->>EA: batch plan - new scopes first, no cap
+        loop each batch, 1 at a time
+            EA->>EX: ExportBatch-n - exportBatch
+            EX->>DDB: re-read lock#n - LockLost if another owner
+            EX->>SRC: list_changes for the batch's scopes only
+            opt Confluence - D-101
+                EX->>SRC: list the space's content labels, then the pages labelled deprecated
+            end
+            loop each changed document
+                EX->>SRC: fetch
+                alt not UTF-8, over 1 MiB, or sidecar over the KB metadata cap
+                    EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
+                    opt an older version is stored - D-101
+                        EX->>S3: set deprecated true in its stored sidecar
+                        EX->>DDB: delete its exact rows
                     end
-                    EX->>S3: delete body and sidecar of removed documents - Tombstone
-                    EX->>DDB: put and delete exact rows
-                    EX->>S3: save sync state for this scope - checkpoint
+                else readable
+                    EX->>S3: put body and sidecar only if SHA changed
+                end
+                opt every 200 documents
+                    EX->>DDB: re-read lock#n
+                    EX->>S3: save sync state - checkpoint
                 end
             end
-            EX-->>SF: summary - exportComplete, incompleteReason, quarantined, stale
-            SF->>KB: StartIngestionJob - ClientToken from the execution name
-            loop until terminal
-                SF->>SF: wait 60 seconds
-                SF->>KB: GetIngestionJob
-            end
-            alt COMPLETE with zero failed documents
-                alt export complete
-                    SF->>EX: CommitSource-n - action commit
-                    EX->>DDB: one transaction - put source item, delete lock item if owner
-                    Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
-                    SF->>SF: PublishWatermark-n heartbeat metric
-                else export incomplete
-                    SF->>SNS: NotifyIncomplete - watermark withheld
-                    SF->>EX: ReleaseLock-n - action release
-                end
-            else FAILED, STOPPED or failed documents
-                SF->>SNS: NotifyFailure-n
-                SF->>EX: ReleaseLockOnFailure-n - action release
-                SF->>SF: MarkFailed-n - records n failed, hands on - D-98
-            end
+            EX->>S3: Tombstone removed documents, save sync state
+            EX-->>EA: batch result - complete, quarantined, stale
+        end
+        EA->>EX: Summarise-n, then RemoveLock-n - release
+    end
+    alt a batch or another step failed
+        EA->>EX: ReleaseLockOnFailure-n - release
+        EA->>SNS: NotifyFailure-n - source, error, execution
+    end
+    EA->>IA: StartIngestAll - same execution name, 1 outcome per source
+    IA->>EX: AddLock-n - acquire, owner ingest#run
+    alt lock held, or Knowledge Base busy after retries
+        IA->>IA: Skipped-n - no email
+    else lock taken
+        IA->>KB: StartIngestionJob - ClientToken SHA-256 of owner and source
+        loop until terminal - no poll limit
+            IA->>IA: wait 60 seconds
+            IA->>KB: GetIngestionJob
+        end
+        alt COMPLETE with zero failed documents and export complete
+            IA->>EX: CommitSource-n - commit
+            EX->>DDB: one transaction - put source item, delete lock item if owner
+            Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
+            IA->>IA: PublishWatermark-n heartbeat metric
+        else COMPLETE but export incomplete
+            IA->>EX: ReleaseLock-n - release, watermark withheld
+        else FAILED, STOPPED or failed documents
+            IA->>SNS: NotifyFailure-n
+            IA->>EX: ReleaseLockOnFailure-n - release
         end
     end
-    SF->>SF: next branch, then AnyBranchFailed - SyncFailed if any branch failed, else SyncComplete
+    IA->>IA: next source, then AnyFailed - IngestAllFailed if any source failed
 ```
 
 ---

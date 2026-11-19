@@ -51,11 +51,12 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     dev.ingestion.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
   });
 
-  it('runs no scheduled sync with no GitLab projects, and an ENABLED sync schedule with them', () => {
-    // No projects (dev seed path) → no enabled rule, so no guaranteed-failing scheduled run.
-    const enabled = (t: Template) => Object.values(t.findResources('AWS::Events::Rule', { Properties: { State: 'ENABLED' } }));
-    expect(enabled(dev.ingestion)).toHaveLength(0);
-    expect(enabled(configured.ingestion).length).toBeGreaterThan(0);
+  // Design 69 slice 69e (D-133): 1 EventBridge Scheduler schedule starts ExportAll; no rule starts a sync.
+  it('runs no scheduled sync with no source configured, and 1 sync schedule with one', () => {
+    // No source (dev seed path) → no schedule, so no guaranteed-failing scheduled run.
+    dev.ingestion.resourceCountIs('AWS::Scheduler::Schedule', 0);
+    configured.ingestion.resourceCountIs('AWS::Scheduler::Schedule', 1);
+    for (const t of [dev.ingestion, configured.ingestion]) t.resourceCountIs('AWS::Events::Rule', 0);
   });
 
   // D-84: the monthly budget owns the automatic stop. ACTUAL 100 % publishes to the breaker topic,

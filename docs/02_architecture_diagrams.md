@@ -118,9 +118,9 @@ pages of each space, and fetches every page whose label was added or removed (D-
 ## 3. Current - Plane 2, processing and indexing
 
 *As of 2026-11-18, D-80.* One run of the shared engine, `ingestion/common/engine.py` (D-50,
-D-61, D-74). Attachment capture and BDA are deleted (D-71). The engine works 1 scope (project or
-space) at a time and saves the sync state after each; with less than 90 s of the 15-minute Lambda
-time left it starts no new scope, and the summary reports `incompleteReason: time budget` (D-96).
+D-61, D-74). Attachment capture and BDA are deleted (D-71). Since design 69 (D-133) 1 call exports 1
+batch of scopes (projects or spaces) and saves the sync state every 200 documents; no clock decides
+anything (the D-96 time budget is gone).
 
 ```mermaid
 flowchart TB
@@ -346,48 +346,74 @@ gone (D-68, D-47). On the ingestion side, a new source is one adapter with `list
 
 ---
 
-## 8. Current - sync workflow, one branch
+## 8. Current - the sync machines, one source
 
-*As of 2026-11-18, D-80.* The Step Functions states of `SyncWorkflowConstruct` for one source `n`
-(`infra/constructs/sync-workflow-construct.ts`). Branches run one after another. Every Lambda
-state invokes the same exporter Lambda; only the engine writes the source record (D-70).
+*As of 2026-11-19, design 69 v5.3 ([D-133](decision-log.md#d-133)).* The Step Functions states for
+one source `n` in the 2 sync machines: ExportAll (`infra/constructs/export-all-construct.ts`, states
+built by `exportBranch` in `infra/constructs/sync-steps.ts`) and IngestAll
+(`infra/constructs/ingest-all-construct.ts`). ExportAll runs the sources in parallel, IngestAll 1
+after the other. Every Lambda state invokes the same exporter Lambda; only the engine writes the
+source record (D-70).
 
 ```mermaid
 flowchart TD
-    EXP[Export-n<br/>engine takes the lease, exports]
-    OWN{SourceOwned-n}
-    CONF[NotifyConflict-n]
-    START[StartIngestionJob-n<br/>ClientToken from execution name]
-    WAIT[WaitIngestion-n - 60 s]
-    GET[GetIngestionJob-n]
-    DONE{IngestionDone-n}
-    EC{ExportComplete-n}
-    COMMIT[CommitSource-n<br/>action commit - watermark + lease delete]
-    PUB[PublishWatermark-n - heartbeat]
-    INC[NotifyIncomplete-n]
-    REL[ReleaseLock-n<br/>action release]
-    FAIL[NotifyFailure-n]
-    RELF[ReleaseLockOnFailure-n]
-    MF[MarkFailed-n<br/>records n failed - D-98]
-    NEXT([next branch, or AnyBranchFailed:<br/>SyncFailed if any branch failed, else SyncComplete])
+    subgraph EA["ExportAll - 1 Parallel branch per source"]
+        ADD[AddLock-n<br/>acquire export hold, batch plan]
+        ACQ{Acquired?-n}
+        SKIP1[Skipped-n - no email]
+        MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
+        SUM[Summarise-n]
+        OUT{SourceOutcome?-n}
+        RM[RemoveLock-n - release]
+        DONE1[Done-n - ok or incomplete]
+        RLF1[ReleaseLockOnFailure-n]
+        NF1[NotifyFailure-n]
+        FAIL1[Failed-n]
+    end
+    START([StartIngestAll<br/>same execution name])
+    subgraph IA["IngestAll - 1 source at a time"]
+        USE{Usable?-n}
+        ADD2[AddLock-n<br/>acquire ingest hold]
+        SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
+        WAIT[WaitIngestion-n - 60 s]
+        GET[GetIngestionJob-n]
+        DONE{IngestionDone?-n}
+        EC{ExportWasComplete?-n}
+        COMMIT[CommitSource-n<br/>watermark + lock delete]
+        PUB[PublishWatermark-n - heartbeat]
+        REL[ReleaseLock-n]
+        NF2[NotifyFailure-n]
+        RLF2[ReleaseLockOnFailure-n]
+        SKIP2[Skipped-n - no email]
+    end
 
-    EXP --> OWN
-    OWN -->|sourceLocked| CONF --> NEXT
-    OWN -->|owned| START --> WAIT --> GET --> DONE
+    ADD --> ACQ
+    ACQ -->|held| SKIP1
+    ACQ -->|mine| MAP --> SUM --> OUT
+    OUT -->|ok or incomplete| RM --> DONE1
+    OUT -->|failed| RLF1
+    MAP -.batch fails.-> RLF1 --> NF1 --> FAIL1
+    DONE1 --> START
+    SKIP1 --> START
+    FAIL1 --> START
+    START --> USE
+    USE -->|ok or incomplete| ADD2
+    ADD2 -->|held| SKIP2
+    ADD2 -->|mine| SJ --> WAIT --> GET --> DONE
+    SJ -.KB busy.-> SKIP2
     DONE -->|in progress| WAIT
     DONE -->|COMPLETE, zero failed documents| EC
-    DONE -->|FAILED, STOPPED or failed documents| FAIL
-    EC -->|yes| COMMIT --> PUB --> NEXT
-    EC -->|no| INC --> REL --> NEXT
-    FAIL --> RELF --> MF --> NEXT
-    EXP -.error.-> FAIL
+    DONE -->|FAILED, STOPPED or failed documents| NF2 --> RLF2
+    EC -->|yes| COMMIT --> PUB
+    EC -->|no| REL
 ```
 
 **Justification.** The watermark heartbeat feeds `SourceFreshnessAlarm-n`, which fires on its
-silence. That one alarm covers a failed, timed-out, aborted or incomplete run and a schedule rule
-that never fired. Separate alarms watch failed, timed-out and aborted executions and the schedule
-target DLQ. Since D-98 a failed branch no longer ends the run: `MarkFailed-n` records it and the
-next source still syncs. The run still ends in `SyncFailed`, so `SyncFailedExecutionsAlarm` fires.
+silence. That one alarm covers a failed, timed-out, aborted, incomplete or repeatedly skipped run and
+a schedule that never fired. Separate alarms watch each machine's failed, timed-out and aborted
+executions and the schedule DLQ. A failed source never stops the other one (D-98). StartIngestAll
+runs only when at least 1 export is usable; a held lock or a busy Knowledge Base is a skip, not a
+failure (design 69 D27).
 
 ---
 

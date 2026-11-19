@@ -1,9 +1,8 @@
 // ConfluenceIngestionConstruct: the Confluence export Lambda (Confluence adapter on the shared
-// engine, D-50). Same shape and the same two modes as IngestionConstruct: its own schedule (the
-// deleted legacy RagStack's mode, D-109); driven by the sync workflow in RagIngestionStack (D-28, D-70).
+// engine, D-50). Same shape as IngestionConstruct: the ExportAll and IngestAll machines invoke it
+// with a sync protocol action (design 69, D-133); it has no schedule of its own.
 // Pages land under confluence/. ADR-0010: only allowlisted, employee-readable spaces sync; the
 // Lambda fails closed with zero spaces configured.
-import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -14,7 +13,6 @@ import {
   addPythonExportLambda,
   allowlistJson,
   addQuarantineAlarm,
-  addBudgetStopAlarm,
   addStaleProjectAlarm,
   grantSourceLease,
 } from './python-export-lambda.js';
@@ -28,8 +26,6 @@ export interface ConfluenceIngestionConstructProps {
   // ADR-0010: the employee-readable, org-wide-approved spaces. The list ships as `allowed-spaces.json` in the
   // deployment package (D-121). Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
-  readonly schedule?: Schedule;
-  readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
   readonly triggerIngestion?: boolean;
   // Ops-alerts topic (D-76): the export `Errors`, quarantine and stale-space alarms publish here.
@@ -39,7 +35,7 @@ export interface ConfluenceIngestionConstructProps {
   // never both write this source. Optional: a legacy/standalone stack without the sync workflow
   // simply runs unleased, exactly as before.
   readonly controlTable?: ITable;
-  // Pass `SOURCE_LEASE_SECONDS` (D-28); it must outlive the Lambda timeout. No default on purpose.
+  // Pass `SOURCE_LOCK` in seconds (design 69 section 6.2); it must outlive every machine timeout. No default.
   readonly leaseSeconds: number;
 }
 
@@ -49,7 +45,7 @@ export class ConfluenceIngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: ConfluenceIngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + schedule + Errors alarm +
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + Errors and Duration alarms +
     // StartIngestionJob grant) - construct IDs ('ConfluenceDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
@@ -74,11 +70,6 @@ export class ConfluenceIngestionConstruct extends Construct {
       },
       // D-121: the space list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
       bundledFiles: { 'allowed-spaces.json': allowlistJson(props.allowedSpaces) },
-      // Deleted legacy RagStack only (D-109): 03:30 UTC, offset from the GitLab export (03:00) because there both
-      // exporters start jobs on ONE shared data source. RagIngestionStack has one data source per
-      // prefix and the sync workflow runs the branches in sequence (D-13, D-28).
-      schedule: props.schedule ?? Schedule.cron({ minute: '30', hour: '3' }),
-      scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
       alarmDescription: 'Confluence export failed',
@@ -98,7 +89,6 @@ export class ConfluenceIngestionConstruct extends Construct {
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'confluence');
       addStaleProjectAlarm(this, this.fn, props.opsTopic, 'confluence');
-      addBudgetStopAlarm(this, this.fn, props.opsTopic, 'confluence');
     }
 
   }

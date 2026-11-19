@@ -1,13 +1,10 @@
 // IngestionConstruct: the GitLab export Lambda (the `ingestion/` package, GitLab adapter on the
 // shared engine, D-50). It exports employee-readable Markdown (ADR-0010) to the corpus bucket with
-// SHA-gated writes, tombstones removals and writes exact-lookup rows. Two modes:
-// - self-triggering (the deleted legacy RagStack's mode, D-109; no stack uses it now): its own
-//   schedule, and it starts the KB's ingestion job itself;
-// - RagIngestionStack: `triggerIngestion: false`, schedule off; the sync workflow invokes it and
-//   starts the job (D-28), and the engine commits or releases the source record (D-70).
+// SHA-gated writes, tombstones removals and writes exact-lookup rows. The ExportAll and IngestAll
+// machines invoke it with a sync protocol action (design 69, D-133); IngestAll starts the KB job,
+// and the engine commits or releases the source record (D-70). It has no schedule of its own.
 // No bundling step: the Lambda is stdlib-only plus the runtime's boto3, so `Code.fromAsset` zips
 // the source directly.
-import { Schedule } from 'aws-cdk-lib/aws-events';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -18,7 +15,6 @@ import {
   addPythonExportLambda,
   allowlistJson,
   addQuarantineAlarm,
-  addBudgetStopAlarm,
   addStaleProjectAlarm,
   grantSourceLease,
 } from './python-export-lambda.js';
@@ -43,12 +39,6 @@ export interface IngestionConstructProps {
   // validates an EXACT context-key list (`assertExactKeys` in deployment-config.ts) that does not
   // include it, so narrowing by path means editing this stack, not passing --context.
   readonly allowedPathPrefixes?: readonly string[];
-  // The exporter's own schedule. Only the deleted legacy RagStack enabled it (D-109). Default 03:00 UTC.
-  readonly schedule?: Schedule;
-  // Whether the exporter's own schedule is ENABLED. The Lambda + DLQ are always created so a `cdk deploy`
-  // provisions everything, but a dev stack with no GitLab projects configured leaves the schedule
-  // OFF - otherwise the scheduled run is guaranteed to fail (no projects) and fill the DLQ.
-  readonly scheduleEnabled?: boolean;
   // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
   // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
   readonly triggerIngestion?: boolean;
@@ -60,7 +50,7 @@ export interface IngestionConstructProps {
   // never both write this source. Optional: a legacy/standalone stack without the sync workflow
   // simply runs unleased, exactly as before.
   readonly controlTable?: ITable;
-  // Pass `SOURCE_LEASE_SECONDS` (D-28); it must outlive the Lambda timeout. No default on purpose.
+  // Pass `SOURCE_LOCK` in seconds (design 69 section 6.2); it must outlive every machine timeout. No default.
   readonly leaseSeconds: number;
 }
 
@@ -70,7 +60,7 @@ export class IngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: IngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + schedule + Errors alarm +
+    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + Errors and Duration alarms +
     // StartIngestionJob grant) - construct IDs ('IngestionDlq', 'ExportFn') match this
     // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
     // move.
@@ -98,8 +88,6 @@ export class IngestionConstruct extends Construct {
       },
       // D-121: the project list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
       bundledFiles: { 'allowed-projects.json': allowlistJson(props.allowedProjects) },
-      schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
-      scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
       alarmDescription: 'GitLab export failed',
@@ -120,7 +108,6 @@ export class IngestionConstruct extends Construct {
     if (props.opsTopic) {
       addQuarantineAlarm(this, this.fn, props.opsTopic, 'gitlab');
       addStaleProjectAlarm(this, this.fn, props.opsTopic, 'gitlab');
-      addBudgetStopAlarm(this, this.fn, props.opsTopic, 'gitlab');
     }
 
   }

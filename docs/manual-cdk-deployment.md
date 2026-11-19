@@ -175,12 +175,12 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
    is read without echo and never lands in shell history) are in
    [17_secrets_and_tokens.md](17_secrets_and_tokens.md). Scopes and adding repos or spaces:
    [13_connecting_data_sources.md](13_connecting_data_sources.md).
-2. **Start the first sync.** With sources set, the sync workflow runs at 03:00 and 15:00 UTC, and
-   the sample-corpus seed is off. To run it now, start the state machine (`SyncMachine`). See
-   "Re-ingest" in [RUNBOOK.md](RUNBOOK.md). Do not use `start-ingestion-job` for this: it only
-   re-indexes what is already in S3. It runs no exporter and takes no source lease.
-   Known limit: a first GitLab sync of about 960 projects does not finish today (ticket 69; see
-   "Long project and space lists" in `DEPLOYER.md`).
+2. **Start the first sync.** With sources set, ExportAll runs at 03:00 and 15:00 UTC (it then
+   starts IngestAll), and the sample-corpus seed is off. To run it now, start the ExportAll state
+   machine (`ExportAllMachine`). See "Re-ingest" in [RUNBOOK.md](RUNBOOK.md). Do not use
+   `start-ingestion-job` for this: it only re-indexes what is already in S3. It runs no exporter and
+   takes no source lock. A first import of about 960 GitLab projects takes about 6 hours to export
+   (see "Long project and space lists" in `DEPLOYER.md`).
 3. **Smoke-test the API:**
 
    ```bash
