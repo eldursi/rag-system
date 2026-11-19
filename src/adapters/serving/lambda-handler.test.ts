@@ -288,3 +288,53 @@ describe('x-rag-session-id, the conversation header (ticket 70, D-120)', () => {
     expect((await sessionSeenBy({ 'x-rag-session-id': 'not a valid id!' })).status).toBe(200);
   });
 });
+
+// D-122 (Codex review H1): in mode `secret-header` only the Backstage plugin can call the API, so
+// its `x-rag-user` names the signed-in user and the edge binds the session to it. In mode `none`
+// anyone can send any `x-rag-user`, so there is no binding: per-user session privacy is impossible.
+describe('the session is bound to x-rag-user in mode secret-header (D-122)', () => {
+  const SECRET = 'the-shared-proxy-secret';
+
+  // A fake pipeline whose every turn ends in the Bedrock session 'sess-1'.
+  function sessionRouter() {
+    const router = createFakeRouter();
+    const original = router.run.bind(router);
+    const run = vi
+      .spyOn(router, 'run')
+      .mockImplementation(async (query, signal) => ({ ...(await original(query, signal)), session: { id: 'sess-1', restarted: false } }));
+    return { router, run };
+  }
+
+  function ask(handler: ReturnType<typeof makeApiGatewayHandler>, headers: Record<string, string>) {
+    return handler(event(JSON.stringify({ text: 'and for production?' }), { 'x-idempotency-key': 'k1', ...headers }));
+  }
+
+  it("continues the owner's session and starts a new one for another user's token (200, counted in the audit record)", async () => {
+    const { router, run } = sessionRouter();
+    const audit = new FakeAuditLog();
+    const handler = makeApiGatewayHandler(router, audit, { trustedOrigins: [] }, async () => SECRET);
+    const auth = { 'x-rag-proxy-secret': SECRET };
+
+    const first = await ask(handler, { ...auth, 'x-rag-user': 'alice-hash' });
+    const token = JSON.parse(first.body).sessionId as string;
+    expect(token).not.toBe('sess-1');
+
+    await ask(handler, { ...auth, 'x-rag-user': 'alice-hash', 'x-rag-session-id': token });
+    expect(run.mock.calls[1]?.[0].sessionId).toBe('sess-1');
+
+    const stolen = await ask(handler, { ...auth, 'x-rag-user': 'bob-hash', 'x-rag-session-id': token });
+    expect(stolen.statusCode).toBe(200);
+    expect(run.mock.calls[2]?.[0].sessionId).toBeUndefined();
+    expect(audit.events[2]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
+  });
+
+  it('in mode none the raw Bedrock id goes back and comes in unbound (ADR-0019 accepted risk)', async () => {
+    const { router, run } = sessionRouter();
+    const handler = makeApiGatewayHandler(router, new FakeAuditLog());
+
+    const first = await ask(handler, { 'x-rag-user': 'alice-hash' });
+    expect(JSON.parse(first.body).sessionId).toBe('sess-1');
+    await ask(handler, { 'x-rag-user': 'bob-hash', 'x-rag-session-id': 'sess-1' });
+    expect(run.mock.calls[1]?.[0].sessionId).toBe('sess-1');
+  });
+});

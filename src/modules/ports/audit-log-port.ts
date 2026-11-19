@@ -52,12 +52,17 @@ export interface QueryAuditEvent {
   // D-98: why the exact lookup failed, when it did. The answer went out without `related` links,
   // so this is the only record that the links were withheld rather than absent.
   readonly lookupFault?: string;
-  // Ticket 70 (D-120): the conversation session this turn ended in, as the engine returned it, so
-  // an operator can read a conversation turn by turn. The header the caller sent is never recorded.
-  readonly sessionId?: string;
-  // True when the caller sent a session id the engine could not continue (malformed, expired or
-  // unknown) and this turn started a new session. Absent when no session came back.
+  // Ticket 70 (D-120), D-122: the lowercase hex SHA-256 of the session id this turn ended in, so an
+  // operator can read a conversation turn by turn. Never the raw id and never the caller's header:
+  // whoever holds a raw id could continue the conversation (Codex review H1).
+  readonly sessionHash?: string;
+  // True when the caller sent a session it could not continue (malformed, expired, unknown, or not
+  // its own) and this turn started a new session. Absent when no session came back.
   readonly sessionRestarted?: boolean;
+  // D-122: true when, in mode `secret-header`, the caller sent a session token that was not sealed
+  // for it (another user's token, a tampered token, a raw id, or one sealed under a replaced proxy
+  // secret). The turn started a new session. Absent otherwise.
+  readonly sessionOwnerMismatch?: boolean;
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or

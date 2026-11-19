@@ -51,6 +51,9 @@ Rules: see the root AGENTS.md.
   stays the one check in `AnswerPolicy`. `ConverseGeneration` sends no guardrail.
 - Module tests can import `adapters/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write (D-33).
-- Conversations (D-120): the edge carries `x-rag-session-id` to `Query.sessionId` unchecked; `S3VectorsRetrieval`
-  sends it to Bedrock or starts a new session (malformed, expired or unknown id, 1 retry), never an error.
-  The answer returns `sessionId`; the audit record keeps `sessionId` and `sessionRestarted`. `ConverseGeneration` has no session.
+- Conversations (D-120, D-122): the edge carries `x-rag-session-id` to `handleQuery`. In mode `secret-header`
+  the session is bound to `x-rag-user` (`modules/serving/session-binding.ts`): the answer returns a sealed token,
+  and a token sealed for someone else starts a new session. `S3VectorsRetrieval` sends the id to Bedrock or starts
+  a new session (a malformed id, or 1 retry when Bedrock's error names the session), never an error. The audit record
+  keeps `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted` and `sessionOwnerMismatch`.
+  `ConverseGeneration` has no session.

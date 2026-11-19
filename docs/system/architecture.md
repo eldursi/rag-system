@@ -213,6 +213,7 @@ stacks cheaply without a full synth.
   `POST /feedback` behind Backstage sign-in. It forwards the body unchanged (D-91), adds
   `x-rag-user` (SHA-256 of the user entity ref, D-93) and, when `rag.proxySecret` is set,
   `x-rag-proxy-secret` for the API's `secret-header` mode (`src/apiProtection.ts`, D-92, D-95).
+  In that mode the API binds a conversation session to `x-rag-user` (D-122).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
 
@@ -538,8 +539,9 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
     `errorDetail`, `traceId`, `trace` (on a Refusal and, since D-105, on an answer too),
     `lookupFault` when the exact lookup failed (D-98), and for an answer `citedUris` and
-    `contextUsagePercent`, plus `sessionId` and `sessionRestarted` when the turn ran in a Bedrock
-    conversation session (D-120). **A request
+    `contextUsagePercent`, plus `sessionHash` (a SHA-256 of the session id, never the id itself),
+    `sessionRestarted` and `sessionOwnerMismatch` when the turn ran in a Bedrock conversation
+    session (D-120, D-122). **A request
     that reached the pipeline fails closed:** if the audit write fails or throws, the caller gets
     the audit error, not the answer. The edge logs `audit-delivery-failed`, which
     `AuditDeliveryFailedAlarm` counts (D-105). The policy per request kind is stated once,
