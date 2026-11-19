@@ -22,7 +22,7 @@ const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
     y: 84, colour: '#1D8102', title: 'Index the docs, ahead of time and after each sync',
     boxes: [
       { name: 'Our docs', sub: 'GitLab, Confluence', glyph: 'doc', ext: true },
-      { name: 'Chunks', sub: 'short passages', glyph: 'chunks' },
+      { name: 'Chunks', sub: 'cut by meaning', glyph: 'chunks' },
       { name: 'Embedding model', sub: 'meaning as numbers', glyph: 'numbers' },
       { name: 'Vector store', sub: '1 index for both', glyph: 'icon', icon: 's3vectors' },
     ],
@@ -77,7 +77,8 @@ function head(xt: number, yt: number, dx: number, dy: number) {
           </g>
         </g>
         <g v-else-if="b.glyph === 'chunks'">
-          <rect v-for="j in 3" :key="j" :x="x(i) + W / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" height="50" rx="3" fill="#ffffff" stroke="#545B64" stroke-width="3" />
+          <!-- semantic chunks (D-128): cut between sentences, so their sizes differ -->
+          <rect v-for="j in 3" :key="j" :x="x(i) + W / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" :height="[50, 34, 42][j - 1]" rx="3" fill="#ffffff" stroke="#545B64" stroke-width="3" />
         </g>
         <g v-else-if="b.glyph === 'numbers'">
           <text :x="x(i) + W / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 26px" font-family="Menlo, monospace" fill="#545B64">[0.12, -0.40, …]</text>

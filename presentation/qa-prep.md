@@ -145,10 +145,11 @@ Read the page before the talk; quote its numbers, not these.
     (owner decision, 2026-11-19).
 
 17. **What is the system prompt?**
-    In production we send none of our own: Bedrock's built-in knowledge-base prompt is used, because a
-    custom template returned empty citations on 2026-07-28. Our own prompt exists for the switched-off
-    Converse path. A custom template must contain `$search_results$` and `$output_format_instructions$`.
-    Backing: deck slide 21 (consideration 3, note); `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100.
+    We send our own prompt. It is 1 file in the query Lambda package, and dev and production use the
+    same file (D-129). It is built but not deployed as of 2026-11-19; until then the live system uses
+    Bedrock's built-in knowledge-base prompt. The template must contain `$search_results$` and
+    `$output_format_instructions$`, or Bedrock returns no citations.
+    Backing: deck slide 21 (consideration 3, note); `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129.
 
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence so no token

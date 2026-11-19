@@ -119,7 +119,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 11 | Then Bedrock answers and the guardrails check it | min 9.75 |
 | 12 | The sync path copies only the changed pages | min 10.5 |
 | 13 | Then the sync path indexes those pages | min 11.5 |
-| 14 | How the exporters read GitLab and Confluence (target design) | min 12.5 |
+| 14 | How the exporters read GitLab and Confluence (built, not deployed) | min 12.5 |
 | 15 | ExportAll copies the pages in batches (design 69, built) | min 13.75 |
 | 16 | IngestAll indexes 1 source at a time (design 69, built) | min 14.75 |
 | 17-18 | What a guardrail is; Our 2 guardrails | min 16.75 |

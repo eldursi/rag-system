@@ -117,8 +117,8 @@ clicks: 3
 Say:
 RAG has 2 phases, so I draw them as 2 rows.
 Click 1, the green row: index. This runs ahead of time, and again after each sync.
-We cut each GitLab and Confluence page into chunks, short passages of about 512 tokens.
-A token is a short piece of a word.
+We cut each GitLab and Confluence page into chunks, short passages of up to 512 tokens.
+A token is a short piece of a word. The cut falls between sentences, where the meaning changes.
 An embedding model turns each chunk into a list of numbers that stands for its meaning.
 The numbers of both tools go into 1 vector store.
 Click 2, the blue row: answer. This runs for each question, in seconds.
@@ -127,7 +127,7 @@ The model reads the question and those chunks, and writes an answer with links.
 Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
 
 Sources:
-Chunks: 512 tokens with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
+Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021; built, not deployed as of 2026-11-19). It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
 The letters and numbers on the architecture slide count other steps; only the colours carry over (Claude review 2026-11-19, finding 2).
 The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 -->
@@ -154,7 +154,7 @@ For the experts: an exact error code can miss. Consideration 2 comes back to tha
 
 Sources:
 The positions are drawn by hand to teach the idea. A real vector has 1024 numbers, not 2 (D-106). Distance: cosine (D-106).
-A real seed page may be only 1 chunk of 512 tokens (D-22).
+The 3 chunks on the left are drawn by hand. The real runbook has 217 words, about 300 tokens by my estimate, under the 512-token cap. Semantic chunking cuts where the meaning changes (D-128, ADR-0021). How Bedrock cuts this page is not measured yet [VERIFY at the first semantic ingestion].
 The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-explainers-2026-11-19.md, section 1.8).
 -->
 
@@ -183,7 +183,7 @@ Click 5: all of this is 1 call to Amazon Bedrock. Bedrock is the AWS service tha
 Sources:
 The live check: docs/verification-2026-11-18.md, check 2.2. The answer is quoted word for word with 2 cuts.
 The old page: sample-corpus/runbooks/incident-response-legacy.md, metadata deprecated: true; the retrieval filter drops it (D-25, ADR-0010).
-The rule is Bedrock's default knowledge-base prompt (consideration 3). The call is RetrieveAndGenerate, the live default.
+On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129, not deployed as of 2026-11-19; consideration 3). The call is RetrieveAndGenerate, the live default.
 -->
 
 ---
@@ -363,7 +363,7 @@ Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.
 
 Sources:
-Chunking 512 tokens, 20% overlap; Titan V2, 1024 numbers (D-22). 11 of 11: docs/live-proof-2026-11-18.md.
+Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021; built, not deployed as of 2026-11-19). Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22).
 Only a complete export with a finished KB job records the watermark; a source can still be recorded as partial (ingestion/common/lease.py). Stale after 48 hours: D-75.
 -->
 
@@ -371,7 +371,7 @@ Only a complete export with a finished KB job records the watermark; a source ca
 
 # How the exporters read GitLab and Confluence
 
-<span class="target">Target design, being built</span>
+<span class="target">Built, not deployed yet</span>
 
 <div class="flows">
 <MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
@@ -394,14 +394,14 @@ Top row, GitLab: a token that can only read. It reads only the projects we list,
 If the newest commit has not changed, the project costs nothing more.
 Bottom row, Confluence: a scoped token that can only read spaces and pages.
 It reads only the listed spaces, and only pages with a new version number.
-In the target design, we store each Confluence page as rendered HTML. Bedrock parses the HTML. We remove our own converter.
+We store each Confluence page as rendered HTML. Bedrock parses the HTML. Our own converter is gone. This is built, and not deployed yet.
 A page labelled deprecated is still exported, and the search filter drops it.
 At company size the lists hold 960 projects and 127 spaces.
 
 Sources:
 Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list files), token in Secrets Manager; listed projects only, closed by default (ADR-0010); .md up to 1 MB (D-11). ingestion/gitlab_export/gitlab_client.py.
 Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
-Rendered HTML: design 69 v5, decision D12 (body-format=export_view, .html files); slice 69g, not built. Today the code converts storage format to Markdown (D-62, storage_markdown.py).
+Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, built, not deployed as of 2026-11-19 (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
 Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
 Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b).
 -->
@@ -463,7 +463,7 @@ Click 4: the DynamoDB lock lasts 24 hours 30 minutes, longer than either workflo
 
 Sources:
 Design 69 v5, section 3.3 and D-134: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18); unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
-Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12.
+Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12, D-126.
 -->
 
 ---
@@ -609,7 +609,7 @@ clicks: 3
 <p class="chose">We chose RetrieveAndGenerate on Claude Haiku 4.5.</p>
 
 <div class="opts tight">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 call; Bedrock's prompt and citations</span><em>Chosen</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 call; our prompt file, Bedrock's citations</span><em>Chosen</em></div>
   <div v-click class="opt lose" :class="{ decided: $clicks >= 3 }"><b>Retrieve + Converse</b><span>Our own prompt and citation parser; built, off</span><em>Open</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Claude Haiku 4.5</b><span>Fast, low cost; Sonnet 4.5 was marked Legacy</span><em>Chosen</em></div>
 </div>
@@ -618,15 +618,15 @@ clicks: 3
 [min 20] 3 clicks.
 Say:
 Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
-In production we send no prompt of our own. Bedrock's built-in prompt tells the model to answer from the search results.
-Our first custom prompt returned empty citations, so every answer was refused.
+Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
+So the live system uses Bedrock's built-in prompt. The built code now ships our own prompt file, with that placeholder. It is not deployed yet.
 Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
 It is built and switched off. The golden set decides it, or we delete it.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
 
 Sources:
-GENERATION_PATH retrieve-and-generate; generationPromptTemplate "off" in deployment/production.json. Custom template failure on 2026-07-28 (src/adapters/bedrock/s3-vectors-retrieval.ts). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
+GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; not deployed as of 2026-11-19). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
 Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
 Sonnet 4.5: "This Model is marked by provider as Legacy" (D-86). Regions: the profile keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. The owner decides separately whether to tighten the list. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->

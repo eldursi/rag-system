@@ -177,7 +177,7 @@ flowchart LR
     end
 
     subgraph P4["4 · Serving"]
-        API[REST /query<br/>audit · cost guard]
+        API[REST /query<br/>audit record · error to HTTP status]
     end
 
     SRC --> SPINE --> KB --> ROUTER
