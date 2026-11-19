@@ -15,10 +15,7 @@ The page has 2 parts:
    deploy lessons, every context flag, deploys with real sources, the docs site, and the smoke test
    against a real corpus.
 
-`DEPLOYER.md` covers production. 2 older pages were merged into this one on 2026-11-18
-([D-117](decision-log.md#d-117)). They are archived as
-[archive/DEPLOY.md](archive/DEPLOY.md) and
-[archive/deploy-to-a-new-aws-account.md](archive/deploy-to-a-new-aws-account.md).
+`DEPLOYER.md` covers production.
 
 ---
 
@@ -70,7 +67,6 @@ Optional settings for after this guide, each set only when the human asks:
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   (D-104). Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
-- The old `legacyStack` flag was deleted (D-109). `cdk synth` builds only the 2 target stacks.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
 owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
@@ -494,12 +490,11 @@ none of them to finish Steps 1 to 15.
 ## The stacks
 
 `infra/` synthesizes **2** stacks by default (`cdk list`). One more stack is opt-in by a context flag:
-the docs site `RagDocsStack` (`--context docsStack=true`, D-51). The old single `RagStack` was deleted
-on 2026-11-18 (D-109).
+the docs site `RagDocsStack` (`--context docsStack=true`, D-51).
 
 | Stack | What it holds |
 |---|---|
-| **`RagIngestionStack`** | The corpus bucket, the GitLab and Confluence text exporters, the exact-lookup table, the S3 Vectors Knowledge Base, the Standard Step Functions sync and the shared `OpsAlerts` SNS topic. Attachment capture was deleted (D-71). |
+| **`RagIngestionStack`** | The corpus bucket, the GitLab and Confluence text exporters, the exact-lookup table, the S3 Vectors Knowledge Base, the 2 Standard Step Functions sync machines (ExportAll, IngestAll) and the shared `OpsAlerts` SNS topic. |
 | **`RagRetrievalStack`** | The `/query` REST API (public in mode `none`, ADR-0019), the cost guard, the Answer policy (the one grounding check, D-49), the audit log and the query console (dev only, ticket 20). It depends one way on `RagIngestionStack`. |
 
 Because there are 2 stacks, a bare `cdk deploy` does not work. Name both stacks. Do not use `--all`.
@@ -534,7 +529,7 @@ The first dev deploy needed 6 attempts. These 4 lessons came out of it. The full
 | What happened | Lesson and fix |
 |---|---|
 | Attempts 1 and 2 stopped at the CDK IAM approval prompt: no terminal was attached. | No terminal means `--deploy --yes`, for a person who read the preview (Step 11). |
-| Attempt 3 deployed, but `/query` returned 502. | A query path needs a source: 1 configured source gives the Lambda something to enforce and creates the sync workflow (D-35, D-72). |
+| Attempt 3 deployed, but `/query` returned 502. | A query path needs a source: 1 configured source gives the Lambda something to enforce and creates the sync machines (D-35, D-72). |
 | Attempt 5: Bedrock refused a model "marked by provider as Legacy", though the account listed it as available. | A Legacy model is refused. The default is now Claude Haiku 4.5 (D-45 amendment). The preflight checks the lifecycle and sends 1 probe token. The error maps to `retrieval/permanent` (D-86). |
 | Attempt 5 rolled back on "Limit exceeded" for the Cost Anomaly monitor. | An account holds 1 AWS-services monitor. Pass `anomalyMonitorArn` to subscribe to it (D-84 amendment). The preflight flags it. |
 
@@ -599,9 +594,8 @@ mkdocs build
 pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never
 ```
 
-It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat app:
-the chat stack and its deploy script were removed (ticket 20, D-51). The standalone Vite app in
-`frontend/apps/standalone` is a local dev harness only.
+It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat app.
+The standalone Vite app in `frontend/apps/standalone` is a local dev harness only.
 
 ## The smoke test against a real corpus
 

@@ -1,12 +1,10 @@
 # RAG System - Architecture Diagrams & Data Flows
 
-> Visual companion to `01_architecture.md`. Every diagram on this page shows the system **as of
-> 2026-11-18, D-80** (refreshed by D-81, then for D-90 to D-97: the Backstage backend plugin, the
-> `secret-header` mode, per-scope checkpoints and the new alarms, then for D-98 to D-105): the ADR-0017 **S3 Vectors engine**, split into
-> `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` (Managed KB) was deleted on
-> 2026-11-18 (D-109). Planned work is labelled planned. These diagrams describe repository architecture. The 2 target stacks also run in the dev
-> account (last redeployed 2026-11-18). The
-> code-grounded sequence diagrams are in [`system/diagrams.md`](system/diagrams.md).
+> Visual companion to `01_architecture.md`. Every diagram on this page shows the ADR-0017 **S3
+> Vectors engine**, split into `RagIngestionStack` and `RagRetrievalStack`. Planned work is labelled
+> planned. These diagrams describe repository architecture. The 2 stacks also run in the dev
+> account (last redeployed 2026-11-18). The code-grounded sequence diagrams are in
+> [`system/diagrams.md`](system/diagrams.md).
 
 ---
 
@@ -14,19 +12,19 @@
 
 | Label | Meaning |
 |---|---|
-| **Current** | Built in this repository on 2026-11-18. Locally verified only until destination acceptance is recorded. |
+| **Current** | Built in this repository. Locally verified only until destination acceptance is recorded. |
 | **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet. |
 
 ---
 
 ## 1. Current - four-plane architecture at a glance
 
-*As of 2026-11-18, D-80.* A plane is a major part of the system with one job.
+A plane is a major part of the system with one job.
 
-- **Plane 1 - Source sync:** read only what changed in approved GitLab Markdown and Confluence page text (D-77).
+- **Plane 1 - Source sync:** read only what changed in approved GitLab Markdown and Confluence pages (D-77).
 - **Plane 2 - Processing and indexing:** one shared engine writes S3 evidence, sidecars, exact identifiers and Tombstones, then the Knowledge Base on S3 Vectors indexes it (D-50).
 - **Plane 3 - Query pipeline:** freshness gate, cost guard, exact lookup, generate, Answer policy, one outcome (D-69).
-- **Plane 4 - Serving:** the public `/query` API, reached through the Backstage backend plugin `@internal/plugin-rag-backend` (the local chat SPA and the console are dev only, ticket 20); every response carries `index` (D-75). The optional `apiProtection` mode `secret-header` admits only callers with the proxy secret (ADR-0020, D-95).
+- **Plane 4 - Serving:** the public `/query` API, reached through the Backstage backend plugin `@internal/plugin-rag-backend` (the local chat SPA and the console are dev only); every response carries `index` (D-75). The optional `apiProtection` mode `secret-header` admits only callers with the proxy secret (ADR-0020, D-95).
 
 Key terms:
 - **Metadata** means facts about a document, such as source URL, modified date and deprecation status.
@@ -37,7 +35,7 @@ Key terms:
 ```mermaid
 flowchart LR
     subgraph P1["1 · Source sync"]
-        SRC[GitLab Markdown · Confluence page text<br/>changed documents only]
+        SRC[GitLab Markdown · Confluence pages<br/>changed documents only]
     end
 
     subgraph P2["2 · Processing and indexing"]
@@ -71,7 +69,7 @@ the vector store or Bedrock.
 
 ## 2. Current - Plane 1, change-only source sync
 
-*As of 2026-11-18, D-80.* What each adapter asks its source in one run (D-77). An unchanged
+What each adapter asks its source in one run (D-77). An unchanged
 project costs 2 GitLab calls and fetches nothing.
 
 ```mermaid
@@ -117,10 +115,9 @@ pages of each space, and fetches every page whose label was added or removed (D-
 
 ## 3. Current - Plane 2, processing and indexing
 
-*As of 2026-11-18, D-80.* One run of the shared engine, `ingestion/common/engine.py` (D-50,
-D-61, D-74). Attachment capture and BDA are deleted (D-71). Since design 69 (D-133) 1 call exports 1
-batch of scopes (projects or spaces) and saves the sync state every 200 documents; no clock decides
-anything (the D-96 time budget is gone).
+One run of the shared engine, `ingestion/common/engine.py` (D-50,
+D-61, D-74). 1 call exports 1 batch of scopes (projects or spaces) and saves the sync state every
+200 documents; there is no time budget (D-133). Attachments are not exported (D-71).
 
 ```mermaid
 flowchart TB
@@ -129,7 +126,7 @@ flowchart TB
     UNREAD[Unread - object kept,<br/>run incomplete, watermark withheld]
     QUAR[Quarantine - object kept,<br/>RAG_INGEST_QUARANTINE alarm]
     DEP[Stored older version: sidecar set deprecated true,<br/>exact rows deleted - D-101]
-    TEXT[Markdown text + front matter]
+    TEXT[Body - GitLab Markdown or Confluence rendered HTML, D-126]
     GATE{Body or sidecar SHA changed?}
     SKIP[Skip - no write, no re-embed]
     PUT[(S3 body + .metadata.json sidecar)]
@@ -167,7 +164,7 @@ The retrieval filter then drops it, so `/query` cannot cite a version its owner 
 
 ## 4. Current - Plane 3, the Query pipeline
 
-*As of 2026-11-18, D-80.* `Router.run` in `src/modules/router/router.ts` (D-53, D-69). One lane
+`Router.run` in `src/modules/router/router.ts` (D-53, D-69). One lane
 for every question. Each step stops the request with a typed error or hands on to the next.
 
 ```mermaid
@@ -220,7 +217,7 @@ question passes the grounding check and uses the daily cap.
 
 ## 5. Current - Plane 4, serving
 
-*As of 2026-11-18, D-80.* One outcome, two projections (`src/modules/serving/handler.ts`), and
+One outcome, two projections (`src/modules/serving/handler.ts`), and
 one view-model for both frontends (D-60, D-78).
 
 ```mermaid
@@ -251,7 +248,7 @@ response (D-76). Both frontends draw the same view-model.
 
 ## 6. Current - system context
 
-*As of 2026-11-18, D-80.* No SSO, no IP allowlist, no resource policy (ADR-0019, D-48).
+No SSO, no IP allowlist, no resource policy (ADR-0019, D-48).
 
 ```mermaid
 flowchart TB
@@ -260,11 +257,11 @@ flowchart TB
     BS[Backstage backend plugin]
     subgraph Sources
         GL[GitLab Markdown - configured projects]
-        CF[Confluence page text - configured spaces]
+        CF[Confluence pages, rendered HTML - configured spaces]
     end
     subgraph Ingest["RagIngestionStack"]
         ING[2 exporter Lambdas - one engine]
-        WF[Sync workflow - Step Functions]
+        WF[ExportAll + IngestAll - Step Functions]
         KB2[Knowledge Base on S3 Vectors]
     end
     subgraph Retrieve["RagRetrievalStack"]
@@ -289,7 +286,7 @@ only employee-readable content is indexed.
 
 ## 7. Current - component and adapter structure
 
-*As of 2026-11-18, D-80.* TypeScript ports and adapters on the query side, one Python engine with
+TypeScript ports and adapters on the query side, one Python engine with
 adapters on the ingestion side.
 
 ```mermaid
@@ -338,17 +335,16 @@ flowchart LR
     ENG --> LEASE
 ```
 
-**Justification.** `AnswerGenerationPort` is the real seam (ADR-0012, D-68): three production
-adapters (`ConverseGeneration` since D-100, in `src/adapters/bedrock/converse-generation.ts`), and all of them pass
-`src/adapters/bedrock/answer-generation-seam.test.ts`. `RetrievalPort` and `LiveDataPort` are
-gone (D-68, D-47). On the ingestion side, a new source is one adapter with `list_changes` and
+**Justification.** `AnswerGenerationPort` is the real seam (ADR-0012, D-68): 2 production
+adapters (`S3VectorsRetrieval` and `ConverseGeneration`, D-100), and both pass
+`src/adapters/bedrock/answer-generation-seam.test.ts`. On the ingestion side, a new source is one adapter with `list_changes` and
 `fetch` (D-50).
 
 ---
 
 ## 8. Current - the sync machines, one source
 
-*As of 2026-11-19, design 69 v5.3 ([D-133](decision-log.md#d-133)).* The Step Functions states for
+Design 69 v5.3 ([D-133](decision-log.md#d-133)). The Step Functions states for
 one source `n` in the 2 sync machines: ExportAll (`infra/constructs/export-all-construct.ts`, states
 built by `exportBranch` in `infra/constructs/sync-steps.ts`) and IngestAll
 (`infra/constructs/ingest-all-construct.ts`). ExportAll runs the sources in parallel, IngestAll 1
@@ -417,19 +413,9 @@ failure (design 69 D27).
 
 ---
 
-## 9. Deleted - the `RagStack` query path
+## 9. Current - the answer generation seam
 
-*Deleted on 2026-11-18, D-109.* This section had a sequence diagram of the legacy `RagStack` query
-path. The stack was deleted, so the diagram was removed. The section number stays, so links to
-sections 10 to 14 keep working. The old design ran the same Router with the Managed KB adapter
-(`BedrockRetrieval`). That adapter was removed from the code on 2026-11-19 (D-127). Its history
-is in [D-80](decision-log.md), [D-109](decision-log.md) and [D-127](decision-log.md).
-
----
-
-## 10. Current - the answer generation seam
-
-*As of 2026-11-18, D-80.* What each adapter behind `AnswerGenerationPort` does. Each returns the
+What each adapter behind `AnswerGenerationPort` does. Each returns the
 same Draft, so the Router and the Answer policy do not change when the adapter changes.
 
 ```mermaid
@@ -462,9 +448,9 @@ the only EU Region that has it. Grounding is checked once, in the Answer policy,
 
 ---
 
-## 11. Current - cost control
+## 10. Current - cost control
 
-*As of 2026-11-18, D-80.* Every question that passes the freshness gate takes one unit of the
+Every question that passes the freshness gate takes one unit of the
 org-wide daily cap (D-53). There is no cheap lane.
 
 ```mermaid
@@ -492,9 +478,9 @@ question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a messag
 
 ---
 
-## 12. Current - provisioning and deploy-time checks
+## 11. Current - provisioning and deploy-time checks
 
-*As of 2026-11-18, D-80.* What CDK builds natively (no custom resource is left, D-109), and where the
+What CDK builds natively (no custom resource is left, D-109), and where the
 EU residency rule is checked (D-45, D-56, D-67).
 
 ```mermaid
@@ -520,34 +506,27 @@ Knowledge Base and needs a full re-ingest (D-22, D-104).
 
 ---
 
-## 13. Planned - tickets that will change these diagrams
+## 12. Planned - tickets that will change these diagrams
 
-*As of 2026-11-18, D-80.* Not built. Each box names the diagram it will change.
+Not built. Each box names the diagram it will change.
 
 ```mermaid
 flowchart TB
-    T15[15 - guardrailTier + in-call guardrail - done, D-99]
-    T16[16 - Converse adapter - done, D-100]
-    T21[21 - query rewriting and reranking decision<br/>live A/B of the 2 paths - diagram 10]
-    T24[24 - no legacy defaults - done]
-    T25[25 - delete RagStack - done, D-109<br/>removed the diagram 9 body and the legacy box in 6]
-    T00F[00f - first dev deploy in the new account]
+    T21[21 - query rewriting and reranking decision<br/>live A/B of the 2 paths - diagram 9]
+    T13[13 - golden set and bars]
+    T00F[00f - verified dev deploy in a new account]
     T34[34 - production go-live]
-    T15 --> T16 --> T21
-    T24 --> T25
-    T15 --> T34
-    T16 --> T00F
+    T13 --> T21 --> T00F
+    T13 --> T34
 ```
 
-**Justification.** Blockers come from each ticket's `Blocked by` line. Ticket 25 is done
-(D-109); the engine-switch removal (ticket 61) followed on 2026-11-19 (D-127).
+**Justification.** Blockers come from each ticket's `Blocked by` line.
 
 ---
 
-## 14. Current and next - the stack set across cutover
+## 13. Current - the stack set
 
-*As of 2026-11-18, D-105.* What `cdk synth` produces now. Since D-109 the
-legacy `RagStack` and its flag are deleted: a plain `cdk synth` or `--all` builds the 2 target stacks only.
+What `cdk synth` produces now: a plain `cdk synth` or `--all` builds the 2 stacks only.
 
 ```mermaid
 flowchart LR
@@ -556,6 +535,5 @@ flowchart LR
     NOW -.context flag.-> FLAGS
 ```
 
-**Justification.** Accuracy is still the launch gate. The harness through `/query` is built (ticket
-12, D-83); the owner-reviewed golden set and bars (ticket 13) gate the org-wide rollout, not the
-cutover alone.
+**Justification.** Accuracy is still the launch gate. The harness through `/query` is built
+(D-83); the owner-reviewed golden set and bars (ticket 13) gate the org-wide rollout.

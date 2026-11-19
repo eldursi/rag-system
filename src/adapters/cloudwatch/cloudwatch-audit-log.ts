@@ -1,6 +1,6 @@
 // CloudWatchAuditLog: the production AuditLogPort adapter. Writes each /query audit event to a
 // dedicated CloudWatch Logs group/stream - the immutable audit trail that substitutes for
-// per-user audit in the no-SSO MVP (ADR-0009, restated in ADR-0019).
+// per-user audit in the no-SSO MVP (ADR-0019).
 //
 // Modern CloudWatch Logs PutLogEvents no longer requires a sequenceToken, so there is no token
 // bookkeeping. The only lifecycle concern is a missing stream: we lazily CreateLogStream on the

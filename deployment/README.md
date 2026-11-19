@@ -69,8 +69,7 @@ context). Unset keeps the stack defaults. Validation refuses an unknown value:
 The query Lambda's environment variables, and the context key that sets each one, are listed in
 `contracts/query-lambda-env.contract.json` (D-104).
 
-The production target is always the 2 stacks above. The legacy `RagStack` and its
-`legacyStack` context flag were deleted (D-109), and the production config does not accept that key.
+The production target is always the 2 stacks above.
 
 `context.modelArn` is the `eu.` system inference profile, for example the `eu.` Claude Haiku 4.5
 profile. You do not create an application inference profile by hand: CDK creates it. An

@@ -1,6 +1,6 @@
 // FeedbackPort contract: records a user's verdict on an answer behind an AWS-free boundary. The
 // captured feedback (keyed to the answer's traceId) is short-lived raw material for the
-// eval-harvesting loop - the Dynamo adapter expires it after one month. No auth in MVP (ADR-0009),
+// eval-harvesting loop - the Dynamo adapter expires it after one month. No auth in MVP (ADR-0019),
 // so feedback is anonymous, tied to the answer's correlation id, not a user.
 import type { Result } from '../../core/result/result.js';
 import type { FeedbackError } from '../../core/errors/errors.js';
@@ -12,7 +12,7 @@ export interface FeedbackEvent {
   readonly traceId: string;
   readonly verdict: FeedbackVerdict;
   readonly comment?: string; // optional free text (bounded by the handler)
-  readonly sourceIp?: string; // best-effort, for the same audit posture as /query (ADR-0009)
+  readonly sourceIp?: string; // best-effort, for the same audit posture as /query (ADR-0019)
   readonly timestamp: string; // ISO 8601, set by the handler
 }
 

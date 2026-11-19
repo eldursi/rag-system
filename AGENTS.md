@@ -14,14 +14,14 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
   numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
-  `Blocked by` tickets are done; its **Done when** list is the completion check. Rationale per ticket:
+  `Blocked by` tickets are done (a ticket that no longer exists is done: done tickets are deleted); its **Done when** list is the completion check. Rationale per ticket:
   `docs/plans/architecture-review-2026-11-plan.md` (row IDs R1-R25).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
-  In a `done` ticket, the dated Comments entry is the record; its **Done when** boxes may stay unticked.
-- **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. The old board
-  is archived (`docs/archive/PROJECT-PLAN.md`, 2026-11-18, D-80). This file holds rules, not status.
+  Delete a ticket once it is `done` or `wontfix`; the commit and `docs/decision-log.md` are the record.
+- **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. This file
+  holds rules, not status.
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.

@@ -2,7 +2,7 @@
 
 > **Start page for the company account: `DEPLOYER.md` (repo root).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
 
-How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (page text). There is no Jira source (D-47). All source
+How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (pages). There is no Jira source (D-47). All source
 config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
 redeploy, not a code change.
 
@@ -13,15 +13,15 @@ redeploy, not a code change.
 > **A PRODUCTION deploy needs BOTH text sources, not one.** The stacks are happy with a single source
 > (`workflowActive` is an OR), so connecting only GitLab works fine in dev and reads as finished here.
 > `assertDeployableProductionConfig` is stricter: it checks GitLab and Confluence **independently**
-> (`infra/deployment-config.ts:173-178`) and refuses production while either scope is unconfigured -
+> (`infra/deployment-config.ts`) and refuses production while either scope is unconfigured -
 > so a correctly connected GitLab still fails with *"Confluence text-source scope is not configured"*.
 > Check with `pnpm run deploy:review --config deployment/production.json`, which lists every
 > unconfigured field at once; `deploy:validate` exits 0 here and will not tell you. Relaxing the gate
 > to one source is an **owner decision**, not a config tweak - it is a safety gate.
 
 ## How ingestion flows (so the config makes sense)
-Each source has an **exporter Lambda** that pulls content, writes clean Markdown + a typed
-`.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). 2
+Each source has an **exporter Lambda** that pulls content and writes it (GitLab Markdown, Confluence
+rendered HTML, D-126) with a typed `.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). 2
 **Standard Step Functions machines** drive it (design 69, D-133): **ExportAll** runs every exporter at
 the same time, in batches, then starts **IngestAll**, which runs `StartIngestionJob` on the S3 Vectors
 KB for 1 source at a time and polls to terminal. Both alert `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
@@ -78,34 +78,11 @@ rm -P gl.json
 ```
 Scope: **`read_api`** only (`read_repository` cannot call `/projects` or `/repository/tree`). Rotating the token = another `put-secret-value` (no redeploy).
 
-### GitLab webhook (push-triggered sync) - design only, not built
-**Current behaviour:** there is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a
-code push is picked up at the next 03:00 or 15:00 UTC run. This is the deliberate MVP cadence and is
-fine for launch.
+### Sync trigger
+There is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a code push is picked
+up at the next 03:00 or 15:00 UTC run.
 
-**To trigger a sync on every push** instead of waiting for the timer, set up a webhook. This needs a
-small **receiver** on the AWS side (an API Gateway route + Lambda that validates the webhook secret and
-calls `StartExecution` on the existing sync state machine). **This receiver is not built yet** - it is
-the documented next step; the design and the GitLab-side setup are below so it is ready to wire.
-
-*GitLab side* (once the receiver URL exists) - **Project → Settings → Webhooks → Add new webhook**:
-- **URL:** the receiver's HTTPS endpoint.
-- **Secret token:** a strong random value (store it in a Secrets Manager secret the receiver reads and
-  compares against the incoming `X-Gitlab-Token` header - reject on mismatch).
-- **Trigger:** **Push events**, filtered to your default branch (e.g. `main`).
-- Leave SSL verification **on**.
-
-*AWS side (the receiver to add):* a Lambda behind API Gateway that (1) constant-time-compares
-`X-Gitlab-Token` to the stored secret and drops anything else, (2) ignores pushes with no `.md`
-changes, (3) `sfn:StartExecution` on the ExportAll state machine with a `ClientToken` so overlapping pushes
-start a sync. Overlap is handled by the per-source lock, not by the trigger: a run that finds the
-lock held skips that source ([D-28](decision-log.md#d-28), design 69 D17). (`StartExecution` takes
-no `ClientToken`, and coalescing ingestion *jobs* would not have helped anyway - the race was in
-the exporter, before `StartIngestionJob`.) Keep it least-privilege (only `StartExecution` on that
-one state machine) and
-rate-limited. Until it exists, the twice-daily schedule remains the sync trigger.
-
-To change the **cadence** without a webhook, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, 1
+To change the **cadence**, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, 1
 EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test bounds a missed
 run and the freshness alarm against the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
 

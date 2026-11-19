@@ -1,4 +1,4 @@
-// Fitness test file: protects the /query edge shape (ADR-0019, superseding ADR-0009; ADR-0020 adds
+// Fitness test file: protects the /query edge shape (ADR-0019; ADR-0020 adds
 // the API protection modes) so the REST API and the query Lambda config cannot drift silently.
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';

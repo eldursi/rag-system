@@ -10,7 +10,7 @@ The smoke test measures **two** things:
 - (a) **Accuracy.** Are the answers good? We judge by eye.
 - (b) **Cost.** What is the actual token bill for each agentic query at `maxAgentIteration=2`? An agentic query lets the model plan and search in several rounds. A token is a small piece of text that the model bills by. Cost is in scope because we retracted the flat-pricing assumption (see ADR-0003). The measured cost for each query feeds the router-scope decision: do we need the simple lane?
 
-The smoke test is also a **foundation-model comparison** (see ADR-0004). We run the same 20 questions through the agentic loop on **both** a cheap (Haiku-class) model and a capable (Sonnet-class) model. We record accuracy and cost for each. Then we choose the model by evidence: the cheapest tier that clears the accuracy bar.
+The smoke test is also a **foundation-model comparison**. We run the same 20 questions through the agentic loop on **both** a cheap (Haiku-class) model and a capable (Sonnet-class) model. We record accuracy and cost for each. Then we choose the model by evidence: the cheapest tier that clears the accuracy bar.
 
 Trade-off we accept: the MVP ships without rigorous, automated accuracy measurement for each category. We rely on manual judgement early and add the harness later.
 

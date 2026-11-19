@@ -138,7 +138,7 @@ export class CostControlConstruct extends Construct {
     // engage; both sides import that constant, so a rename cannot silently unhook the alert.
     //
     // A metric filter (rather than an SNS publish from inside the Lambda) keeps the breaker's
-    // runtime dependencies and IAM unchanged - see docs/archive/fragments/cost-controls.md for the trade-off.
+    // runtime dependencies and IAM unchanged.
     if (props.opsTopic) {
       const engaged = new MetricFilter(this, 'KillSwitchEngagedFilter', {
         logGroup: breakerLogs,

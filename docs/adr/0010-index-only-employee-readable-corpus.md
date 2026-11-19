@@ -1,6 +1,6 @@
 # Index only employee-readable corpus; no document-level ACL in MVP
 
-The system serves the whole organisation. The MVP deliberately has no authentication of single users on `/query` (ADR-0009). So the indexed corpus must not hold any content that needs authorization for one user, one team or one group. (A corpus is the full set of documents that the system searches.)
+The system serves the whole organisation. The MVP deliberately has no authentication of single users on `/query` (ADR-0019). So the indexed corpus must not hold any content that needs authorization for one user, one team or one group. (A corpus is the full set of documents that the system searches.)
 
 **Decision:** every document that we index into the MVP Knowledge Base must be readable by all employees who can reach the `/query` endpoint, and this must be intentional. The MVP has no mode for restricted documents. Restricted Confluence spaces, GitLab repos, S3 prefixes and content from Jira must go one of two ways:
 
@@ -11,17 +11,17 @@ In the MVP the RAG system does not copy the permissions of the source. It does n
 
 **Required control:** before we turn on each source, we record an attestation (a written confirmation) from the source owner. It says that the selected spaces, repos or prefixes are approved for retrieval across the whole organisation. This is a governance gate. It is not an implementation detail. A later move to restricted content needs a new ADR and a design for retrieval that knows about identity.
 
-**Confirmed (2026-06-21):** all MVP content in scope can be read by all employees. There is no restricted content that we must have. This confirms the choice of no identity (ADR-0009). The attestation gate for each source stays as the ongoing control, so that this stays true when we add sources.
+**Confirmed (2026-06-21):** all MVP content in scope can be read by all employees. There is no restricted content that we must have. This confirms the choice of no identity (ADR-0019). The attestation gate for each source stays as the ongoing control, so that this stays true when we add sources.
 
 **Consequences:**
 - “All docs shared” means that **all indexed docs are readable by employees by policy**. It does not mean only that a connector account can reach them technically.
 - The Confluence and GitLab ingestion slices must include checks of source eligibility before sync.
-- The accepted risk in ADR-0009 stays bounded. We can accept no identity for each user only because the corpus has no differences in access for each user.
+- The accepted risk in ADR-0019 stays bounded. We can accept no identity for each user only because the corpus has no differences in access for each user.
 - If a source owner cannot approve retrieval across the whole organisation, that source is out of scope for the MVP.
 
 ## Amendment - 2026-11-18 - the API is public, so the premise changed
 
-The decision stands, and the text above stays as written. But its premise, "readable by all employees who can reach the `/query` endpoint", no longer limits the audience. [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) supersedes ADR-0009 (D-48), and nothing checks who calls the API.
+The decision stands, and the text above stays as written. But its premise, "readable by all employees who can reach the `/query` endpoint", no longer limits the audience. [ADR-0019](0019-public-unauthenticated-query-api-no-ip-allowlist.md) no IP allowlist (D-48), and nothing checks who calls the API.
 
 - **Read "employee-readable" as a rule about the corpus, not a rule about the network.** A source passes the gate when its owner attests that every employee may read it. In `apiProtection` mode `none`, anyone who learns the URL can read the corpus (ADR-0019, accepted risk).
 - **The shared secret header narrows the audience, not the corpus.** Mode `secret-header` ([ADR-0020](0020-api-protection-modes-none-and-secret-header.md), D-95) keeps out callers who know only the URL. It is a shared secret. It is not access for each user. So the corpus rule above still applies.

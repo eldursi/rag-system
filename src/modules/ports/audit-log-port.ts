@@ -1,4 +1,4 @@
-// AuditLogPort contract: records the coarse request audit data required by ADR-0009 while
+// AuditLogPort contract: records the coarse request audit data required by ADR-0019 while
 // keeping the concrete sink (CloudWatch or another immutable store) outside core/modules.
 import type { RetrievalTraceEntry, Tier, TraceEvent } from '../../core/entities/entities.js';
 import type { AppError, AuditLogError } from '../../core/errors/errors.js';
@@ -65,7 +65,7 @@ export interface QueryAuditEvent {
   readonly sessionOwnerMismatch?: boolean;
 }
 
-// External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or
+// External-boundary port (ADR-0019/ADR-0012): the production adapter writes to CloudWatch or
 // another immutable audit sink. This is the MVP substitute for per-user audit.
 export interface AuditLogPort {
   // Persists one /query audit event so the no-SSO MVP still has incident-response visibility.

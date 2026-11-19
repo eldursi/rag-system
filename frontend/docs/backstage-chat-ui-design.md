@@ -1,6 +1,6 @@
 # Ask the docs in Backstage: UX design
 
-Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91. Ticket: 19 (built, `Status: done`). There is no ticket 53 in `.scratch/architecture-review-2026-11/issues/`.
+Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91.
 Copy source: the D-89 versions of `@rag/chat-core` and `@rag/chat-ui`, plus the D-91 change below.
 
 ## 1. Purpose and scope
@@ -178,7 +178,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 - Message: the API's sentence. The backend plugin adds 2 of its own:
   - API unreachable or non-JSON (502): "Backstage could not reach Ask the docs. Try again in a few minutes."
   - No answer in 35 s (504): "Ask the docs did not answer in time. Try again."
-- Tone `rejected` (`request/malformed`, `request/unsupported-media-type`, `request/disallowed-origin`, `retrieval/invalid-query`): title "Couldn't answer that". `request/forbidden` is tone `blocked` (section 3.11). `lookup/not-found` no longer exists (D-86).
+- Tone `rejected` (`request/malformed`, `request/unsupported-media-type`, `request/disallowed-origin`, `retrieval/invalid-query`): title "Couldn't answer that". `request/forbidden` is tone `blocked` (section 3.11).
 
 ### 3.10 Client timeout and Stop
 
@@ -244,20 +244,17 @@ It does not add:
 
 ## 6. Open points
 
-1. Resolved in the visual review: `warning.dark` on `warning.light` measured 1.56:1 and
-   `error.dark` on `error.light` 1.67:1 in the MUI v4 default themes. The bridge now uses the
-   MUI Alert formula (table in section 2), 8.7:1 or more. `test/ThemedRagChat.test.tsx` pins 4.5:1
-   in the default light and dark themes. Check the Backstage themes once in the host [VERIFY].
-2. Resolved: section 2 names the formula for `*-bg`, `*-border` and `*-fg`.
-3. Cap and pause are not faults, but they use the red `error-*` box. Proposed: chat-ui sets
+1. The theme bridge meets 4.5:1 in the MUI v4 default light and dark themes (`test/ThemedRagChat.test.tsx`).
+   Check the Backstage themes once in the host [VERIFY].
+2. Cap and pause are not faults, but they use the red `error-*` box. Proposed: chat-ui sets
    `data-tone` from `ErrorView.tone`, and `budget` and `paused` use the `refusal-*` tokens.
-4. Timeout race: the client stops waiting at 35 s, and the backend plugin also stops at 35 s.
+3. Timeout race: the client stops waiting at 35 s, and the backend plugin also stops at 35 s.
    The client usually stops first, so the reader sees "Request stopped" and not the 504 sentence.
    Proposed: set `rag.timeoutMs` below 35 s, for example 30 s.
-5. A browser network failure (`network_error`) shows the raw cause, for example "Failed to fetch".
+4. A browser network failure (`network_error`) shows the raw cause, for example "Failed to fetch".
    It needs wording written for the reader in `ragErrorMessage`.
-6. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
-7. After "Stop", the Stop button unmounts and focus can drop. Proposed: move focus to the field.
-8. Below 600 px, Backstage shows a bottom navigation bar [VERIFY]. A 24 px inset can put the Fab on it.
-9. The host brief names `plugins/chat-assistant` and `ChatAssistantWidget`. This design uses
+5. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
+6. After "Stop", the Stop button unmounts and focus can drop. Proposed: move focus to the field.
+7. Below 600 px, Backstage shows a bottom navigation bar [VERIFY]. A 24 px inset can put the Fab on it.
+8. The host brief names `plugins/chat-assistant` and `ChatAssistantWidget`. This design uses
    the fixed names `@internal/plugin-rag` and `RagChatWidget` (D-90).

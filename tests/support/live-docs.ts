@@ -17,9 +17,8 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const HISTORICAL = [
   'docs/decision-log.md',
   'docs/adr/',
-  'review-evidence/',
   'docs/plans/',
-  // Archived 2026-11-18 (D-80): every file there is a dated record of how the system was.
+  // 2 built plans that the decision log links: dated records of how the system was.
   'docs/archive/',
   'docs/research/', // dated research notes quote sources as they were on the day (2026-11-18)
 ];

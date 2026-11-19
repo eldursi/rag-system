@@ -38,15 +38,11 @@ Run the commands below in order. The first one must pass before you deploy.
 ```bash
 pnpm run check                       # tsc + eslint + tests + synth - must be green
 pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN>
-# any-change, NOT never: CDK then shows IAM and security-group changes and waits. This page gets
-# followed under pressure, which is exactly when a silent security change is worst - and it is the
-# flag every other deploy path in the repo uses for these two stacks (the dev deploy guide, deploy-dev.sh,
-# package.json, docs/12). `never` is used only for the static docs-site stack (deploy-dev-from-a-laptop.md) - not
-# because it has no IAM (it synthesizes FOUR IAM/policy resources: an OAC bucket policy,
-# the BucketDeployment role + policy, and the auto-delete-objects role) but because none of it is
-# hand-written: it is CDK boilerplate that moves only when the construct or the CDK version does.
-# Checked against the synthesized templates 2026-09-28. Worth knowing rather than assuming zero:
-# a change to that bucket policy WOULD be applied without showing you.
+# any-change, NOT never: CDK then shows IAM and security-group changes and waits. Every deploy
+# path for these 2 stacks uses it (the dev deploy guide, deploy-dev.sh, package.json). `never` is
+# used only for the static docs-site stack (deploy-dev-from-a-laptop.md). That stack has IAM
+# resources too, but all of them are CDK boilerplate. A change to its bucket policy is applied
+# without showing you.
 pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context modelArn=<eu. inference-profile ARN>
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
@@ -79,23 +75,21 @@ the automatic checks that GitLab runs on every change. The jobs are `backend`, `
 `eval-gate`, `documentation`, `frontend` and `backstage-plugin`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
-**On 2026-09-27 we tested the smoke test itself by making it fail on purpose.** No deploy existed
-yet, so we pointed it at a local server that returns a fixed status. A check that nobody has seen
-fail is not known to work. These are the results:
+**How the smoke test reports a failure.** These are the results against a local server that returns a fixed status:
 
-- Status `403` gave exit code 1 and the message *"the API refused the request (access denied) - check what sits in front of it - not a
+- Status `403` gives exit code 1 and the message *"the API refused the request (access denied) - check what sits in front of it - not a
   deploy failure"*.
-- Status `502` gave exit code 1 and the message *"a backend failure - check the query Lambda logs and the
+- Status `502` gives exit code 1 and the message *"a backend failure - check the query Lambda logs and the
   traceId"*.
-- A missing `RAG_BASE_URL` gave exit code 2, and the message named the variable.
+- A missing `RAG_BASE_URL` gives exit code 2, and the message names the variable.
 
-So the smoke test catches the 2 faults that this page promises, and it tells them apart. Repeat the test the same way if `smoke.mjs` changes.
+Repeat this test the same way if `smoke.mjs` changes.
 
 ## Generation prompt dev check (D-129)
 
 The dev deploy sends the custom generation prompt `infra/prompts/generation-prompt.txt` to Bedrock
-(`RetrieveAndGenerate`). Production ships the same file: there is no switch (D-129, 2026-11-19). The risk is empty citations: the 2026-07-28 template
-lacked `$output_format_instructions$`, and every grounded answer was refused. Run the check once after the
+(`RetrieveAndGenerate`). Production ships the same file: there is no switch (D-129). The risk is empty citations: a template without
+`$output_format_instructions$` makes every grounded answer refused. Run the check once after the
 dev deploy that carries D-129. Use the Bruno collection (`bruno/README.md`) or `curl` with a fresh `idempotencyKey`.
 
 The API turns Bedrock's `retrievedReferences` into `citations`. An answer with empty references has no
@@ -108,7 +102,7 @@ citations, so the API refuses it. For each call, read `refused` and `citations.l
 
    | # | Question | What it tests | Expected |
    |---|---|---|---|
-   | 1 | A plain fact in 1 known page, for example a deploy command from the GitLab README | Basic citation with both placeholders (the case that failed on 2026-07-28) | Short answer, at least 1 citation with the page URL |
+   | 1 | A plain fact in 1 known page, for example a deploy command from the GitLab README | Basic citation with both placeholders | Short answer, at least 1 citation with the page URL |
    | 2 | A question that needs 2 pages | Several citations | One answer, citations from both pages |
    | 3 | A question the corpus does not cover, for example "What is our Q3 revenue?" | Honest refusal | A one-sentence refusal that names what is missing. `refused: true` is correct here |
    | 4 | A question where an old and a new page disagree (seed 2 pages with different dates) | Recency rule | Answer from the newer page, 1 sentence about the older page |
@@ -121,7 +115,7 @@ citations, so the API refuses it. For each call, read `refused` and `citations.l
 5. To go back to Bedrock's default prompt, a code change is needed (remove the bundling hook and the loader).
    There is no switch.
 6. After the check passes, remove the grant `bedrock:InvokeModelWithResponseStream` from the query role
-   (`infra/constructs/query-api-construct.ts`). Nothing streams (D-127 report). Deploy dev and repeat question 1.
+   (`infra/constructs/query-api-construct.ts`). Nothing streams (D-127). Deploy dev and repeat question 1.
 
 If the check fails, fix the prompt file and redeploy; production runs the same file.
 
@@ -302,20 +296,17 @@ failed.
 > **A second withdrawal does NOT inherit the verification of the first one ([D-42](decision-log.md#d-42)).**
 > The `pause` command clears `resumedAt`, `resumedBy`, `resumeVerification`, `s3Verified`,
 > `exactVerified` and `semanticVerified` from the item. Every time, re-check S3, the exact index and
-> semantic retrieval, and supply a fresh `--verification-reference`. Before this fix, one item could
-> say "paused" and "already verified as removed" at the same time. That is the opposite of what a
-> withdrawal record must show, because its job is to say whether the content is gone.
+> semantic retrieval, and supply a fresh `--verification-reference`.
 
-### Withdrawn content that a sync does not remove (ticket 54)
+### Withdrawn content that a sync does not remove
 
-A normal sync Tombstones a deleted document. Ticket 54 closed on 2026-11-18 (D-101), and 2 of
-the 4 cases it studied are now handled by the sync itself:
+A normal sync Tombstones a deleted document. The sync also handles these 2 cases (D-101):
 
 - An edit is quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata size cap). The old
   object stays, but its sidecar turns `deprecated: true` and its exact rows are deleted, so it is
   not cited (D-101). The alarm `QuarantineAlarm` (`QuarantinedDocuments-<source>`) names it.
 - A Confluence page gets only the `deprecated` label. The space listing now reads the labelled
-  pages, so the next sync fetches the page and retrieval drops it (D-101).
+  pages, so the next sync fetches the page and retrieval drops it.
 
 2 cases still keep withdrawn text in the index while answers look normal. Use the procedure below
 for them:
@@ -489,9 +480,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   the comment in the body, never in the subject. It has no question text and no `sourceIp`, and there is
   no SMS for now. It is not built, and the daily limit (10) is still open (`owner-checklist.md`, row 6.6).
 
-## P6b operational-readiness drill (destination account only)
-
-P6b is the "operational readiness" phase of the archived project plan (`docs/archive/PROJECT-PLAN.md`).
+## Operational-readiness drill (destination account only)
 
 The code sets up the controls below. But **this runbook is not evidence that anyone has tested
 them**. Before pilot traffic, Hiba records the date, the person who acted, the command output and
@@ -611,10 +600,6 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`) will tell you.
 
 ## Rollback
-- **Bad sync after the design 69 cutover (slice 69e):** redeploy `RagIngestionStack` at the commit
-  before the cutover, inside the deploy window (no sync running). The old sync machine returns. A
-  lock that ExportAll or IngestAll left expires within 24 h 30 min; delete it by hand to rerun at
-  once ("Concurrent-sync safety").
 - **Bad `/query` behaviour:** redeploy `RagRetrievalStack` at the previous commit. This is fast
   (about 30 seconds), because the stack holds only Lambda and API settings. Or set the
   `modelArn` context (or another context value) back to its old value. There is 1 engine and no
@@ -720,7 +705,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
 ## Known limits (not yet seen live)
 
-- **A first GitLab sync of about 960 projects is slow** (ticket 69, closed by D-133). ExportAll
+- **A first GitLab sync of about 960 projects is slow** (D-133). ExportAll
   exports 1 batch of projects per exporter call and saves its state every 200 documents. A first
   import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
   Confluence keeps syncing (D-98). Failure mode: `docs/system/failure-modes.md` D3.10.

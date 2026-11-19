@@ -5,7 +5,7 @@
 **Status (updated 2026-09-23):** the **scope** below remains authoritative and owner-confirmed. The
 **implementation is no longer pending** - most slices are built and locally proven on branch
 `fix/final-review-findings`. This document deliberately does not track per-slice status;
-[`docs/PROJECT-PLAN.md`](../PROJECT-PLAN.md) is the live board, and
+the ticket `Status:` lines are the board, and
 [`docs/decision-log.md`](../../decision-log.md) D-27 to D-35 records the contracts the work
 established. Nothing has been deployed: no AWS call has been made, so every slice still owes its
 destination evidence. Original status line: Hiba Eldursi confirmed the scope and shared understanding on 22 September 2026. Ready for principal-engineer review; implementation and destination-account verification remain pending.
@@ -50,7 +50,7 @@ Baseline: commit `73a4189`, examined 22 September 2026. Existing untracked `.cla
 
 The previous review ran 227 passing TypeScript tests, 115 passing Python tests, and successful CDK synthesis after a sandbox IPC rerun. One TypeScript test remained TODO. Frontend validation failed in the existing installed dependency state; the copied documentation virtual environment was broken. These are dated local results, not a clean-machine or production readiness certificate.
 
-Offline reproduction scripts and output are saved inside this repository at `review-evidence/2026-09-22/reproductions/`; the portable bundle also contains diagrams, independent reports and historical validation logs. Before using a reproduction as an acceptance gate, bring the scenario into the appropriate author-reviewed test suite and replace assumptions about an external service with adapter integration proof where necessary.
+Before using a reproduction as an acceptance gate, bring the scenario into the appropriate author-reviewed test suite and replace assumptions about an external service with adapter integration proof where necessary.
 
 ## 4. Confirmed owner decisions
 

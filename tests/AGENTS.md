@@ -6,7 +6,7 @@ Rules: see the root AGENTS.md.
 - `fitness/*.fitness.test.ts` - architecture rules. They change only with an ADR or a decision-log entry (rule 9).
 - `*.test.ts` - repo guards: CDK synth checks, deploy scripts, documentation drift, toolchain, contracts.
 - `support/live-docs.ts` - `LIVE_DOCS`, the set of Markdown files that describe the system now.
-  Dated records (decision log, ADRs, `../docs/archive/`) are excluded by path in `HISTORICAL`.
+  Dated records (decision log, ADRs, plans, research notes, `../docs/archive/plans/`) are excluded by path in `HISTORICAL`.
 - `support/asl-simulator.ts` - `simulate` runs a synthesized Step Functions definition with mocked Task
   results (Choice, Retry, Catch, inline Map, Parallel); `definitions` reads it from a template (D-98, D-130).
   Its own tests: `asl-simulator.test.ts`. An unsupported ASL field throws: extend the simulator and its test.
@@ -40,5 +40,5 @@ Rules: see the root AGENTS.md.
 ## Gotchas
 - A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.
 - `fitness/wiring` builds the 2 target stacks. It pins the corpus-to-KB wiring, the native KB (no custom
-  resource) and the monthly budget → SNS → breaker path (D-84, D-109). The legacy `RagStack` is deleted.
+  resource) and the monthly budget → SNS → breaker path (D-84, D-109).
 - A live Markdown file is checked by the doc tests. Write `pnpm`, never the old package manager command (D-46).

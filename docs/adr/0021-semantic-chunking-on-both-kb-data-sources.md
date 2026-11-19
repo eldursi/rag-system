@@ -2,7 +2,7 @@
 
 - **Status:** accepted (owner decision, 2026-11-19). Not deployed as of 2026-11-19.
 - **Supersedes:** the fixed-size chunking choice (`FIXED_SIZE`, 512 tokens, 20 % overlap) of the
-  S3 Vectors build design (`docs/archive/11_s3_vectors_build_design.md`, D-22).
+  S3 Vectors build design (D-22).
 - **Amends:** [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md) (the data sources of the
   Knowledge Base). The index, the Knowledge Base and the embedding model do not change.
 - **Decision log:** [D-128](../decision-log.md#d-128).

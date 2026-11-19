@@ -7,10 +7,9 @@ In an AWS account, it is easy to create resources and hard to clean them up afte
 
 For account preparation and a development deployment, one command at a time, use
 [deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md) (repo path:
-`docs/deploy-dev-from-a-laptop.md`). We used to write that procedure out here as well. But when 1
-procedure lives in 2 places, the 2 copies drift apart. So this page now points to that guide. This
-page keeps only what is not in the guide: the production procedure, the proof that you need before
-trial traffic, the principal-engineer review and the stop conditions.
+`docs/deploy-dev-from-a-laptop.md`). This page keeps only what is not in the guide: the production
+procedure, the proof that you need before trial traffic, the principal-engineer review and the stop
+conditions.
 
 Its "Reference" part lists the commands and flags. `deployment/README.md` is the checked-in
 contract for the production configuration.
@@ -21,7 +20,7 @@ contract for the production configuration.
 |---|---|---|
 | Prove the system in a disposable development account | Follow [deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md), which names the two target stacks explicitly. | Use `--all`, or set `env=prod`. |
 | Deploy the dedicated production account | Start the GitLab review pipeline and manually approve its production job. A human still performs every action; GitLab provides the review record and protection. | Run `cdk deploy` or `pnpm run deploy:production` from a laptop. |
-| Replace an already-running legacy endpoint | Stop here until the written P8a cutover decision and rollback plan exist. | Build a copy of the old stack to retire it. The old `RagStack` code was deleted (D-109). |
+| Replace an already-running legacy endpoint | Stop here until the written cutover decision and rollback plan exist. | Build a copy of the old stack to retire it. The old `RagStack` code was deleted (D-109). |
 
 The repository now rejects `--context env=prod` outside GitLab CI. The check sits at the entry point
 of CDK (the AWS Cloud Development Kit, which describes the infrastructure as code). This is
@@ -36,7 +35,7 @@ The production target is exactly these 2 stacks. A stack is one group of AWS res
 
 ```text
 RagIngestionStack  -> corpus S3, text exporters, exact index, S3 Vectors KB,
-                      sync workflow, source-control watermarks, OpsAlerts
+                      ExportAll and IngestAll sync machines, watermarks, OpsAlerts
 RagRetrievalStack  -> /query and /feedback API, cost guard, audit, freshness/
                       withdrawal pause, AnswerPolicy, tagged model profile
 ```
@@ -61,10 +60,9 @@ history, Git, or a CI artifact.
 
 ## Account preparation and a development deployment
 
-We once wrote both procedures out here, and again step by step in
+The step-by-step procedure is in
 [deploy-dev-from-a-laptop.md](deploy-dev-from-a-laptop.md) (repo path:
-`docs/deploy-dev-from-a-laptop.md`). Two copies of 1 procedure are 1 copy too many. The
-step-by-step guide also says what a good result looks like after each command, and what to do when a
+`docs/deploy-dev-from-a-laptop.md`). The guide also says what a good result looks like after each command, and what to do when a
 command fails. **Follow that guide first. Then come back here** for the production path and the
 launch gate below.
 
@@ -81,8 +79,7 @@ pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1
 
 The script `./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `modelArn` on
 **every** deploy, and without it the query Lambda fails at cold start. The script reads the model
-ARN live from Bedrock (or takes `MODEL_ARN`), so you do not type it. There is no IP allowlist, so
-it does not read your IP address (D-48).
+ARN live from Bedrock (or takes `MODEL_ARN`), so you do not type it.
 
 **A fresh development deployment does not give you a `/query` that answers.** There are 2 cases. If you
 configure no source, the query Lambda (the function that answers the requests) refuses to start. If
@@ -135,8 +132,7 @@ the pipeline, but the protected manual job is clicked only after a written human
 5. Approve `deployment:production` by hand. It uses only the review artifact for the same Git
    revision, configuration hash, account and pair of target stacks.
 6. Fill the source secrets that the deploy created. Run one controlled sync that handles text only.
-   Keep the outputs, the trace IDs, the alert confirmation and the test results as evidence for
-   phases P6 and P7 of the archived project plan (`docs/archive/PROJECT-PLAN.md`).
+   Keep the outputs, the trace IDs, the alert confirmation and the test results as launch evidence.
 
 If any fact changes after you review the diff, make a new commit and start again. Do not edit a
 running stack in the console to skip the review gate.
@@ -258,7 +254,7 @@ For the Backstage host route, the sidebar, the proxy and the authentication sett
 | High | The cost-allocation tag/budget is delayed and can initially be inert. | Activate and verify the tag in Cost Explorer; retain the query-count cap and kill switch as independent controls. |
 | Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
 | Medium | The Backstage plugin is package-tested but not yet proven in the destination host. | Install the exact tarball, test logged-out denial and authenticated proxy behavior, and record the actual egress before trial access. |
-| Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Attachments were deleted (D-71); retain experimental labeling, and do not promote to general use until P8b evidence exists. |
+| Deferred | Attachments, per-document ACLs, and general-use evaluation are intentionally absent. | Attachments were deleted (D-71); retain experimental labeling, and do not promote to general use until evaluation evidence exists. |
 
 ## Stop conditions and rollback
 

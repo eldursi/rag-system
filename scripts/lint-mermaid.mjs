@@ -16,8 +16,7 @@
 // in `pnpm run check` catches it. Verified by hand instead - the recipe, because it is quick and
 // not obvious: `mkdocs build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
 // any built docs page, then `await mermaid.parse(src)` each fenced block - it throws on
-// exactly the errors this script cannot see. All 23 blocks under `docs/` (excluding
-// review-evidence) parsed clean on 2026-09-28.
+// exactly the errors this script cannot see. All 23 blocks under `docs/` parsed clean on 2026-09-28.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

@@ -26,7 +26,7 @@ The rethink examined a replacement of the retrieval core. We considered these ca
 - Putting the whole corpus into the model context: this works only while the corpus is tiny. It is unproven at the scale of a real corpus.
 - A fully custom pipeline from Step Functions to S3 Vectors: it means the most code that we own, and it re-opens every problem that is already solved.
 - Serving with App Runner or Fargate: Lambda is enough for our volume.
-- HTTP API Gateway: it has no support for resource policies. That breaks the IP-allowlist access model of ADR-0009.
+- HTTP API Gateway: it has no support for resource policies. That broke the IP-allowlist access model of the time.
 
 **Decision:** do not bet - measure. We keep the live **Managed Knowledge Base path**. We also stand up an **S3 Vectors challenger**. It is a classic `VECTOR`-type Bedrock Knowledge Base on **Amazon S3 Vectors**, the AWS service that stores vectors in S3. A vector is a list of numbers that captures the meaning of a piece of text. AWS documentation confirms that S3 Vectors works with Bedrock Knowledge Bases. But we must check the release timing and the availability in the target region in the target account before we implement. The comparison is side by side. It follows the principle of ADR-0004, now with two architectures instead of two foundation models. It compares measured accuracy and **real bills** on the same corpus and the same real queries. We delete the constructs of the retrieval path that loses.
 

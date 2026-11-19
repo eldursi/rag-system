@@ -1,18 +1,16 @@
 # RAG System - Domain Model
 
-> Rewritten 2026-11-18 (D-110) for the engine that ships today. Earlier versions described the
-> legacy Managed Knowledge Base engine and its agentic loop (`AgenticRetrieveStream`). D-109
-> deleted the stack that deployed it. The glossary, with the full definition of every term, is
-> `CONTEXT.md`. This page adds who owns each concept and the rules (invariants) the tests check.
+> The glossary, with the full definition of every term, is `CONTEXT.md`. This page adds who owns
+> each concept and the rules (invariants) the tests check.
 
 ## What the system does today
 
-A colleague asks a question. The system finds passages in approved GitLab and Confluence text,
+A colleague asks a question. The system finds passages in approved GitLab and Confluence pages,
 writes an answer from them, and checks the answer before it returns it.
 
 The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
 
-- `RagIngestionStack` holds the source copies in S3, the exporters, the sync workflow and the
+- `RagIngestionStack` holds the source copies in S3, the exporters, the 2 sync machines (ExportAll and IngestAll, D-133) and the
   Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks,
   turns them into embeddings and searches them. Its vector store is S3 Vectors (ADR-0017).
 - `RagRetrievalStack` holds the query Lambda, the guardrails, the cost guard and the audit log.
@@ -37,8 +35,7 @@ answer engine sits behind it and returns the same thing: a **Draft**.
 `src/compose.ts` picks the adapter. It is the only file that names adapters (AGENTS.md rule 3).
 `answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.
 
-Neither adapter repeats a search. So the system has no agentic loop. The legacy managed-KB
-adapter was removed from the code (D-127).
+Neither adapter repeats a search. So the system has no agentic loop (D-127).
 
 ## The chain from question to answer
 
@@ -55,9 +52,8 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 
 | Concept | Definition | Owner |
 |---|---|---|
-| **Query** | The raw request: question text and optional filters. There is no per-user identity in the MVP (ADR-0009/0019, accepted risk). | ours |
+| **Query** | The raw request: question text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
 | **QueryClassification** | The Tier plus the Identifiers found in the question. Every question takes the one answer lane (D-53). | ours (classifier) |
-| ~~**RetrievalMode**~~ | Removed (D-86): every question is generated (D-68), so the classification carries no mode. | - |
 | **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
 | **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text (D-68). | Knowledge Base result, wrapped by us |
 | **Draft** | What an adapter hands the Answer policy: the generated text, its Evidence and the retrieval trace. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each adapter) |
@@ -94,8 +90,7 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 
 ## What stays ours, and why
 
-- **QueryClassification** - it finds Identifiers for the exact lookup. It no longer picks a lane.
+- **QueryClassification** - it finds Identifiers for the exact lookup. It does not pick a lane.
 - **ExactMatch** - meaning-based search is weak on exact strings such as error codes and keys.
 - **The Answer policy** - the 1 place that decides whether an answer leaves the system.
 - **Reservation, Tombstone, Source Watermark** - the cost and freshness guarantees.
-- ~~**LiveContext**~~ - removed with the Jira tier (D-47).

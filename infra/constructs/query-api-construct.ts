@@ -1,6 +1,6 @@
 // QueryApiConstruct: the /query edge (tickets #4/#6/#7) - a Bedrock Guardrail (contextual
 // grounding, BLOCK-only, ADR-0008), the query Lambda (the composed app), and an API Gateway REST
-// API that is deliberately public and unauthenticated (ADR-0019, which supersedes ADR-0009; the IP
+// API that is deliberately public and unauthenticated (ADR-0019; the IP
 // allowlist was removed). Backstage is the intended route, not an enforced boundary.
 //
 // Ownership: instantiated once, by RagRetrievalStack (infra/retrieval-stack.ts), the ADR-0016
@@ -241,7 +241,7 @@ export class QueryApiConstruct extends Construct {
     // identifier, and it would make threshold changes take effect immediately with none of this
     // CloudFormation choreography. Not taken: DRAFT is MUTABLE - anyone with console access can
     // change what /query enforces with no CloudFormation event, no diff, and no way to say after the
-    // fact which threshold answered a given query. An auditable grounding gate (ADR-0008/ADR-0009,
+    // fact which threshold answered a given query. An auditable grounding gate (ADR-0008/ADR-0019,
     // where the audit log is the whole access story) needs an immutable, numbered snapshot. The
     // extra resource replacement is the price of that, and it is worth paying.
     const guardrailVersion = new CfnGuardrailVersion(this, 'GuardrailVersion', {
@@ -295,7 +295,7 @@ export class QueryApiConstruct extends Construct {
     // timeout set, so the account default applies and the Lambda was not provably the first to
     // give up. When the integration times out first, the caller gets an API Gateway 504 it cannot
     // correlate, while this Lambda runs on to completion and writes an audit record saying the
-    // query was ANSWERED - after the cost counter was already incremented. That breaks ADR-0009's
+    // query was ANSWERED - after the cost counter was already incremented. That breaks ADR-0019's
     // "every /query is audited" on the failure path users hit most, and bills for it twice over.
     // At 25s the application times out first and returns its own typed error with a traceId and
     // an audit record (D-33). [VERIFY] the account's actual REST integration timeout at first deploy:

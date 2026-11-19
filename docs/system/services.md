@@ -24,8 +24,6 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 
 ### 1. Amazon Bedrock — Knowledge Bases (the vector store)
 
-One knowledge base is deployed: a classic `VECTOR` KB on S3 Vectors. The legacy Managed KB construct was deleted (D-109).
-
 **Target engine — a classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors.**
 Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFormation:
 
@@ -35,12 +33,13 @@ Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFor
 | `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']` |
 | `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 ([D-104](../decision-log.md#d-104), a one-way door) |
 | `KbRole` | IAM role assumed by `bedrock.amazonaws.com` (scoped by `aws:SourceAccount`) | `s3vectors:` Get/List/Put/Query/DeleteVectors + GetVectorBucket/GetIndex on this bucket+index; `bedrock:InvokeModel` on the embedding model; S3 read on the indexed prefixes only |
-| `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab`, inclusion prefix `gitlab/` |
-| `CorpusDataSource-confluence` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-confluence`, inclusion prefix `confluence/` |
+| `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab-sem`, inclusion prefix `gitlab/` |
+| `CorpusDataSource-confluence` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-confluence-sem`, inclusion prefix `confluence/` |
 
 One data source **per prefix** because the classic S3 data source accepts at most one inclusion
-prefix. Both use `dataDeletionPolicy: DELETE` and `FIXED_SIZE` chunking (`maxTokens: 512`,
-`overlapPercentage: 20`) — chunking is a one-way door after data-source creation.
+prefix. Both use `dataDeletionPolicy: DELETE` and `SEMANTIC` chunking (`maxTokens: 512`,
+`bufferSize: 1`, `breakpointPercentileThreshold: 95`; ADR-0021, D-128). Chunking is a one-way door
+after data-source creation; a change must also change the `-sem` name suffix.
 
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
 > is S3 Vectors, and `docs/17_secrets_and_tokens.md` states it explicitly: "No OpenSearch / reranker
@@ -51,14 +50,14 @@ prefix. Both use `dataDeletionPolicy: DELETE` and `FIXED_SIZE` chunking (`maxTok
 A guardrail is a Bedrock filter that checks text. There are 2, both in
 `infra/constructs/query-api-construct.ts`.
 
-- **Grounding guardrail.** `Guardrail` (`CfnGuardrail`, name `rag-grounding-guardrail-<backend>`)
+- **Grounding guardrail.** `Guardrail` (`CfnGuardrail`, name `rag-grounding-guardrail-s3-vectors`)
   with a single `contextualGroundingPolicyConfig` filter
   `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
   `GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
   (`src/adapters/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
   attaches it in-call ([D-49](../decision-log.md#d-49)).
-- **Input-output guardrail** ([D-99](../decision-log.md#d-99), S3 Vectors engine only).
-  `InputOutputGuardrail` plus `InputOutputGuardrailVersion`. It checks the question for prompt
+- **Input-output guardrail** ([D-99](../decision-log.md#d-99)).
+  `InputOutputGuardrail` (name `rag-input-output-guardrail-s3-vectors`) plus `InputOutputGuardrailVersion`. It checks the question for prompt
   attacks (HIGH) and 5 kinds of harmful content (BLOCK; sexual and hate HIGH, violence, insults and misconduct
   MEDIUM, D-125), and masks 6 types of personal data (not names, D-118; not emails, phones or usernames, D-125) in the
   answer (ANONYMIZE). D-125 is not deployed as of 2026-11-19. It has no grounding filter. `S3VectorsRetrieval` sends it with each
@@ -85,21 +84,18 @@ Each version description names the tier, so a tier change cuts new versions.
   `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` is retried
   (`KB_BUSY_RETRY`), then the source is skipped; no code calls `ListIngestionJobs`.
 
-### 4. Amazon Bedrock — Data Automation (BDA)
-Removed (D-71). No construct, grant or setting uses it.
-
-### 5. Amazon S3
+### 4. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
 | `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (SHA manifests). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. In `RagIngestionStack` it is versioned, and old versions expire after 30 days ([D-105](../decision-log.md#d-105)). Versioning cannot be turned off later, only suspended |
 | `SeedCorpus` | RagIngestionStack, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` — dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
-### 6. Amazon S3 Vectors
+### 5. Amazon S3 Vectors
 See §1 — `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
 system's vector database.
 
-### 7. Amazon DynamoDB
+### 6. Amazon DynamoDB
 All `PAY_PER_REQUEST`, partition key `pk` (string).
 
 | Logical ID | Stack / file | Purpose |
@@ -109,11 +105,11 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`, design 69). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set |
 
-### 8. AWS Lambda
+### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
-| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template (ticket 20) |
+| `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget (design 69, D-133) |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
@@ -122,25 +118,24 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 The 2 Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
 construct, deliberately — so logical IDs of the stateful log groups never move).
 
-### 9. Amazon API Gateway (REST)
+### 8. Amazon API Gateway (REST)
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
-`rag-query-api-<backend>` (deployed: `rag-query-api-s3-vectors`), stage `prod`,
+`rag-query-api-s3-vectors`, stage `prod`,
 throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
-table is supplied), `GET /` (console, dev only: not in the production template, ticket 20). CORS is **off by default**. When `allowedOrigins` contains
+table is supplied), `GET /` (console, dev only: not in the production template). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
 enforces the same origin list. The preflight allows the headers `x-idempotency-key` and
 `x-rag-session-id` (follow-up questions, D-120); wildcard origins are rejected.
-There is **no access control** on the API: no resource policy, no IP allowlist (removed, ADR-0019;
-supersedes ADR-0009). `AuthorizationType.NONE` on every method — there is no Cognito,
+There is **no access control** on the API: no resource policy, no IP allowlist (ADR-0019). `AuthorizationType.NONE` on every method — there is no Cognito,
 no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional
 `apiProtection` mode `secret-header` (ADR-0020, D-95) adds a check in the Lambda, not in API
 Gateway: a request without the right `x-rag-proxy-secret` header gets 403 `request/forbidden`.
 
-### 10. Amazon CloudWatch Logs
+### 9. Amazon CloudWatch Logs
 - Audit sink: `/rag/audit-retrieval` belongs to
   `RagRetrievalStack`. Target audit and operational logs retain for **one month**. Written by
   `src/adapters/cloudwatch/cloudwatch-audit-log.ts`.
-- Operational groups: every Lambda and the state machine get an explicit `ONE_MONTH` group via
+- Operational groups: every Lambda and both sync machines get an explicit `ONE_MONTH` group via
   `opsLogGroup()` (`infra/constructs/log-retention.ts`) rather than the deprecated `logRetention` prop.
 - **Vended log delivery from the Knowledge Base**: `KbLogs` (log group), `KbLogSource`
   (`CfnDeliverySource`, `logType: APPLICATION_LOGS`, named `<stackName>-kb-logs`), `KbLogDest`
@@ -149,7 +144,7 @@ Gateway: a request without the right `x-rag-proxy-secret` header gets 403 `reque
   `$.event.resource_statistics.number_of_resources_failed`, namespace **`RagIngestion`**, metric
   **`KbDocumentIngestionFailures`**.
 
-### 11. Amazon CloudWatch (alarms)
+### 10. Amazon CloudWatch (alarms)
 Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK:
 `KbIngestionFailureAlarm`, `Api5xxAlarm`, `QueryFnErrorsAlarm`, `QueryFnThrottlesAlarm`,
 `QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `BedrockThrottlesAlarm`, `RefusalRateAlarm`,
@@ -169,25 +164,25 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
   executions; `SourceFreshnessAlarm-<source>` (`infra/constructs/ingest-all-construct.ts`) and
   `ScheduleDlqAlarm` (`infra/constructs/export-all-construct.ts`).
 
-### 12. Amazon SNS
+### 11. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
 | `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
-### 13. Amazon SQS
+### 12. Amazon SQS
 The sync machines invoke the exporters synchronously, so the exporters have no DLQ (D-87, D-135).
 The sync schedule has a DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlqAlarm`
 (`infra/constructs/export-all-construct.ts`).
 
-### 14. Amazon EventBridge Scheduler
+### 13. Amazon EventBridge Scheduler
 1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,15 * * ? *)` in UTC — **03:00 and 15:00 UTC**
 (`SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-timing.ts`) — flexible window off, 2 retries within
 1 h, then the DLQ. Its role (`ExportAll/ScheduleRole`, trusted only for this account) may start ExportAll
 and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
 configured. There is no EventBridge rule (design 69 D9: AWS calls scheduled rules a legacy feature).
 
-### 15. AWS Step Functions
+### 14. AWS Step Functions
 2 **Standard** state machines (Express's 5-minute cap is too short for ingestion-job polling), each with
 a 24-hour timeout (a backstop) and `ERROR`-level execution logs (design 69 v5.3, D-133). Created only
 when at least one exporter is configured.
@@ -202,7 +197,7 @@ when at least one exporter is configured.
 - The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
   both machines' executions (design 69 D25); the deployer attaches it to operator roles.
 
-### 16. AWS Secrets Manager
+### 15. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
 (`infra/ingestion-stack.ts`) — created **empty** by CDK, populated after deploy with
 `put-secret-value`. Rotation is manual (`docs/17_secrets_and_tokens.md`).
@@ -211,7 +206,7 @@ generates a value; the query Lambda reads it once per cold start through the Par
 Lambda Extension (`src/adapters/secrets/extension-secret.ts`), so after a rotation warm Lambdas keep
 the old value until they recycle.
 
-### 17. AWS Budgets
+### 16. AWS Budgets
 `CostControl/MonthlyBudget` (`CfnBudget`) — `budgetType: COST`, `timeUnit: MONTHLY`, default limit
 **50 USD** (context `monthlyBudgetUsd`), notification `ACTUAL > 100 %` → the breaker SNS topic → the
 circuit-breaker Lambda → kill-switch item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
@@ -237,26 +232,25 @@ target budgets; `tests/fitness/wiring.fitness.test.ts` asserts it on the 2 targe
 > to **24 h** to take effect. Verify with a tag-scoped Cost Explorer query before relying on the
 > breaker. See `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why".
 
-### 18. Amazon CloudFront + AWS Certificate-free default domain
+### 17. Amazon CloudFront + AWS Certificate-free default domain
 `infra/constructs/static-site-construct.ts`: `Site/Distribution` with
 `S3BucketOrigin.withOriginAccessControl(bucket)` (OAC, no public bucket, no OAI),
-`REDIRECT_TO_HTTPS`, `defaultRootObject: index.html`, used only by `RagDocsStack` (the CloudFront chat
-app, `RagWebStack`, was removed by ticket 20). `Site/Deploy` uploads and invalidates `/*` on every deploy.
+`REDIRECT_TO_HTTPS`, `defaultRootObject: index.html`, used only by `RagDocsStack`. `Site/Deploy` uploads and invalidates `/*` on every deploy.
 The distribution domain is emitted as the `Site/Url` stack output.
 
-### 19. AWS IAM
+### 18. AWS IAM
 Roles and inline policies throughout; notable scoping decisions are documented in-file: the KB service
 role trust is constrained with `aws:SourceAccount` (confused-deputy guard), `iam:PassRole` is
 conditioned on `iam:PassedToService = bedrock.amazonaws.com`, and S3 grants are per-prefix
 (`gitlab/*`, `confluence/*`, `ingestion-state/*`).
 
-### 20. AWS CloudFormation / CDK
+### 19. AWS CloudFormation / CDK
 `cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
-bootstrap S3 bucket/ECR repo/SSM version parameter in the account — `docs/deploy-dev-from-a-laptop.md` Step 8). `custom-resources.Provider`
-is used for the managed-KB lifecycle. Production safety is `--context env=prod` →
+bootstrap S3 bucket/ECR repo/SSM version parameter in the account — `docs/deploy-dev-from-a-laptop.md` Step 8). No custom resource declares a Knowledge Base
+(AGENTS.md rule 12). Production safety is `--context env=prod` →
 `RemovalPolicy.RETAIN` + stack `terminationProtection`.
 
-### 21. AWS STS (tooling only)
+### 20. AWS STS (tooling only)
 `scripts/deploy-dev.sh` calls `aws sts get-caller-identity` to fail early
 on unresolvable credentials. Not a runtime dependency.
 
@@ -268,8 +262,7 @@ on unresolvable credentials. Not a runtime dependency.
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes as `--context modelArn`; `MODEL_ARN` overrides it. Since 2026-11-18 the dev account passes a tagged application inference profile copied from this profile, so model spend carries `project=rag-system` (D-56). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
-| *(a Haiku-class `eu.` inference profile — no exact ID committed)* | Intended cheaper **generation** model. `docs/deploy-dev-from-a-laptop.md` and `docs/17_secrets_and_tokens.md` instruct reading the ARN live (`aws bedrock list-inference-profiles … contains(inferenceProfileId,'haiku')`) and name it "Claude Haiku 4.5", but **no literal model ID string exists in the code** — the working agreement is "never type an inference-profile ARN" | `docs/deploy-dev-from-a-laptop.md` Step 6, `docs/17_secrets_and_tokens.md` §2 |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** — the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` (D-56, D-107). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states S3 Vectors
 is semantic-only; the accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata
@@ -287,8 +280,7 @@ filter and `numberOfResults`. A reranker runs only in the Converse experiment, w
 | Integration | Purpose | Credentials |
 |---|---|---|
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
-| **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
-| **Atlassian Jira Cloud** | Removed (D-47). The live tier, its adapter and the `JIRA_*` variables are deleted. A `jira-key` front-matter identifier still resolves through the exact index. | None |
+| **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed, D-126) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up (D-120). The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.proxySecret` (optional, a Backstage secret; sent as `x-rag-proxy-secret` for the API's secret-header mode, D-95), `rag.transport` (optional, frontend). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
@@ -311,7 +303,7 @@ filter and `numberOfResults`. A reranker runs only in the Converse experiment, w
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.
-- **App hosting**: none. The standalone chat app is a local dev harness only (ticket 20, D-51).
+- **App hosting**: none. The standalone chat app is a local dev harness only.
 
 ---
 
@@ -368,7 +360,7 @@ The space allowlist is the bundled file `allowed-spaces.json` (D-121).
 access** in eu-west-1 for the embedding model (Titan Text Embeddings V2 unless `embeddingModelArn`
 names another) and at least one Claude model via its `eu.`
 inference profile; `cdk bootstrap` for the account+region; and **activation of the `project`
-cost-allocation tag** in the Billing console, without which the tag-scoped budgets (§17) match
+cost-allocation tag** in the Billing console, without which the tag-scoped budgets (§16) match
 no spend and never fire.
 
 ---
@@ -382,13 +374,13 @@ no spend and never fire.
 `IngestionStack` template would have been applied by CloudFormation as an **update to
 project-agent's live `IngestionStack`**.
 
-**What the cost tag fixes.** The daily `CfnBudget` (§17), which then tripped the kill-switch, used to have
-**no `costFilters`**, which in AWS Budgets means *account-wide*. So project-agent's spend counted against
-this project's 50 USD/day ceiling (since D-84 the monthly budget trips it, with the same tag filter); at 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item,
+**What the cost tag fixes.** A `CfnBudget` with **no `costFilters`** is *account-wide* in AWS
+Budgets. project-agent's spend would then count against this project's monthly 50 USD ceiling (§16);
+at 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item,
 and `DynamoCostGuard` then blocks every cost-incurring path — i.e. **project-agent's bill could take
 rag-system's `/query` offline**. The `user:project$rag-system` tag filter plus the app-wide
 `Tags.of(app)` stamp scopes the budget to this project's own resources and closes that path.
-(Caveat: it only works once the tag is activated in the Billing console — see §17.)
+(Caveat: it only works once the tag is activated in the Billing console — see §16.)
 
 **Couplings that REMAIN — the tag filter does not touch these.** They are account-level quotas, and
 no tag can partition them:
@@ -411,5 +403,5 @@ Recorded so nobody adds them by assumption: **no OpenSearch Serverless**, **no A
 Pinecone/Neptune/RDS vector store**, **no reranking model on the default path** (the Converse
 experiment can call Bedrock Rerank, D-100), **no Cognito or SSO on `/query`** and no IP
 allowlist (ADR-0019), **no WAF**, **no KMS CMK**
-(S3-managed encryption today; a CMK is an SRA follow-up in `docs/archive/16_aws_architecture_review.md`), **no
+(S3-managed encryption today; a CMK for the audit log is ticket 66), **no
 VPC/PrivateLink**.

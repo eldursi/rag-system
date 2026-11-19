@@ -41,9 +41,6 @@ through the code, read the [code tour](code-tour.md).
   > and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
   > (no Docker)
 
-- **History.** The exporters began as the Python spike of the measured comparison (ADR-0014 lists
-  `boto3` "for the spike of the measured comparison (Python)"). The spike folder is gone; the
-  language stayed because the reason above still holds.
 - **Imports.** A scan of every `import` in `ingestion/` on 2026-11-18 found only standard-library
   modules, the repo's own packages and `boto3`. `boto3` is imported lazily in
   `ingestion/common/handler.py`, so the unit tests run without it.

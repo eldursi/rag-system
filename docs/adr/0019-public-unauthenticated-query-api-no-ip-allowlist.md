@@ -1,8 +1,6 @@
 # ADR-0019 - The query API is public and unauthenticated; the IP allowlist is removed
 
 - **Status:** accepted (owner decision, 2026-11-18)
-- **Supersedes:** [ADR-0009](0009-no-sso-ip-allowlist-for-query.md) (no SSO; IP allowlist for
-  `/query`). The policy per kind of request below replaces the audit requirement of ADR-0009.
 - **Decision log:** D-48. D-69 (2026-11-18) amended the audit policy for each kind of request.
 
 ## Decision
@@ -34,7 +32,7 @@ The owner has accepted this risk for now. A security reviewer must read this ADR
 
 ## Audit policy
 
-This policy for each kind of request replaces the audit requirement of ADR-0009 ("every request is logged"):
+The audit policy for each kind of request:
 
 - **Answered requests fail closed.** The system writes the audit record before it returns an
   answer. If the audit write fails, the caller gets an error and no answer. No audit means no answer.

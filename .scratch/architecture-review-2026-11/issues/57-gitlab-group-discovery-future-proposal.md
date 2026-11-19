@@ -12,8 +12,7 @@ Confluence spaces in `confluenceSpaces`. Nothing in the handover depends on this
 ## The proposal
 Name GitLab groups; a repository opts in with `rag.internal/rag-index: "true"` in the
 `catalog-info.yaml` it already keeps for Backstage (owner decision 2026-11-18: annotation, not file
-presence). Drafts: `../design-57-gitlab-group-discovery-v2.md` (rejected twice by Codex) and
-a v3 draft that is not in the repo (`../design-57-gitlab-group-discovery-v3.md` does not exist; "discovery adds, never removes on its own": a project
+presence). Design: `../design-57-gitlab-group-discovery-v3.md` ("discovery adds, never removes on its own": a project
 is withdrawn only on a positive signal; everything else is stale and a human removes it).
 Codex reviews: `.claude/reports/codex-design-57-review-2026-11-18.md` (rounds 1 and 2).
 Primary-source facts: `docs/research/gitlab-discovery-api-2026-11-18.md` (group access tokens need
@@ -26,4 +25,3 @@ a Premium plan on gitlab.com; `ref=HEAD`; Link-header pagination; 404 can mean n
 
 ## Comments
 - 2026-11-18: filed as a future proposal; no code, setting or behaviour changed.
-- 2026-11-18 (consistency lint row 1.25): the v3 path does not exist in `.scratch/architecture-review-2026-11/` (only v2; v1 was archived by D-110). The line now says so instead of pointing at a missing file. Alternative: point it at v2 (rejected: the line already names v2 and describes v3 separately).

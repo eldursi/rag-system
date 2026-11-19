@@ -134,7 +134,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  // M9 (ADR-0009): a request rejected at the edge is still audit-logged, with outcome 'rejected'
+  // M9 (ADR-0019): a request rejected at the edge is still audit-logged, with outcome 'rejected'
   // and the source IP, so probing is still visible.
   it('audit-logs a malformed request as rejected', async () => {
     const audit = new FakeAuditLog();

@@ -13,8 +13,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ## Architecture at a glance
 
 - **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
-- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68). It is the only engine: the managed-KB engine was removed (D-127). An in-call input-output guardrail blocks prompt attacks and masks 9 types of personal data in answers (names are not masked, D-118); grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
-- **Legacy stack:** the old single `RagStack`, its managed-KB custom resource and the `legacyStack` flag are deleted (D-109).
+- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68). An in-call input-output guardrail blocks prompt attacks and masks 6 types of personal data in answers (names, emails, phones and usernames are not masked, D-118, D-125); grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
 - **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin. In mode `secret-header` a follow-up conversation belongs to the signed-in user; in mode `none` anyone who holds a session id can continue that conversation (D-122).
 - **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, then forward to the API) (D-90 to D-93).
 - **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), 2 sync machines (design 69, D-133): ExportAll exports both sources at the same time in batches, saving every 200 documents, then IngestAll indexes them 1 at a time. A first GitLab import of about 960 projects ends in 1 run. The project and space lists ship as files inside the exporter package, so a list change needs a redeploy (D-121).
@@ -33,7 +32,7 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
 | `contracts/` | The wire contract, the source-record contract and the query Lambda env contract (`query-lambda-env.contract.json`, D-104), shared by code and tests |
 | `deployment/` | The reviewed production context (`production.json`, no secrets) |
-| `presentation/` | The 27-minute conference talk (a Slidev deck in `presentation/slidev/`, PDF copies beside it) and the Q&A preparation |
+| `presentation/` | The 28-minute conference talk (a Slidev deck in `presentation/slidev/`, PDF copies beside it) and the Q&A preparation |
 | `sample-corpus/` | Seed docs used for dev deploys |
 | `docs/` | Full documentation set (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
@@ -84,17 +83,13 @@ Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, wh
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.
 - [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
 - [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
-- Handbook (every page, searchable): https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7. It is generated from this repository's Markdown. The hand-written System Map is retired and archived at `docs/archive/rag-system-map-2026-11-18.html` (D-117).
-- [`docs/system/code-tour.md`](docs/system/code-tour.md) - one question through the code, the seams and where to change what; [`docs/system/alternatives-and-cost.md`](docs/system/alternatives-and-cost.md) - the AWS options we compared and the cost model; [`docs/build-record-2026-11.md`](docs/build-record-2026-11.md) - the dated record of the November build.
+- Handbook (every page, searchable): https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7. It is generated from this repository's Markdown.
+- [`docs/system/code-tour.md`](docs/system/code-tour.md) - one question through the code, the seams and where to change what; [`docs/system/alternatives-and-cost.md`](docs/system/alternatives-and-cost.md) - the AWS options we compared and the cost model.
 - [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
-- [`docs/archive/15_production_readiness.md`](docs/archive/15_production_readiness.md) - the phased launch plan
-  (scorecard, definition-of-done, owner-gated vs autonomous). **It predates D-26 and says so at the
-  top (archived 2026-11-18): for *current* status read the decision log.**
-- [`presentation/README.md`](presentation/README.md) - the 27-minute conference talk for engineers:
-  22 slides in Slidev (`presentation/slidev/`), speaker notes on every slide, and a PDF fallback
+- [`presentation/README.md`](presentation/README.md) - the 28-minute conference talk for engineers:
+  26 slides in Slidev (`presentation/slidev/`), speaker notes on every slide, and a PDF fallback
   (`presentation/rag-system-talk.pdf`). [`presentation/qa-prep.md`](presentation/qa-prep.md) holds the
-  12 hardest questions and the rehearsal plan. The earlier 20-minute HTML deck is archived at
-  `docs/archive/presentation/rag-system-overview.html`.
+  20 hardest questions and the rehearsal plan.
 
 ## CI
 

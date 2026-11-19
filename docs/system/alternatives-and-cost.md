@@ -5,8 +5,7 @@ This page answers 2 questions:
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
 2. What does it cost, what stops a runaway bill, and how do the documents stay fresh?
 
-It came from tabs 6 and 7 of the retired System Map ([D-117](../decision-log.md#d-117)). Code facts
-were checked at commit `03bb0f5` on 2026-11-18. Prices are the pricing research of **2026-11-18**.
+Code facts were checked at commit `03bb0f5` on 2026-11-18. Prices are the pricing research of **2026-11-18**.
 Each claim carries a label:
 
 - **VERIFIED**: read on an AWS or Anthropic page on 2026-11-18.
@@ -46,7 +45,7 @@ each step away from Q Business.
 | Option | What it gives that we lack | Why we did not choose it | Decision |
 |---|---|---|---|
 | **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is semantic only. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
-| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | ADR-0017; the managed-services review; [D-109](../decision-log.md#d-109) deleted our old Managed KB stack |
+| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | ADR-0017; the managed-services review |
 | **KB on OpenSearch Serverless** | Hybrid search through the KB (AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors). The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost whether or not anyone asks a question, which does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30 anyway. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
 | **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users; AWS calls Quick Suite its "next evolution". VERIFIED | Owner 2026-11-18 (cost first); D-45 (models are configuration) |
 | **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | It has no cite-or-refuse gate, no freshness gate and no hard query cap. Its default lets anyone with the URL sign up. It defaults Bedrock to us-east-1. AWS support for the Application Builder ends 2027-02-28, and AWS points to native Bedrock KB instead. `aws-genai-llm-chatbot` is archived. VERIFIED | ADR-0014 (no framework, no LangChain); AGENTS.md rule 11 |
@@ -63,7 +62,7 @@ The `AnswerGenerationPort` seam ([code tour](code-tour.md)) makes either result 
   and 67 % with reranking added. VERIFIED Their datasets, 2024, not ours.
 - Our exact-ID lookup covers their example failure ("Error code TS-999") for known ID formats. REPO
 - We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The golden
-  set (ticket 13) and the comparison tickets (14, 17, 21) close it. REPO
+  set (ticket 13) and the comparison tickets (14, 21) close it. REPO
 
 ## The cost model
 
@@ -137,7 +136,7 @@ properties keep it going when something fails:
 5. **An over-cap sidecar fails 1 document, not the job.** A sidecar (the small JSON metadata file
    next to each document) over 921 bytes or 30 keys is quarantined as `sidecar-over-cap`
    (`SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`, D-61 amendment).
-6. **1 failed source hands on to the next.** A GitLab failure no longer stops the Confluence branch
+6. **1 failed source hands on to the next.** A GitLab failure does not stop the Confluence branch
    (D-98). The GitLab failure path is proven live; the Confluence hand-on is proven by a fitness test
    only, because dev has no Confluence space.
 7. **The source record is committed once.** Only after a complete job does the engine write the

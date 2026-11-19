@@ -5,7 +5,7 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
   `engine.export_batch` exports 1 batch of scopes and saves the state every 200 documents; no clock decides
-  anything (design 69 D5: slice 69e removed the D-96 time budget, D-133).
+  anything and there is no time budget (design 69 D5, D-133).
 - `common/handler.py` - `run_export`, the one Lambda body: it runs 1 protocol action and refuses an event without one.
 - `common/protocol.py` - design 69 actions (`acquire`, `exportBatch`, `summarise`, `release`, `commit`), the batch
   plan, and the reader of `sync-protocol.contract.json` (bundled in the package root; in tests, `../contracts/`).
@@ -51,8 +51,7 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
-  F4 = lease before the first write. The F5 exact-row rewrite window was removed with the
-  pre-D-77 state readers (D-127): an older sync-state format fails closed.
+  F4 = lease before the first write. An older sync-state format fails closed (D-127).
 - The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.

@@ -45,15 +45,15 @@ What the system must do.
 | FR-8 | The sync reads only the GitLab projects and Confluence spaces in the deploy configuration, and only `.md` files from GitLab. The lists ship as files inside the exporter package, so a change needs a redeploy. | ADR-0010, D-11, D-121, AGENTS.md rule 7 | Test: `ingestion/tests/test_change_only_sync.py` class `TestGitLabScope`; `ingestion/tests/test_confluence_config.py`; `ingestion/tests/test_allowlist.py`; `tests/export-allowlist-synth.test.ts` "keeps the lists out of the Lambda environment, which stays far below 4 KB". Live: the seed corpus was indexed, 11 of 11 documents. Not yet proven: a real source and token. |
 | FR-9 | A page deleted at the source is tombstoned, so it stops being cited. | D-50, D-77 | Test: `ingestion/tests/test_engine.py` `test_a_key_missing_from_seen_keys_is_tombstoned`; `ingestion/tests/test_confluence_sync.py` `test_removed_page_tombstones_page_and_sidecar`. Not yet proven: a real source and token. |
 | FR-10 | Withdrawn content stops being cited: a page labelled deprecated, a confirmed deletion, and an old version whose newer version could not be read. | D-101 (amends D-61, D-77) | Test: `ingestion/tests/test_withdrawn_content.py` `test_a_deprecated_label_added_without_an_edit_refetches_the_page_and_flags_its_sidecar`, `test_the_old_object_stays_but_its_sidecar_says_deprecated`. Not yet proven: a real Confluence space. |
-| FR-11 | Confluence pages are stored as the HTML that Confluence renders (`export_view`), so headings, tables, code blocks, links and rendered macros reach the Bedrock parser. | D-126 (supersedes D-62) | Test: `ingestion/tests/test_change_only_sync.py` `test_both_base_url_forms_build_correct_request_urls`, `test_a_fetched_page_stores_the_rendered_export_view_body`; `ingestion/tests/test_confluence_sync.py` `test_page_text_is_the_rendered_body_under_an_escaped_title_heading`. Not yet proven: real Confluence pages (the research's 20-page dev check). |
+| FR-11 | Confluence pages are stored as the HTML that Confluence renders (`export_view`), so headings, tables, code blocks, links and rendered macros reach the Bedrock parser. | D-126 | Test: `ingestion/tests/test_change_only_sync.py` `test_both_base_url_forms_build_correct_request_urls`, `test_a_fetched_page_stores_the_rendered_export_view_body`; `ingestion/tests/test_confluence_sync.py` `test_page_text_is_the_rendered_body_under_an_escaped_title_heading`. Not yet proven: real Confluence pages (the research's 20-page dev check). |
 | FR-12 | A document that cannot be used (not UTF-8, over 1 MB, or metadata over the 1 KB cap) is set aside (quarantined) with an alarm, and the rest of the sync continues. | D-61, D-25 | Test: `ingestion/tests/test_error_policy.py` `test_a_non_utf8_file_is_quarantined_and_nothing_else_is_affected`, `test_a_file_over_1_mb_is_quarantined`; `tests/fitness/sync-alarms.fitness.test.ts` "alarms every quarantined document through a metric filter on each exporter log group". |
 | FR-13 | A project or space that cannot be read keeps its documents, is marked stale, and the rest of the sync completes with `partial = true`. | D-74 | Test: `ingestion/tests/test_project_isolation.py` `test_the_other_projects_sync_and_nothing_in_the_failing_one_is_tombstoned`, `test_partial_is_true_with_a_stale_project_and_cleared_after_repair`. |
-| FR-14 | A first sync that is too large for one exporter call is split into batches, saves its progress every 200 documents, and resumes from the last save after a timeout. | D-133 (design 69) | Tests: `ingestion/tests/test_batch_plan.py` (960 new projects: 48 batches in 1 run), `ingestion/tests/test_checkpoint.py`. Not yet proven: a real source of that size. |
+| FR-14 | A first sync that is too large for one exporter call is split into batches, saves its progress every 200 documents, and resumes from the last save after the call stops. | D-133 (design 69) | Tests: `ingestion/tests/test_batch_plan.py` (960 new projects: 48 batches in 1 run), `ingestion/tests/test_checkpoint.py`. Not yet proven: a real source of that size. |
 | FR-15 | Only one sync runs per source at a time, and a source's watermark moves forward only after a complete, error-free run. | D-27, D-28, D-70 | Test: `ingestion/tests/test_source_lease.py` `test_a_second_execution_cannot_take_a_live_lease`; `tests/fitness/source-record.fitness.test.ts` "the commit runs only after a COMPLETE job with zero failures and a complete export". Live: "The source commit is transactional.", "A second owner cannot commit.", "A failed sync cleans up." |
 | FR-16 | The organisation has a daily question cap (default 10): past it, every question gets HTTP 429 `cost/over-cap` until 00:00 UTC. | ADR-0007, D-14, Owner 2026-11-18 (`dailyCap`) | Test: `src/adapters/dynamo/dynamo-cost-guard.test.ts` "blocks when the org-wide daily cap is reached", "uses a fresh counter key after UTC day rollover". Live: "The daily cap blocks questions past 10." |
 | FR-17 | An operator can pause all answers (HTTP 503 `freshness/paused`), and can resume only after recording that the withdrawn content is gone. | D-26, D-42, D-75 | Test: `tests/freshness-control.test.ts` "latches pause with an operator and reason", "refuses resume unless every evidence projection was verified and recorded"; `handler.test.ts` "returns 503 while an urgent withdrawal is paused". Live: "The operator pause blocks answers." |
 | FR-18 | Backstage shows a chat widget and an optional page, and its backend plugin checks sign-in before it forwards a question to the API. | D-90, D-91, D-92, D-93 | Test: `frontend/packages/backstage-plugin-rag/test/plugin.test.ts` "registers the classic plugin with id rag and exports the widget and the page"; `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts` "no credential gets 401 and the RAG API is not called". Not yet proven: an install in a real Backstage host. |
-| FR-19 | A Bruno collection lets a person call the deployed API by hand (8 requests). | AGENTS.md "Where to look"; `bruno/README.md` (no D- entry) | Test: `tests/bruno-collection.test.ts` "finds the 8 requests", "names every public route of the serving handler". Live: on 2026-11-18 the collection had 6 requests, and 6 of 6 requests and 13 of 13 assertions passed (step 9). Live: deploy 8 ran all 8 requests: 7 passed, and request 7 was skipped in mode none (verification check 3). Not yet proven: request 7 in mode secret-header. |
+| FR-19 | A Bruno collection lets a person call the deployed API by hand (8 requests). | AGENTS.md "Where to look"; `bruno/README.md` (no D- entry) | Test: `tests/bruno-collection.test.ts` "finds the 8 requests", "names every public route of the serving handler". Live: deploy 8 ran all 8 requests: 7 passed, and request 7 was skipped in mode none (verification check 3). Not yet proven: request 7 in mode secret-header. |
 | FR-20 | A small diagnostic console on `GET /` lets an operator ask questions in a browser without Backstage. | D-105 (L8), ADR-0019 | Test: `tests/fitness/query-api.fitness.test.ts` "serves the console on GET / from a data-free UI Lambda". Live: the Bruno run reached the dev console (step 9). |
 | FR-21 | A question that looks like a prompt attack is refused, and 6 types of personal data in an answer are masked (names, emails, phones and usernames are not; D-125, not deployed as of 2026-11-19). | D-99, D-118, D-125, ADR-0008 | Test: `handler.test.ts` "refuses a question the input guardrail blocked, and audits the guardrail kind (ticket 15)"; `tests/fitness/guardrail-version.fitness.test.ts` "masks PII in the answer (ANONYMIZE on output only) and carries no grounding filter", "does not mask NAME, EMAIL, PHONE or USERNAME, and still masks the other 6 entities (D-125)". Live: a prompt attack was refused on deploy 8 (verification 2.6). Not yet proven: the D-108 trace name `guardrail-intervened/input` on a live deploy. |
 | FR-22 | The API rejects a bad request with HTTP 400 before any paid work: bad JSON, no text, text too long, or no idempotency key. | D-36, ADR-0019 | Test: `lambda-handler.test.ts` "rejects a missing idempotency key with 400", "rejects text over the max length with 400". Live: the Bruno run passed "400 on a missing idempotency key" (step 9). |
@@ -81,7 +81,7 @@ How well the system must do it: where data lives, cost, failure, security, opera
 | NFR-14 | **Production deploys only from GitLab CI.** A laptop deploys only to dev, through `./scripts/deploy-dev.sh`. | AGENTS.md "Gotchas", D-65 | Test: `tests/production-deploy-guard.test.ts` "refuses a raw production context outside GitLab CI"; `tests/block-non-dev-deploy-hook.test.ts` "denies every non-dev deploy entry point and asks before the dev deploy". Not yet proven: a GitLab CI pipeline run (D-103: the pipeline has not run). |
 | NFR-15 | **Alarms.** Each failure that matters raises an alarm on the shared `OpsAlerts` topic: API errors, Lambda errors, model throttles, refusal rate, audit delivery, sync failure, freshness, quarantine, stale project, cap reached and kill-switch. | D-76, D-94 | Test: `tests/fitness/observability.fitness.test.ts` "alarms on Bedrock throttles, the Refusal rate and audit-delivery failures, all to SNS"; `sync-alarms.fitness.test.ts` "alarms SUM < 1 over the derived freshness window with TreatMissingData BREACHING, per source". Live: "Observability exists." and "A freshness alarm fires when no sync has run." Not yet proven: a test alarm delivered by email (subscription confirmed 2026-11-18). |
 | NFR-16 | **Audit record.** Every request writes one record with `outcome`, `status`, `errorKind`, `retrievalTrace` and `citedUris`. One dashboard, X-Ray tracing and API access logs exist. | D-69, D-76 | Test: `handler.test.ts` "answers an identifier query in the answer lane and audits it"; `observability.fitness.test.ts` "builds one dashboard". Live: "Every outcome is audited." and "Observability exists." |
-| NFR-17 | **Runbook.** `docs/RUNBOOK.md` gives each alarm its meaning and first action, and `docs/system/failure-modes.md` lists what can fail and what catches it. | AGENTS.md "Operating", D-94 | Test: `tests/doc-drift.test.ts` "names every validate job in the runbook, so none can be quietly dropped from the list". Not yet proven: no test checks that every alarm has a runbook entry. |
+| NFR-17 | **Runbook.** `docs/RUNBOOK.md` gives each alarm its meaning and first action, and `docs/system/failure-modes.md` lists what can fail and what catches it. | AGENTS.md "Operating", D-94 | Test: `tests/fitness/alarm-names.fitness.test.ts` "every pinned alarm id has a row in the docs/RUNBOOK.md alarm table"; `tests/doc-drift.test.ts` "names every validate job in the runbook, so none can be quietly dropped from the list". |
 | NFR-18 | **Deploy guide.** A person or agent with no context can deploy to the company account from `DEPLOYER.md`, and to a dev account from `docs/deploy-dev-from-a-laptop.md`; human-only steps are marked. | D-72, Owner 2026-11-18 (GOAL) | Test: `tests/deploy-guide.test.ts` "marks the human-only steps", "names the preflight and deploy flags the script implements". Live: "The deploy works end to end." (attempt 6). Not yet proven: a deploy by the deployer agent in the company account. |
 | NFR-19 | **Doctor, preflight and smoke test.** `./scripts/doctor.sh` checks the toolchain; `deploy-dev.sh --preflight` checks the account read-only; `pnpm run smoke` checks a deployment in 7 steps. | D-46, D-67, D-72, D-94 | Test: `tests/doctor-script.test.ts` "exits 0 on this machine and prints one PASS line per tool"; `tests/deploy-preflight-cli.test.ts` "fails with 3 fix lines for a wrong account, a missing bootstrap and an unavailable base model"; `tests/smoke-script.test.ts` "passes every check and states the budget it spent". Live: "The deployed API passes the smoke test." (7 of 7). |
 | NFR-20 | **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`, and `src/modules` imports nothing from `src/adapters`. | AGENTS.md rule 3, ADR-0012 | Test: `tests/fitness/no-aws-in-core.fitness.test.ts` (imports no AWS SDK/CDK; imports nothing from src/adapters); `tests/fitness/adapters.fitness.test.ts` "every port has a fake test double". |
@@ -92,57 +92,32 @@ How well the system must do it: where data lives, cost, failure, security, opera
 | NFR-25 | **Answer quality is measured.** A golden set of questions runs through `/query` and gates on citation recall and refusal correctness. | ADR-0002, D-83 | Test: the scoring tests in the evaluation suite (`test_scoring.py` `test_expected_source_cited_passes`); `tests/evaluation-schedule.test.ts` "points the runner at the /query API and the audit log group". Not yet proven: an owner-approved golden set (ticket 13). |
 | NFR-26 | **Documentation.** The docs build with no broken links, state the numbers the code uses, hold no live account id or URL in current guides (dated proof pages and the dev try-it wizard name the dev account), hand no reader a dangerous command, and use plain words. | AGENTS.md rule 10, D-73, D-82, Owner 2026-11-18 (plain language) | Test: `mkdocs build --strict`; `tests/doc-drift.test.ts` "every hour these documents attribute to the sync is one the code schedules"; `tests/deploy-guide.test.ts` "current docs carry no live account id or endpoint"; `tests/doc-unsafe-commands.test.ts`. Not yet proven: plain language has no automatic check. |
 
-## How we score against common RAG practice
-
-*Dated 2026-11-18. Moved from tab 2 of the retired System Map ([D-117](decision-log.md#d-117)).*
+## How the system compares with common RAG practice
 
 RAG (retrieval-augmented generation) means: find the passages that match a question, then let a
-model write the answer from them. On 2026-11-18, before the build tickets, the code was checked
-against all 51 practices of the AWS Well-Architected Generative AI Lens (version 2025-11-19). 6
-practices cover model training and do not apply.
+model write the answer from them. The retrieval is close to "naive RAG"; the answering is not.
 
-| Pillar | Meets | Partial | Gap | Does not apply |
-|---|---|---|---|---|
-| Operational excellence | 3 | 6 | 1 | 0 |
-| Security | 2 | 6 | 1 | 1 |
-| Reliability | 4 | 3 | 1 | 2 |
-| Performance | 1 | 5 | 2 | 0 |
-| Cost optimization | 2 | 4 | 1 | 2 |
-| Sustainability | 2 | 1 | 0 | 1 |
-| **Total** | **14** | **25** | **6** | **6** |
-
-**Is this "naive RAG"?** The retrieval is; the answering is not.
-
-- **Naive part.** The question is embedded once and the top 12 passages are taken by meaning only.
-  Chunks are a fixed 512 tokens. There is no keyword search, no reranker on the default path, no
-  query rewriting and no conversation memory.
-- **Beyond naive.** An exact-ID lookup adds related links; deprecated documents are filtered out; a
+- **Retrieval.** The question is embedded once and the top 12 passages are taken by meaning only.
+  Chunking is `SEMANTIC` (ADR-0021). There is no keyword search and no reranker on the default path.
+  Follow-up questions continue a Bedrock `RetrieveAndGenerate` session (D-120).
+- **Answering.** An exact-ID lookup adds related links; deprecated documents are filtered out; a
   cite-or-refuse gate runs 1 grounding check and an answerability judge; every answer shows the index
   age; an audit record keeps the retrieval trace; hard cost brakes stop a runaway bill.
-- **Closed during the build.** Tagged model spend (D-56, D-107) and budgets (D-84); answer length and
-  temperature (D-57); monitoring (D-76); input and personal-data filters (D-99); the Legacy model
-  (D-45 amendment); the IP allowlist (removed, D-48). A reranker exists only on the Converse path,
-  which is off (D-100).
-- **Still open.** Structure-aware chunking (ticket 17); reranking measured against today's path
-  (ticket 21); query rewriting for follow-up questions (ticket 23, only if the owner wants memory);
-  measured evaluation against a golden set (tickets 13 and 42).
+- **Still open.** Reranking and query decomposition measured against today's path (ticket 21);
+  measured evaluation against a golden set (tickets 13 and 42). A reranker exists only on the
+  Converse path, which is off (D-100).
 
-*(Update 2026-11-19, [D-120](decision-log.md#d-120): follow-up questions now continue a Bedrock
-`RetrieveAndGenerate` session, so "no conversation memory" above is no longer true. Our own rewrite
-step (ticket 23) stays the fallback if the evaluation shows weak follow-up answers. The 2026-11-18
-scores are not changed.)*
-
-The 2026-11-18 scores are not re-run after the build. The AWS best-practices check of the same day
-([aws-best-practices-2026-11-18.md](aws-best-practices-2026-11-18.md)) covers the deployed system.
+The AWS best-practices check ([aws-best-practices-2026-11-18.md](aws-best-practices-2026-11-18.md))
+covers the deployed system.
 
 ## Not required (by decision)
 
 These are left out on purpose. Adding one starts with a new decision.
 
-- **Jira.** The Jira live tier is deleted. Source: D-47; `tests/no-live-tier.test.ts` keeps it out.
+- **Jira.** There is no Jira source. Source: D-47; `tests/no-live-tier.test.ts` keeps it out.
 - **Document-level access control.** Only employee-readable pages are indexed instead. Source: ADR-0010, AGENTS.md rule 7.
 - **Webhooks or real-time sync.** The owner decided that one batch update a day is enough (plan decision OD8). The code syncs twice a day (03:00 and 15:00 UTC, D-39), which is more often than that. A webhook adds a public route and a GitLab Premium dependency. Source: Owner 2026-11-18, spec "Out of Scope".
 - **Per-team cost.** The cost cap is org-wide only. Source: ADR-0005, AGENTS.md rule 6.
-- **IP allowlist.** It was removed. Source: D-48, ADR-0019; `query-api.fitness.test.ts` "keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config".
+- **IP allowlist.** There is none. Source: D-48, ADR-0019; `query-api.fitness.test.ts` "keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config".
 - **Non-EU models.** `global.` and non-EU profiles are refused at deploy. Source: D-45, AGENTS.md rule 1.
-- **Attachments.** Attachment capture and extraction are deleted. Source: D-71; `tests/no-attachment-extraction.test.ts`.
+- **Attachments.** Attachments are not exported. Source: D-71; `tests/no-attachment-extraction.test.ts`.

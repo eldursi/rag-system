@@ -20,4 +20,3 @@ Quality (eval).
 Needs: case owners, approval, retention rule.
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.12): `Blocked by: 12` changed to `Blocked by: none`. Ticket 12 is done. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

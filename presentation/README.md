@@ -39,37 +39,6 @@ shape, the order of ideas and what newcomers find hard). The opening (slides 1 t
 `docs/research/rag-internal-docs-talks-2026-11-19.md` (12 talks and write-ups by teams that built
 an internal-docs assistant).
 
-Changes of 2026-11-19 (owner brief: a mixed audience, an easy RAG introduction with visuals):
-- The RAG introduction grew from 3 slides (4 minutes) to 6 slides (5.5 minutes, slides 2 to 7).
-- To stay at 28 minutes, the GitLab and Confluence slides became 1 slide, and the evidence and the
-  current setup became 1 slide. The state machine, prompt, guardrail and consideration slides each
-  give up about 30 seconds.
-- "Lease" became "lock" on every slide and note (owner). On the sync slides the owner wording is "Add DynamoDB lock" and "Remove DynamoDB lock".
-- The slide-by-slide review of the previous version is `slide-review-2026-11-18.md`; that deck was
-  replaced on 2026-11-18 after the owner's review.
-
-Changes of 2026-11-19, final pass (owner decisions; Claude review `.claude/reports/slide-review-2026-11-19-claude.md`):
-- The sync slides (15 and 16, `components/SyncV5.vue`) show the built design 69 Shape C, labelled "Built, not deployed yet"
-  (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`,
-  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`). The numbers follow D-133, D-134 and D-135: timeouts 24 h, lock 24 h 30 min, an unknown job outcome alerts and holds.
-  Confluence pages are stored as rendered HTML (v5 decision D12).
-- The guardrail slides show the D-125 settings as the live settings (owner decision).
-- The system prompt slide is gone; its point is in consideration 3. Considerations 1 and 5 are
-  merged. The evidence slide says that answer quality is not measured yet.
-- Every note is split into "Say" and "Sources". Plain titles on 1 line. 1 icon per concept: the
-  model has its own glyph (`public/icons/model.svg`); the Knowledge Base icon is only the KB.
-
-Changes of 2026-11-19, opening rework (owner feedback on the titles; research
-`docs/research/rag-internal-docs-talks-2026-11-19.md`):
-- A new slide 2 states the problem first: our docs are in Backstage TechDocs, GitLab and Confluence.
-  Each tool has its own search, and links between tools are added by hand. Component `DocsToday.vue`.
-- Backstage is where people ask, not a source. TechDocs Markdown is indexed only as files of a listed
-  GitLab project, and the citation opens the file in GitLab (qa-prep question 20).
-- The open-book and closed-book analogy is gone. Slide 3 compares a chat model on its own with RAG.
-- Every title is a plain statement, with no "X: Y" construction. The consideration titles keep the
-  form "Consideration n: topic", which the owner asked for on 2026-11-18.
-- The opening grew by 0.5 minutes, so every later mark moved by 0.5. The last content slide ends at minute 25.
-
 ## Sources of the facts
 
 `docs/requirements.md`, `docs/system/architecture.md`, `docs/system/failure-modes.md` (row count),
@@ -81,9 +50,3 @@ Changes of 2026-11-19, opening rework (owner feedback on the titles; research
 not a built feature, and the slide says so. The guardrail slides use
 `infra/constructs/query-api-construct.ts`; the connection slides use `ingestion/gitlab_export/` and
 `ingestion/confluence_export/`.
-
-## History
-
-The 20-minute HTML deck of an earlier phase is archived at
-`docs/archive/presentation/rag-system-overview.html` (listed in `docs/archive/index.md`). Its
-presenter guide and its citation checks are in the git history of this file.

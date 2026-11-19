@@ -1,13 +1,6 @@
 # Design 69 v5.3: Shape C, each workflow with its own lock, no caps
 
-Status: draft v5.3 for the owner and Codex (2026-11-19). Not built. This file changes no code.
-It replaces v4.1 and v5.2 for the build. It stands alone: no v4.1 section is needed to build it.
-
-Change log: v5.1, 2026-11-19, owner question on DynamoDB fields (D14 to D16, section 3.5).
-Change log: v5.2, 2026-11-19, catch removes the lock (owner). D16.
-Change log: v5.3, 2026-11-19, owner decisions of 2026-11-19 (D17 to D27): each workflow adds and
-removes its own lock; no batch cap; no poll limit; 24 h backstop timeouts; reserved concurrency 1;
-EventBridge Scheduler; 1 contract section (section 5, Codex finding 7). Q1 (chained runs) is gone.
+Status: built in slices 69a-69e (D-130 to D-133, D-135); not deployed. The code is the truth where it differs.
 
 Inputs (cited, not copied):
 
@@ -15,7 +8,6 @@ Inputs (cited, not copied):
 - Codex critique: `.claude/reports/codex-architecture-critique-2026-11-19-raw.txt` (findings 2, 5, 6, 7).
 - Serverless review: `docs/research/serverless-best-practices-review-2026-11-19.md` ("SR", rows such as L6, SF12).
 - AWS patterns: `docs/research/long-export-patterns-aws-2026-11-19.md` ("research").
-- v4.1 and the workthrough stay as history: `design-69-sync-shape-c-v4.md`, `design-69-workthrough-2026-11-19.md`.
 - Code read at HEAD `4e39556`: `ingestion/common/lease.py`, `infra/constructs/sync-workflow-construct.ts`,
   `infra/constructs/python-export-lambda.ts`, `tests/fitness/alarm-names.fitness.test.ts`.
 
@@ -34,7 +26,7 @@ Words used here:
 
 ## 1. Decisions
 
-Each row overrides v4.1 and the workthrough. Rows D1 to D16 are from v5 to v5.2; v5.3 changes some.
+
 
 | # | Decision | Why, and the alternative rejected |
 |---|---|---|

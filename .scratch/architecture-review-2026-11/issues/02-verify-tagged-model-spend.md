@@ -19,4 +19,3 @@ Manual.
 Needs a dev deployment that can answer (a real source synced, or the seed corpus indexed) and tag activation (up to 48 h).
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.22): `Blocked by: 01` changed to `Blocked by: none`. Ticket 01 is done. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

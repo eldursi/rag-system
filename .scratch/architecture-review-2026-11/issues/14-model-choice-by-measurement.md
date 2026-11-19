@@ -18,4 +18,3 @@ Run the golden set on Claude Haiku 5.5 (`eu.`), Sonnet 4.5 and any other `eu.` c
 Quality (eval).
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.13): `Blocked by: 12, 13` changed to `Blocked by: 13`. Ticket 12 is done. Live: 13. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

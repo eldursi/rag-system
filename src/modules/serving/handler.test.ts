@@ -483,7 +483,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 // `handleQuery`'s contract is that it RETURNS a QueryResponse. It used to throw a raw Error when
 // the Router rejected for a reason that was not the deadline - and `makeApiGatewayHandler` does
 // not wrap the call, so that propagated out of the Lambda as a bare API Gateway 502: no body, no
-// traceId, and NO AUDIT RECORD. ADR-0009 requires every /query request to be logged, and this was
+// traceId, and NO AUDIT RECORD. ADR-0019 requires every /query request to be logged, and this was
 // the one path where an operator most needs the record.
 //
 // Both branches are covered because both awaited the Router unguarded - the deadline branch and
@@ -514,7 +514,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
     // Our bug is still not the caller's business: they get safe copy, not the TypeError.
     expect(body.error).not.toContain('cannot read properties');
 
-    expect(audit.events, 'ADR-0009: every request is logged').toHaveLength(1);
+    expect(audit.events, 'ADR-0019: every request is logged').toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
       outcome: 'error',
       status: 502,
@@ -557,7 +557,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
 // A flagged answer has to be diagnosable. The feedback control sends {traceId, verdict, comment}
 // (ADR-0002 harvesting); an operator then looks the traceId up in the audit trail, which under
-// ADR-0009 is the ONLY record - there is no per-user audit in the no-SSO MVP.
+// ADR-0019 is the ONLY record - there is no per-user audit in the no-SSO MVP.
 //
 // It used to say "answered" and nothing about the evidence. That cannot distinguish "retrieval
 // fetched the wrong documents" from "the model misread the right ones", which are different bugs

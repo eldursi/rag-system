@@ -82,7 +82,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('audit/backend-unavailable');
   });
 
-  // Invariant #4 / ADR-0009 fail-closed support: a failure becomes a typed AuditLogError, no throw.
+  // Invariant #4 / ADR-0019 fail-closed support: a failure becomes a typed AuditLogError, no throw.
   it('maps a failure to audit/backend-unavailable without throwing', async () => {
     const client: LogsClient = { async send() { throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' }); } };
     const res = await new CloudWatchAuditLog(client, CFG).recordQuery(EVENT);

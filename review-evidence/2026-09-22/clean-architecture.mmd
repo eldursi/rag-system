@@ -1,9 +1,0 @@
-flowchart BT
-  AD["AWS and source-system adapters"] -->|"implement"| PORTS["Application-owned ports"]
-  APP["Query and sync use cases"] -->|"use"| PORTS
-  APP -->|"apply"| POLICY["Evidence and answer policies"]
-  PORTS --> DOMAIN["Query, Evidence, Answer, Identifier, Result"]
-  POLICY --> DOMAIN
-  HTTP["HTTP adapter and presenter"] -->|"invoke / map outcome"| APP
-  COMPOSE["Composition root and validated configuration"] -->|"wire"| APP
-  COMPOSE -->|"construct"| AD

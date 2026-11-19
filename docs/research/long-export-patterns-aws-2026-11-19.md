@@ -9,7 +9,7 @@ Items we could not confirm carry `[VERIFY]`.
 ## The question
 
 The owner asks: "Does AWS recommend anything like this?"
-The choice under test is design 69 v4.1 (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, §9.1, §12.5, row X1):
+The choice under test is design 69 v4.1 (since replaced by v5.3, `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`):
 
 1. A scheduled Step Functions run exports GitLab.com and Confluence in serial batches.
    An inline Map runs them with `MaxConcurrency: 1`. Each batch is 1 Lambda call of at most 15 min.
@@ -227,7 +227,7 @@ Service timeouts are not clock checks in our code. Keep all of them: Task `Timeo
 
 ## 7. Every clock check in design 69, and which can go
 
-Sources: v4.1 (`design-69-sync-shape-c-v4.md`) and the workthrough (`design-69-workthrough-2026-11-19.md`).
+Source: design 69 v4.1, as it stood on 2026-11-19.
 
 | # | Clock check | Where | Keep or remove | Reason |
 |---|---|---|---|---|

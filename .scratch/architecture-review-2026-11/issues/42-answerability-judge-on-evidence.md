@@ -17,4 +17,3 @@ Run the golden set with the runtime answerability judge on and off. If turning i
 Quality (eval) + query behaviour.
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.19): `Blocked by: 12, 13` changed to `Blocked by: 13`. Ticket 12 is done. Live: 13. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

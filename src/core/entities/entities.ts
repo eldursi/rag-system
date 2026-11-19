@@ -19,10 +19,10 @@ export interface Identifier {
 
 export interface Query {
   readonly text: string;
-  // Logged for the audit control (ADR-0009, restated in ADR-0019); no per-user identity in MVP.
+  // Logged for the audit control (ADR-0019); no per-user identity in MVP.
   readonly sourceIp?: string;
   readonly filters?: Readonly<Record<string, string>>;
-  // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).
+  // userId stays optional/unused in MVP (ADR-0019/ADR-0010 accepted risk).
   readonly userId?: string;
   // The conversation this question continues (ticket 70, D-120): the engine session id an earlier
   // answer returned. In mode `secret-header` the serving module has already checked that the caller

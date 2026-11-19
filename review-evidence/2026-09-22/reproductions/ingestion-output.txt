@@ -1,4 +1,0 @@
-gitlab manifest is corrupt/unparseable; treating as empty (will rewrite all)
-attachment text->no-text: {"old_text_exists": true, "tombstoned": 0, "manifest": {"ENG:p1:a1": {"status": "no-text", "version": "2"}}}
-after source deletion old_text_exists: True
-GitLab corrupt manifest+deleted source: {"old_text_exists": true, "exact_row_exists": true, "tombstoned": 0}

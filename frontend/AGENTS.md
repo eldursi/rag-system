@@ -23,7 +23,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
   A new display field goes here, not in a surface.
 - `packages/rag-chat-core/src/react.ts` `useRagQuery` - timeout, cancel and request state.
   `useRagConversation` builds the thread on it: turns, the session id sent as `x-rag-session-id`, and
-  "New conversation" (ticket 70, D-120; the model is `conversation.ts`).
+  "New conversation" (D-120; the model is `conversation.ts`).
 - `packages/backstage-plugin-rag/src/hooks/useRagClient.ts` - the base URL is `discoveryApi.getBaseUrl('rag')`;
   `rag.transport: proxy` uses `/api/proxy/rag` instead.
 

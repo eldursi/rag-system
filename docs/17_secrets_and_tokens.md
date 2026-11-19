@@ -96,7 +96,7 @@ CDK creates each secret with a random placeholder value. Replace it with the rea
 > writes the live token into your shell history permanently, and exposes it in the process table
 > (`ps aux`) to every other user on the machine for as long as the call runs. That is worse than
 > echoing it, and it contradicts the rule in `manual-cdk-deployment.md`: never put a token in shell
-> history. This page used to show exactly that, on the line after telling you not to echo one.
+> history.
 >
 > Read it silently and hand the CLI a file instead. `read -rs` does not echo, `printf` is a shell
 > builtin so nothing forks with the token in its arguments, and `umask 077` makes the file
@@ -130,7 +130,7 @@ Rotating a token = another `put-secret-value` (no redeploy).
 | Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output; the backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback` there (D-90, D-91). `rag.proxySecret` (optional, a Backstage secret) is sent as `x-rag-proxy-secret` in API mode `secret-header` (D-95). The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce the Backstage route in mode `none` (ADR-0019). Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
 
 ## 6. What is NOT needed (avoid over-provisioning)
-- **No legacy-stack setup.** The old `RagStack` was deleted (D-109). You deploy only `RagIngestionStack` + `RagRetrievalStack`.
+- **Only 2 stacks.** You deploy only `RagIngestionStack` + `RagRetrievalStack`.
 - **No SSO/Cognito** for the MVP `/query` (public API, no IP allowlist - ADR-0019). Backstage brings its own SSO if you use that leg.
 - **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017). The optional Rerank step of the Converse experiment (D-100) is a Bedrock call under the query role's IAM grant, not a credential.
 
@@ -138,4 +138,4 @@ Rotating a token = another `put-secret-value` (no redeploy).
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.
 - In mode `none`, `/query` and `/feedback` are public (ADR-0019). In mode `secret-header`, only the Backstage backend plugin can call them (ADR-0020). There is no IP allowlist.
 - Cost is bounded by the org-wide **daily cap + kill-switch** (`docs/RUNBOOK.md` to operate it).
-- Consider the AWS-SRA follow-ups in `docs/archive/16_aws_architecture_review.md` (KMS CMK, VPC/PrivateLink) before handling sensitive corpora.
+- Before handling sensitive corpora, read the encryption and network rows of the [AWS best-practices check](aws-best-practices-2026-11-18.md) (KMS keys, ticket 66).

@@ -15,7 +15,7 @@ import { openSession, sealSession, sessionHash, type SessionBinding } from './se
 
 export interface QueryRequest {
   readonly text: string;
-  readonly sourceIp?: string; // carried for the ADR-0009 audit log (written by the adapter)
+  readonly sourceIp?: string; // carried for the ADR-0019 audit log (written by the adapter)
   readonly idempotencyKey: string; // caller correlation carried into the required audit record
   // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the

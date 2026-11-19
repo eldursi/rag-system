@@ -1,8 +1,6 @@
 # Design 57 v3: GitLab discovery by group - discovery adds, never removes on its own
 
-Status: draft v3 for owner review (2026-11-18). Not built. Replaces v2
-(`design-57-gitlab-group-discovery-v2.md`). The Codex round-2 review rejected v2
-(`.claude/reports/codex-design-57-review-2026-11-18.md`, "# Round 2 (v2)": 2 Blocker, 3 High, 3 Medium).
+Status: draft v3 for owner review (2026-11-18). Not built.
 GitLab API facts come from `docs/research/gitlab-discovery-api-2026-11-18.md` ("the research").
 `[VERIFY]` marks a fact that no primary source or live run confirms. Section 6 lists them.
 

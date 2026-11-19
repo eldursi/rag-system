@@ -7,8 +7,7 @@ find the line: names stay correct after a refactor, line numbers do not
 
 Facts on this page were checked against the code at commit `03bb0f5` on 2026-11-18. The rows on
 follow-up sessions, the personal-data mask and the exporter allowlists were checked again at `a18430a`
-on 2026-11-19. The page came
-from tab 5 of the retired System Map ([D-117](../decision-log.md#d-117)). Which languages the code
+on 2026-11-19. Which languages the code
 uses and why, and every dependency, are in [languages-and-dependencies.md](languages-and-dependencies.md).
 
 Some words used below:
@@ -53,8 +52,7 @@ The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrie
   An unknown marker gives an empty Draft, so the answer policy refuses. It is built but off: context
   `generationPath` (D-100).
 
-`src/compose.ts` picks the adapter from 1 setting, `GENERATION_PATH`. The Managed KB adapter and its
-`RETRIEVAL_BACKEND` switch were removed (D-127). All production adapters pass 1 shared test:
+`src/compose.ts` picks the adapter from 1 setting, `GENERATION_PATH`. All production adapters pass 1 shared test:
 `src/adapters/bedrock/answer-generation-seam.test.ts`.
 
 ### The env contract: every query Lambda setting in 1 file

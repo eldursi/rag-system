@@ -4,7 +4,7 @@ Rules: see the root AGENTS.md.
 
 ## What lives here
 - `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
-  `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51). The legacy `RagStack` was deleted (D-109).
+  `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true` (D-51).
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, the 2 sync machines
   (ExportAll, IngestAll; design 69, D-133), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
@@ -52,7 +52,7 @@ Rules: see the root AGENTS.md.
   `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`.
 - `SOURCE_LEASE_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
   30 min. Keep one lock number.
-- Design 69 (Shape C, wired in slice 69e, D-133): every sync timeout, retrier, lock number, the schedule hours and
+- Design 69 (Shape C, D-133): every sync timeout, retrier, lock number, the schedule hours and
   the freshness window live in `SYNC_TIMING` and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda
   timeout too); the shared states are built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`,
   `exportBranch`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
@@ -63,10 +63,9 @@ Rules: see the root AGENTS.md.
 - Each exporter has `reservedConcurrentExecutions: 1` (D20): the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
-- OpsAlerts alarms added on 2026-11-18: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
+- First-event alarms: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
   (`constructs/observability-construct.ts`, D-94), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`, D-97),
-  and, since slice 69e (D-133), `ExportDurationAlarm` per exporter (`Duration` Maximum at 80 % of the timeout, D23;
-  it replaced the D-96 `BudgetStopAlarm`). Each fires on the first event.
+  and `ExportDurationAlarm` per exporter (`Duration` Maximum at 80 % of the timeout, design 69 D23, D-133).
 - The exporter allowlists are bundled files, not env vars (D-121; Lambda env vars hold 4 KB in total, 960
   GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addPythonExportLambda`:
   `allowed-projects.json` and `allowed-spaces.json` in the package root. Never put a list in `environment`.
@@ -84,7 +83,7 @@ Rules: see the root AGENTS.md.
   (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-lambda-resourcepolicy.html).
   A `ResourcePolicy` owns the whole policy document; a `Permission` adds 1 statement to it. They can overwrite
   each other or fail the deploy. To switch a function from `Permission` to `ResourcePolicy`, remove every
-  `Permission` in 1 deploy, then add the `ResourcePolicy` in a later deploy (design 69 §8.5, 2026-11-19).
+  `Permission` in 1 deploy, then add the `ResourcePolicy` in a later deploy.
 - The query API's CORS preflight allows `x-idempotency-key` and `x-rag-session-id` (follow-up questions, D-120).
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

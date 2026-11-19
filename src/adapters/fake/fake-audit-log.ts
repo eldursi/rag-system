@@ -1,4 +1,4 @@
-// FakeAuditLog adapter: captures ADR-0009 query audit events in memory for serving tests.
+// FakeAuditLog adapter: captures ADR-0019 query audit events in memory for serving tests.
 // It lets serving tests check that the handler logs the required fields.
 import { err, ok, type Result } from '../../core/result/result.js';
 import type { AuditLogError } from '../../core/errors/errors.js';

@@ -128,7 +128,7 @@ describe('production deployment configuration', () => {
 
   describe('browser origins are validated, not merely shaped', () => {
     it('rejects a wildcard origin, the exact thing P1 removed from browser CORS', () => {
-      // ADR-0009/P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
+      // ADR-0019/P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
       // reaching a reviewed production config would put it straight back.
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['*'] } })).toThrow();
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://*.example.com'] } })).toThrow();

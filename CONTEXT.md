@@ -6,17 +6,9 @@ This system answers employees' questions from internal documents in GitLab and C
 
 ### Architecture model
 
-**Legacy stack**:
-The single `RagStack` that `infra/app.ts` used to build. It used the Bedrock Managed Knowledge Base path through a custom resource. It was deleted on 2026-11-18 (D-109). (A stack is one group of AWS resources that is deployed together.)
-_Avoid_: current deployed proof, final architecture
-
 **Target stacks**:
-`RagIngestionStack` and `RagRetrievalStack`. They split the system into 2 stacks (ADR-0016) and use the S3 Vectors Knowledge Base (ADR-0017). New work goes here.
+`RagIngestionStack` and `RagRetrievalStack`. They split the system into 2 stacks (ADR-0016) and use the S3 Vectors Knowledge Base (ADR-0017). (A stack is one group of AWS resources that is deployed together.)
 _Avoid_: proposed target, challenger
-
-**Historic / superseded**:
-Older plans from before the launch gate, earlier drafts of the architecture, and out-of-date implementation notes. We keep them only for context. Do not use them as build instructions, unless someone has checked them against the current docs, the active ADRs (architecture decision records) and `AGENTS.md` (which `CLAUDE.md` imports).
-_Avoid_: current plan, implementation source of truth
 
 **Four planes**:
 The main architecture model. It has 4 parts: source sync, document processing and indexing, retrieval strategy, and serving and interaction.
@@ -32,9 +24,9 @@ _Avoid_: bucket dump, vector store
 The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors it has no hybrid search (which mixes keyword search and meaning search) and no reranker (which re-sorts the results) (ADR-0017, D-52). An experiment, off by default, can re-sort the results with Bedrock Rerank in eu-central-1 (D-100). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
 _Avoid_: vector store, index, KB (in prose)
 
-**Agentic Retrieval**:
-Retrieval in several steps. It splits a query into smaller sub-queries and retrieves passages for them. Then it judges whether the evidence is enough, and it repeats up to a set limit. The system does not use it: the managed-KB engine, the only user of the `AgenticRetrieveStream` path, was removed (D-127). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
-_Avoid_: multi-hop search, agent loop
+**Answer lane**:
+The one retrieval path that every Query takes. The code names it `agentic`, but no answer path runs a multi-step loop (D-127). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
+_Avoid_: agentic retrieval, multi-hop search, agent loop
 
 **Evidence**:
 The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
@@ -50,7 +42,7 @@ A record of one step in answering a question, for example a `no-evidence` event 
 ### Query routing
 
 **Query**:
-A colleague's raw request. It holds the question text and optional filters. The MVP (minimum viable product, the first version) has no identity per user. The owner accepted this risk (ADR-0009/0019).
+A colleague's raw request. It holds the question text and optional filters. The MVP (minimum viable product, the first version) has no identity per user. The owner accepted this risk (ADR-0019).
 
 **QueryClassification**:
 The decision about which Tier a Query takes, plus any Identifiers that the system extracted.
@@ -110,7 +102,7 @@ A sync that reprocesses only the documents that really changed, are new or were 
 
 **Sync State**:
 The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
-_Avoid_: manifest (the pre-D-77 per-file hash comparison), index, catalogue, database
+_Avoid_: manifest (except as the GitLab file name), index, catalogue, database
 
 **Allowlist**:
 The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables ([[D-121]]). A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
@@ -129,7 +121,7 @@ _Avoid_: partial sync, successful export
 
 **Source Lock**:
 The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it (design 69 v5.3, [[D-133]]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([[D-28]]).
-The owner chose "lock" over "lease" (2026-11-19). The built code keeps the older name: `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
+The code uses the name "lease": `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
 _Avoid_: lease (except in code names), mutex, single-flight
 
 **Hold**:
@@ -154,12 +146,8 @@ _Avoid_: limited pilot, evaluated release, completed rollout
 One unit of the daily query budget of the whole organisation. A new, guarded attempt to produce an answer uses 1 unit. A retry that makes a new attempt uses another unit, even if the previous attempt delivered no answer.
 _Avoid_: quota, per-team reserve, credit
 
-**Cutover spot check** _(historical - no longer possible after D-109)_:
-Not runnable: the legacy stack is deleted (D-109). Kept for history (ADR-0017). It was a side-by-side pass of about 30 questions through both `/query` endpoints (the old Managed Knowledge Base and the S3 Vectors engine). Both use the same frozen corpus. The owner judges the answers, citations and refusals, and gives a written go or no-go. On a go, the client endpoint would have switched to S3 Vectors.
-_Avoid_: measured comparison, bake-off
-
 **Smoke Test**:
-The cheap, manual check of accuracy and cost with real questions. It is useful early evidence. But it does not replace the cutover spot check (ADR-0017) or the formal Eval Harness.
+The cheap, manual check of accuracy and cost with real questions. It is useful early evidence. But it does not replace the formal Eval Harness.
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:

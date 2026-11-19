@@ -1,15 +1,13 @@
 # System Diagrams
 
 Six views of the same system, each drawn from the code cited in
-[`architecture.md`](architecture.md). They show the system **as of 2026-11-18, D-80** (refreshed
-by D-81, then for the backend plugin, `secret-header`, the new alarms and per-scope checkpoints, D-90 to D-97,
-then for D-98 to D-105): the ADR-0017 target engine, `RagIngestionStack` plus `RagRetrievalStack`. The legacy
-single `RagStack` was deleted on 2026-11-18 (D-109).
+[`architecture.md`](architecture.md). They show the ADR-0017 target engine: `RagIngestionStack`
+plus `RagRetrievalStack`.
 
 > **Status boundary:** these are the current CDK and runtime design, not proof of deployed
 > resources. The 2 target stacks were last redeployed to the dev account on 2026-11-18
-> ([live proof](../live-proof-2026-11-18.md)). Sources are GitLab Markdown and Confluence page text only: the Jira tier (D-47) and
-> attachment capture with BDA (D-71) are deleted.
+> ([live proof](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
+> pages as rendered HTML (D-126).
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
 > build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
@@ -25,7 +23,7 @@ single `RagStack` was deleted on 2026-11-18 (D-109).
 
 ## 1. Context
 
-*As of 2026-11-18, D-80.* Who and what the system talks to. The only inbound path is the public
+Who and what the system talks to. The only inbound path is the public
 `/query` and `/feedback` API: no IP allowlist, no resource policy, no authentication
 (ADR-0019, `apiProtection` mode `none`, the default, D-63). The optional mode `secret-header`
 (ADR-0020, D-95) admits only callers that send the `x-rag-proxy-secret` header, in practice the
@@ -45,7 +43,7 @@ graph TD
 
     subgraph sources["Content sources - read only, configured by context"]
         GL["GitLab - Markdown in configured projects"]
-        CF["Confluence - page text in configured spaces"]
+        CF["Confluence - rendered page HTML in configured spaces"]
     end
 
     subgraph aws["Managed AWS services - eu-west-1"]
@@ -82,13 +80,13 @@ graph TD
 
 ## 2. Components and dependency edges
 
-*As of 2026-11-18, D-80.* The hexagonal shape of `src/`. Read the arrows as "depends on".
+The hexagonal shape of `src/`. Read the arrows as "depends on".
 **`modules/` points only at `ports/`, and only `adapters/` touch AWS**; `compose.ts` is the one
 place that names adapters. `AnswerGenerationPort` is the one real seam (D-68). A seam is the
 one place where you can swap one implementation for another. Each adapter behind it returns a
-Draft: the answer text, its Evidence and a retrieval trace. There are 3 adapters. Context
-`generationPath` picks between the 2 target ones: RetrieveAndGenerate (the default) or Converse
-(an experiment, D-100). `compose.ts` reads its settings only through `readConfig`, which is built
+Draft: the answer text, its Evidence and a retrieval trace. There are 2 adapters. Context
+`generationPath` picks between them: RetrieveAndGenerate (the default) or Converse (an
+experiment, D-100). `compose.ts` reads its settings only through `readConfig`, which is built
 from `contracts/query-lambda-env.contract.json` (D-104).
 
 ```mermaid
@@ -185,13 +183,13 @@ graph LR
 
 ## 3. Deployment
 
-*As of 2026-11-18, D-80.* AWS resources and the one-way stack dependency. `RagRetrievalStack`
+AWS resources and the one-way stack dependency. `RagRetrievalStack`
 imports five values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
 (freshness, pause, lock), the configured source list and the shared OpsAlerts topic.
 
 A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack` (D-51).
 
-There is no chat-app stack. `UiFn` (the `GET /` console) exists only in dev (ticket 20). Every
+There is no chat-app stack. `UiFn` (the `GET /` console) exists only in dev. Every
 compute unit is Lambda or Step Functions.
 
 The query Lambda's environment variables come from 1 file,
@@ -288,7 +286,7 @@ graph TD
 
 ## 4. Sequence: document ingestion
 
-*As of 2026-11-19, design 69 v5.3 ([D-133](../decision-log.md#d-133)).* One scheduled run for one
+The sync machines follow design 69 v5.3 ([D-133](../decision-log.md#d-133)). One scheduled run for one
 source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same time (1 Parallel
 branch each); IngestAll runs them 1 after the other. Every exporter call runs the one engine
 (`ingestion/common/engine.py`) through 1 protocol action (`ingestion/common/protocol.py`). The
@@ -390,12 +388,12 @@ sequenceDiagram
 
 ## 5. Sequence: query to answer
 
-*As of 2026-11-19 (D-80; follow-up sessions D-120, D-122).* The Query pipeline (D-69): one lane for every question (D-53),
+The Query pipeline (D-69): one lane for every question (D-53),
 freshness gate, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (fail closed), then the
 response. A stale index answers and says so in `index` (D-75); only the operator pause blocks.
 
-Changes since D-97:
+Key behaviours:
 
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
@@ -404,7 +402,7 @@ Changes since D-97:
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.
-- **Exact lookup fails soft (D-98).** A lookup fault no longer stops the question. The answer
+- **Exact lookup fails soft (D-98).** A lookup fault does not stop the question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
 - **Follow-up questions (D-120, D-122).** A follow-up sends the last answer's `sessionId` in the
   header `x-rag-session-id`, and RetrieveAndGenerate continues that Bedrock session. In mode
@@ -493,7 +491,7 @@ sequenceDiagram
 
 ## 6. Data flow: a document becomes a retrievable chunk
 
-*As of 2026-11-18, D-80.* One GitLab Markdown file from its project to the moment it can be
+One GitLab Markdown file from its project to the moment it can be
 cited. Everything left of `StartIngestionJob` is code in this repository; everything right of it
 is managed by Bedrock and configured by us.
 
@@ -513,7 +511,7 @@ flowchart LR
     IDX["DynamoDB exact rows - one owner per identifier"]
     STATE["Sync state - ingestion-state/gitlab/"]
     JOB["StartIngestionJob on the prefix data source"]
-    CHUNK["Bedrock chunking - FIXED_SIZE, 512 tokens, 20 percent overlap"]
+    CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
     EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions, D-104"]
     VEC["S3 Vectors record - embedding plus metadata"]
     QRY["RetrieveAndGenerate, or Retrieve on the converse path - top k 12, deprecated filtered"]

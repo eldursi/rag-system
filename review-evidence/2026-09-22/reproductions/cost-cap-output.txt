@@ -1,1 +1,0 @@
-{"dailyCap":1,"identicalRequests":3,"generationCalls":3,"allAllowed":true}

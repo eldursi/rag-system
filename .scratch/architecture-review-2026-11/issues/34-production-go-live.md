@@ -20,4 +20,3 @@ Manual, with `pnpm run smoke` and the live eval runner.
 Sources: GitLab service accounts https://docs.gitlab.com/user/profile/service_accounts/ ; Confluence scoped tokens and service accounts https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/ (verify the exact page at go-live). Full checklist on the artifact's Deploy & go-live tab.
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.11): `Blocked by: 01, 02, 03, 04, 09, 10, 11, 12, 13, 14, 15, 18, 22, 43, 44, 51, 52, 54` changed to `Blocked by: 02, 13, 14`. 15 listed tickets are done. Live: 02, 13, 14. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).

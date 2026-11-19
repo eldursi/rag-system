@@ -28,5 +28,3 @@ Query Lambda handler tests (`src/adapters/serving/lambda-handler.test.ts`), cost
 Questions for the owner: (1) is a per-user sub-cap wanted, or is the org-wide counter the policy? (2) Is a WAF acceptable on cost (about USD 5 a month for a web ACL plus rules; [VERIFY] current price)? (3) Is a replay of the same `x-idempotency-key` a charge or a no-op?
 
 ## Comments
-- 2026-11-18 (consistency lint row 1.20): `Blocked by: 52` changed to `Blocked by: none`. Ticket 52 is done. Alternatives: keep the line as a record (rejected: AGENTS.md says a ticket is picked when its `Blocked by` tickets are done, so a stale line hides or misstates work), or change Status (rejected: the build state did not change).
-- 2026-11-18 (consistency lint row 1.24): "is being built" changed to "was built" (D-95, ADR-0020 built the secret-header mode).
