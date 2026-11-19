@@ -3,13 +3,15 @@
 Status: draft v5 for the owner and Codex (2026-11-19). Not built. This file changes no code.
 It replaces v4.1 for the build. Where v5 is silent, v4.1 still holds.
 
+Change log: v5.1, 2026-11-19, owner question on DynamoDB fields (D14 to D16, section 11).
+
 Inputs (cited, not copied):
 
 - v4.1: `design-69-sync-shape-c-v4.md` (section numbers below are written "v4.1 §N").
 - The workthrough: `design-69-workthrough-2026-11-19.md` ("WT", with its gaps, R-rows and Q-answers).
 - AWS patterns: `docs/research/long-export-patterns-aws-2026-11-19.md` ("research", clock checks C1 to C18).
 - Owner decisions: `.claude/wiki/owner-decisions.md`, entries of 2026-11-19.
-- Code read at HEAD `8ae8952` (branch `feat/scale-and-context`).
+- Code read at HEAD `8ae8952` (branch `feat/scale-and-context`); v5.1 re-read at `c13251b`.
 
 Words used here:
 
@@ -40,10 +42,13 @@ Each row overrides v4.1 and the workthrough. The "Why" column gives the evidence
 | D7 | Checkpoint inside a scope every N = 200 documents. A Lambda timeout is a normal error. | v4.1 E2 (time check per document) | Section 5. |
 | D8 | Lock stays 6 h (recomputed: it cannot shrink). Drop `lastRun`. Remove the overlaps of WT §2.1. | v4.1 §12.6, §15.3 | Sections 3.4 and 7. |
 | D9 | The 2 EventBridge rules (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]`) stay and target ExportAll. | today's `SyncWorkflowConstruct` target | Twice a day keeps 1 failed run invisible to users (comment at `SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-workflow-construct.ts`). |
-| D10 | The workthrough code gaps are build work: 4 fitness tests change on purpose, the exporter gets `dynamodb:UpdateItem`, and the state names must not clash. | WT Gaps 1, 2, 3, 4, 6 | Section 8, slice by slice. |
+| D10 | The workthrough code gaps are build work: 4 fitness tests change on purpose, and the state names must not clash. The exporter does **not** get `dynamodb:UpdateItem` (v5.1, D16). | WT Gaps 1, 2, 3, 4; Gap 6 closed by D16 | Section 8, slice by slice. |
 | D11 | Open: each run with work left starts the next run at once during the first import. | research §8 | Owner question 1 (section 10). |
 | D12 | Confluence stores rendered HTML (`body-format=export_view`, `.html`), parsed by the Bedrock default parser. Our storage-to-Markdown converter goes. Its own slice, 69g, independent of Shape C. | D-62 converter (`storage_markdown.py`) | `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`: no proven blocker, no one-way door touched (its §5). Rejected: keep the converter (we maintain it, and it cannot render macros). |
 | D13 | Keep the content-SHA write gate beside the version-based change check. | - | Not redundant: a new version with identical text is fetched but not written, so it is not embedded again. |
+| D14 | v5.1: the watermark time is `$$.Execution.StartTime` of ExportAll. `snapshotCapturedAt` leaves the lock item. | v4.1 §9.1 item 1, §11 | Section 11. Rejected: store it on the lock so a retried `Acquire` returns the same value. The context value is already stable. |
+| D15 | v5.1: the batch plan carries scope **names** in the state payload. `allowlistSha256` goes. `exportBatch` refuses a name that is not in its bundled allowlist. | v4.1 V4 | Section 11. Rejected: 1 plan object in S3 per execution (1 more PUT, GET, grant and cleanup). |
+| D16 | v5.1: no batch claim (`claimOwner`, `claimUntil`) and no `dynamodb:UpdateItem`. ExportAll never releases a lock after a failed export. The lock expires (at most 6 h). | v4.1 §9.1 item 3, §9.2; WT Gap 6 | Section 11. The claim covered 1 case: a release while a failed Task's Lambda still runs. v5.1 removes that release. |
 
 ## 2. Why no clock checks, and what the research said
 
@@ -65,10 +70,11 @@ What v5 removes, by research row:
 | C1 to C5 (export deadline: on the lock, `StampBatchStart`, `DeadlinePassed?`, `BatchNotReached`, E3) | Removed | The cap K bounds the run. |
 | C6 E4, C7 E2, C8 D-96 (`remaining_ms`, `reserve_ms`, `BUDGET_RESERVE_MS`, `EXPORT_RESERVE_SECONDS`, `RAG_INGEST_BUDGET_STOP`) | **Removed** | Against the research advice. The owner accepts more Lambda timeouts. |
 | `IngestionBudgetStopAlarm`, `ConfluenceIngestionBudgetStopAlarm` and their `docs/RUNBOOK.md` row | Removed | Nothing emits the log line any more. |
-| C10 (claim wait in the Lambda, up to 300 s) | Removed | A failed batch stops its source (section 6). So no later batch of the same run can meet a live claim. A live claim now fails the batch at once. |
+| C10 (claim wait in the Lambda, up to 300 s) | Removed | A failed batch stops its source (section 6). v5.1 removes the claim itself (D16). |
 | C12 to C14 (ingest deadline, JSONata, window Choices) | Removed | WT Q13. The machine timeout carries safety. |
 | C18 (revisit at 50 % of the deadline) | Replaced | Revisit when steady state needs more than K - 1 batches. |
-| C9 batch claim expiry, C11 lock expiry | Kept | These are locks with an expiry, not budgets. |
+| C9 batch claim expiry | Removed (v5.1) | No claim (D16). |
+| C11 lock expiry | Kept | A lock with an expiry, not a budget. |
 | C15 Task `TimeoutSeconds`, C16 machine timeouts | Kept | Limits that AWS enforces (D5). |
 | C17 request pacer | Kept | A rate limit, not a budget (research §7). |
 
@@ -91,8 +97,8 @@ EventBridge rules 03:00, 15:00 UTC (target DLQ, 2 retries, 1 h event age; as tod
          Acquire-<s>  -> Acquired?-<s>
               locked -> NotifyConflict-<s> -> Skipped-<s>
               held   -> ExportBatches-<s> (inline Map, MaxConcurrency 1, at most K items)
-                          ExportBatch-<s> (Task, TimeoutSeconds 960, no retry, End)
-                        catch -> NotifyFailure-<s> -> ReleaseLockOnFailure-<s> -> Failed-<s>
+                          ExportBatch-<s> (Task, TimeoutSeconds 960, retryOnServiceExceptions: false, End)
+                        catch -> NotifyFailure-<s> -> Failed-<s>   (no release: the lock expires, D16)
                      -> Summarise-<s> -> SourceOutcome?-<s> -> Ok-<s> | Incomplete-<s> | NotifyFailure-<s>
               other  -> NotifyFailure-<s>
        AnyExportUsable? -> StartIngestAll (no wait, name = $$.Execution.Name) | ReleaseLocksStillHeld-*
@@ -113,15 +119,18 @@ v4.1 §5.1 (fixed states) and §5.2 (branch states) hold, with these changes:
 
 | State | Change from v4.1 | Why |
 |---|---|---|
-| `Acquire-<s>` | Returns `{acquired, snapshotCapturedAt, allowlistSha256, planComplete, batches: [{index, scopes: [int]}]}`. No `deadline`. Reads the Sync State to weigh scopes (section 4). | D5, D6. `scopes` are indexes into the sorted allowlist (about 4 KB for 960 projects, not 47 KB of paths). |
+| `Acquire-<s>` | Returns `{acquired, planComplete, batches: [{index, scopes: [name]}]}`. No `deadline`, no `snapshotCapturedAt`, no `allowlistSha256` (v5.1). Writes only `pk`, `leaseOwner` and `leaseExpiresAt` with 1 conditional `PutItem`, as today. Condition: free, expired, or `leaseOwner = :me`. Reads the Sync State to weigh scopes (section 4). A retry recomputes the same plan from the same inputs. | D5, D6, D14, D15. `scopes` are scope names (about 47 KB for 960 GitLab paths, 18 % of the 256 KiB state limit). Section 11. |
+| `ExportBatch-<s>` | Payload `{action: "exportBatch", owner: $$.Execution.Name, source, index, scopes}`. Before its first write it reads `lock#<s>` (`GetItem`, granted today): `leaseOwner` must equal `owner` and the lock must not be expired. It refuses a scope name that is not in its bundled allowlist (`ScopeNotAllowed`, a failed batch). `retryOnServiceExceptions: false`, as today's `Export-<s>`. | D15, D16. The ownership check stays in the writing process (F4). No claim. |
 | `Acquired?-<s>` | Rule 2: `IsPresent $.acquire.acquired`, `== true`, `IsPresent $.acquire.batches[0]`. No timestamp test. | The deadline field is gone. |
 | `ExportBatches-<s>` | Inline Map, `MaxConcurrency: 1`, at most K items. The iteration is **1 Task** (`ExportBatch-<s>`, `End`). No Catch inside the iteration. The Map Catch (`States.ALL`, `States.DataLimitExceeded`) goes to `NotifyFailure-<s>`. | A failed iteration fails the Map, and the Map stops the other iterations (WT W8). That is the "stop the source" rule (section 6). |
 | Removed per source | `StampBatchStart`, `DeadlinePassed?`, `BatchNotReached`, `BatchResult?`, `BatchDone`, `BatchMalformed`, `CaughtErrorNamed?`, `BatchFailed`, `BatchFailedUnnamed` | No clock (D5). No Choice reads a batch result inside the Map, so the B1 `States.Runtime` risk is gone. `Summarise` checks the shape in Python instead. |
-| `Summarise-<s>` | Pure Python. Rejects a malformed batch summary (outcome `failed`). Returns `{outcome, export}`. No `runSummary` in the output; it goes only to the log line `RAG_INGEST_RUN_SUMMARY`. | WT R6. ASL cannot sum an array; Python can test every shape. |
-| `NotifyFailure-<s>` | The message names the failed batch index and the error. | D7: ops get 1 email per failed source per run. |
+| `Summarise-<s>` | Pure Python. Rejects a malformed batch summary (outcome `failed`). Returns `{outcome, export}`. No `runSummary` in the output; it goes only to the log line `RAG_INGEST_RUN_SUMMARY`. Its payload carries `startedAt.$: $$.Execution.StartTime`. It writes that time, through `utc_iso`, as `export.snapshotCapturedAt`. Its output replaces the branch state, so the plan does not reach IngestAll. | WT R6, D14. ASL cannot sum an array; Python can test every shape. AWS sends 0, 3, 6 or 9 fraction digits, so `utc_iso` keeps 1 stored form. |
+| `NotifyFailure-<s>` | The message names the failed batch index and the error. It goes on to `Failed-<s>`. No `ReleaseLockOnFailure-<s>` (v5.1). | D7: ops get 1 email per failed source per run. D16: no release after a failed export. |
+| `Exports` catch | `States.ALL` -> `NotifyExportsAborted`. No release chain (v5.1). | AWS: "When a parallel state fails, invoked Lambda functions continue to run" (`state-parallel.html`). A release there could free a lock under a running batch. |
+| `ReleaseLocksStillHeld-<s>` | Payload adds `export.$: $.exports[<i>]`. The `release` action deletes the lock only when `export.outcome` is `ok` or `incomplete`. Otherwise it does nothing. | D16. Those outcomes prove every batch of the source returned. A `failed` source keeps its lock until expiry. |
 
-State count: 10 fixed plus 14 per source (13 in the branch plus `ReleaseLocksStillHeld-<s>`).
-With 2 sources: **38**. v4.1 had 56. Today's machine has 33.
+State count: 10 fixed plus 13 per source (12 in the branch plus `ReleaseLocksStillHeld-<s>`).
+With 2 sources: **36** (v5: 38). v4.1 had 56. Today's machine has 33.
 
 ### 3.3 IngestAll states
 
@@ -151,11 +160,11 @@ ExportAll, worst path per branch (the 2 branches run at the same time):
 | `Acquire` (30 s timeout, 3 Lambda service retries) | 134 |
 | K x `ExportBatch` timeout = 6 x 960 | 5,760 |
 | `Summarise` | 134 |
-| `NotifyFailure` + `ReleaseLockOnFailure` | 54 + 134 = 188 |
-| **Branch** | **6,216** |
+| `NotifyFailure` (no release, v5.1) | 54 |
+| **Branch** | **6,082** |
 | After the Parallel: `StartIngestAll` fails, 2 releases, 1 notify | 456 |
 | Allowance for Choice and Pass transitions | 60 |
-| **ExportAll** | **6,732 s = 112.2 min** -> `EXPORT_ALL_TIMEOUT` = **120 min** |
+| **ExportAll** | **6,598 s = 110.0 min** -> `EXPORT_ALL_TIMEOUT` = **120 min** (unchanged) |
 
 IngestAll, worst path per source (WT 69f, with 60 polls):
 
@@ -178,7 +187,9 @@ LOCK_MARGIN = 30 min >= 16 min (1 exporter call, 15 min, can outlive a machine t
 
 Proof (v4.1 §12.6, with the deadline steps removed): IngestAll starts within 120 min of
 `t_acquire` and ends within 210 min more. So every step ends by `t_acquire + 330 min`. Every
-claim ends by `t_acquire + 120 + 16 min`. Safety rests only on the 2 machine timeouts.
+exporter call ends by `t_acquire + 120 + 16 min`. Safety rests only on the 2 machine timeouts.
+v5.1: a lock is deleted only after its source's batches all returned (D16). So a lock never
+leaves an exporter call that still runs, and no claim is needed.
 
 **Can the lock shrink? No.** The lock must be at least 120 + 210 + 16 = 346 min. Each part has
 a reason:
@@ -308,18 +319,20 @@ The rule (D7): a batch that fails stops its source for this run. The other sourc
 
 | Failure | What happens | Lock | Email and alarm |
 |---|---|---|---|
-| A batch Lambda times out (900 s) or raises | The Task fails (`Sandbox.Timedout` `[VERIFY]` the error name). The Map fails and starts no later batch. The Map Catch runs `NotifyFailure-<s>` -> `ReleaseLockOnFailure-<s>` -> `Failed-<s>`. | Released | 1 email per source; `ExportErrorsAlarm`; `ExportAllFailedExecutionsAlarm` |
-| `Acquire` fails, or `Summarise` sees a malformed summary | `NotifyFailure-<s>` path | Released | Same |
+| A batch Lambda times out (900 s) or raises | The Task fails (`Sandbox.Timedout` `[VERIFY]` the error name). The Map fails and starts no later batch. The Map Catch runs `NotifyFailure-<s>` -> `Failed-<s>`. | Held; expires within 6 h (D16) | 1 email per source; `ExportErrorsAlarm`; `ExportAllFailedExecutionsAlarm` |
+| `Acquire` fails, or `Summarise` sees a malformed summary | `NotifyFailure-<s>` path | Held; expires within 6 h | Same |
 | Another run holds the lock | `NotifyConflict-<s>` -> `Skipped-<s>` | Not held | 1 email |
-| Both sources fail | No IngestAll | Released | `ExportAllFailed` |
-| `StartIngestAll` fails | `ReleaseLocksStillHeld-*`, then `NotifyIngestNotStarted` | Released | Email; alarm |
+| Both sources fail | No IngestAll | Held; expire within 6 h | `ExportAllFailed` |
+| A Parallel branch hits an uncaught error | `Exports` catch -> `NotifyExportsAborted` | Held; expire within 6 h (the other branch's Lambda may still run) | Email; alarm |
+| `StartIngestAll` fails | `ReleaseLocksStillHeld-*`, then `NotifyIngestNotStarted` | Released for `ok` and `incomplete` sources only | Email; alarm |
 | A KB job fails, or runs past 60 polls (then stopped) | IngestAll `NotifyFailure` -> release -> `Failed`. The next source still runs (D-98). | Released | Email; `IngestAllFailedExecutionsAlarm` |
 | A machine times out (120 or 210 min) | Nothing more runs | Expires within 6 h | `...TimedOutExecutionsAlarm` |
-| A Lambda outlives its failed Task (rare) | Its batch claim (`claimUntil` = start + 960 s) is live, so release does nothing and logs it (v4.1 §9.2) | Expires within 6 h | Log line |
+| A Lambda outlives its failed Task (rare: a `Lambda.*` service error while the function runs) | No retry, and no release (D16). The Lambda still holds a valid lock and ends within 900 s. | Expires within 6 h | Same as the first row |
 
 Why "stop the source" and not "record the batch and go on" (v4.1 §5.3):
 
 - It is the owner's wording: the machine "marks the batch failed, releases the lock and emails ops".
+  v5.1 changes 1 word of it: the lock is not released, it expires (D16, owner question 2).
 - A timeout or a 429 storm usually hits every later batch too. Going on burns up to 5 x 15 min.
 - It removes 9 states per source and the B1 class of bugs.
 - Cost: batches after the failed one wait for the next run. Documents already written stay in
@@ -349,6 +362,9 @@ Each removal cites the workthrough row or the owner decision.
 | Gate code and records | WT R8; D4 |
 | The D-96 time budget and its 2 alarms | D5 |
 | The claim wait loop | Section 2 (C10) |
+| The batch claim, `dynamodb:UpdateItem`, and the claim conditions on release and commit | D16 |
+| `snapshotCapturedAt` and `allowlistSha256` on the lock item; the `AllowlistMismatch` check | D14, D15 |
+| `ReleaseLockOnFailure-<s>` and the release chain in the `Exports` catch | D16 |
 
 Kept on purpose: the per-source email plus the `ExportAllFailed` alarm (WT R9), and the
 watermark item plus the heartbeat metric (WT R10, D-40). Each covers a case the other cannot see.
@@ -373,18 +389,26 @@ The usual dev deploy happens once, in 69e.
 ### 69b: exporter protocol and the engine (3 days)
 
 - What: Python actions `acquire`, `exportBatch`, `summarise`, plus today's `release` and
-  `commit`. `acquire_run`: idempotent for its own owner, stores no deadline. The batch plan
-  (section 4) as a pure function. The batch claim (v4.1 §9.1 item 3) without the wait. Release
-  and commit honour a live claim (v4.1 §9.2). The checkpoint every 200 documents (section 5).
+  `commit`. `acquire_run`: idempotent for its own owner; it writes only `leaseOwner` and
+  `leaseExpiresAt`, as today. The batch plan (section 4) as a pure function, with scope names.
+  `exportBatch`: a `GetItem` owner check before the first write; refuses a name outside the
+  bundled allowlist. `release` deletes only for an `ok` or `incomplete` export (D16).
+  `summarise` sets `snapshotCapturedAt` from `$$.Execution.StartTime` (D14). No batch claim.
+  The checkpoint every 200 documents (section 5).
   E1, E5, E6, E7, E8 (pacer 80 and 300), and the source check (v4.1 §10.2). The legacy export
   path stays for today's machine until 69e.
-- IAM (WT Gap 6): `grantSourceLease` adds `dynamodb:UpdateItem`, with the same `LeadingKeys` condition.
-- Done when: the Python tests below pass; a synth test shows `UpdateItem` under the
-  `LeadingKeys` condition; today's machine definition is unchanged.
+- IAM: no change. `grantSourceLease` keeps `GetItem`, `PutItem` and `DeleteItem` (v5.1, D16 closes WT Gap 6).
+- Done when: the Python tests below pass; the existing synth test still shows exactly those 3
+  actions under the `LeadingKeys` condition; today's machine definition is unchanged.
 - Tests: `test_batch_plan.py` (960 new GitLab projects: 6 batches of 20; 960 known: 5 batches;
   127 new spaces: 6 batches of 5; 127 known: 1 batch; known before new; a scope over the budget
-  alone; `planComplete`). `test_source_record.py` (acquire: fresh, mine, other owner, expired;
-  claim: free, live, lost). `test_checkpoint.py` (a fake 3,000-page space, the Lambda killed
+  alone; `planComplete`; the plan holds names, and its JSON for 960 paths stays under 64 KB).
+  `test_source_record.py` (acquire: fresh, mine, other owner, expired; the lock item holds only
+  `pk`, `leaseOwner`, `leaseExpiresAt`; release: `ok` and `incomplete` delete, `failed` and a
+  missing outcome do nothing). `exportBatch`: other owner or expired lock
+  refused before any write; a name outside the allowlist refused before any write.
+  `summarise`: `snapshotCapturedAt` equals the given start time for 0, 3 and 9 fraction digits.
+  `test_checkpoint.py` (a fake 3,000-page space, the Lambda killed
   after document 1,100: the next call fetches only pages after 1,000; the scope then ends known).
   `test_handler.py` (each action; source mismatch). `summarise`: 1 test per outcome row, plus
   malformed summaries (`null`, `{}`, a wrong index, a bad status).
@@ -397,9 +421,13 @@ The usual dev deploy happens once, in 69e.
 - Done when: the simulator passes the ExportAll cases; the construct and today's machine
   synthesize in 1 stack with no duplicate id.
 - Tests (`tests/fitness/sync-machines.fitness.test.ts`): both ok; GitLab batch 3 of 6 times out
-  (Map stops, batches 4 to 6 never start, GitLab released and `Failed`, Confluence `Ok`); every
-  batch ok but `planComplete: false` (`Incomplete`); lock held elsewhere (`Skipped`); both failed;
-  the Parallel catch. Structural: the Map iteration is exactly 1 Task; every Choice comparison
+  (Map stops, batches 4 to 6 never start, GitLab `Failed` with no release call, Confluence `Ok`); every
+  batch ok but `planComplete: false` (`Incomplete`); lock held elsewhere (`Skipped`); both failed
+  (no release call); the Parallel catch (no release call); `StartIngestAll` fails with GitLab
+  `failed` and Confluence `ok` (the release payload carries each outcome). Structural: the Map
+  iteration is exactly 1 Task; `ExportBatch-<s>` has no `Retry` (no `Lambda.*` retrier); no
+  release Task is reachable from a Map Catch or the `Exports` catch; `Summarise-<s>` reads
+  `$$.Execution.StartTime`; every Choice comparison
   sits behind `IsPresent` (WT Gap 5); every `owner` path is `$$.Execution.Name`; every Task
   timeout equals `SYNC_TIMING`. IAM: only the ExportAll role may start IngestAll.
 
@@ -424,7 +452,8 @@ The usual dev deploy happens once, in 69e.
      `test_run_budget.py`, and the legacy no-action export path.
   5. Alarms: remove 2 `BudgetStop` and 6 `SyncWorkflow*`; add 9 (ExportAll and IngestAll
      failed, timed out and aborted; target DLQ; 2 source freshness). 27 becomes 28.
-  6. Docs: the `docs/RUNBOOK.md` rows (budget stop row removed, new alarms, "do not redrive");
+  6. Docs: the `docs/RUNBOOK.md` rows (budget stop row removed, new alarms, "do not redrive",
+     "a failed source keeps its lock up to 6 h; to rerun sooner, wait 15 min, then delete `lock#<s>`");
      `docs/system/failure-modes.md` (D3.5, D3.10 closed); `docs/system/architecture.md`;
      `docs/system/services.md`; `docs/system/code-tour.md`; `ingestion/README.md`;
      `DEPLOYER.md`; `docs/13_connecting_data_sources.md`; the 3 AGENTS.md files; `CONTEXT.md`
@@ -481,12 +510,14 @@ Risks the owner accepts with v5:
 | # | Risk | Effect | Mitigation |
 |---|---|---|---|
 | R1 | No in-Lambda time budget (D5, against the research). | A batch over its estimate ends in a timeout, 1 email and a failed source for that run. | The checkpoint (section 5); the next run resumes. Weights are 2 times the average. |
-| R2 | An admin role can invoke an exporter action (D3). | It could release a lock or export a batch out of turn. | The owner check on the lock; the claim. Same exposure as today. |
+| R2 | An admin role can invoke an exporter action (D3). | It could release a lock or export a batch out of turn. | The owner check on the lock; `exportBatch` refuses a scope outside its bundled allowlist (D15). Same exposure as today. |
 | R3 | No gate and no load test (D4). | A live AWS behaviour first shows in production. | Every such case ends in a failed source and an email, never a wrong watermark. |
 | R4 | Weights are guesses (no corpus numbers). | Slower first import, or more timeouts. | `RAG_INGEST_SCOPE_DONE` gives real calls per scope. A weight change is a reviewed diff. |
 | R5 | A failed batch stops its source for the run (section 6). | Progress waits 12 h. | Owner question 1 (chained runs) cuts the wait during the first import. |
 | R6 | A busy KB returns something other than `ConflictException` `[VERIFY]`. | The start fails, the source fails and is released. | The next run retries. The same risk exists today. |
 | R7 | A body and its sidecar half written at a timeout (section 5). | 1 document indexed with an old sidecar for up to 12 h `[VERIFY]`. | The next run rewrites it. |
+| R8 | A failed source keeps its lock until it expires (D16). | A manual rerun within 6 h of the acquire gets a conflict email. With 69f, a chained run skips that source with 1 conflict email. The 12 h schedule is not affected (6 h < 12 h). | Runbook: after 15 min no exporter call can run, so ops can delete `lock#<s>` by hand. |
+| R9 | A deploy that removes a scope from the allowlist during a run (D15). | The batch that holds that name fails, and its source fails for the run. | The next run plans from the new list. A loud failure, never an export of a removed scope. |
 
 Rollback: redeploy the commit before 69e inside the deploy window (v4.1 §21.2). The old machine
 returns. Locks expire within 6 h.
@@ -520,4 +551,63 @@ Only these 2 need the owner. Everything else above follows from the 2026-11-19 d
 
 - The alternative: record the failed batch and run the rest (v4.1). It needs 9 more states per
   source and wastes calls when the cause repeats (section 6).
+- v5.1 adds 1 point: after a failed export the lock expires (at most 6 h). It is not released.
+  This replaces the batch claim (D16, R8).
 - Recommendation: stop the source, as section 6 says.
+
+## 11. DynamoDB items (v5.1)
+
+The owner asked on 2026-11-19 if the lock needs more fields than today. It does not.
+Evidence: code at HEAD `c13251b` (`ingestion/common/lease.py`, `handler.py`,
+`infra/constructs/sync-workflow-construct.ts`, `python-export-lambda.ts`), v4.1 V4, §9.1, §9.2,
+§11, and the AWS pages named below.
+
+### 11.1 Per field
+
+| Field (v5) | Its job in v4.1 | Verdict | What replaces it |
+|---|---|---|---|
+| `snapshotCapturedAt` on `lock#<s>` | A watermark time earlier than any listing (v4.1 §11). Stored so a retried `Acquire` returns the same value (v4.1 §9.1). | **Drop** | `$$.Execution.StartTime` of ExportAll, given to `Summarise`. It is earlier than `Acquire` and every batch. It is fixed for the execution, so a retry sees the same value. AWS: "StartTime: Format: ISO 8601", with 0, 3, 6 or 9 fraction digits (`input-output-contextobject.html`). `utc_iso` keeps today's form. The reader uses `Date.parse` (`dynamo-freshness-gate.ts`), which accepts both. |
+| `allowlistSha256` on `lock#<s>` | Catch a deploy that changes the list during a run, because batches held indexes into the sorted list (v4.1 V4). | **Drop** | The plan carries names, not indexes. A batch exports the names it was given, so a new list cannot shift it. It refuses a name not in its bundled list (R9). Size: 960 paths are about 47 KB. The limit is 256 KiB per state input or output (`service-quotas.html`). |
+| `claimOwner`, `claimUntil` on `lock#<s>` | Prove no batch writes when a release runs (v4.1 §9.2). | **Drop** | No release while a batch may run (D16). See 11.2. |
+| `dynamodb:UpdateItem` on the exporter role | Write the claim. | **Drop** | Nothing else needs it. `Acquire` uses `PutItem`, as today. |
+
+Why names in the payload and not 1 S3 plan object per execution: the payload needs no new code
+path. The S3 object needs 1 PUT, 1 GET per batch, an S3 grant on a new prefix and a cleanup
+rule. Both hold the same names. 256 KiB holds about 5,300 paths of 49 bytes, 5 times today.
+
+### 11.2 The claim: the 1 case it covered
+
+2 exporter calls for 1 source write at once only if a lock is deleted while a call still runs.
+
+- Retries cannot cause it. CDK `LambdaInvoke` retries `Lambda.ClientExecutionTimeoutException`,
+  `Lambda.ServiceException`, `Lambda.AWSLambdaException` and `Lambda.SdkClientException` by
+  default (6 attempts, `aws-cdk-lib` 2.277.0, `invoke.js`). `ExportBatch-<s>` sets
+  `retryOnServiceExceptions: false`, as today's `Export-<s>` does. v5 adds no retrier on it.
+  `Lambda.TooManyRequestsException` is not in the default list.
+- Within 1 run, the Map runs 1 batch at a time, and a failed batch stops the Map.
+- The Lambda timeout (900 s) is below the Task timeout (960 s). So a Task timeout cannot leave
+  a Lambda running.
+- The remaining case: a `Lambda.*` service error fails the Task while the function still runs.
+  AWS says the code "might have run completely, partially, or not at all" (`invocation-retries.html`,
+  cited at `retryOnServiceExceptions` in today's construct). A Parallel failure also leaves
+  invoked Lambda functions running (`state-parallel.html`).
+- In v5, the failure path then released the lock. A manual run or a 69f chained run could then
+  take it within 900 s and write beside the old call. The claim blocked that release.
+- v5.1 removes the release instead. ExportAll deletes a lock only for an `ok` or `incomplete`
+  source, after all its batches returned. IngestAll runs only after ExportAll ends. So a lock
+  is never deleted under a running call. The claim and `UpdateItem` go.
+
+Cost: a failed source keeps its lock up to 6 h (R8). Rejected alternatives:
+
+- A 960 s Wait before the release. It adds up to 15 min to the ExportAll bound (6,598 + 900 >
+  7,200 s), so the timeout and the lock grow.
+- Release only for error names that prove the Lambda ended. It needs 2 catch paths, and the
+  error name a Map passes on is `[VERIFY]`.
+
+### 11.3 Before and after
+
+| Item | Today (HEAD) | v5 | v5.1 |
+|---|---|---|---|
+| `source#<s>` | `pk`, `snapshotCapturedAt`, `indexedAt`, `jobId`, `partial` | same (`lastRun` dropped, D8) | same as today |
+| `lock#<s>` | `pk`, `leaseOwner`, `leaseExpiresAt` | + `snapshotCapturedAt`, `allowlistSha256`, `claimOwner`, `claimUntil` | same as today |
+| Exporter DynamoDB actions | `GetItem`, `PutItem`, `DeleteItem` | + `UpdateItem` | same as today |
