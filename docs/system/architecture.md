@@ -153,8 +153,8 @@ Three packages: one shared engine and 2 source adapters (D-50). Read the docstri
   `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
   `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
   `config.py`, `models.py`, `ports.py` (`GitLabSource`), `handler.py` (composition root).
-- `confluence_export/` — Confluence storage-format XHTML → Markdown (`storage_markdown.py`, D-62),
-  pages to `confluence/`. `adapter.py` (`ConfluenceAdapter`, which also encodes its sync state),
+- `confluence_export/` — Confluence pages as rendered HTML (`body-format=export_view`, D-126) to
+  `confluence/<SPACE>/<page id>.html`; the Bedrock default parser reads them. `adapter.py` (`ConfluenceAdapter`, which also encodes its sync state),
   `confluence_client.py`, `content.py`, `config.py`, `models.py`, `ports.py`, `handler.py`.
 
 **Public surface.** Two `lambda_handler(event, context)` functions, one per exporter, named as
@@ -300,7 +300,7 @@ front-matter `identifiers:` declarations (the GitLab adapter supplies them, the 
 | Prefix | Contents | Indexed? |
 |---|---|---|
 | `gitlab/` | Exported Markdown + sidecars | Yes |
-| `confluence/` | Converted pages | Yes |
+| `confluence/` | Rendered page HTML (`.html`, D-126) + sidecars | Yes |
 | `ingestion-state/` | Per-source sync states (e.g. `ingestion-state/gitlab/manifest.json`) | **No** |
 
 ### Stage 2 — Chunking (managed, configured by us)

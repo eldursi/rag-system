@@ -9,8 +9,10 @@ GitLab client). Read-only (ticket 18, D-77):
   (1 more): each listed page carries its ``deprecated`` label, because adding a label does not
   bump the page version (D-101). The v2 page listing has no ``include-labels`` parameter (checked
   against the v2 OpenAPI spec, 2026-11-18). Scopes: ``read:space:confluence``, ``read:page:confluence``;
-- ``read_page``: ``GET /wiki/api/v2/pages/<id>?body-format=storage&include-labels=true`` (labels
-  give the ``deprecated`` flag).
+- ``read_page``: ``GET /wiki/api/v2/pages/<id>?body-format=export_view&include-labels=true`` (labels
+  give the ``deprecated`` flag). ``export_view`` is the rendered HTML, read from
+  ``body.export_view.value`` (D-126). Only the single-page read accepts it; the listings above
+  read no bodies.
 
 Base URL, either form, with Basic auth (email + API token):
 - the site, ``https://<site>.atlassian.net`` (a trailing ``/wiki`` is tolerated);
@@ -135,14 +137,14 @@ class ConfluenceHttpSource:
         raise RuntimeError(f"{what} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
 
     def read_page(self, page: PageSummary) -> ConfluencePage | None:
-        query = urllib.parse.urlencode({"body-format": "storage", "include-labels": "true"})
+        query = urllib.parse.urlencode({"body-format": "export_view", "include-labels": "true"})
         try:
             item, _ = self._get_json(
                 f"{self._base}/wiki/api/v2/pages/{urllib.parse.quote(page.page_id, safe='')}?{query}"
             )
-            body = item["body"]["storage"]["value"]
+            body = item["body"]["export_view"]["value"]
             if not isinstance(body, str):
-                raise ValueError(f"page {page.page_id} has no storage body")
+                raise ValueError(f"page {page.page_id} has no export_view body")
             version = item.get("version") or {}
             links = item.get("_links") or {}
             labels = ((item.get("labels") or {}).get("results")) or []

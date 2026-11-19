@@ -130,8 +130,9 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
 - **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy - the
   exporter picks it up on the next sync. To disconnect one, remove it and redeploy; its docs are
   tombstoned (never cited again).
-- Pages export as Markdown (storage-format XHTML → headings, tables, fenced code, links, lists,
-  macro placeholders and `[image: …]` markers; [D-62](decision-log.md#d-62)). Page
+- Pages export as the HTML that Confluence renders (`body-format=export_view`): macros are
+  expanded and links are absolute. The Bedrock default parser reads the `.html` file
+  ([D-126](decision-log.md#d-126)). Page
   attachments are not exported ([D-71](decision-log.md#d-71)).
 
 ### The credentials (Secrets Manager)

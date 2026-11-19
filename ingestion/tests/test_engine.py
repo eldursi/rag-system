@@ -308,6 +308,17 @@ class TestKbTrigger(unittest.TestCase):
         self.assertIs(BedrockKbSync(Client(True), "kb", "ds").start_ingest(), False)
 
 
+class TestContentType(unittest.TestCase):
+    def test_every_written_extension_has_its_content_type(self):
+        self.assertEqual(engine.content_type_for("gitlab/r/a.md"), "text/markdown; charset=utf-8")
+        self.assertEqual(engine.content_type_for("confluence/ENG/1.html"), "text/html; charset=utf-8")  # D-126
+        self.assertEqual(engine.content_type_for("confluence/ENG/1.html.metadata.json"), "application/json")
+
+    def test_an_unknown_extension_raises(self):
+        with self.assertRaises(ValueError):
+            engine.content_type_for("x/a.png")
+
+
 SOURCE_PACKAGES = ("gitlab_export", "confluence_export")
 INGESTION = pathlib.Path(__file__).resolve().parent.parent
 

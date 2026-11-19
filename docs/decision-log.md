@@ -16,6 +16,17 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-126"></a>
+### D-126 🟢 Confluence pages are stored as rendered HTML (`body-format=export_view`); our Markdown converter is deleted *(2026-11-19, design 69 v5 decision D12, slice 69g; owner decision 2026-11-19; supersedes [D-62](#d-62); not deployed as of 2026-11-19)*
+- **Owner decision.** Owner: "Bedrock is good with chunking. Switch to export view."
+- **What changed.** `read_page` asks for `GET /wiki/api/v2/pages/<id>?body-format=export_view&include-labels=true` and reads `body.export_view.value` (`ingestion/confluence_export/confluence_client.py`). `content.page_text` writes a fixed HTML document: the escaped page title as the document title and as a level-1 heading (not repeated when the body already starts with that heading), then the body as-is. The key is `confluence/<SPACE>/<page id>.html`. `engine.content_type_for` maps `.html` to `text/html; charset=utf-8`. `storage_markdown.py` (D-62) and `tests/test_confluence_markdown.py` are deleted.
+- **Why.** Confluence renders macros on the server and makes links absolute. Our converter could not render macros, and we had to maintain it. The Bedrock default parser reads `.html` at no cost.
+- **Evidence.** `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`: no proven blocker, and no one-way door touched (its section 5). The Atlassian v2 OpenAPI spec (`info.version` 2.0.0, read 2026-11-19, https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json): `GET /pages/{id}` takes `body-format` of type `PrimaryBodyRepresentationSingle`, which lists `export_view`. The parameter says the body is "under a response field of the same name under the `body` field". The page listings take only `storage` and `atlas_doc_format`, but they read no bodies here.
+- **Alternatives.** (1) Keep the converter. Rejected: we maintain it, and it cannot render macros. (2) `atlas_doc_format`. Rejected: ADF is a JSON tree, and Bedrock does not parse JSON, so it needs a converter again. (3) `view`. Rejected: `export_view` is the form built for export, with absolute links (research section 2).
+- **Effect.** Every Confluence key changes from `.md` to `.html`. The first run after the deploy writes each page as `.html` and Tombstones each old `.md` key and its sidecar (test `test_an_old_markdown_key_is_tombstoned_when_the_page_is_written_as_html`). Dev holds 0 Confluence objects, so there is nothing to migrate. The sidecar keys do not change, so the 1 KB metadata budget holds (D-25, D-44; `tests/test_sidecar_size_budget.py` passes). Lost: the `[image: name]` marker, because the default parser outputs text only `[VERIFY]`. A user mention is now the person's display name (`docs/system/data-flow-inventory.md`).
+- **Open.** The research's 20-page dev check (its section 10) for table cells, code line breaks and absolute links in retrieved chunks. It is a dev smoke check, not a deploy gate.
+- **Tests (test first).** `tests/test_change_only_sync.py` (the request URL and the `export_view` body), `tests/test_confluence_sync.py` (the HTML document, the escaped title, no second heading, determinism, the `.md` Tombstone), `tests/test_engine.py` (`content_type_for`).
+
 <a id="d-125"></a>
 ### D-125 🟡 The answer shows emails, phones and usernames; 3 content filters drop to MEDIUM; the guardrail version fingerprint covers the filters *(2026-11-19, owner decision 2026-11-19; amends [D-118](#d-118) and [D-99](#d-99); not deployed as of 2026-11-19)*
 - **Owner decision.** Owner: "Unmask email, phone and username. Medium for violence, misconduct and insults. High for prompt attacks."
@@ -538,7 +549,8 @@ Known gap: `docs/system/architecture.md` and two source comments cite `CLAUDE.md
 *(Amended 2026-11-18: only `none` existed when this entry was written. [D-95](#d-95) added `secret-header`, so there are 2 modes, `none` and `secret-header`.)*
 
 <a id="d-62"></a>
-### D-62 🟢 Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
+### D-62 ⚪ Confluence pages convert to Markdown; one macro policy *(2026-11-18, ticket 44)*
+*(2026-11-19: superseded by [D-126](#d-126). Confluence pages are now stored as rendered HTML, and `storage_markdown.py` is deleted.)*
 The Confluence exporter used to flatten storage format to plain text. Table cells ran together
 (`payments-api` + `8443` became `payments-api8443`), code-macro bodies (CDATA) were dropped and
 link URLs were lost. `ingestion/confluence_export/storage_markdown.py` now converts storage

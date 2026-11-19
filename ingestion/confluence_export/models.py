@@ -19,14 +19,14 @@ class PageSummary:
 
 @dataclass(frozen=True)
 class ConfluencePage:
-    """One page as ``read_page`` returns it: the storage body plus what the sidecar needs."""
+    """One page as ``read_page`` returns it: the rendered body plus what the sidecar needs."""
 
     space: str
     page_id: str
     title: str
     version: int
     url: str  # absolute web UI URL - the citation target
-    body_html: str  # Confluence "storage" format (XHTML)
+    body_html: str  # Confluence "export_view" format: HTML rendered on the server (D-126)
     # Freshness metadata. updated_at is the version's ISO timestamp (the last-edit time).
     # deprecated is True when the page carries a 'deprecated' label.
     updated_at: str = ""

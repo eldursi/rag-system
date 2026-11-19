@@ -324,12 +324,14 @@ def sidecar_key(key: str) -> str:
 
 
 def content_type_for(key: str) -> str:
-    """Every key the engine writes is a Markdown body, a JSON sidecar or the JSON sync state."""
+    """Every key the engine writes is a Markdown or HTML body, a JSON sidecar or the JSON sync state."""
     if key.endswith(".md"):
         return "text/markdown; charset=utf-8"
+    if key.endswith(".html"):
+        return "text/html; charset=utf-8"
     if key.endswith(".json"):
         return "application/json"
-    raise ValueError(f"no content type for {key}: the engine writes only .md and .json objects")
+    raise ValueError(f"no content type for {key}: the engine writes only .md, .html and .json objects")
 
 
 def content_sha(text: str) -> str:

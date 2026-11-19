@@ -404,7 +404,7 @@ class FakeConfluence:
 
 
 def page_key(space, page_id):
-    return f"{confluence_content.PAGE_PREFIX}{space}/{page_id}.md"
+    return f"{confluence_content.PAGE_PREFIX}{space}/{page_id}.html"
 
 
 def confluence_sync(source, store):
@@ -488,7 +488,7 @@ class ConfluenceApi:
         page_id = path.rsplit("/", 1)[1]
         return _resp({"id": page_id, "title": "T", "parentId": "1", "spaceId": "99",
                       "version": {"number": 3, "createdAt": "2026-11-01T00:00:00.000Z"},
-                      "body": {"storage": {"value": "<p>hi</p>", "representation": "storage"}},
+                      "body": {"export_view": {"value": "<p>hi</p>", "representation": "export_view"}},
                       "labels": {"results": [{"name": "deprecated"}]},
                       "_links": {"webui": f"/spaces/ENG/pages/{page_id}/T", "base": "https://acme.atlassian.net/wiki"}})
 
@@ -517,8 +517,8 @@ class TestConfluenceClient(unittest.TestCase):
                     f"{api_root}/spaces/99/pages?cursor=c2&status=current&limit=250",  # the Link header cursor
                     f"{api_root}/spaces/99/content/labels?limit=250",  # D-101: label-only changes
                     f"{api_root}/labels/7/pages?space-id=99&limit=250",
-                    f"{api_root}/pages/41?body-format=storage&include-labels=true",
-                    f"{api_root}/pages/42?body-format=storage&include-labels=true",
+                    f"{api_root}/pages/41?body-format=export_view&include-labels=true",
+                    f"{api_root}/pages/42?body-format=export_view&include-labels=true",
                 ])
 
     def test_the_listing_reports_the_pages_labelled_deprecated(self):
@@ -532,6 +532,11 @@ class TestConfluenceClient(unittest.TestCase):
         self.assertIn(b"https://acme.atlassian.net/wiki/spaces/ENG/pages/41/T", sidecar)
         self.assertIn(b'"deprecated":{"value":{"booleanValue":true', sidecar)
         self.assertIn(b'"modified_at":{"value":{"numberValue":1793491200', sidecar)
+
+    def test_a_fetched_page_stores_the_rendered_export_view_body(self):
+        # D-126: the body is ``body.export_view.value``, stored as HTML for the Bedrock parser.
+        _urls, store = self._run("https://acme.atlassian.net")
+        self.assertIn(b"<p>hi</p>", store.objects[page_key("ENG", "41")])
 
 
 if __name__ == "__main__":

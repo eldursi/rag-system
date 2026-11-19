@@ -1,19 +1,17 @@
-"""Confluence storage-format (XHTML) → Markdown for retrieval, plus S3 keys and metadata sidecars.
+"""Confluence page bodies as rendered HTML for retrieval, plus S3 keys and metadata sidecars.
 
-The conversion lives in ``storage_markdown`` (ticket 44, D-62): headings, tables, fenced code,
-links and lists survive, macros follow one policy, and images/attachments become inline
-`[image: …]` markers so retrieval can SEE that a diagram exists at that point. Identical input must
-always produce identical output - the content SHA gates rewrites (invariant I1), so this
-conversion must stay deterministic.
+The body is Confluence's ``export_view`` HTML (D-126): macros are rendered on the server and links
+are absolute. It is stored as-is in a fixed document and parsed by the Bedrock default parser; we
+convert nothing. Identical input must produce identical output - the content SHA gates rewrites
+(invariant I1).
 """
 from __future__ import annotations
 
-import json
+import html
 
 from common.metadata import parse_epoch, serialize_sidecar
 
 from .models import ConfluencePage
-from .storage_markdown import storage_to_markdown
 
 # Indexed prefix: both engines' data sources crawl confluence/.
 PAGE_PREFIX = "confluence/"
@@ -21,13 +19,19 @@ MANIFEST_KEY = "ingestion-state/confluence-manifest.json"
 
 
 def page_text(page: ConfluencePage) -> str:
-    """Deterministic Markdown for a page: title heading + the converted body (ticket 44, D-62)."""
-    body = storage_to_markdown(page.body_html, page_url=page.url, space=page.space)
-    return f"# {page.title}\n\n{body}\n"
+    """A fixed HTML document around the rendered body, with the escaped title as ``<title>`` and as
+    an ``<h1>`` unless the body already starts with that heading (D-126)."""
+    title = html.escape(page.title)
+    heading = f"<h1>{title}</h1>"
+    body = page.body_html if page.body_html.lstrip().startswith(heading) else f"{heading}\n{page.body_html}"
+    return (
+        f'<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>{title}</title></head>\n'
+        f"<body>\n{body}\n</body></html>\n"
+    )
 
 
 def page_key(page: ConfluencePage) -> str:
-    return f"{PAGE_PREFIX}{page.space}/{page.page_id}.md"
+    return f"{PAGE_PREFIX}{page.space}/{page.page_id}.html"
 
 
 def build_page_sidecar(page: ConfluencePage) -> str:

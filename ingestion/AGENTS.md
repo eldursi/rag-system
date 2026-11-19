@@ -16,7 +16,8 @@ Rules: see the root AGENTS.md.
 - `common/aws_adapters.py` - the S3 store and the KB trigger.
 - `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
-- `confluence_export/storage_markdown.py` - Confluence storage format to Markdown (D-62).
+- `confluence_export/content.py` - stores each page's rendered HTML (`body-format=export_view`) as
+  `confluence/<SPACE>/<page id>.html`; the Bedrock default parser reads it. No converter of our own (D-126).
 
 ## Entry points
 - Lambda: `gitlab_export.handler.lambda_handler`, `confluence_export.handler.lambda_handler` (pinned by `../tests/ingestion-engine-synth.test.ts`).

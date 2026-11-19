@@ -186,7 +186,7 @@ class TestOneFailingSpace(unittest.TestCase):
             else:
                 page_id = url.path.rsplit("/", 1)[1]
                 return _resp({"id": page_id, "title": "T", "version": {"number": 1},
-                              "body": {"storage": {"value": "<p>hi</p>"}}, "_links": {"webui": "/x"}})
+                              "body": {"export_view": {"value": "<p>hi</p>"}}, "_links": {"webui": "/x"}})
             if space in failing:
                 raise urllib.error.HTTPError(req.full_url, 403, "forbidden", email.message.Message(), io.BytesIO(b""))
             if url.path.endswith("/api/v2/spaces"):
@@ -205,7 +205,7 @@ class TestOneFailingSpace(unittest.TestCase):
     def test_a_space_that_cannot_be_read_keeps_its_pages_and_is_stale(self):
         store = Store()
         self._run(store)
-        gone_key = f"{confluence_content.PAGE_PREFIX}GONE/GONE1.md"
+        gone_key = f"{confluence_content.PAGE_PREFIX}GONE/GONE1.html"
         self.assertIn(gone_key, store.objects)
         result = self._run(store, failing=("GONE",))
         self.assertEqual((result.tombstoned, result.stale), (0, 1))
