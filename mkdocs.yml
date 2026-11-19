@@ -169,6 +169,8 @@ nav:
       - Bedrock RetrieveAndGenerate sessions, for follow-up questions (2026-11-18): research/bedrock-rag-sessions-2026-11-18.md
       - Conversation context handling, verdict against the AWS guides (2026-11-19): research/bedrock-conversation-context-verdict-2026-11-19.md
       - How well-known explainers introduce RAG to newcomers (2026-11-19): research/rag-intro-explainers-2026-11-19.md
+      - Long exports in serverless workflows, what AWS recommends (2026-11-19): research/long-export-patterns-aws-2026-11-19.md
+      - Confluence rendered HTML versus our Markdown converter (2026-11-19): research/confluence-rendered-html-vs-markdown-2026-11-19.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
