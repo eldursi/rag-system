@@ -17,6 +17,8 @@ import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { resolveGenerationPromptTemplate } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -41,6 +43,10 @@ export function queryLambdaEnvironment(values: Readonly<Record<string, string | 
   return environment;
 }
 
+// D-129: checked-in prompt, bundled into the query Lambda. Both placeholders are checked at synth.
+const GENERATION_PROMPT_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'prompts', 'generation-prompt.txt');
+const GENERATION_PROMPT_NAME = 'generation-prompt.txt';
+resolveGenerationPromptTemplate(readFileSync(GENERATION_PROMPT_FILE, 'utf8'));
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
@@ -132,7 +138,6 @@ export interface QueryApiConstructProps {
   // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
   readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
-  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (D-58); dev default: infra/prompts/generation-prompt.txt (D-129)
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
   readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
@@ -315,7 +320,15 @@ export class QueryApiConstruct extends Construct {
       // [VERIFY] with real measurements at the destination before tuning further.
       memorySize: QUERY_MEMORY_MB,
       reservedConcurrentExecutions: QUERY_RESERVED_CONCURRENCY,
-      bundling: { externalModules: [] },
+      bundling: {
+        externalModules: [],
+        // D-129: the generation prompt always ships as a file in the package (like D-121's allowlists).
+        commandHooks: {
+          beforeBundling: () => [],
+          beforeInstall: () => [],
+          afterBundling: (_inputDir: string, outputDir: string) => [`cp "${GENERATION_PROMPT_FILE}" "${outputDir}/${GENERATION_PROMPT_NAME}"`],
+        },
+      },
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
       // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
@@ -342,7 +355,6 @@ export class QueryApiConstruct extends Construct {
         ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
         ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
         ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
-        ...(props.generationPromptTemplate ? { GENERATION_PROMPT_TEMPLATE: props.generationPromptTemplate } : {}),
         ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
         ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
         ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),

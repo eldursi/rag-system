@@ -211,7 +211,6 @@ Replace each `<…>` by the rule below the block.
     "groundingThreshold": 0.7,
     "numberOfResults": 12,
     "suppressDeprecated": true,
-    "generationPromptTemplate": "off",
     "queryDecomposition": false,
     "opsAlertEmail": "<ALERT_EMAIL>",
     "apiProtection": "<none or secret-header>",

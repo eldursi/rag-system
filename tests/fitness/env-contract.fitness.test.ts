@@ -17,6 +17,7 @@
 // boots the real composition root with them. It is the only place the two halves meet.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
@@ -46,7 +47,6 @@ const PRODUCTION_CONTEXT: Record<string, unknown> = {
   groundingThreshold: '0.7',
   numberOfResults: '12',
   suppressDeprecated: 'true',
-  generationPromptTemplate: 'off',
   queryDecomposition: 'off',
   opsAlertEmail: 'ops@example.test',
 };
@@ -70,7 +70,9 @@ function queryLambdaEnv(overrides: Record<string, unknown> = {}): Record<string,
 // cares that a name is PRESENT and non-empty, so substituting a placeholder for each unresolved
 // value tests exactly the thing that can drift - the KEY SET - without pretending to test values.
 function asDeployedEnv(vars: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
+  // LAMBDA_TASK_ROOT is set by the Lambda runtime, not by infra: it is the package root, where the bundled
+  // generation-prompt.txt lives (D-129). Here it points at the checked-in prompt folder.
+  const out: Record<string, string> = { LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', '..', 'infra', 'prompts') };
   for (const [name, value] of Object.entries(vars)) {
     out[name] = typeof value === 'string' ? value : `resolved-at-deploy-${name}`;
   }
@@ -243,7 +245,6 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
       answerabilityCheck: 'on',
       generationTemperature: '0.2',
       generationMaxTokens: '800',
-      generationPromptTemplate: 'Use $search_results$ and $output_format_instructions$.',
     };
     const deployed = new Set([...Object.keys(queryLambdaEnv()), ...Object.keys(queryLambdaEnv(everyOptionOn))]);
     expect([...deployed].filter((name) => !EXTENSION_KEYS.includes(name)).sort()).toEqual(CONTRACT_KEYS);
@@ -260,11 +261,11 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
     });
     createProductionApp(env);
     expect(read.size, 'the proxy saw the reads').toBeGreaterThan(0);
-    expect([...read].filter((name) => !CONTRACT_KEYS.includes(name))).toEqual([]);
+    expect([...read].filter((name) => name !== 'LAMBDA_TASK_ROOT' && !CONTRACT_KEYS.includes(name))).toEqual([]);
   });
 
   it('the construct refuses a variable the contract does not list, and a missing required one', () => {
-    const deployed = asDeployedEnv(queryLambdaEnv());
+    const { LAMBDA_TASK_ROOT: _runtime, ...deployed } = asDeployedEnv(queryLambdaEnv());
     expect(() => queryLambdaEnvironment({ ...deployed, NOT_IN_CONTRACT: 'x' })).toThrow(/NOT_IN_CONTRACT/);
     const { DAILY_CAP: _omit, ...missing } = deployed;
     expect(() => queryLambdaEnvironment(missing)).toThrow(/DAILY_CAP/);

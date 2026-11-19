@@ -1,11 +1,16 @@
 // compose tests: the production wiring must fail fast on missing config and otherwise build the
 // app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
 import { describe, it, expect } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createFakeRouter, createProductionApp, readConfig } from './compose.js';
 import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 
+// LAMBDA_TASK_ROOT: the Lambda package root, where generation-prompt.txt is bundled (D-129).
 const FULL_ENV = {
+  LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', 'infra', 'prompts'),
   KNOWLEDGE_BASE_ID: 'kb-1',
   EXACT_TABLE_NAME: 'exact',
   COST_TABLE_NAME: 'cost',
@@ -75,30 +80,37 @@ describe('composition root', () => {
   });
 });
 
-// D-23's validation is one call - `resolveGenerationPromptTemplate(env.GENERATION_PROMPT_TEMPLATE)`
-// - and nothing exercised it through composition. Proven on 2026-09-28 by replacing that call with
-// the raw env var: the whole suite still passed. The function itself is tested; its USE was not, and
-// the use is what stands between a template missing `$search_results$` and the failure D-23
-// records - every grounded query refusing, because RetrieveAndGenerate returns empty
-// retrievedReferences and an answer without a resolvable citation is refused.
+// D-23 / D-129: the generation prompt is the file `generation-prompt.txt` in the Lambda package root
+// (LAMBDA_TASK_ROOT). Its validation is one call in composition, and nothing else exercised it through
+// composition: a prompt without `$search_results$` or `$output_format_instructions$` makes every grounded
+// query refuse (empty retrievedReferences). Absent file = Bedrock's default prompt.
+const VALID_PROMPT = '$search_results$ $output_format_instructions$';
+
 describe('the generation-prompt guard is wired, not merely exported', () => {
+  const withPrompt = (text: string | undefined) => {
+    const dir = mkdtempSync(join(tmpdir(), 'rag-compose-prompt-'));
+    if (text !== undefined) writeFileSync(join(dir, 'generation-prompt.txt'), text);
+    return { ...FULL_ENV, LAMBDA_TASK_ROOT: dir };
+  };
 
-  it('refuses a template without $search_results$ during composition', () => {
-    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).toThrow(
-      /\$search_results\$/,
-    );
+  it('refuses a bundled prompt without $search_results$ during composition', () => {
+    expect(() => createProductionApp(withPrompt('answer nicely'))).toThrow(/\$search_results\$/);
   });
 
-  it('refuses a template without $output_format_instructions$ during composition', () => {
-    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: 'use $search_results$ to answer' })).toThrow(
-      /\$output_format_instructions\$/,
-    );
+  it('refuses a bundled prompt without $output_format_instructions$ during composition', () => {
+    expect(() => createProductionApp(withPrompt('use $search_results$ to answer'))).toThrow(/\$output_format_instructions\$/);
   });
 
-  it("still accepts 'off' and a valid template, so the escape hatch keeps working", () => {
-    for (const value of ['off', 'use $search_results$ to answer. $output_format_instructions$']) {
-      expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PROMPT_TEMPLATE: value })).not.toThrow();
-    }
+  it('accepts a valid bundled prompt', () => {
+    expect(() => createProductionApp(withPrompt('use $search_results$ to answer. $output_format_instructions$'))).not.toThrow();
+  });
+
+  it('refuses a package with no prompt file', () => {
+    expect(() => createProductionApp(withPrompt(undefined))).toThrow(/generation-prompt\.txt/);
+  });
+
+  it('ignores a GENERATION_PROMPT_TEMPLATE env value: the variable is gone', () => {
+    expect(() => createProductionApp({ ...withPrompt(VALID_PROMPT), GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).not.toThrow();
   });
 });
 

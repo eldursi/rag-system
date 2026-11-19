@@ -559,7 +559,6 @@ CDK. Unset means the default.
 | `dailyCap` | Retrieval | `10` | Org-wide question cap per UTC day; every question counts (D-53). Raise only after measured token cost (ADR-0007). |
 | `groundingThreshold` | Retrieval | 0.7 | Answer policy grounding threshold. Range (0, 1]: 0 is refused, because it would block nothing while the guardrail still reports itself as on. Provisional until calibrated (ADR-0008). |
 | `numberOfResults` / `suppressDeprecated` | Retrieval | 12 / `true` | How many passages the Knowledge Base returns, and whether deprecated documents are filtered out. |
-| `generationPromptTemplate` | Retrieval | the file `infra/prompts/generation-prompt.txt` in dev (D-129); `off` in production | `off` switches back to Bedrock's default prompt. A template must contain both `$search_results$` and `$output_format_instructions$` (AGENTS.md, one-way doors). The first custom template (2026-07-28) made every grounded question refuse: citations came back empty. Run the dev check in `docs/RUNBOOK.md`, "Generation prompt dev check". |
 | `env=prod` | all | `dev` | RETAIN for data and the Knowledge Base, plus termination protection. Production only, through CI. |
 | `docsStack` | app | `false` | Adds the docs site `RagDocsStack` (D-51). |
 | `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`, `apiProtection`, `evalSchedule`, `anomalyMonitorArn` | Retrieval | see "Optional settings" | Described in "Deployer-editable settings" above. |

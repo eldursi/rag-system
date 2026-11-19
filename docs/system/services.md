@@ -327,7 +327,7 @@ version parameter, which is infrastructure, not app config.
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
 `env`, `modelArn`, `answerabilityModelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
-`generationPromptTemplate`, `generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
+`generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
 `answerabilityCheck`, `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
@@ -339,7 +339,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME` | `MODEL_ARN`, `IO_GUARDRAIL_*` and `FRESHNESS_REQUIRED_SOURCES` (optional in the contract, but compose requires them), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME` | `MODEL_ARN`, `IO_GUARDRAIL_*` and `FRESHNESS_REQUIRED_SOURCES` (optional in the contract, but compose requires them), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
 

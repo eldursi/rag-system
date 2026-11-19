@@ -9,6 +9,8 @@
 //
 // [VERIFY at a dev deploy]: the numberOfResults accepted range and the live citation metadata key
 // names (location-first extraction keeps us safe if keys differ).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   RetrieveAndGenerateCommand,
   type RetrieveAndGenerateCommandOutput,
@@ -50,29 +52,25 @@ export interface S3VectorsRetrievalConfig extends KnowledgeBaseSettings {
   readonly inputOutputGuardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
 }
 
-// GENERATION_PROMPT_TEMPLATE env resolution (slice 6). LIVE FINDING (2026-07-28, first
-// RagRetrievalStack deploy): a CUSTOM promptTemplate makes RetrieveAndGenerate return citations with
-// EMPTY retrievedReferences (Bedrock's built-in prompt returns them populated). The app requires a
-// citable reference per answer (C1), so a custom template makes EVERY grounded query refuse. So the
-// DEFAULT is Bedrock's own prompt (undefined) - citations intact; recency/attribution come from
-// Bedrock's built-in RAG prompt + the slice-6 chunk metadata surfaced in passages. A custom template
-// must contain both placeholders (D-58). The 2026-07-28 template had only $search_results$ and
-// $query$ (git 8d8fc48), so the likely cause of the empty references is the missing
-// $output_format_instructions$, not custom templates in general [VERIFY in dev]. The dev deploy now
-// sends infra/prompts/generation-prompt.txt (D-129); production stays on Bedrock's default until the
-// dev citation check in docs/RUNBOOK.md passes.
-//  - unset / blank / 'off' -> undefined (Bedrock default prompt)
-//  - custom -> used as-is if it has $search_results$ and $output_format_instructions$, else THROW at cold start (fail fast)
-export function resolveGenerationPromptTemplate(raw: string | undefined): string | undefined {
-  if (raw === undefined || raw.trim() === '') return undefined;
-  if (raw.trim().toLowerCase() === 'off') return undefined;
+// Generation prompt (slice 6, D-58, D-129). Since 2026-11-19 the text is the file generation-prompt.txt in
+// the Lambda package root, read once at cold start; dev and production use the same file. Both placeholders
+// are required: without $output_format_instructions$ RetrieveAndGenerate returns empty citations and every
+// answer refuses (cause of the 2026-07-28 live finding, template at git 8d8fc48).
+export function resolveGenerationPromptTemplate(raw: string): string {
   if (!raw.includes('$search_results$')) {
-    throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $search_results$ placeholder (Bedrock requirement), or be 'off'");
+    throw new Error('The generation prompt must contain the $search_results$ placeholder (Bedrock requirement)');
   }
   if (!raw.includes('$output_format_instructions$')) {
-    throw new Error("GENERATION_PROMPT_TEMPLATE must contain the $output_format_instructions$ placeholder (AWS requires it for Citations), or be 'off'");
+    throw new Error('The generation prompt must contain the $output_format_instructions$ placeholder (AWS requires it for Citations)');
   }
   return raw;
+}
+
+export const GENERATION_PROMPT_FILE = 'generation-prompt.txt';
+
+// A missing file or a missing placeholder throws, so a bad package fails the cold start, not every query.
+export function loadBundledGenerationPrompt(dir: string): string {
+  return resolveGenerationPromptTemplate(readFileSync(join(dir, GENERATION_PROMPT_FILE), 'utf8').trim());
 }
 
 // The text RetrieveAndGenerate returns in place of an answer when the input-output guardrail blocks

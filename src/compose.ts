@@ -10,7 +10,7 @@ import { FakeGrounding } from './adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate, type FakeFreshnessState } from './adapters/fake/fake-freshness-gate.js';
 import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
-import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './adapters/bedrock/s3-vectors-retrieval.js';
+import { S3VectorsRetrieval, loadBundledGenerationPrompt } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
@@ -186,10 +186,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           queryDecomposition: config.optional('QUERY_DECOMPOSITION') === 'on', // docs/14 R2, default OFF
           generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
           generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
-          // Slice 6: the generation prompt. Unset or 'off' = Bedrock's default prompt (production, D-129);
-          // dev deploys infra/prompts/generation-prompt.txt. A custom value must contain both
-          // placeholders (D-58) - see resolveGenerationPromptTemplate.
-          generationPromptTemplate: resolveGenerationPromptTemplate(config.optional('GENERATION_PROMPT_TEMPLATE')),
+          // Slice 6 / D-129: the generation prompt is the file generation-prompt.txt in the Lambda package root
+          // (infra/prompts/generation-prompt.txt, always bundled by the stack). A missing file or a missing
+          // placeholder (D-58) throws at cold start.
+          generationPromptTemplate: loadBundledGenerationPrompt(env.LAMBDA_TASK_ROOT ?? process.cwd()),
           // Ticket 15 (D-99): the non-grounding input-output guardrail, applied in-call.
           inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
         });

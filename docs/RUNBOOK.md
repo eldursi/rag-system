@@ -94,16 +94,15 @@ So the smoke test catches the 2 faults that this page promises, and it tells the
 ## Generation prompt dev check (D-129)
 
 The dev deploy sends the custom generation prompt `infra/prompts/generation-prompt.txt` to Bedrock
-(`RetrieveAndGenerate`). Production stays on Bedrock's default prompt (`generationPromptTemplate` is `off` in
-`deployment/production.json`) until this check passes. The risk is empty citations: the 2026-07-28 template
+(`RetrieveAndGenerate`). Production ships the same file: there is no switch (D-129, 2026-11-19). The risk is empty citations: the 2026-07-28 template
 lacked `$output_format_instructions$`, and every grounded answer was refused. Run the check once after the
 dev deploy that carries D-129. Use the Bruno collection (`bruno/README.md`) or `curl` with a fresh `idempotencyKey`.
 
 The API turns Bedrock's `retrievedReferences` into `citations`. An answer with empty references has no
 citations, so the API refuses it. For each call, read `refused` and `citations.length` in the response body.
 
-1. Confirm that dev runs the prompt: the query Lambda env var `GENERATION_PROMPT_TEMPLATE` holds the text, and it
-   contains `$search_results$` and `$output_format_instructions$`.
+1. Confirm that dev runs the prompt: the query Lambda package holds `generation-prompt.txt` with the checked-in
+   text (it contains `$search_results$` and `$output_format_instructions$`). No env var carries it.
 2. Ask these 5 questions. Questions 1, 2, 4 and 5 are grounded, so each must pass the bar below.
    Each question counts against the daily cap (default 10; raise `dailyCap` for a dev run if needed, D-53).
 
@@ -118,14 +117,13 @@ citations, so the API refuses it. For each call, read `refused` and `citations.l
 3. Pass bar: each answer to questions 1, 2, 4 and 5 has `refused: false` and at least 1 citation (non-empty
    `retrievedReferences`). Question 3 must refuse.
 4. If question 1 fails: read the audit record for its `traceId`, then remove rules 3 to 7 of the prompt one at a
-   time and redeploy dev until citations return. Keep production on `off`. Record the result in the decision log (D-129).
-5. Switch back at any time: deploy dev with `--context generationPromptTemplate=off` (the Lambda env then holds
-   `GENERATION_PROMPT_TEMPLATE=off`). Production needs no change.
+   time and redeploy dev until citations return. Record the result in the decision log (D-129).
+5. To go back to Bedrock's default prompt, a code change is needed (remove the bundling hook and the loader).
+   There is no switch.
 6. After the check passes, remove the grant `bedrock:InvokeModelWithResponseStream` from the query role
    (`infra/constructs/query-api-construct.ts`). Nothing streams (D-127 report). Deploy dev and repeat question 1.
 
-When the check passes, a later decision sets `generationPromptTemplate` in `deployment/production.json`. Do not
-change that file as part of this check.
+If the check fails, fix the prompt file and redeploy; production runs the same file.
 
 ## Emergency stop - kill switch (blocks all `/query` spend)
 The cost guard is the code that limits spending. On every question (since D-53 every question takes
@@ -691,9 +689,9 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   evidence, so do not rush it. This procedure is a maintenance window **and** a manual cleanup.
 - **A custom generation prompt template can break citations** (D-23, D-58, D-129). A template without
   `$output_format_instructions$` makes the `RetrieveAndGenerate` call drop `retrievedReferences`, so every
-  answer is refused. Dev runs the checked-in prompt (`infra/prompts/generation-prompt.txt`); production stays
-  on `off` until the dev check in "Generation prompt dev check" passes. Switch back with
-  `--context generationPromptTemplate=off`.
+  answer is refused. Dev and production run the checked-in prompt (`infra/prompts/generation-prompt.txt`,
+  bundled in the query Lambda package, no switch). Synth and cold start throw if a placeholder is missing.
+  Run "Generation prompt dev check" after a prompt change.
 - **A sync state in an older format fails closed** (D-127). The exporters read only the format they
   write today (GitLab manifest version 4, Confluence state version 2). The readers for older formats
   and the exact-row migration were removed: production never ran, and dev held no state. An older

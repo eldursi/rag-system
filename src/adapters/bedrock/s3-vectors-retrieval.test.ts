@@ -328,14 +328,10 @@ describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', ()
   });
 });
 
-describe('resolveGenerationPromptTemplate (slice 6 override validation)', () => {
-  it("defaults to Bedrock's own prompt (undefined) when unset or blank - a custom template breaks RetrieveAndGenerate citations (live finding 2026-07-28)", () => {
-    expect(resolveGenerationPromptTemplate(undefined)).toBeUndefined();
-    expect(resolveGenerationPromptTemplate('   ')).toBeUndefined();
-  });
-  it("reverts to Bedrock's default (undefined) for 'off', case/space-insensitive", () => {
-    expect(resolveGenerationPromptTemplate('off')).toBeUndefined();
-    expect(resolveGenerationPromptTemplate('  OFF  ')).toBeUndefined();
+describe('resolveGenerationPromptTemplate (D-129: the bundled prompt is required)', () => {
+  it("throws on a blank prompt or 'off': there is no Bedrock-default path since D-129 (2026-11-19)", () => {
+    expect(() => resolveGenerationPromptTemplate('   ')).toThrow(/\$search_results\$/);
+    expect(() => resolveGenerationPromptTemplate('off')).toThrow(/\$search_results\$/);
   });
   it('passes a valid custom template through unchanged', () => {
     const t = 'Use $search_results$ to answer $query$. $output_format_instructions$';

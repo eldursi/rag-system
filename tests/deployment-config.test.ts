@@ -20,7 +20,6 @@ const valid = {
     groundingThreshold: 0.7,
     numberOfResults: 12,
     suppressDeprecated: true,
-    generationPromptTemplate: 'off',
     queryDecomposition: false,
     opsAlertEmail: 'hiba@example.com',
   },
@@ -35,7 +34,7 @@ describe('production deployment configuration', () => {
       '--context', 'gitlabProjects=group/approved-repository', '--context', 'gitlabBaseUrl=https://gitlab.example.com',
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
-      '--context', 'suppressDeprecated=true', '--context', 'generationPromptTemplate=off', '--context', 'queryDecomposition=off',
+      '--context', 'suppressDeprecated=true', '--context', 'queryDecomposition=off',
       '--context', 'opsAlertEmail=hiba@example.com',
     ]);
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
@@ -117,18 +116,8 @@ describe('production deployment configuration', () => {
 
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
-  describe('custom generation prompt templates', () => {
-    const withTemplate = (t: string) => ({ ...valid, context: { ...valid.context, generationPromptTemplate: t } });
-    it('rejects a template missing $output_format_instructions$', () => {
-      expect(() => parseDeploymentConfig(withTemplate('use $search_results$'))).toThrow(/output_format_instructions/);
-    });
-    it('rejects a template missing $search_results$', () => {
-      expect(() => parseDeploymentConfig(withTemplate('x $output_format_instructions$'))).toThrow(/search_results/);
-    });
-    it('accepts off and a template with both placeholders', () => {
-      expect(() => parseDeploymentConfig(withTemplate('off'))).not.toThrow();
-      expect(() => parseDeploymentConfig(withTemplate('$search_results$ $output_format_instructions$'))).not.toThrow();
-    });
+  it('rejects the removed generationPromptTemplate key: the prompt is always the bundled file (D-129)', () => {
+    expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, generationPromptTemplate: 'off' } })).toThrow(/generationPromptTemplate/);
   });
 
   describe('the removed IP allowlist key is refused', () => {
