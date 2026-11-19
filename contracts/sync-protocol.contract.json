@@ -61,7 +61,7 @@
         "in": { "action": "summarise", "owner": "export#run-1", "source": "gitlab", "startedAt": "2026-11-19T03:00:04.123Z",
                 "batches": [{ "index": 0, "complete": true, "quarantined": 0, "stale": 1 }] },
         "out": { "outcome": "ok",
-                 "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } }
+                 "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } }
       }
     },
     "release": {
@@ -79,7 +79,7 @@
       "errors": ["LeaseLost"],
       "example": {
         "in": { "action": "commit", "owner": "ingest#run-1", "source": "gitlab", "jobId": "JOB12345AB",
-                "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } },
+                "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } },
         "out": { "committed": true, "partial": true }
       }
     }
@@ -93,7 +93,7 @@
       "version": 2,
       "sources": [
         { "source": "gitlab", "outcome": "ok",
-          "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } },
+          "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } },
         { "source": "confluence", "outcome": "skipped" }
       ]
     }

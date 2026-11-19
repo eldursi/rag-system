@@ -16,3 +16,17 @@ class TestSnapshotWatermark(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UtcIsoOrderTest(unittest.TestCase):
+    """The lease conditions and the watermark compare these strings, so string order must be time order."""
+
+    def test_a_whole_second_sorts_before_a_later_fraction(self):
+        from datetime import datetime, timezone
+        from common.engine import utc_iso
+        whole = utc_iso(datetime(2026, 11, 19, 8, 0, 4, 0, tzinfo=timezone.utc))
+        later = utc_iso(datetime(2026, 11, 19, 8, 0, 4, 123000, tzinfo=timezone.utc))
+        next_second = utc_iso(datetime(2026, 11, 19, 8, 0, 5, 0, tzinfo=timezone.utc))
+        self.assertLessEqual(whole, later)
+        self.assertLess(later, next_second)
+        self.assertEqual(later, "2026-11-19T08:00:04Z")

@@ -781,9 +781,10 @@ def _quarantine(source: str, key: str, version: str, exc: PermanentDocumentError
 
 
 def utc_iso(moment: datetime) -> str:
-    """UTC ISO-8601 with a Z suffix. String order equals time order, which the lease condition
-    expressions and the watermark comparison rely on."""
-    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    """UTC ISO-8601 in whole seconds with a Z suffix. String order equals time order, which the lease
+    condition expressions and the watermark comparison rely on. Whole seconds always: isoformat()
+    drops the fraction when it is 0, and "...04Z" then sorts after "...04.123000Z"."""
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def snapshot_captured_at(now: datetime | None = None) -> str:

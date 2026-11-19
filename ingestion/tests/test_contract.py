@@ -84,7 +84,7 @@ class TestSummarise(unittest.TestCase):
     def test_every_batch_complete_is_ok_with_the_summed_counts(self):
         out = summarise(STARTED, [batch(0, quarantined=1), batch(1, stale=2)])
         self.assertEqual(out, {"outcome": "ok", "export": {
-            "exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 1, "stale": 2}})
+            "exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 1, "stale": 2}})
 
     def test_any_batch_incomplete_is_incomplete(self):
         out = summarise(STARTED, [batch(0), batch(1, complete=False)])
@@ -100,11 +100,11 @@ class TestSummarise(unittest.TestCase):
         for started in ("", "yesterday", None, 3):
             self.assertEqual(summarise(started, [batch()]), {"outcome": "failed"}, started)
 
-    def test_0_3_and_9_fraction_digits(self):
+    def test_0_3_and_9_fraction_digits_round_down_to_the_second(self):
         cases = {
             "2026-11-19T03:00:04Z": "2026-11-19T03:00:04Z",
-            "2026-11-19T03:00:04.123Z": "2026-11-19T03:00:04.123000Z",
-            "2026-11-19T03:00:04.123456789Z": "2026-11-19T03:00:04.123456Z",
+            "2026-11-19T03:00:04.123Z": "2026-11-19T03:00:04Z",
+            "2026-11-19T03:00:04.123456789Z": "2026-11-19T03:00:04Z",
         }
         for started, expected in cases.items():
             self.assertEqual(summarise(started, [batch()])["export"]["snapshotCapturedAt"], expected)
