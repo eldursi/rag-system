@@ -1,6 +1,7 @@
 // Unit tests for the ASL simulator (tests/support/asl-simulator.ts), 1 group per operator
 // (design 69 v5.3, slice 69a). The simulator is the evidence for every sync machine path, so each
 // rule it applies is pinned here against a hand-written definition, not a synthesized one.
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { simulate, TaskFailure, type AslDefinition, type TaskCall } from './support/asl-simulator.js';
 
@@ -32,6 +33,21 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(calls[0]!.input).toEqual({
       action: 'acquire', owner: 'export#exec-1', first: 'a', nested: { started: '2026-11-19T03:00:04.123Z' },
     });
+  });
+
+  it('evaluates States.Hash over a nested States.Format as a SHA-256 hex string', () => {
+    const hashed: AslDefinition = {
+      StartAt: 'Call',
+      States: {
+        Call: {
+          Type: 'Task', Resource: 'arn:aws:lambda:eu-west-1:1:function:f', End: true,
+          Parameters: { 'token.$': "States.Hash(States.Format('ingest#{}-source', $$.Execution.Name), 'SHA-256')" },
+        },
+      },
+    };
+    const calls: TaskCall[] = [];
+    simulate(hashed, (c) => { calls.push(c); return {}; });
+    expect(calls[0]!.input).toEqual({ token: createHash('sha256').update('ingest#exec-1-source').digest('hex') });
   });
 
   it('applies ResultSelector to the raw result, then ResultPath onto the state input', () => {

@@ -20,6 +20,9 @@ export const SYNC_TIMING = {
   /** At least 1 exporter call (15 min) plus a margin: a call can outlive its machine's timeout. */
   lockMargin: Duration.minutes(30),
   pollInterval: Duration.seconds(60),
+  /** IngestAll's `StartIngestionJob` and `GetIngestionJob` Tasks (section 4.3). */
+  startJobTimeout: Duration.seconds(30),
+  getJobTimeout: Duration.seconds(10),
 } as const;
 
 /**
@@ -61,6 +64,11 @@ export const KB_BUSY_RETRY: RetryProps = {
 export const METRIC_RETRY: RetryProps = {
   errors: ['States.ALL'],
   maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+/** IngestAll's `commit` only (section 4.3): idempotent (D-70), so 2 retries are safe. Not in RETRIERS (the 6 of section 6.1). */
+export const COMMIT_RETRY: RetryProps = {
+  errors: ['States.TaskFailed'],
+  maxAttempts: 2, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
 };
 export const RETRIERS = [
   EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY,

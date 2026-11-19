@@ -5,6 +5,7 @@
 // JSONPath only (the sync machines use no JSONata). Unsupported fields throw, so a new ASL feature
 // fails loudly here instead of being skipped. Unit tests: tests/asl-simulator.test.ts.
 // Not simulated: time (Wait, retry intervals, timeouts). A test raises `States.Timeout` itself.
+import { createHash } from 'node:crypto';
 import type { Template } from 'aws-cdk-lib/assertions';
 
 type Json = unknown;
@@ -103,6 +104,11 @@ function mustRead(data: Json, path: string, context: Json, state: string): Json 
 }
 
 function intrinsic(expr: string, data: Json, context: Json, state: string): Json {
+  const hash = /^States\.Hash\((.+),\s*'SHA-256'\)$/.exec(expr);
+  if (hash) {
+    const inner = hash[1]!.startsWith('States.') ? intrinsic(hash[1]!, data, context, state) : mustRead(data, hash[1]!, context, state);
+    return createHash('sha256').update(String(inner)).digest('hex');
+  }
   const m = /^States\.Format\('((?:[^'\\]|\\.)*)',\s*(.+)\)$/.exec(expr);
   if (!m) throw new Error(`${state}: unsupported intrinsic ${expr}`);
   const args = m[2]!.split(/,\s*/).map((p) => mustRead(data, p, context, state));
