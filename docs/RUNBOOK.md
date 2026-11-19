@@ -338,6 +338,8 @@ new value. (Backstage is the developer portal that shows the chat.) AWS states n
 warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.proxySecret` in
 Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
+Session tokens are sealed with a key derived from this secret (D-122). Until a warm environment recycles, it still opens tokens sealed under the old secret. After the rotation, a conversation that was open before it starts a new session instead of continuing. The window has no fixed length: the secret has no cache TTL, only the life of the environment.
+
 ```bash
 SECRET_ARN=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
   --query "StackResources[?ResourceType=='AWS::SecretsManager::Secret' && contains(LogicalResourceId,'ProxySecret')].PhysicalResourceId" --output text)

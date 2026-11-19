@@ -3,11 +3,12 @@
 // 4 KB in total (https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html), and 960
 // GitLab project paths join to about 47 KB. These tests pin: a company-size list synthesises, the
 // list stays out of the environment, and the exact list lands in the bundle that the Lambda runs.
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
+import { Code } from 'aws-cdk-lib/aws-lambda';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 
@@ -119,6 +120,29 @@ describe('the staged temp folder does not outlive the synth (M2, D-123)', () => 
       const kept = hashes({ ...context, 'aws:cdk:disable-asset-staging': true });
       expect(stagedCount(root)).toBe(2);
       expect(kept).toEqual(cleaned);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
+
+  it('removes the staged folder when the Lambda constructor throws', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rag-m2-'));
+    outdirs.push(root);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    try {
+      // Code.fromAsset runs while the Lambda is built, after the folder is staged.
+      const spy = vi.spyOn(Code, 'fromAsset').mockImplementation(() => {
+        throw new Error('staging failed');
+      });
+      try {
+        const app = new App({ outdir: mkdtempSync(join(root, 'out-')), context: { gitlabProjects: 'team/a', confluenceSpaces: 'ENG' } });
+        expect(() => buildIngestionStack(app, false)).toThrow('staging failed');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(stagedCount(root)).toBe(0);
     } finally {
       if (previous === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previous;
