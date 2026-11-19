@@ -111,7 +111,8 @@ and cost, versus our own rewrite step.
      (`src/modules/serving/session-binding.ts`). Another user's token starts a new session.
      The audit record keeps `sessionHash` (SHA-256), `sessionRestarted` and `sessionOwnerMismatch`.
      In mode `none` per-user session privacy is impossible (ADR-0019 amendment). D-122 lists the 4 alternatives.
-  2. M1: the retry needs an error message that names the session `[VERIFY at deploy 11]`.
+  2. M1: the retry needs an error message that names the session. Deploy 11 (2026-11-19): a made-up
+     id restarted the conversation, so it matched; the text is not recorded.
      A generic `ValidationException` is not retried; a test proves it.
   3. L1: design item 3 above and the data-flow inventory row are split into short sentences.
      Design item 8 has a correction: the session was not per user before D-122.

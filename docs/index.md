@@ -15,7 +15,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. Nobody is notified of a new report yet (ticket 71).</span>
+    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. Nobody is notified of a new report yet: ticket 71 plans an email to the alarm inbox, with no SMS (D-124).</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>

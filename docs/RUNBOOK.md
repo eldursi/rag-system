@@ -440,8 +440,10 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
   **Nobody is told about a new 👎.** `POST /feedback` writes 1 item to `FeedbackTable` and sends no
   message. Read the table to see reports; items expire after 30 days. Ticket 71
-  (`.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md`) designs an email notice
-  with a daily limit. It is not built, and it waits on 4 owner questions (`owner-checklist.md`, rows 6.3 to 6.6).
+  (`.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md`) designs an email notice.
+  The owner decided (D-124): the email goes to the alarm inbox (`OpsAlerts`, `source: feedback`) and has
+  the comment in the body, never in the subject. It has no question text and no `sourceIp`, and there is
+  no SMS for now. It is not built, and the daily limit (10) is still open (`owner-checklist.md`, row 6.6).
 
 ## P6b operational-readiness drill (destination account only)
 
@@ -683,7 +685,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   times out with no `RAG_INGEST_BUDGET_STOP` line and the next run starts again. Confluence keeps
   syncing (D-98). Until design 69 v4 is built, the owner decides whether the first sync uses a shorter
   list (`owner-checklist.md`, row 7.1). Failure mode: `docs/system/failure-modes.md` D3.10.
-- **A follow-up after Bedrock forgets the session can fail with 502** (D-122, `[VERIFY at deploy 11]`).
+- **A follow-up after Bedrock forgets the session can fail with 502** (D-122). Deploy 11 (2026-11-19): a made-up session id restarted the conversation, so the pattern matches. Bedrock's exact text is not in the audit after a successful retry.
   The query Lambda asks once more without the session id only when Bedrock's error message contains
   "session" (`SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`). If Bedrock's
   message does not, each follow-up in that thread gets 502 until the reader presses "New

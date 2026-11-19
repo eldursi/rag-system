@@ -136,6 +136,7 @@ _Avoid_: partial sync, successful export
 
 **Source Lease**:
 Exclusive ownership of one source for the length of a sync. The exporter (the code that copies documents from the source into S3) takes the lease before its first write and holds it through indexing. A run that cannot take the lease exports nothing. Expiry of the lease is safe by design. The lease lasts longer than the exporter's own runtime. So a lapsed lease means that the writer is gone, not only slow ([[D-28]]).
+Also called the source lock in design 69 and ticket 69. The built code keeps the name Source Lease.
 _Avoid_: lock, mutex, single-flight
 
 ### Cost & evaluation

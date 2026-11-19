@@ -48,15 +48,15 @@ Written 2026-11-18. Items already settled that day are filled in. Sections 6 to 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 27 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
-| 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. Nobody is notified of a new 👎 today; ticket 71 designs an email notice (rows 6.3 to 6.6) | | |
+| 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. Nobody is notified of a new 👎 today; ticket 71 designs an email notice to the alarm inbox, with the comment in the body (D-124, rows 6.3 to 6.6) | | |
 | 5.3 | Golden set: the deployer drafts it from real questions; the owner or a domain owner reviews it | The grounding threshold stays at the provisional 0.7 until tickets 13 and 14 run on it | 2026-11-18 | Deployer drafts; owner reviews |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
 | 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 15:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the 15:00 UTC run on 2026-11-18 showed it) | | |
 
 ## 6. Opened on 2026-11-19
 
-Rows 6.1 to 6.6 come from D-121, D-122 and ticket 71 (its 4 questions are rows 6.3 to 6.6). Section 7 lists the design 69 v4 questions.
-Section 8 lists the live checks for the next dev deploy (deploy 11).
+Rows 6.1 to 6.6 come from D-121, D-122 and ticket 71 (its 4 questions are rows 6.3 to 6.6; D-124 answered 6.1 to 6.5, and only 6.6 stays open). Section 7 lists the design 69 v4 questions.
+Section 8 lists the live checks for deploy 11 and their results (2026-11-19).
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|

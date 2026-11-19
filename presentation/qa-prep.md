@@ -73,7 +73,7 @@ Read the page before the talk; quote its numbers, not these.
     A full sync against a real company GitLab project and Confluence space (the dev token is a
     placeholder), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
     and the 48-hour stale warning. Follow-up questions are built and tested but not run on a deployed
-    account: Bedrock's session lifetime and the error a stale session gives need a dev deploy (D-120).
+    account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: on 2026-11-18 the `project` cost
     tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
     Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 24.
