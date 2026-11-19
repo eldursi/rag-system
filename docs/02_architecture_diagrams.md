@@ -212,7 +212,8 @@ question passes the grounding check and uses the daily cap.
   `related`, and the audit record keeps the fault.
 - **Two guardrails (D-99).** A guardrail is a Bedrock filter that checks text. The input-output
   guardrail runs inside the RetrieveAndGenerate call. It blocks prompt attacks and harmful
-  questions, and masks 9 types of personal data in the answer, not names (D-118). The grounding check runs once, after
+  questions, and masks 6 types of personal data in the answer, not names (D-118), emails, phones or
+  usernames (D-125, not deployed as of 2026-11-19). The grounding check runs once, after
   generation, in the Answer policy (D-49).
 - **Converse (D-100).** An experiment, off by default. It has no input-output guardrail.
 

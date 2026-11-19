@@ -28,7 +28,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
   Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
   alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109;
-  output PII list without NAME = D-118; citation cards show only the link = D-119; follow-up
+  output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
   exporter allowlists as bundled files = D-121.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).

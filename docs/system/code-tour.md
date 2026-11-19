@@ -76,8 +76,9 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
 
 - The grounding guardrail, called by the answer policy. It is the only grounding check (D-49).
 - The input-output guardrail ([D-99](../decision-log.md#d-99)), sent inside `RetrieveAndGenerate`. It
-  blocks prompt attacks and harmful questions, and masks 9 types of personal data in the answer
-  (`OUTPUT_PII_ENTITIES`; names are not masked, D-118). CDK declares it
+  blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
+  (`OUTPUT_PII_ENTITIES`; names are not masked, D-118; emails, phones and usernames are not masked, D-125,
+  not deployed as of 2026-11-19). CDK declares it
   as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 

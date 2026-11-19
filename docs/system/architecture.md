@@ -433,7 +433,8 @@ template must contain both `$search_results$` and `$output_format_instructions$`
 filter that checks text. On the default path, `S3VectorsRetrieval` sends a second guardrail,
 `InputOutputGuardrail`, with the RetrieveAndGenerate call (env `IO_GUARDRAIL_ID`,
 `IO_GUARDRAIL_VERSION`). It blocks prompt attacks and 5 kinds of harmful content in the question,
-and masks 9 types of personal data (not names, D-118) in the answer. It has no grounding filter. `INTERVENED` with the
+and masks 6 types of personal data (not names, D-118; not emails, phones or usernames, D-125) in the answer.
+Violence, insults and misconduct filter at MEDIUM; sexual, hate and prompt attacks at HIGH (D-125, not deployed as of 2026-11-19). It has no grounding filter. `INTERVENED` with the
 guardrail's blocked-input message means the question was blocked: the adapter returns an empty Draft
 with trace event `guardrail-intervened/input`, and the Answer policy refuses. Any other `INTERVENED`
 means the answer was masked. With references it goes on to grounding; with none, the trace is

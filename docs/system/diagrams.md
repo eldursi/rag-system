@@ -225,7 +225,7 @@ graph TD
         SEC["Secrets Manager ProxySecret - secret-header mode only"]
         UIFN["Lambda UiFn - query console on GET /, dev only"]
         GR["Bedrock grounding Guardrail - contextual grounding only, used by ApplyGuardrail"]
-        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer - 9 types, not names, D-99 and D-118"]
+        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer - 6 types, not names, emails, phones or usernames, D-99, D-118 and D-125"]
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
@@ -395,8 +395,8 @@ Changes since D-97:
 
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
-  It blocks prompt attacks and harmful questions, and masks 9 types of personal data in the answer
-  (names are not masked, D-118). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
+  It blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
+  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, not deployed as of 2026-11-19). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.

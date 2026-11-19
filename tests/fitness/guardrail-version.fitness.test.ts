@@ -116,8 +116,10 @@ describe('fitness: guardrail tier, EU guardrail profile and input-output filters
     const { io } = guardrails(retrievalTemplate());
     const byType = Object.fromEntries(filters(io).map((f) => [f.Type, f]));
     expect(byType.PROMPT_ATTACK).toMatchObject({ InputStrength: 'HIGH', OutputStrength: 'NONE' });
-    for (const type of ['SEXUAL', 'VIOLENCE', 'HATE', 'INSULTS', 'MISCONDUCT']) {
-      expect(byType[type], type).toMatchObject({ InputStrength: 'HIGH', InputEnabled: true, OutputStrength: 'NONE', OutputEnabled: false });
+    // D-125: MEDIUM for the 3 filters that trip on ordinary ops words ("kill the process").
+    const strengths: Record<string, string> = { SEXUAL: 'HIGH', HATE: 'HIGH', VIOLENCE: 'MEDIUM', INSULTS: 'MEDIUM', MISCONDUCT: 'MEDIUM' };
+    for (const [type, strength] of Object.entries(strengths)) {
+      expect(byType[type], type).toMatchObject({ InputStrength: strength, InputEnabled: true, OutputStrength: 'NONE', OutputEnabled: false });
     }
   });
 
@@ -196,7 +198,7 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
     return versions[0];
   };
 
-  it('does not mask NAME and still masks the other 9 entities', () => {
+  it('does not mask NAME, EMAIL, PHONE or USERNAME, and still masks the other 6 entities (D-125)', () => {
     const app = new App();
     const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
     const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
@@ -204,10 +206,10 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
       .find((p) => p.ContextualGroundingPolicyConfig === undefined)!;
     const types = (io.SensitiveInformationPolicyConfig as { PiiEntitiesConfig: { Type: string }[] })
       .PiiEntitiesConfig.map((e) => e.Type).sort();
-    expect(types).not.toContain('NAME');
+    for (const unmasked of ['NAME', 'EMAIL', 'PHONE', 'USERNAME']) expect(types).not.toContain(unmasked);
     expect(types).toEqual([
-      'ADDRESS', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER', 'EMAIL',
-      'PASSWORD', 'PHONE', 'UK_NATIONAL_INSURANCE_NUMBER', 'USERNAME',
+      'ADDRESS', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER',
+      'PASSWORD', 'UK_NATIONAL_INSURANCE_NUMBER',
     ]);
   });
 
@@ -217,6 +219,23 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
     expect(a).not.toEqual(b);
     expect(ioGuardrailVersionDescription('classic', ['PHONE', 'EMAIL'])).toEqual(a);
     expect(ioGuardrailVersionDescription('standard', ['EMAIL', 'PHONE'])).not.toEqual(a);
+  });
+
+  // D-125: a filter strength change alone must also cut a new version, so the fingerprint covers
+  // the content filters as well as the PII list.
+  it('fingerprints the synthesized PII list and filter strengths together', () => {
+    const app = new App();
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
+      .map((r) => (r as { Properties: CfnProps }).Properties)
+      .find((p) => p.ContextualGroundingPolicyConfig === undefined)!;
+    const pii = (io.SensitiveInformationPolicyConfig as { PiiEntitiesConfig: { Type: string }[] })
+      .PiiEntitiesConfig.map((e) => e.Type);
+    const filterItems = (io.ContentPolicyConfig as { FiltersConfig: { Type: string; InputStrength: string }[] })
+      .FiltersConfig.map((f) => `${f.Type}=${f.InputStrength}`);
+    expect(ioVersionDescription()).toEqual(ioGuardrailVersionDescription('classic', [...pii, ...filterItems]));
+    expect(ioGuardrailVersionDescription('classic', ['EMAIL', 'VIOLENCE=HIGH']))
+      .not.toEqual(ioGuardrailVersionDescription('classic', ['EMAIL', 'VIOLENCE=MEDIUM']));
   });
 
   it('keeps the tier and stays within 1-200 safe characters in the synthesized description', () => {

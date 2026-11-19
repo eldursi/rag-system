@@ -59,8 +59,9 @@ A guardrail is a Bedrock filter that checks text. There are 2, both in
   attaches it in-call ([D-49](../decision-log.md#d-49)).
 - **Input-output guardrail** ([D-99](../decision-log.md#d-99), S3 Vectors engine only).
   `InputOutputGuardrail` plus `InputOutputGuardrailVersion`. It checks the question for prompt
-  attacks and 5 kinds of harmful content (HIGH, BLOCK), and masks 9 types of personal data (not names, D-118) in the
-  answer (ANONYMIZE). It has no grounding filter. `S3VectorsRetrieval` sends it with each
+  attacks (HIGH) and 5 kinds of harmful content (BLOCK; sexual and hate HIGH, violence, insults and misconduct
+  MEDIUM, D-125), and masks 6 types of personal data (not names, D-118; not emails, phones or usernames, D-125) in the
+  answer (ANONYMIZE). D-125 is not deployed as of 2026-11-19. It has no grounding filter. `S3VectorsRetrieval` sends it with each
   RetrieveAndGenerate call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`). The Converse path does not
   use it.
 
