@@ -33,7 +33,7 @@ How to read this document:
 2. Section 2: what happens today, and what cures the GitLab failure loop (H2).
 3. Section 3: facts and assumptions.
 4. Sections 4 to 6: the shape and every state of both machines (B1, M3).
-5. Sections 7 to 11: the decisions, invoke authority (H1), the lease, the exporter, the outcomes.
+5. Sections 7 to 11: the decisions, invoke authority (H1), the lock, the exporter, the outcomes.
 6. Section 12: timing from 1 constants object (M1, L1).
 7. Sections 13 to 15: checklist, counts and cost (M2), observability (L3).
 8. Sections 16 to 18: IAM, failure modes, tests.
@@ -56,15 +56,19 @@ How to read this document:
   field raises `States.Runtime`. No `Catch` can take `States.Runtime`; the execution dies.
 - **Retrier**: 1 entry of a state's `Retry` list. `MaxAttempts` is the number of **retries**, not
   of attempts (section 3.1, fact F10). A retrier with `MaxAttempts: 3` allows 4 attempts and 3 waits.
-- **Source Lease** ("lease"): the item `lock#<source>` in the freshness table. Its holder alone may
-  write that source's documents (D-28). Only the exporter Lambda writes it (D-70).
+- **Source lock** ("lock"): 1 row in the freshness table, with the key `lock#<source>`. While a sync
+  run holds it, no other run may write that source's documents (D-28). It expires after 6 hours,
+  so a crashed run cannot block the source. The 2 actions are **take** and **release**. Only the
+  exporter Lambda writes it (D-70). CONTEXT.md and older decisions call it "Source Lease". The code
+  calls it `DynamoSourceLease`, with the attributes `leaseOwner` and `leaseExpiresAt`, the error
+  `LeaseLost` and the setting `SOURCE_LEASE_SECONDS`.
 - **Source Watermark** ("watermark"): the item `source#<source>`. `/query` reads it to judge
   staleness (D-75).
 - **Scope**: 1 GitLab project or 1 Confluence space. The engine saves its state per scope (D-96).
 - **Allowlist file**: the JSON file of approved scopes in the exporter's package (D-121, built).
 - **Batch**: a fixed slice of the sorted allowlist, for example projects 31 to 60. 1 exporter
   invocation exports 1 batch.
-- **Batch claim**: 2 attributes on the lease item that say "batch k of run R writes now, until time
+- **Batch claim**: 2 attributes on the lock item that say "batch k of run R writes now, until time
   T". Only 1 batch of a source can hold it.
 - **Export deadline**: the time after which no batch of this run starts. `Acquire` computes it.
 - **Alias**: a named pointer to a published version of a Lambda function. 1 function can have
@@ -91,7 +95,7 @@ Codex approved v4 with changes and found no new Blocker. v4.1 closes each findin
 | Codex v4 | Finding, short | v4.1 fix | Sections |
 |---|---|---|---|
 | **H1** | v4 removed `NightlySchedule` (an `AWS::Lambda::Permission`) and added `AWS::Lambda::ResourcePolicy` in 1 deploy. AWS says not to mix the 2 on 1 function (F15). | A staged migration. **Deploy A** (ticket 69c-A) removes every exporter `AWS::Lambda::Permission` and adds nothing; the deployer then reads each exporter's live policy and records "no policy". **Deploy B** (ticket 69c-B) adds the aliases and the `AWS::Lambda::ResourcePolicy` resources. Synth assertions pin both states. The pure gate validator refuses a production deploy of B until the stage-A record names the production account. Rollback is staged the same way. | 8.3, 8.5, 18.5, 19.1, 19.2, 20.1, 21.3 |
-| **H2** | 13,724 s is not a hard bound: Choice and Pass transitions have no AWS maximum. | An absolute **ingest deadline**, computed in the first IngestAll state from `$$.Execution.StartTime`. Terminal stop-and-release time (532 s) is reserved before the machine timeout. Each source checks a cutoff before every wait and every task in its loops, and stops (job stopped, lease released) before the deadline. The simulator and the bound read the same `SYNC_TIMING` constants. Section 12.4 says which part is hard and which is a target. | 6.2, 6.3, 12.1, 12.4, 18.2, 18.4 |
+| **H2** | 13,724 s is not a hard bound: Choice and Pass transitions have no AWS maximum. | An absolute **ingest deadline**, computed in the first IngestAll state from `$$.Execution.StartTime`. Terminal stop-and-release time (532 s) is reserved before the machine timeout. Each source checks a cutoff before every wait and every task in its loops, and stops (job stopped, lock released) before the deadline. The simulator and the bound read the same `SYNC_TIMING` constants. Section 12.4 says which part is hard and which is a target. | 6.2, 6.3, 12.1, 12.4, 18.2, 18.4 |
 | **M1** | The `deploy:review` gate was planned only. | A pure validator, `validateSyncGates`, runs in `deploy:review` and `deploy` before any AWS call. Tests cover missing, null, malformed and valid G1 and G2 records, plus the stage-A record, plus a test that no child process runs when the gate refuses. | 20.1, 18.7 |
 | **L1** | `StringNotEquals` on an ARN key. | `ArnNotEquals` for the `aws:PrincipalArn` Deny; the IAM synth assertion pins the operator. | 8.2, 18.5 |
 
@@ -103,7 +107,7 @@ are new (23).
 | Codex v3 | Finding, short | v4 fix | Section |
 |---|---|---|---|
 | **B1** | A malformed but successful batch result reached `BatchFailed`, which read `$.error.Error`, a path that exists only after a Catch: `States.Runtime` kills the Map. | 2 separate paths. The Choice default goes to `BatchMalformed-<s>`, a Pass that writes the literal error `MalformedBatchSummary` and reads only `$.index`. `BatchFailed-<s>` is reached only from the Catch, through `CaughtErrorNamed?-<s>`, which guards `$.error.Error`. The index comes from `$$.Map.Item.Index`, which always exists. | 5.3, 5.4 |
-| **H1** | Any caller that can invoke the exporter and knows an execution name can claim a batch or release a lease. | Each exporter gets 3 aliases: `export` (acquire, exportBatch, summarise), `release`, `commit`. 4 native `AWS::Lambda::ResourcePolicy` resources deny every principal except the named machine role(s) on each alias, and deny everyone on the unqualified function. The code refuses an action that arrived through the wrong alias. The legacy direct-export path and the disabled `NightlySchedule` rule are removed. IAM synth assertions pin the whole matrix. | 8, 16, 18.5 |
+| **H1** | Any caller that can invoke the exporter and knows an execution name can claim a batch or release a lock. | Each exporter gets 3 aliases: `export` (acquire, exportBatch, summarise), `release`, `commit`. 4 native `AWS::Lambda::ResourcePolicy` resources deny every principal except the named machine role(s) on each alias, and deny everyone on the unqualified function. The code refuses an action that arrived through the wrong alias. The legacy direct-export path and the disabled `NightlySchedule` rule are removed. IAM synth assertions pin the whole matrix. | 8, 16, 18.5 |
 | **H2** | An engine-only change cannot stop the GitLab listing loop. | The build order says so in plain words. The cure is batch-scoped invocation through the Map. It ships first, in 69c, on today's machine, before the 2-machine split. 69b is labelled "not a cure for GitLab". | 2.4, 19 |
 | **H3** | Batch size 40 breaks the design's own 25 % rule (max 30.7). | GitLab starts at **30** (32 batches). 40 needs a measured p95 listing time of at most 5.06 s per project. A fitness test ties the size to the recorded measurement. | 13 item 1, 18.4 |
 | **M1** | The 4-minute tail had no timeout or retry derivation; the Bedrock stop task had no timeout. | Every task has `TimeoutSeconds` and a named retrier in 1 object, `SYNC_TIMING`. A function computes each task's worst time. The tail is now derived: 472 s, from the commit path, not 4 min. `INGEST_SLICE` = 6,832 s. The poll and slot loops no longer retry inside a check; a throttle counts as a check. | 12 |
@@ -119,7 +123,7 @@ are new (23).
 | Codex v2 | v4 status | Section |
 |---|---|---|
 | M1 per-source stop and release before the IngestAll timeout | v4: derived target 2 x 6,832 + 60 = 13,724 s against 14,400 s. v4.1 (Codex v4 H2): plus an absolute ingest deadline at 13,868 s with 532 s reserved for stop and release. | 12.4 |
-| M2 swapped ARN strands a lease | Closed: authority fields leave the input; `LoadConfig` supplies them; the settle tasks call alias ARNs from config. | 6.2 |
+| M2 swapped ARN strands a lock | Closed: authority fields leave the input; `LoadConfig` supplies them; the settle tasks call alias ARNs from config. | 6.2 |
 | M3 owner asserted, not authenticated | Closed: H1 (aliases plus deny policies) plus the v3 structural owner assertions and the StartExecution restriction. | 8, 18.3 |
 | L1 task timeouts | Closed: every task, both machines. | 12.3 |
 | L2 history budget | Closed: section 14.2. | 14.2 |
@@ -131,7 +135,7 @@ are new (23).
 
 | # | Change | Why |
 |---|---|---|
-| X1 | `EXPORT_DEADLINE` 60 -> **45 min**. | With every tail bounded, a 60 min deadline needs a 93 min ExportAll; 45 min keeps ExportAll at 90 min and the lease at 6 h (12.5). It also lets the interim machine hold 2 serial exports (12.6). Cost: Confluence first index 8 runs, not 6. |
+| X1 | `EXPORT_DEADLINE` 60 -> **45 min**. | With every tail bounded, a 60 min deadline needs a 93 min ExportAll; 45 min keeps ExportAll at 90 min and the lock at 6 h (12.5). It also lets the interim machine hold 2 serial exports (12.6). Cost: Confluence first index 8 runs, not 6. |
 | X2 | `DeadlinePassed?-<s>` Choice in the Map: batches after the deadline skip without a Lambda call. | Makes the ExportAll bound exact: after the deadline, the Map costs 3 transitions per item, not 1 invocation (12.5). |
 | X3 | `BatchClaimBusy` is handled inside the Lambda (wait up to 300 s), not by a Step Functions retrier. | One `TimeoutSeconds` (960 s) then bounds the whole batch. A Step Functions retrier would multiply it by the attempt count (12.3). |
 | X4 | `Acquire` is idempotent for its own owner and returns the stored deadline. | Lets `Acquire` retry Lambda service errors safely. Writers are still serialised by the batch claim (9.1). |
@@ -258,7 +262,7 @@ steady 5.3 min.
 
 ```
 ExportAll (schedule 03:00, 15:00 UTC; timeout 90 min)
-  Exports (Parallel)            catch -> ReleaseLeasesStillHeld-* -> NotifyExportsAborted -> ExportsAborted
+  Exports (Parallel)            catch -> ReleaseLocksStillHeld-* -> NotifyExportsAborted -> ExportsAborted
     branch <s> (generated per source; 22 states, plus 1 release state outside):
       Acquire-<s> (alias export) -> Acquired?-<s>
         locked -> NotifyConflict-<s> -> Skipped-<s>
@@ -271,8 +275,8 @@ ExportAll (schedule 03:00, 15:00 UTC; timeout 90 min)
                   Summarise-<s> (alias export) -> SourceOutcome?-<s>
                     ok -> Ok-<s> | incomplete -> Incomplete-<s> | failed/other -> NotifyFailure-<s>
         other  -> NotifyFailure-<s>
-      NotifyFailure-<s> -> ReleaseLeaseOnFailure-<s> (alias release) -> Failed-<s>
-  AnyExportUsable? -> StartIngestAll (no wait) | ReleaseLeasesStillHeld-*
+      NotifyFailure-<s> -> ReleaseLockOnFailure-<s> (alias release) -> Failed-<s>
+  AnyExportUsable? -> StartIngestAll (no wait) | ReleaseLocksStillHeld-*
   AnyExportFailed? -> NotifyExportsAborted | NotifyIngestNotStarted | ExportAllFailed | ExportAllSucceeded
 
 IngestAll (started by ExportAll only; timeout 240 min)
@@ -313,10 +317,10 @@ All states use JSONPath (v2 D1: JSONata would add the `jsonata` package to the s
 
 | State | Type | What it does | Fields | Retry | Catch | Why |
 |---|---|---|---|---|---|---|
-| `Exports` | Parallel | 1 branch per source, at the same time. | `ResultPath: $.exports` | none | `States.ALL` and `States.DataLimitExceeded` -> `ReleaseLeasesStillHeld-<first>`, `ResultPath: $.exportsError` | M3. Unreachable by design (every branch path ends in a Pass), but it now releases: release refuses while any batch claim is live (9.2). |
-| `AnyExportUsable?` | Choice | Anything to index? | Or over `i`: And(`IsPresent $.exports[i].outcome`, `ok` or `incomplete`) -> `StartIngestAll`; default -> `ReleaseLeasesStillHeld-<first>` | - | - | `IsPresent` first (F11). |
-| `StartIngestAll` | Task, `states:startExecution` (no `.sync`) | Starts IngestAll, does not wait. | `Name: $$.Execution.Name`; input `{version: 2, "sources.$": "$.exports"}`; `associateWithParent: true`; `ResultSelector: {"executionArn.$": "$.ExecutionArn"}`; `ResultPath: $.ingest` | `startIngestAll` (12.2) | collision error -> `ReleaseLeasesStillHeld-<first>`; `States.ALL` -> the same; `ResultPath: $.startError` | v2 R7. The input version rises to 2 because the authority fields left it (6.2). |
-| `ReleaseLeasesStillHeld-<s>` | Task, alias `release`, chained | Releases this run's lease on every source. | `{action: "release", owner: $$.Execution.Name, source: "<s>"}`; `ResultPath: null` | `release` | `States.ALL` -> next in chain | Release checks the owner and refuses under a live claim (9.2). |
+| `Exports` | Parallel | 1 branch per source, at the same time. | `ResultPath: $.exports` | none | `States.ALL` and `States.DataLimitExceeded` -> `ReleaseLocksStillHeld-<first>`, `ResultPath: $.exportsError` | M3. Unreachable by design (every branch path ends in a Pass), but it now releases: release refuses while any batch claim is live (9.2). |
+| `AnyExportUsable?` | Choice | Anything to index? | Or over `i`: And(`IsPresent $.exports[i].outcome`, `ok` or `incomplete`) -> `StartIngestAll`; default -> `ReleaseLocksStillHeld-<first>` | - | - | `IsPresent` first (F11). |
+| `StartIngestAll` | Task, `states:startExecution` (no `.sync`) | Starts IngestAll, does not wait. | `Name: $$.Execution.Name`; input `{version: 2, "sources.$": "$.exports"}`; `associateWithParent: true`; `ResultSelector: {"executionArn.$": "$.ExecutionArn"}`; `ResultPath: $.ingest` | `startIngestAll` (12.2) | collision error -> `ReleaseLocksStillHeld-<first>`; `States.ALL` -> the same; `ResultPath: $.startError` | v2 R7. The input version rises to 2 because the authority fields left it (6.2). |
+| `ReleaseLocksStillHeld-<s>` | Task, alias `release`, chained | Releases this run's lock on every source. | `{action: "release", owner: $$.Execution.Name, source: "<s>"}`; `ResultPath: null` | `release` | `States.ALL` -> next in chain | Release checks the owner and refuses under a live claim (9.2). |
 | `AnyExportFailed?` | Choice | How this stage ends. | 1: `IsPresent $.exportsError` -> `NotifyExportsAborted`. 2: `IsPresent $.startError` -> `NotifyIngestNotStarted`. 3: Or over `i`: And(`IsPresent $.exports[i].outcome`, `== failed`) -> `ExportAllFailed`. Default -> `ExportAllSucceeded`. | - | - | Rule 1 first: after a Parallel catch, `$.exports` does not exist. |
 | `NotifyExportsAborted` | Task, `notify()` | Emails ops. | Subject `RAG ingestion exports aborted - see ExportAll` | `notify` | `States.ALL` -> `ExportsAborted` | New (M3). |
 | `ExportsAborted` | Fail | Ends FAILED. | Error `ExportsAborted` | - | - | Alarm `ExportAllFailedExecutionsAlarm`. |
@@ -329,16 +333,16 @@ All states use JSONPath (v2 D1: JSONata would add the `jsonata` package to the s
 
 | State | Type | What it does | Fields | Retry | Catch | Why |
 |---|---|---|---|---|---|---|
-| `Acquire-<s>` | Task, alias `export` | Takes or re-reads this run's lease; returns the deadline and the batch items. Writes no S3 object. | Payload `{action: "acquire", owner: $$.Execution.Name, source: "<s>"}`. Returns `{acquired: true, deadline, snapshotCapturedAt, batchSize, batchCount, allowlistSha256, batches: [{index, size, count, allowlistSha256}]}` or `{sourceLocked: true}`. `ResultPath: $.acquire`. | `acquire` | `States.ALL` -> `NotifyFailure-<s>`, `ResultPath: $.error` | Idempotent for its own owner (9.1), so a retry is safe. |
+| `Acquire-<s>` | Task, alias `export` | Takes or re-reads this run's lock; returns the deadline and the batch items. Writes no S3 object. | Payload `{action: "acquire", owner: $$.Execution.Name, source: "<s>"}`. Returns `{acquired: true, deadline, snapshotCapturedAt, batchSize, batchCount, allowlistSha256, batches: [{index, size, count, allowlistSha256}]}` or `{sourceLocked: true}`. `ResultPath: $.acquire`. | `acquire` | `States.ALL` -> `NotifyFailure-<s>`, `ResultPath: $.error` | Idempotent for its own owner (9.1), so a retry is safe. |
 | `Acquired?-<s>` | Choice | Branch on the result. | 1: And(`IsPresent $.acquire.sourceLocked`, `IsBoolean`, `== true`) -> `NotifyConflict-<s>`. 2: And(`IsPresent $.acquire.acquired`, `== true`, `IsPresent $.acquire.deadline`, `IsTimestamp $.acquire.deadline`, `IsPresent $.acquire.batches[0]`) -> `ExportBatches-<s>`. Default -> `NotifyFailure-<s>`. | - | - | Rule 2 proves every path the Map's `ItemSelector` and `ItemsPath` read. A malformed acquire is a failed source, not `States.Runtime`. |
 | `ExportBatches-<s>` | Map, inline, `MaxConcurrency: 1` | 1 iteration per batch, in order. | `ItemsPath: $.acquire.batches`. `ItemSelector: {"owner.$": "$$.Execution.Name", "source": "<s>", "index.$": "$$.Map.Item.Index", "item.$": "$$.Map.Item.Value", "deadline.$": "$.acquire.deadline"}`. `ResultPath: $.batches`. | none | `States.ALL` and `States.DataLimitExceeded` -> `NotifyFailure-<s>`, `ResultPath: $.mapError` | The Map catch is a backstop for a Map-level failure (for example an output over 256 KiB). It keeps the failure inside the branch (M3). |
 | `Summarise-<s>` | Task, alias `export` | Turns batch results into 1 outcome, 1 export summary and 1 run summary. Reads nothing, writes nothing. | Payload `{action: "summarise", owner, source, acquire: $.acquire, batches: $.batches}`. Returns `{outcome, export, runSummary}`. `ResultPath: $.summary`. | `summarise` | `States.ALL` -> `NotifyFailure-<s>` | ASL cannot sum an array. Pure Python, unit-testable. |
 | `SourceOutcome?-<s>` | Choice | Picks the branch end. | And(`IsPresent $.summary.outcome`, `== ok`, `IsPresent $.summary.export`) -> `Ok-<s>`; the same with `incomplete` -> `Incomplete-<s>`; default -> `NotifyFailure-<s>`. | - | - | Outcome rules in section 11. |
 | `Ok-<s>`, `Incomplete-<s>` | Pass, End | Writes the outcome. | `{source: "<s>", outcome: "ok" or "incomplete", "export.$": "$.summary.export"}` | - | - | No ARN or data source id (6.2). |
-| `NotifyConflict-<s>` | Task, `notify()` | Another run holds the lease. | Subject unchanged from today. | `notify` | `States.ALL` -> `Skipped-<s>` | v2 D11. |
+| `NotifyConflict-<s>` | Task, `notify()` | Another run holds the lock. | Subject unchanged from today. | `notify` | `States.ALL` -> `Skipped-<s>` | v2 D11. |
 | `Skipped-<s>` | Pass, End | `{source, outcome: "skipped"}` | - | - | - | - |
-| `NotifyFailure-<s>` | Task, `notify()` | The export failed. | Subject `RAG ingestion export failed (<s>)`; message `$` | `notify` | `States.ALL` -> `ReleaseLeaseOnFailure-<s>` | - |
-| `ReleaseLeaseOnFailure-<s>` | Task, alias `release` | Releases the lease if no claim is live. | `{action: "release", owner: $$.Execution.Name, source: "<s>"}`; `ResultPath: null` | `release` | `States.ALL` -> `Failed-<s>`, `ResultPath: null` | 9.2. |
+| `NotifyFailure-<s>` | Task, `notify()` | The export failed. | Subject `RAG ingestion export failed (<s>)`; message `$` | `notify` | `States.ALL` -> `ReleaseLockOnFailure-<s>` | - |
+| `ReleaseLockOnFailure-<s>` | Task, alias `release` | Releases the lock if no claim is live. | `{action: "release", owner: $$.Execution.Name, source: "<s>"}`; `ResultPath: null` | `release` | `States.ALL` -> `Failed-<s>`, `ResultPath: null` | 9.2. |
 | `Failed-<s>` | Pass, End | `{source, outcome: "failed"}` | - | - | - | - |
 
 ## 5.3 Inside the Map: 1 iteration per batch (closes B1)
@@ -382,7 +386,7 @@ Payload budget: the Map output is at most 45 x (1,024 + 64) bytes = 49 KB. With 
 
 | Machine | Fixed | Per source | Per data source | Total (2 sources, 2 data sources) |
 |---|---|---|---|---|
-| ExportAll | 10 (5.1) | 23 (22 in the branch + `ReleaseLeasesStillHeld-<s>`) | 0 | 56 |
+| ExportAll | 10 (5.1) | 23 (22 in the branch + `ReleaseLocksStillHeld-<s>`) | 0 | 56 |
 | IngestAll | 38 (9 in 6.2, 29 in 6.3) | 0 | 1 (`ListIngestionJobs-<prefix>`) | 40 |
 | **Both** | | | | **96** |
 
@@ -430,7 +434,7 @@ Rules (pinned by `contracts/ingest-all-input.contract.json`, 69g):
 | `LoadConfig` | Pass | The synth-time authority table. | `Result: [{source, dataSourceId, releaseFunctionArn, commitFunctionArn}, ...]` in configured order (the 2 ARNs are alias ARNs); `ResultPath: $.config` | Codex v2 M2: a hand-made input cannot aim a commit at another Lambda. |
 | `InputValid?` | Choice | Refuse an untrusted document. | 1 `And`: `IsPresent $.version`, `== 2`; `IsPresent $.sources[N-1]`; `Not IsPresent $.sources[N]`; per index `i`: `IsPresent $.sources[i].source`, `== "<configured i>"`, `IsPresent $.sources[i].outcome`, `Not IsPresent $.sources[i].exportFunctionArn`, `Not IsPresent $.sources[i].dataSourceId`, and (not usable, or `IsPresent $.sources[i].export.exportComplete`) -> `IngestSources`; default -> `NotifyInputRejected` | v2 R3 plus M2. |
 | `NotifyInputRejected` | Task, `notify()` | Emails ops. | `notify`; catch -> `InputRejected` | - |
-| `InputRejected` | Fail | No release: the document cannot be trusted to name a source. | Error `InputRejected` | Leases expire (6 h). |
+| `InputRejected` | Fail | No release: the document cannot be trusted to name a source. | Error `InputRejected` | Locks expire (6 h). |
 | `IngestSources` | Map, inline, `MaxConcurrency: 1` | 1 iteration per source. | `ItemsPath: $.sources`; `ItemSelector: {"owner.$": "$$.Execution.Name", "item.$": "$$.Map.Item.Value", "config.$": "States.ArrayGetItem($.config, $$.Map.Item.Index)", "clock.$": "$.clock", "counters": {"slotChecks": 0, "pollChecks": 0}}`; `ResultPath: $.results` | `States.ArrayGetItem` in `ItemSelector` is `[VERIFY with TestState]`. |
 | `AnyFailed?` | Choice | Did this stage fail? | Or over `i`: And(`IsPresent $.results[i].outcome`, `== failed`) -> `IngestAllFailed`; default -> `IngestAllSucceeded` | v2 R3. |
 | `IngestAllFailed` | Fail | - | Error `IngestAllFailed` | Alarm. |
@@ -445,7 +449,7 @@ Every task's timeout and retrier name refers to `SYNC_TIMING.tasks` (12.2).
 | `Usable?` | Choice | Skip unusable sources. | usable -> `SlotWindowOpen?`; default -> `NotIngested` | - | - | - |
 | `SlotWindowOpen?` | Choice | Is there time to check the slot and still start a job? (H2) | `TimestampGreaterThanEqualsPath`: `$$.State.EnteredTime` vs `$.clock.startBy` -> `DeadlineBeforeJob`; default -> `WaitForKbSlot` | - | - | Reached from `Usable?` and `CountSlotCheck`, so every slot-loop round passes it. If no job can start, waiting for a slot is pointless. |
 | `StartWindowOpen?` | Choice | Does `StartIngestionJob` at its worst (760 s) end before the deadline? (H2) | the same test against `$.clock.startBy` -> `DeadlineBeforeJob`; default -> `StartIngestionJob` | - | - | Reached from `KbSlotFree?` (free) and from the `WaitForKbSlot` catch. |
-| `DeadlineBeforeJob` | Pass | Marks the stop. No job exists. | `Result: {"Error": "IngestDeadlineReached", "Cause": "no job started"}`, `ResultPath: $.error`; next `NotifyFailure` | - | - | The source fails and releases its lease before the deadline. |
+| `DeadlineBeforeJob` | Pass | Marks the stop. No job exists. | `Result: {"Error": "IngestDeadlineReached", "Cause": "no job started"}`, `ResultPath: $.error`; next `NotifyFailure` | - | - | The source fails and releases its lock before the deadline. |
 | `NotIngested` | Pass, End | `{source, outcome: "notIngested", exportOutcome}` | - | - | - | v2. |
 | `WaitForKbSlot` | Parallel, 1 branch per data source | Any job running on the Knowledge Base? | `ResultPath: $.kbSlot` | none | `States.ALL` -> `StartWindowOpen?`, `ResultPath: $.kbSlotError` | v2 D10: the check degrades to the start (through the deadline check). |
 | `ListIngestionJobs-<prefix>` | Task, `bedrockagent:listIngestionJobs` | Running jobs of 1 data source. | Filter `STATUS EQ [STARTING, IN_PROGRESS, STOPPING]`, `MaxResults: 1`; `TimeoutSeconds: 10` | **none** (X5) | the Parallel catch | Any error starts the job, so a retry buys nothing and lengthens the bound. |
@@ -466,11 +470,11 @@ Every task's timeout and retrier name refers to `SYNC_TIMING.tasks` (12.2).
 | `CommitSource` | Task, `lambda:invoke` with `FunctionName.$: $.config.commitFunctionArn` (alias `commit`) | The D-70 transaction. | `{action: "commit", owner, source, export, jobId}`; `TimeoutSeconds: 30`; `ResultPath: $.commit` | `LAMBDA_SERVICE_RETRY`, then `COMMIT_FUNCTION_RETRY` | `States.ALL` -> `NotifyFailure` | Idempotent (D-70). |
 | `PublishWatermark` | Task, `cloudwatch:putMetricData` | The heartbeat. | `TimeoutSeconds: 10`; `ResultPath: null` | `METRIC_RETRY` | `States.ALL` -> `NotifyFailure` | After the commit only (D-40). |
 | `Ingested` | Pass, End | `{source, outcome: "ok"}` | - | - | - | - |
-| `NotifyIncomplete` | Task, `notify()` | Indexed, watermark withheld. | `notify` | | `States.ALL` -> `ReleaseLease` | - |
-| `ReleaseLease` | Task, alias `release` from `$.config.releaseFunctionArn` | Releases an incomplete source. | `TimeoutSeconds: 30`; `ResultPath: null` | `LAMBDA_SERVICE_RETRY` | `States.ALL` -> `IngestedIncomplete` | - |
+| `NotifyIncomplete` | Task, `notify()` | Indexed, watermark withheld. | `notify` | | `States.ALL` -> `ReleaseLock` | - |
+| `ReleaseLock` | Task, alias `release` from `$.config.releaseFunctionArn` | Releases an incomplete source. | `TimeoutSeconds: 30`; `ResultPath: null` | `LAMBDA_SERVICE_RETRY` | `States.ALL` -> `IngestedIncomplete` | - |
 | `IngestedIncomplete` | Pass, End | `{source, outcome: "incomplete"}` | - | - | - | - |
-| `NotifyFailure` | Task, `notify()` | Indexing failed. | `notify` | | `States.ALL` -> `ReleaseLeaseOnFailure` | - |
-| `ReleaseLeaseOnFailure` | Task, alias `release` | Releases the lease. | `TimeoutSeconds: 30` | `LAMBDA_SERVICE_RETRY` | `States.ALL` -> `Failed` | - |
+| `NotifyFailure` | Task, `notify()` | Indexing failed. | `notify` | | `States.ALL` -> `ReleaseLockOnFailure` | - |
+| `ReleaseLockOnFailure` | Task, alias `release` | Releases the lock. | `TimeoutSeconds: 30` | `LAMBDA_SERVICE_RETRY` | `States.ALL` -> `Failed` | - |
 | `Failed` | Pass, End | `{source, outcome: "failed"}` | - | - | - | D-98: the next source runs. |
 
 Every iteration path ends in 1 of 4 Pass states: `NotIngested`, `Ingested`, `IngestedIncomplete`,
@@ -492,7 +496,7 @@ Each decision states the alternatives, the evidence and why the choice wins.
 
 - **Chosen:** the Map lives in the per-source branch.
 - **Alternative:** 1 Map over all batches of all sources. Rejected: the sources have different
-  leases, rate limits and outcomes; a mixed Map loses "1 branch, 1 outcome" (v2 D2).
+  locks, rate limits and outcomes; a mixed Map loses "1 branch, 1 outcome" (v2 D2).
 - **Alternative:** a child machine per source (`.sync:2`). Rejected: extra grants and 1 more
   machine per source (v2 "Shape A").
 
@@ -711,9 +715,9 @@ Alternatives considered:
 
 ---
 
-# 9. The lease, the batch claim and the release
+# 9. The lock, the batch claim and the release
 
-## 9.1 One lease per source, held by the parent run
+## 9.1 One lock per source, held by the parent run
 
 1. `Acquire-<s>` runs a new `DynamoSourceLease.acquire_run(source, owner)`:
    - condition `attribute_not_exists(pk) OR leaseExpiresAt <= :now OR leaseOwner = :me`;
@@ -722,14 +726,14 @@ Alternatives considered:
    - on "already mine" it returns the stored values unchanged, so a retry never moves the deadline.
 2. Why "already mine" is safe now, although `lease.py` forbids it today (comment at
    `_ACQUIRE_CONDITION`): that rule exists because 2 exporter processes with 1 owner could write at
-   once. In v4, `acquire_run` writes nothing but the lease item, and every writer must hold the
+   once. In v4, `acquire_run` writes nothing but the lock item, and every writer must hold the
    batch claim (point 3). The old strict `acquire` stays for the legacy path until 69c-B removes it.
 3. Each `exportBatch` claims before its first write, in the writing process, with 1 conditional
    `UpdateItem` on `lock#<source>`:
    - `SET claimId = :batch, claimUntil = :until`;
    - condition `leaseOwner = :me AND leaseExpiresAt > :until AND (attribute_not_exists(claimUntil) OR claimUntil <= :now)`;
    - `:batch` = `<owner>#<index>`; `:until` = now + 900 s + 60 s (Lambda timeout plus clock margin);
-   - `ReturnValuesOnConditionCheckFailure: ALL_OLD`: a different owner or an expired lease raises
+   - `ReturnValuesOnConditionCheckFailure: ALL_OLD`: a different owner or an expired lock raises
      `LeaseLost` at once; a live claim waits (V6), then `BatchClaimBusy`.
 4. At the end: `REMOVE claimId, claimUntil` on `claimId = :batch`. A batch that dies leaves its
    claim; it expires at `claimUntil`.
@@ -741,7 +745,7 @@ Alternatives considered:
 Both gain the condition `attribute_not_exists(claimUntil) OR claimUntil <= :now`.
 
 - A release that meets a live claim does nothing, logs
-  `lease for <source> has a live batch claim; leaving it to expire`, and returns. The lease expires
+  `lock for <source> has a live batch claim; leaving it to expire`, and returns. The lock expires
   on its own (6 h).
 - A commit that meets a live claim raises `LeaseLost`.
 - **Why this makes every release safe, including from the Parallel catch (M3):** a batch Lambda can
@@ -755,12 +759,12 @@ Both gain the condition `attribute_not_exists(claimUntil) OR claimUntil <= :now`
 | Path | Who releases | State |
 |---|---|---|
 | Acquire locked | Nobody (not held) | - |
-| Acquire failed, Map failed, summarise failed, every batch failed | ExportAll | `ReleaseLeaseOnFailure-<s>` |
-| Usable source, IngestAll started | IngestAll | `CommitSource`, `ReleaseLease` or `ReleaseLeaseOnFailure` |
-| `StartIngestAll` failed or the name was taken; no usable source | ExportAll | `ReleaseLeasesStillHeld-<s>` |
-| `Exports` Parallel failed (should be unreachable) | ExportAll | `ReleaseLeasesStillHeld-<s>` (new, M3) |
-| A live claim at release time | Nobody; lease expiry (6 h) | log line |
-| IngestAll refused its input; either machine timed out, was stopped or hit `States.Runtime`; a release task failed | Nobody; lease expiry | - |
+| Acquire failed, Map failed, summarise failed, every batch failed | ExportAll | `ReleaseLockOnFailure-<s>` |
+| Usable source, IngestAll started | IngestAll | `CommitSource`, `ReleaseLock` or `ReleaseLockOnFailure` |
+| `StartIngestAll` failed or the name was taken; no usable source | ExportAll | `ReleaseLocksStillHeld-<s>` |
+| `Exports` Parallel failed (should be unreachable) | ExportAll | `ReleaseLocksStillHeld-<s>` (new, M3) |
+| A live claim at release time | Nobody; lock expiry (6 h) | log line |
+| IngestAll refused its input; either machine timed out, was stopped or hit `States.Runtime`; a release task failed | Nobody; lock expiry | - |
 
 ---
 
@@ -770,11 +774,11 @@ Both gain the condition `attribute_not_exists(claimUntil) OR claimUntil <= :now`
 
 | Action | Alias | Reads | Writes | Returns |
 |---|---|---|---|---|
-| `acquire` | `export` | allowlist file, lease item | lease item | 5.2 |
+| `acquire` | `export` | allowlist file, lock item | lock item | 5.2 |
 | `exportBatch` | `export` | allowlist file, sync state, source API | S3 documents and sidecars, sync state, claim attributes | batch summary (10.3) |
 | `summarise` | `export` | the payload only | nothing | `{outcome, export, runSummary}` |
-| `release` | `release` | lease item | lease item, `lastRun` on `source#<s>` | as today |
-| `commit` | `commit` | lease item | watermark plus `lastRun` (1 transaction) | as today |
+| `release` | `release` | lock item | lock item, `lastRun` on `source#<s>` | as today |
+| `commit` | `commit` | lock item | watermark plus `lastRun` (1 transaction) | as today |
 
 Each action first checks the alias (8.2), then the source: an event `source` that differs from
 `SOURCE_NAME` raises `ValueError` (v2 R3, moved into 69b).
@@ -816,7 +820,7 @@ Fixed keys, no lists. A Python test asserts every summary serialises to at most 
 | Every batch `complete` | `ok` (`partial` if a stale scope or a quarantine) | moves | today |
 | Some batches `failed` or malformed, the rest `complete` | `ok` with `partial: true`; their scopes add to `stale` | moves, marked partial | D-74 |
 | Any batch `incomplete` or `notReached` | `incomplete` | withheld; written documents still indexed | D-96 |
-| Every batch `failed` or malformed | `failed` | withheld; lease released | D-74 "fail closed" |
+| Every batch `failed` or malformed | `failed` | withheld; lock released | D-74 "fail closed" |
 
 `snapshotCapturedAt` is the acquire time, earlier than any listing, so the watermark age is never
 understated. A failed batch never stops the next batch (5.3) or the other source (5.2).
@@ -948,7 +952,7 @@ The rules, in the ASL (6.3):
 3. A source starts a poll round (`WaitIngestion`, `GetIngestionJob`) only if `PollWindowOpen?`
    sees `now < pollBy`. A round entered by `pollBy + 5 s` ends by `deadline`.
 4. A closed window sends the source to its stop path at once: `DeadlineJobRunning` ->
-   `StopIngestionJob` -> `NotifyFailure` -> `ReleaseLeaseOnFailure` -> `Failed` (224 s), or, with
+   `StopIngestionJob` -> `NotifyFailure` -> `ReleaseLockOnFailure` -> `Failed` (224 s), or, with
    no job, `DeadlineBeforeJob` -> `NotifyFailure` -> release -> `Failed` (188 s). A source that
    has not begun when the window closes (source 2 after a long source 1) takes the second path at
    `SlotWindowOpen?`, so it is still released.
@@ -963,14 +967,14 @@ with `TimestampGreaterThanEqualsPath` (F11).
 
 | Claim | Kind | Why |
 |---|---|---|
-| The machine stops at 14,400 s | **Hard** | The machine `timeout`; AWS enforces it. The lease proof (12.6) rests on this alone, as in v4. |
+| The machine stops at 14,400 s | **Hard** | The machine `timeout`; AWS enforces it. The lock proof (12.6) rests on this alone, as in v4. |
 | No loop wait or loop task is entered from a window check made at or after its cutoff | **Hard** | AWS evaluates the Choice from `$$.State.EnteredTime`; the guarded state is reachable only through it (structural test 18.3 item 11). |
 | Each task ends within `maxTaskSeconds`; each Wait within its seconds | **Hard** | `TimeoutSeconds` and the retriers (12.2, 12.3). |
 | Loop work ends by `deadline` (13,868 s) | Hard **if** the guarded state starts within 5 s of its check | The 5 s covers 1 or 2 transitions (`SlotWindowOpen?` -> `WaitForKbSlot` -> `ListIngestionJobs-*` is the longest). `[VERIFY]` 22 item 24. |
 | Every source reaches its Pass, stopped and released, by 14,400 s | **Target** | It needs the tail's 5 to 7 Choice and Pass transitions to take at most 60 s in total. AWS gives no maximum. G2 measures it. |
 | A normal worst run ends by 13,724 s and never meets the deadline | **Target** | The counters and the 60 s per-slice allowance (12.4 table). 13,724 < 13,868, so the deadline fires only when transitions are slower than designed. |
 
-If a target fails, the machine timeout fires. The lease then expires on its own (6 h, 12.6), so
+If a target fails, the machine timeout fires. The lock then expires on its own (6 h, 12.6), so
 safety does not change. A running job is then not stopped by this run; the next run's slot loop
 waits for it (v2 D10). Gate G2 records the real transition times next to these numbers.
 
@@ -993,7 +997,7 @@ The job gets at least 64 x 60 s = 64 min of waits before it is stopped.
 A 3rd source: the slice must drop to (13,868 - 60) / 3 = 4,602 s, so 32 polls (32 min:
 2,352 + 32 x 70 = 4,592 s). A fitness
 test requires at least 30 min of polls per source; a 3rd source is an owner decision (polls or
-lease).
+lock).
 
 ## 12.5 The ExportAll bound
 
@@ -1020,38 +1024,38 @@ The same distinction as 12.4.2 applies here: 4,662 s includes 2 transition allow
 ExportAll needs no extra deadline state: its loop already stops at the export deadline, and its
 spare (12.3 min) is 8 times the allowances.
 
-## 12.6 The lease proof (Shape C)
+## 12.6 The lock proof (Shape C)
 
 ```
 EXPORT_DEADLINE    = 45 min
 EXPORT_ALL_TIMEOUT = 90 min   (bound 77.7 min, 12.5)
 INGEST_ALL_TIMEOUT = 240 min  (target 228.7 min; ingest deadline 231.1 min, 12.4)
-LEASE_MARGIN       = 30 min   (>= 16 min: the longest Lambda that can outlive a machine timeout)
-SOURCE_LEASE       = 90 + 240 + 30 = 360 min (SOURCE_LEASE_SECONDS = 21600)
-FRESHNESS_ALARM_WINDOW_HOURS = 12 (schedule gap) + 6 (lease) + 2 = 20 h
+LOCK_MARGIN        = 30 min   (>= 16 min: the longest Lambda that can outlive a machine timeout)
+SOURCE_LOCK        = 90 + 240 + 30 = 360 min (SOURCE_LEASE_SECONDS = 21600)
+FRESHNESS_ALARM_WINDOW_HOURS = 12 (schedule gap) + 6 (lock) + 2 = 20 h
 ```
 
 1. `t_acquire >= t_ExportAll_start`.
 2. `t_IngestAll_start <= t_ExportAll_start + 90 min` (machine timeout, a hard bound).
 3. `t_IngestAll_end <= t_IngestAll_start + 240 min`.
-4. So every IngestAll step ends by `t_acquire + 330 min`, 30 min before the lease expires.
+4. So every IngestAll step ends by `t_acquire + 330 min`, 30 min before the lock expires.
 5. Every claim starts before the deadline (E3, V5) and ends 16 min later, so by `t_acquire + 61 min`.
 
 Safety rests on the machine timeouts (points 2, 3). The targets of 12.4 and 12.5 give liveness: a
 normal worst run finishes inside the timeouts, so no run times out by design. The ingest deadline
-(12.4.1) adds that each source stops its job and releases its lease before the IngestAll timeout,
+(12.4.1) adds that each source stops its job and releases its lock before the IngestAll timeout,
 unless the tail's transitions take over 60 s (12.4.2).
 
-Cadence: gap 12 h > lease 6 h (`sync-cadence.fitness.test.ts`); the lease is 24 times the 15 min
+Cadence: gap 12 h > lock 6 h (`sync-cadence.fitness.test.ts`); the lock is 24 times the 15 min
 exporter timeout (`stack-ownership.fitness.test.ts` asks for 10).
 
 ## 12.7 Interim timing (today's machine, 69c-B to 69g)
 
-Today's machine keeps `SYNC_MACHINE_TIMEOUT` = 4 h = `SOURCE_LEASE` (D-28). Each branch now
+Today's machine keeps `SYNC_MACHINE_TIMEOUT` = 4 h = `SOURCE_LOCK` (D-28). Each branch now
 exports for at most 134 + 2,700 + 960 + 30 + 134 = 3,958 s (66 min), then indexes. 2 serial branches
 use at most 132 min for exports and leave at least 108 min for 2 jobs. Every claim ends within 61 min of
-its own acquire, inside its lease. A long first-index GitLab job can push Confluence to the machine
-timeout; the lease then expires and the next run continues. That is today's behaviour, not a
+its own acquire, inside its lock. A long first-index GitLab job can push Confluence to the machine
+timeout; the lock then expires and the next run continues. That is today's behaviour, not a
 regression. The interim keeps today's unbounded poll loop; Shape C bounds it.
 
 ---
@@ -1089,7 +1093,7 @@ attempts per call, 180 s of waits per invocation. 1 rate-limit storm costs 1 bat
 If the company GitLab is self-managed (A10), the gitlab.com numbers do not apply; the pacer and G2
 measure.
 
-## Item 3. One run, one lease per source, failures per batch
+## Item 3. One run, one lock per source, failures per batch
 
 Section 9. A failed or malformed batch ends in a Pass; the source becomes `partial`; the other
 source carries on.
@@ -1110,7 +1114,7 @@ stored per batch, so sizes can change between runs without a migration.
 | Metadata | 921 B and 30 keys per sidecar, enforced before any write (D-25, D-44) |
 | First full job | bounded by 1 run's writes: about 5,200 GitLab documents (21,000 chunks) or 6,840 pages (20,500 chunks) per 45 min |
 | Job duration | not published `[VERIFY]`; 64 polls = at least 64 min; it needs about 330 chunks per min for a first-index job |
-| Lease | 6 h (12.6) |
+| Lock | 6 h (12.6) |
 
 ## Item 6. Cost
 
@@ -1208,7 +1212,7 @@ Prices: US East figures (Ireland `[VERIFY]`).
 | S3 requests | about 800 PUTs per run x 60 | $0.24 |
 | S3 Vectors | storage and PUT | $0.18 |
 | CloudWatch Logs | about 1 MB per run `[VERIFY]` | $0.03 |
-| DynamoDB | about 5,400 claim writes plus leases | $0.01 |
+| DynamoDB | about 5,400 claim writes plus locks | $0.01 |
 | **Total** | | **about $5.25** |
 
 Retries are priced separately: the worst run adds about 600 transitions ($0.015); a month of worst
@@ -1293,7 +1297,7 @@ replaced by M2 (the input carries no ARN). New rows:
 | S32 | 1 scope larger than 1 invocation. | Several runs. | `BudgetStops-<source>`. | none (E2) |
 | S33 | A compare over 500 paths. | 1 tree walk. | none needed | none (E5) |
 | S34 | A 429 storm uses 1 invocation's retry budget. | That batch's scopes go stale. | `StaleProjects-<source>`; `http429`. | Low |
-| S35 | A release meets a live claim. | Lease expires in 6 h, not now. | Log line. | none |
+| S35 | A release meets a live claim. | Lock expires in 6 h, not now. | Log line. | none |
 | S36 | Confluence sync state reaches tens of MB. | Slower batch starts. | `Duration`, `MaxMemoryUsed`. | Low |
 | S37 | A first-index job passes 64 polls. | Stopped; that source fails this run. | Email with `pollChecks: 64`. | `[VERIFY]` throughput and stopped-job progress |
 | S38 | **A batch returns a malformed summary (B1).** | That batch: `BatchMalformed`, `MalformedBatchSummary`; source `partial`. | Run summary `malformed`. | none |
@@ -1302,7 +1306,7 @@ replaced by M2 (the input carries no ARN). New rows:
 | S41 | **A resource policy denies the machine itself (misconfiguration).** | Every sync this run. | `States.Permissions` -> failure path; G1 catches it before production. | Rollback: remove the policy (update, no interruption, F15). |
 | S42 | **An action arrives through the wrong alias (code bug).** | That task fails `WrongInvokePath`; nothing written. | Errors alarm. | none |
 | S43 | **The Map itself fails (for example output over 256 KiB).** | That source: `NotifyFailure` -> release -> `Failed`. | Email. | none (M3) |
-| S44 | **The ingest deadline closes a window (v4.1, H2).** | That source this run: job stopped (or never started), lease released, `Failed` with `IngestDeadlineReached`. | Email; `IngestAllFailedExecutionsAlarm`. | Expected only when transitions are slower than designed; G2 records why. |
+| S44 | **The ingest deadline closes a window (v4.1, H2).** | That source this run: job stopped (or never started), lock released, `Failed` with `IngestDeadlineReached`. | Email; `IngestAllFailedExecutionsAlarm`. | Expected only when transitions are slower than designed; G2 records why. |
 | S45 | **Deploy B reaches an account that still has an exporter `Permission` (v4.1, H1).** | The deploy fails, or a policy statement is overwritten. | The gate refuses production without `policyStageA` for that account (20.1); dev: CloudFormation events. | Dev only: redeploy the 69c-A commit, check, then B. |
 
 ---
@@ -1347,11 +1351,11 @@ v2 cases 1 to 20 stay (case 18 adds "entry carries `exportFunctionArn`"; case 19
 | 30 | **M1: both IngestAll sources at every bound** (16 slot checks at 10 s, 7 start failures at 30 s, 64 polls, commit path with every retry) | source 2 reaches its Pass at exactly `ingestAllTargetSeconds` = 13,724 s; no window check closes; below 14,400 |
 | 31 | Every `GetIngestionJob` throttles | `PollBudgetLeft?` reaches `StopIngestionJob` after 64 checks |
 | 32 | `Acquire` returns `acquired: true` without `deadline`, or with an empty `batches` | `Acquired?` default -> `NotifyFailure`; no `States.Runtime` |
-| 33 | `Exports` Parallel fails (forced) | `ReleaseLeasesStillHeld-*` -> `NotifyExportsAborted` -> `ExportsAborted` |
+| 33 | `Exports` Parallel fails (forced) | `ReleaseLocksStillHeld-*` -> `NotifyExportsAborted` -> `ExportsAborted` |
 | 34 | M2: input with `exportFunctionArn` or `dataSourceId` | `InputRejected` |
 | 35 | History and cost | `historyEventsOf(worst) < 20,000` per machine; `transitionsOf(steady)` equals the cost table input |
 | 36 | ExportAll at every bound | ends by `exportAllBoundSeconds` = 4,662 s; below 5,400 |
-| **37** | **H2: case 30 with slow transitions** (2 s per Choice and Pass) | source 2's job is stopped through `PollWindowOpen?` -> `DeadlineJobRunning` -> `StopIngestionJob`; its lease is released; it ends `Failed` with `IngestDeadlineReached`; no loop task or Wait is entered at or after its cutoff; `StopIngestionJob` is entered before `deadline` |
+| **37** | **H2: case 30 with slow transitions** (2 s per Choice and Pass) | source 2's job is stopped through `PollWindowOpen?` -> `DeadlineJobRunning` -> `StopIngestionJob`; its lock is released; it ends `Failed` with `IngestDeadlineReached`; no loop task or Wait is entered at or after its cutoff; `StopIngestionJob` is entered before `deadline` |
 | **38** | **H2: source 1 uses its whole slice and transitions are slow (5 s)** so source 2 begins after `startBy` | source 2 goes `SlotWindowOpen?` -> `DeadlineBeforeJob` -> `NotifyFailure` -> release -> `Failed`; no `StartIngestionJob` call |
 | **39** | **H2: a poll round ends `COMPLETE` just before `deadline`, then the commit path takes every retry** | the commit path runs (no window check in the tail); source ends `Ingested` by `deadline + 472` = 14,340 s |
 | **40** | **H2: clock shared** | the simulator's `deadline`, `startBy` and `pollBy` equal `ingestDeadlineOffsets(SYNC_TIMING)` added to `$$.Execution.StartTime`, to the second |
@@ -1370,7 +1374,7 @@ The same cases 21-29 run against the **interim** machine in 69c-B (the subgraph 
    other state's parameters.
 5. Every `Choice` comparison on a path that a Task or a Catch writes sits behind an `IsPresent` on
    the same path, earlier in the same `And` (a static scan).
-6. `Exports` catch leads to `ReleaseLeasesStillHeld-<first>`; `ExportsAborted` is reachable only
+6. `Exports` catch leads to `ReleaseLocksStillHeld-<first>`; `ExportsAborted` is reachable only
    through `NotifyExportsAborted`.
 7. Every Task has `TimeoutSeconds` and `Retry` equal to `SYNC_TIMING.tasks` (both machines and the
    interim machine).
@@ -1393,7 +1397,7 @@ The same cases 21-29 run against the **interim** machine in 69c-B (the subgraph 
   (13,868 + 472 + 60 = 14,400); `startBy` and `pollBy` equal their formulas (12.4.1); the longest
   tail is computed from the task table, not typed.
 - `exportAllBoundSeconds(SYNC_TIMING) <= EXPORT_ALL_TIMEOUT`.
-- `EXPORT_ALL_TIMEOUT + INGEST_ALL_TIMEOUT + LEASE_MARGIN == SOURCE_LEASE`; `LEASE_MARGIN >= 16 min`.
+- `EXPORT_ALL_TIMEOUT + INGEST_ALL_TIMEOUT + LOCK_MARGIN == SOURCE_LOCK`; `LOCK_MARGIN >= 16 min`.
 - Polls per source give at least 30 min of waits.
 - `maxBatchesPerSource x MAX_BATCH_SUMMARY_BYTES <= 128 KiB`.
 - **H3:** each source's batch size satisfies the 25 % and 10 % rules for the values in
@@ -1653,19 +1657,19 @@ size drops below 30.
 ## 21.2 Deploy window
 
 Outside 02:45-09:15 and 14:45-21:15 UTC (each 03:00 or 15:00 start, minus 15 min, plus the 6 h
-lease), with no RUNNING execution on any sync machine. Required: `DeleteStateMachine` stops running
+lock), with no RUNNING execution on any sync machine. Required: `DeleteStateMachine` stops running
 executions (v2 7.3).
 
 ## 21.3 Rollback
 
 - **69c-B (interim):** redeploy the **69c-A** merge commit inside the window, never an older one
   (8.5). The aliases, policies and the interim subgraph go, and no `Permission` comes back, so the
-  changeset only removes. Today's legacy path returns with 69b's Python, which kept it. Leases held
+  changeset only removes. Today's legacy path returns with 69b's Python, which kept it. Locks held
   by a batched run expire within 4 h. The gate does not block this rollback: 69c-A requires no gate.
 - **69c-A:** a rollback to before 69c-A re-adds the disabled `NightlySchedule` rule and its
   `Permission`. Do it only from state A (no `ResourcePolicy` live), never directly from state B.
   There is no reason to do it: the rule is disabled.
-- **69g (Shape C):** redeploy the commit before 69g. The interim machine returns. Leases expire
+- **69g (Shape C):** redeploy the commit before 69g. The interim machine returns. Locks expire
   within 6 h; do not delete them by hand. The resource policies stay (only their role lists
   change), so no staging is needed.
 - **A broken resource policy (S41):** remove or fix the `AWS::Lambda::ResourcePolicy` (an update
@@ -1743,7 +1747,7 @@ New in v4.1:
    (`production.json` holds a placeholder URL)? They set sizes and pacing.
 4. **Dev load test.** May dev index about 100 public gitlab.com projects (deleted after the proof)?
    G1 needs it. **Recommendation: yes.**
-5. **Lease 6 h** (ExportAll 90 min, IngestAll 4 h, margin 30 min; freshness alarm 20 h).
+5. **Lock 6 h** (ExportAll 90 min, IngestAll 4 h, margin 30 min; freshness alarm 20 h).
    **Recommendation: yes** (12.6).
 6. **`lastRun` in the source record** (changes `contracts/source-record.contract.json`).
    **Recommendation: yes.**
@@ -1764,8 +1768,8 @@ New in v4.1:
     failure fails ExportAll after it starts IngestAll.
 13. **(new in v4.1) The ingest deadline** (12.4.1): when IngestAll nears its timeout, a source
     stops its running job (the job's work so far may be lost, `[VERIFY]` 22 item 4) and fails
-    with `IngestDeadlineReached`, so its lease is released and ops get 1 email. The alternative is
-    v4's behaviour: the machine timeout kills the run, the job keeps running, and the lease waits
+    with `IngestDeadlineReached`, so its lock is released and ops get 1 email. The alternative is
+    v4's behaviour: the machine timeout kills the run, the job keeps running, and the lock waits
     6 h. In a normal worst run the deadline never fires (12.4.2). **Recommendation: yes.**
 14. **(new in v4.1) 1 JSONata state in a JSONPath machine** for the deadline arithmetic (12.4.3).
     The simulator runs it through the shared `ingestDeadlineOffsets` function, with no new npm

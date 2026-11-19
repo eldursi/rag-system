@@ -48,7 +48,7 @@
         <path d="M22.6794094,52 L13.5740701,52 L23.8376189,30.41 L28.3997494,39.861 L22.6794094,52 Z M24.7269406,27.667 C24.5606285,27.321 24.2120702,27.103 23.8306478,27.103 L23.8276601,27.103 C23.4452418,27.104 23.0966835,27.325 22.9323632,27.672 L11.0973143,52.569 C10.9499239,52.879 10.9708374,53.243 11.1540795,53.534 C11.3353298,53.824 11.6540117,54 11.9955989,54 L23.309802,54 C23.695208,54 24.0447622,53.777 24.2100784,53.428 L30.4044577,40.284 C30.5329264,40.01 30.5319305,39.692 30.3994783,39.42 L24.7269406,27.667 Z M51.0082382,52 L41.985557,52 L26.9547262,19.578 C26.7914017,19.226 26.4388599,19 26.0524581,19 L20.1279625,19 L20.1349337,12 L31.8146251,12 L46.7747483,44.42 C46.9380728,44.774 47.2906147,45 47.6790082,45 L51.0082382,45 L51.0082382,52 Z M52.0041191,43 L48.3143803,43 L33.354257,10.58 C33.1909326,10.226 32.8383907,10 32.450993,10 L19.1400486,10 C18.5913182,10 18.1451636,10.447 18.1441677,10.999 L18.1362006,19.999 C18.1362006,20.265 18.2407681,20.519 18.4269979,20.707 C18.6142235,20.895 18.8671772,21 19.1310857,21 L25.4170861,21 L40.4479168,53.422 C40.6112413,53.774 40.9627873,54 41.350185,54 L52.0041191,54 C52.5548412,54 53,53.552 53,53 L53,44 C53,43.448 52.5548412,43 52.0041191,43 L52.0041191,43 Z" fill="#FFFFFF"></path>
     </g>
 </svg>
-<text x="340" y="217" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Acquire lease</text>
+<text x="340" y="217" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Take lock</text>
 <text x="340" y="237" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">expires after 6 h</text>
 <path d="M426,220 L456,220" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <rect x="456" y="164" width="640" height="112" rx="8" fill="#F7F9FB" stroke="#6B7785" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -103,7 +103,7 @@
         <path d="M22.6794094,52 L13.5740701,52 L23.8376189,30.41 L28.3997494,39.861 L22.6794094,52 Z M24.7269406,27.667 C24.5606285,27.321 24.2120702,27.103 23.8306478,27.103 L23.8276601,27.103 C23.4452418,27.104 23.0966835,27.325 22.9323632,27.672 L11.0973143,52.569 C10.9499239,52.879 10.9708374,53.243 11.1540795,53.534 C11.3353298,53.824 11.6540117,54 11.9955989,54 L23.309802,54 C23.695208,54 24.0447622,53.777 24.2100784,53.428 L30.4044577,40.284 C30.5329264,40.01 30.5319305,39.692 30.3994783,39.42 L24.7269406,27.667 Z M51.0082382,52 L41.985557,52 L26.9547262,19.578 C26.7914017,19.226 26.4388599,19 26.0524581,19 L20.1279625,19 L20.1349337,12 L31.8146251,12 L46.7747483,44.42 C46.9380728,44.774 47.2906147,45 47.6790082,45 L51.0082382,45 L51.0082382,52 Z M52.0041191,43 L48.3143803,43 L33.354257,10.58 C33.1909326,10.226 32.8383907,10 32.450993,10 L19.1400486,10 C18.5913182,10 18.1451636,10.447 18.1441677,10.999 L18.1362006,19.999 C18.1362006,20.265 18.2407681,20.519 18.4269979,20.707 C18.6142235,20.895 18.8671772,21 19.1310857,21 L25.4170861,21 L40.4479168,53.422 C40.6112413,53.774 40.9627873,54 41.350185,54 L52.0041191,54 C52.5548412,54 53,53.552 53,53 L53,44 C53,43.448 52.5548412,43 52.0041191,43 L52.0041191,43 Z" fill="#FFFFFF"></path>
     </g>
 </svg>
-<text x="340" y="379" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Acquire lease</text>
+<text x="340" y="379" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Take lock</text>
 <text x="340" y="399" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">expires after 6 h</text>
 <path d="M426,382 L456,382" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <rect x="456" y="326" width="640" height="112" rx="8" fill="#F7F9FB" stroke="#6B7785" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -161,7 +161,7 @@
 <text x="1667" y="292" font-size="15" font-weight="normal" fill="#545B64" text-anchor="start">no</text>
 <path d="M1655,301 L1700,301" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <rect x="1700" y="271" width="180" height="60" rx="6" fill="#FDECEC" stroke="#D13212" stroke-width="1.5"/>
-<text x="1790.0" y="298.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Release leases</text>
+<text x="1790.0" y="298.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Release locks</text>
 <text x="1790.0" y="318.0" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">the run ends</text>
 <path d="M1560,445 L1560,480 L54,480 L54,540" fill="none" stroke="#6B7785" stroke-width="1.8" stroke-dasharray="3 5" marker-end="url(#ahd)"/>
 <text x="1540" y="472" font-size="15" font-weight="normal" fill="#545B64" text-anchor="end">starts IngestAll and does not wait; the input is the outcome of each source</text>
@@ -207,13 +207,13 @@
 <path d="M1060,705 L1190,705" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <path d="M950,753 L950,775 L1190,775" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <rect x="1190" y="608" width="370" height="54" rx="6" fill="#EAF5E6" stroke="#1D8102" stroke-width="1.5"/>
-<text x="1375.0" y="632.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Commit, publish watermark, free lease</text>
+<text x="1375.0" y="632.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Commit, publish watermark, free lock</text>
 <text x="1375.0" y="652.0" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">job complete, export ok or partial</text>
 <rect x="1190" y="678" width="370" height="54" rx="6" fill="#FFFFFF" stroke="#3B4754" stroke-width="1.5"/>
-<text x="1375.0" y="702.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Keep the old watermark, free lease</text>
+<text x="1375.0" y="702.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Keep the old watermark, free lock</text>
 <text x="1375.0" y="722.0" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">job complete, export incomplete</text>
 <rect x="1190" y="748" width="370" height="54" rx="6" fill="#FDECEC" stroke="#D13212" stroke-width="1.5"/>
-<text x="1375.0" y="772.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Alert, free lease</text>
+<text x="1375.0" y="772.0" font-size="17" font-weight="bold" fill="#232F3E" text-anchor="middle">Alert, free lock</text>
 <text x="1375.0" y="792.0" font-size="15" font-weight="normal" fill="#545B64" text-anchor="middle">job failed or stopped</text>
 <path d="M1560,635 L1620,635" fill="none" stroke="#3B4754" stroke-width="1.8" marker-end="url(#ah)"/>
 <rect x="1620" y="615" width="140" height="40" rx="6" fill="#F0EAFB" stroke="#7D3FC0" stroke-width="1.5"/>
@@ -231,7 +231,7 @@
 <text x="210" y="622" font-size="16" font-weight="normal" fill="#3B4754" text-anchor="start">next source: the loop goes on, even after a failure</text>
 <rect x="120" y="812" width="710" height="50" rx="6" fill="#FDECEC" stroke="#D13212" stroke-width="1.5"/>
 <text x="475" y="833" font-size="15" font-weight="bold" fill="#232F3E" text-anchor="middle">Deadline, set once when IngestAll starts: no new wait or job starts after it.</text>
-<text x="475" y="852" font-size="15" font-weight="normal" fill="#232F3E" text-anchor="middle">A running job is stopped and the lease is released.</text>
+<text x="475" y="852" font-size="15" font-weight="normal" fill="#232F3E" text-anchor="middle">A running job is stopped and the lock is released.</text>
 <path d="M190,737 L190,812" fill="none" stroke="#D13212" stroke-width="1.8" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M450,737 L450,812" fill="none" stroke="#D13212" stroke-width="1.8" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M705,737 L705,812" fill="none" stroke="#D13212" stroke-width="1.8" stroke-dasharray="7 5" marker-end="url(#ahr)"/>

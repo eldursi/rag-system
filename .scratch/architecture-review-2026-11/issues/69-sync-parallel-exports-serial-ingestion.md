@@ -7,32 +7,32 @@ Spec: ../spec.md (Sync)
 
 ## The design of record (owner, 2026-11-18, evening: "split by stage, fire and forget")
 Two machines, split by stage, not by source:
-1. **ExportAll** (source-facing: GitLab, Confluence, leases, S3), on the 03:00 / 15:00 schedule.
-   A Parallel state runs both exports at the same time; each branch takes its source's lease, does
+1. **ExportAll** (source-facing: GitLab, Confluence, locks, S3), on the 03:00 / 15:00 schedule.
+   A Parallel state runs both exports at the same time; each branch takes its source's lock, does
    the change-only export, and ends in an outcome (`ok`, `incomplete`, `skipped` when another run
-   holds the lease, `failed` after NotifyFailure -> ReleaseLockOnFailure), so the Parallel state
-   never aborts. Then `AnyExportUsable?`: no -> release any lease still held -> `ExportFailed`
+   holds the lock, `failed` after NotifyFailure -> ReleaseLockOnFailure), so the Parallel state
+   never aborts. Then `AnyExportUsable?`: no -> release any lock still held -> `ExportFailed`
    (alarm); yes -> `startExecution` of IngestAll with the outcomes (fire and forget) -> `ExportComplete`.
 2. **IngestAll** (Knowledge-Base-facing: one job at a time, commit, watermark). Input: the outcomes.
    For each usable source in sequence (AWS quota: 1 concurrent ingestion job per knowledge base and
    per data source, 5 per account, none adjustable; `docs/research/kb-ingestion-orchestration-2026-11-18.md`):
-   WaitForKbSlot (ListIngestionJobs; a running job -> wait 60 s -> check again, bounded by the lease)
+   WaitForKbSlot (ListIngestionJobs; a running job -> wait 60 s -> check again, bounded by the lock)
    -> StartIngestionJob (throttle and ConflictException retries kept as the safety net) -> poll ->
    IngestionDone; export `ok` -> CommitSource (the D-70 transaction) -> PublishWatermark; export
    `incomplete` -> NotifyIncomplete -> ReleaseLock (watermark kept, index reports partial); job
    failed -> NotifyFailure -> ReleaseLockOnFailure -> MarkFailed -> next source. End: `AnyFailed?`
    -> `IngestFailed` (alarm) | `IngestComplete`.
-Lease rule: ExportAll takes it; the machine that finishes the source releases it (commit, the
+Lock rule: ExportAll takes it; the machine that finishes the source releases it (commit, the
 incomplete path, or a failure path); ExportAll releases it itself when it does not start IngestAll.
 Unchanged: the exporters, the commit transaction, the watermark heartbeat, the S3 layout.
 Diagram: `docs/diagrams/sync-redesign-proposal-2026-11-18.png` (console style; 35 states in 2 machines vs 33 today; a new source costs 5 states, all in ExportAll).
-Open design points from the drawing: the lease is held from the export until IngestAll finishes that source, so the 4 h lease must cover the queue wait; if IngestAll still runs when the next ExportAll starts, the leases decide (the new run sees `locked` and skips): write that case into the failure modes.
+Open design points from the drawing: the lock is held from the export until IngestAll finishes that source, so the 4 h lock must cover the queue wait; if IngestAll still runs when the next ExportAll starts, the locks decide (the new run sees `locked` and skips): write that case into the failure modes.
 Alternatives considered the same day: one machine with a Parallel export state then serial
 ingestion ("Shape B": simplest, but copies the ingestion stage per source and the first-finished
 export waits for the slower one); a parent with one child execution per source ("Shape A": per-source
 executions, but every child coordinates on the KB by itself and splits by source, not by stage).
 
-Full design: `../design-69-sync-shape-c.md` (2026-11-18, Opus architect; 10 sections: states, lease rules, IAM, alarms, failure modes, migration, tests, effort about 7 days, alternatives). Under review (AWS best practice, clean architecture, resiliency) before any build.
+Full design: `../design-69-sync-shape-c.md` (2026-11-18, Opus architect; 10 sections: states, lock rules, IAM, alarms, failure modes, migration, tests, effort about 7 days, alternatives). Under review (AWS best practice, clean architecture, resiliency) before any build.
 
 Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes listed in `../design-69-review-summary.md` must go into the design before any build.
 
@@ -77,30 +77,30 @@ other, and both branches share one run. The owner wants 2 machines split by stag
 runs both exports at the same time (a Parallel state; every branch ends in an outcome, never an
 abort) and then starts `IngestAll` without waiting; `IngestAll` runs one Knowledge Base ingestion
 job at a time over the usable sources (a Map with MaxConcurrency 1), then commits the source record
-and publishes the watermark per source. The exporters, the lease, the commit transaction, the
+and publishes the watermark per source. The exporters, the lock, the commit transaction, the
 watermark heartbeat and the S3 layout do not change.
 
 ### Read, in this order
 1. `AGENTS.md` (rules; the green checkpoint commands), `infra/AGENTS.md`, `ingestion/AGENTS.md`, `tests/AGENTS.md`.
 2. `.scratch/architecture-review-2026-11/issues/69-sync-parallel-exports-serial-ingestion.md` (the ticket, the owner's decision and the open points).
-3. `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v2.md` (the design of record: states, ASL decisions, lease rules, IAM, alarms, failure modes, migration, tests, rollback, and the build plan 69a-69f). v1 and the 3 reviews are history: `design-69-sync-shape-c.md`, `.claude/reports/design-69-review-{aws,architecture,resiliency}-2026-11-18.md`, `design-69-review-summary.md`.
+3. `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v2.md` (the design of record: states, ASL decisions, lock rules, IAM, alarms, failure modes, migration, tests, rollback, and the build plan 69a-69f). v1 and the 3 reviews are history: `design-69-sync-shape-c.md`, `.claude/reports/design-69-review-{aws,architecture,resiliency}-2026-11-18.md`, `design-69-review-summary.md`.
 4. The Codex review of v2 when it exists: `.claude/reports/codex-design-69-review-2026-11-18.md`. Its Blockers and Highs go into the design before 69b starts.
 5. The picture the owner approved or will approve: `docs/diagrams/sync-redesign-proposal-2026-11-18.png` (redraw it for v2 if Codex changed the shape; the owner approves the picture before 69b).
 6. Today's code you replace or touch: `infra/constructs/sync-workflow-construct.ts`, `infra/ingestion-stack.ts` (the `branches` array), `infra/constructs/ingestion-construct.ts`, `confluence-ingestion-construct.ts`, `ingestion/common/lease.py`, `ingestion/common/engine.py`, `tests/fitness/sync-alarms.fitness.test.ts` (the D-98 simulator), `tests/fitness/alarm-names.fitness.test.ts`, `docs/RUNBOOK.md` (alarm table), `docs/system/failure-modes.md`, `docs/system/diagrams.md`, `presentation/slidev/` (the state-machine slide and `sync-states-notes.md`).
 7. Facts: `docs/research/kb-ingestion-orchestration-2026-11-18.md` (AWS quota: 1 concurrent ingestion job per KB and per data source, 5 per account; none adjustable).
 
 ### Codex verdict on v2 (2026-11-18): approve with changes
-0 Blocker, 3 Medium, 4 Low (`.claude/reports/codex-design-69-review-2026-11-18.md`). The 3 Medium findings are gates before 69e wires the new machines: M1 the per-source time budget (up to 151 min each) can exceed IngestAll's 180 min timeout with 2 sources: reserve time per remaining source or set a per-item deadline that guarantees StopIngestionJob and the release; M2 `InputValid?` must compare each usable `exportFunctionArn` and `dataSourceId` with the configured value (or drop those authority fields from the input), else a swapped ARN strands the real lease; M3 assert in the synthesized definition that `StartIngestAll.Name` and every Map `owner` use `$$.Execution.Name`, and restrict `states:StartExecution` on IngestAll to the ExportAll role. Fold them in during 69c/69d; add the 3 simulator cases Codex names.
+0 Blocker, 3 Medium, 4 Low (`.claude/reports/codex-design-69-review-2026-11-18.md`). The 3 Medium findings are gates before 69e wires the new machines: M1 the per-source time budget (up to 151 min each) can exceed IngestAll's 180 min timeout with 2 sources: reserve time per remaining source or set a per-item deadline that guarantees StopIngestionJob and the release; M2 `InputValid?` must compare each usable `exportFunctionArn` and `dataSourceId` with the configured value (or drop those authority fields from the input), else a swapped ARN strands the real lock; M3 assert in the synthesized definition that `StartIngestAll.Name` and every Map `owner` use `$$.Execution.Name`, and restrict `states:StartExecution` on IngestAll to the ExportAll role. Fold them in during 69c/69d; add the 3 simulator cases Codex names.
 
 ### Step 0: gates before any code
 - Codex approved v2 (or its Blockers/Highs are folded into the design and re-reviewed).
 - The owner approved the diagram.
-- The owner answered the 4 open questions (v2 Part 5 has the recommendations): an all-skipped run succeeds; a partial export failure fails ExportAll; lease 4 h (6 h if a measured job runs over 60 min); build 69a-69c now, 69d-69f after the deployer's first real sync.
+- The owner answered the 4 open questions (v2 Part 5 has the recommendations): an all-skipped run succeeds; a partial export failure fails ExportAll; lock 4 h (6 h if a measured job runs over 60 min); build 69a-69c now, 69d-69f after the deployer's first real sync.
 - `./scripts/doctor.sh` and the green checkpoint pass on `main` before you start (`pnpm run check`, both Python suites, `mkdocs build --strict`).
 
 ### The build, in order (from v2 Part 3; sizes are the architect's estimates)
 - **69a (1.5 d)** shared construct helpers (notify → release → mark-failed path; named retry settings with jitter), the simulator moved to `tests/support/asl-simulator.ts`, every fitness test names its rule. Done when: `cdk synth` produces an identical template to before (diff the JSON), all tests green.
-- **69b (1.25 d)** `infra/constructs/export-all-construct.ts` + tests: the Parallel state, the outcomes (`ok | incomplete | skipped | failed`) built with ResultSelector, SNS tasks with retry and catch, the Parallel catch that ends in `ExportFailed` without releasing a live writer's lease, `AnyExportUsable?`, `StartIngestAll` (`states:startExecution`, no wait, input = the versioned outcomes document, the execution name = ExportAll's name), the name-collision catch that releases leases and alerts. Not wired yet.
+- **69b (1.25 d)** `infra/constructs/export-all-construct.ts` + tests: the Parallel state, the outcomes (`ok | incomplete | skipped | failed`) built with ResultSelector, SNS tasks with retry and catch, the Parallel catch that ends in `ExportFailed` without releasing a live writer's lock, `AnyExportUsable?`, `StartIngestAll` (`states:startExecution`, no wait, input = the versioned outcomes document, the execution name = ExportAll's name), the name-collision catch that releases locks and alerts. Not wired yet.
 - **69c (2 d)** `infra/constructs/ingest-all-construct.ts` + tests: the Map (MaxConcurrency 1) over the usable sources; `WaitForKbSlot` via `ListIngestionJobs` that degrades to the conflict retry on any error and has a counter; `StartIngestionJob` with `clientToken` = SHA-256(execution name + source), retries on Throttling, Conflict and ServiceQuotaExceeded with jitter; the poll loop with its own counter and `StopIngestionJob` on give-up; `IsPresent` guards on every field AWS does not promise; commit → publish on `ok`, notify-incomplete → release on `incomplete`, notify-failure → release → mark-failed on a job failure; `AnyFailed?` guarded by `IsPresent`. Not wired yet.
 - **69d (0.75 d)** the input contract: `source` in every exporter payload and the Lambda refuses a mismatch with `SOURCE_NAME` (`ingestion/common/lease.py` / engine); the document version field; the glossary terms (outcome, usable, slot) in `CONTEXT.md`; no `ReleaseLock*`/`IngestedPartial`/`ExportComplete` names. Deployable on today's machine.
 - **69e (1.5 d)** wiring: the schedule targets `ExportAll`; delete `sync-workflow-construct.ts`; alarms 27 → 30 (2 execution-failed alarms, the renamed ones listed in v2), the runbook alarm table, the alarm-name fitness pin, the failure-modes rows from v2 section 6 and the resiliency review's S14-S22, `docs/system/diagrams.md`, the state-machine slide and `sync-states-notes.md`, decision-log entries (D-118.. provisional), `DEPLOYER.md` section 5 check 2 (start `ExportAll`, wait for the `IngestAll` run with the same name) and `scripts/try-it.sh` step 9.
