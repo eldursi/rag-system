@@ -19,6 +19,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
 import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 
 type CfnProps = Record<string, unknown>;
@@ -177,5 +178,51 @@ describe('fitness: guardrail tier, EU guardrail profile and input-output filters
       .filter((p) => p.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined);
     expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_ID).toBeDefined();
     expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_VERSION).toBeDefined();
+  });
+});
+
+// D-118 (amends D-99): the output PII list drops NAME (team names double as first names and were
+// masked as {NAME}), and the input-output guardrail version description carries a fingerprint of
+// the list. Without it a changed list updates the guardrail draft only and CloudFormation keeps the
+// old version (same trap as the grounding threshold above).
+describe('fitness: output PII list and its version fingerprint (D-118)', () => {
+  const ioVersionDescription = (context: Record<string, string> = {}): string => {
+    const app = new App({ context });
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const versions = Object.values(template.findResources('AWS::Bedrock::GuardrailVersion'))
+      .map((r) => String((r as { Properties: CfnProps }).Properties.Description))
+      .filter((d) => d.startsWith('Input filters'));
+    expect(versions).toHaveLength(1);
+    return versions[0];
+  };
+
+  it('does not mask NAME and still masks the other 9 entities', () => {
+    const app = new App();
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
+      .map((r) => (r as { Properties: CfnProps }).Properties)
+      .find((p) => p.ContextualGroundingPolicyConfig === undefined)!;
+    const types = (io.SensitiveInformationPolicyConfig as { PiiEntitiesConfig: { Type: string }[] })
+      .PiiEntitiesConfig.map((e) => e.Type).sort();
+    expect(types).not.toContain('NAME');
+    expect(types).toEqual([
+      'ADDRESS', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER', 'EMAIL',
+      'PASSWORD', 'PHONE', 'UK_NATIONAL_INSURANCE_NUMBER', 'USERNAME',
+    ]);
+  });
+
+  it('gives 2 different PII lists 2 different descriptions, and the same list the same one', () => {
+    const a = ioGuardrailVersionDescription('classic', ['EMAIL', 'PHONE']);
+    const b = ioGuardrailVersionDescription('classic', ['EMAIL', 'PHONE', 'NAME']);
+    expect(a).not.toEqual(b);
+    expect(ioGuardrailVersionDescription('classic', ['PHONE', 'EMAIL'])).toEqual(a);
+    expect(ioGuardrailVersionDescription('standard', ['EMAIL', 'PHONE'])).not.toEqual(a);
+  });
+
+  it('keeps the tier and stays within 1-200 safe characters in the synthesized description', () => {
+    const description = ioVersionDescription();
+    expect(description).toContain('tier classic');
+    expect(description).toMatch(/^[A-Za-z0-9 ,.\-]{1,200}$/);
+    expect(ioVersionDescription({ guardrailTier: 'standard' })).toContain('tier standard');
   });
 });
