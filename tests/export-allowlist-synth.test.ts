@@ -87,6 +87,12 @@ describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
     expect(changed.Properties.Code.S3Key).not.toBe(gitlab.Properties.Code.S3Key);
   });
 
+  it('ships contracts/sync-protocol.contract.json byte for byte in each exporter package root (design 69, D-131)', () => {
+    const contract = readFileSync(join(__dirname, '..', 'contracts', 'sync-protocol.contract.json'), 'utf8');
+    for (const fn of [gitlab, confluence]) expect(bundleFile(fn, 'sync-protocol.contract.json')).toBe(contract);
+    expect(readFileSync(join(__dirname, '..', 'ingestion', 'common', 'protocol.py'), 'utf8')).toContain('"sync-protocol.contract.json"');
+  });
+
   it('uses the file names that the Python configs read', () => {
     expect(readFileSync(join(__dirname, '..', 'ingestion', 'gitlab_export', 'config.py'), 'utf8')).toContain('"allowed-projects.json"');
     expect(readFileSync(join(__dirname, '..', 'ingestion', 'confluence_export', 'config.py'), 'utf8')).toContain('"allowed-spaces.json"');

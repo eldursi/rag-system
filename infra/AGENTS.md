@@ -52,6 +52,8 @@ Rules: see the root AGENTS.md.
 - Design 69 (Shape C, not wired yet, D-130): every sync timeout, retrier and lock number lives in `SYNC_TIMING`
   and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda timeout too); the shared states are
   built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`, `exportBranch`).
+  The batch plan numbers (pacer rates, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
+  (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package (D-131).
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
 - OpsAlerts alarms added on 2026-11-18: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
   (`constructs/observability-construct.ts`, D-94), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`, D-97),

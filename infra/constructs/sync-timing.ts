@@ -5,6 +5,7 @@
 // machine (sync-workflow-construct.ts) still uses its own 4 h timeout and lease.
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
+import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
 
 export const SYNC_TIMING = {
   /** The Lambda maximum. `addPythonExportLambda` sets it on both exporters. */
@@ -75,18 +76,17 @@ export function retryWaitSeconds(r: RetryProps): number {
   return total;
 }
 
-// The first-import batch size per source (section 7.2): the batch budget is half the Lambda
-// timeout of calls at the pacer rate, divided by the weight of a new scope. Assumed numbers: the
-// owner has no corpus numbers. Slice 69b builds the plan itself in Python.
-const FIRST_IMPORT = {
-  gitlab: { callsPerMinute: 80, newScopeCalls: 30 },
-  confluence: { callsPerMinute: 300, newScopeCalls: 450 },
-} as const;
-export type SyncSource = keyof typeof FIRST_IMPORT;
+// The batch plan numbers (section 7.2): the pacer rates, the scope weights and the batch budget
+// (half the Lambda timeout). 1 home for TypeScript and Python: contracts/sync-protocol.contract.json,
+// which the exporter package also ships (python-export-lambda.ts) and ingestion/common/protocol.py
+// reads (D-131). Assumed numbers: the owner has no corpus numbers.
+export const SYNC_PLAN = syncProtocol.plan;
+export type SyncSource = keyof typeof SYNC_PLAN.sources;
 
+/** The first-import batch size: the batch budget of calls at the pacer rate, over a new scope's weight. */
 function scopesPerNewBatch(source: SyncSource): number {
-  const budgetCalls = (SYNC_TIMING.exporterLambdaTimeout.toSeconds() / 2 / 60) * FIRST_IMPORT[source].callsPerMinute;
-  return Math.floor(budgetCalls / FIRST_IMPORT[source].newScopeCalls);
+  const { callsPerMinute, newScopeCalls } = SYNC_PLAN.sources[source];
+  return Math.floor((SYNC_PLAN.batchBudgetSeconds / 60) * callsPerMinute / newScopeCalls);
 }
 
 /** The worst case of 1 short exporter Task: every attempt times out, every retry waits in full. */
@@ -103,7 +103,7 @@ const SHORT_TASKS_PER_BRANCH = 3; // AddLock, Summarise, RemoveLock
  * parallel, so the slowest source decides.
  */
 export function exportBoundSeconds(scopes: Readonly<Record<SyncSource, number>>): number {
-  return Math.max(...(Object.keys(FIRST_IMPORT) as SyncSource[]).map((source) =>
+  return Math.max(...(Object.keys(SYNC_PLAN.sources) as SyncSource[]).map((source) =>
     Math.ceil(scopes[source] / scopesPerNewBatch(source)) * SYNC_TIMING.exporterLambdaTimeout.toSeconds() +
       SHORT_TASKS_PER_BRANCH * shortTaskBoundSeconds()));
 }

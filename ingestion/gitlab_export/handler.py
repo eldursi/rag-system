@@ -30,7 +30,8 @@ def _gitlab_token(secrets_client, secret_arn: str) -> str:
     return secret
 
 
-def _build(session) -> Wiring:
+def _build(session, retry=None) -> Wiring:
+    """``retry``: the paced policy of an ``exportBatch`` call (design 69); None for the legacy run."""
     cfg = Config.from_env()
     token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)
     source = GitLabHttpSource(
@@ -38,6 +39,7 @@ def _build(session) -> Wiring:
         token=token,
         allowed_projects=cfg.allowed_projects,
         allowed_path_prefixes=cfg.allowed_path_prefixes,
+        retry=retry,
     )
     return Wiring(
         adapter=GitLabAdapter(source),

@@ -57,12 +57,22 @@ refs not fetched yet count as seen and unread. Given ``remaining_ms`` (the Lambd
 time), no new scope starts with less than ``reserve_ms`` left: the run reports the scopes not
 reached (``SyncResult.scopes_not_reached``), logs one ``RAG_INGEST_BUDGET_STOP`` line and is
 incomplete, so the workflow withholds the watermark.
+
+Batches (design 69 v5.3, slice 69b; used by the ``exportBatch`` action, not wired before 69e).
+``export_batch`` exports only the scopes of 1 batch: it lists each of them, keeps the stored keys,
+cursors and stale records of every other allowlisted scope, and Tombstones the keys of a scope in no
+allowlist entry. Inside a scope it saves the state every ``CHECKPOINT_EVERY_DOCUMENTS`` fetched
+documents, so a timeout loses at most that many; the scope keeps its old cursor until it ends.
+Before the first read and before every checkpoint it calls ``assert_owner``, which raises when the
+source lock changed hands, so nothing is written after that. It reads no clock to decide anything:
+``time.monotonic`` only measures the ``RAG_INGEST_SCOPE_DONE`` line.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol
@@ -77,6 +87,10 @@ QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metr
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
 BUDGET_STOP_LOG_EVENT = "RAG_INGEST_BUDGET_STOP"  # matched by the exporter's metric filter (D-96)
 BUDGET_RESERVE_MS = 90_000  # no new scope starts with less Lambda time left than this (D-96)
+SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope of a batch: real calls per scope (design 69)
+# Design 69 v5.3 section 8: a batch saves the Sync State every 200 fetched documents inside a scope.
+# At 80 calls a minute, 200 GitLab documents take 150 s: the most a timeout can lose.
+CHECKPOINT_EVERY_DOCUMENTS = 200
 # D-25 as amended: a Bedrock KB on S3 Vectors caps custom metadata per vector; over it, the whole
 # ingestion job fails. The budget keeps a margin for what Bedrock adds per vector (D-61 amendment).
 KB_METADATA_CAP_BYTES = 1024
@@ -239,6 +253,11 @@ class SyncState:
 class SourceAdapter(Protocol):
     name: str  # equals SOURCE_NAME and the lease key suffix
     state_key: str  # where the adapter's sync state object lives
+    scopes: tuple[str, ...]  # the allowlisted projects or spaces (ADR-0010)
+
+    def scope_prefix(self, scope: str) -> str:
+        """The key prefix of a scope's documents, ending in "/"; also its cursor key."""
+        ...
 
     def decode_state(self, raw: bytes | None) -> SyncState:
         """Parse stored state; None is a first run. MUST raise on corrupt state (fail closed)."""
@@ -246,7 +265,10 @@ class SourceAdapter(Protocol):
 
     def encode_state(self, state: SyncState) -> bytes: ...
 
-    def list_changes(self, state: SyncState) -> Changes: ...
+    def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
+        """List ``scopes`` (all when None). Only a full listing applies
+        ``fail_closed_when_every_scope_is_stale``; ``export_batch`` applies it to its batch."""
+        ...
 
     def fetch(self, ref: object) -> Document | None: ...
 
@@ -525,6 +547,80 @@ def run_sync(
         quarantined=len(run.state.quarantined),
         stale=len(stale),
         scopes_not_reached=not_reached,
+    )
+
+
+def export_batch(
+    adapter: SourceAdapter,
+    store: ObjectStore,
+    exact: ExactIndex | None,
+    scopes: tuple[str, ...],
+    assert_owner: Callable[[], None],
+    last_sync: str = "",
+    meter: Callable[[], tuple[int, int]] = lambda: (0, 0),
+    checkpoint_every: int = CHECKPOINT_EVERY_DOCUMENTS,
+) -> SyncResult:
+    """Export 1 batch of scopes (design 69 v5.3, sections 7 and 8). ``assert_owner`` raises when
+    this run no longer holds the source lock; it runs before the first read and before every
+    checkpoint, so nothing is written after the lock changed hands. ``meter`` returns the source
+    requests and HTTP 429 answers so far, for the ``RAG_INGEST_SCOPE_DONE`` lines. No KB job is
+    started: the IngestAll machine starts it."""
+    assert_owner()
+    raw_state = store.get(adapter.state_key)
+    prior = adapter.decode_state(raw_state)
+
+    # Each scope is listed on its own, so its requests count in its own line.
+    listed: list[tuple[str, Changes, tuple[int, int], float]] = []
+    for scope in scopes:
+        before, started = meter(), time.monotonic()
+        listed.append((scope, adapter.list_changes(prior, (scope,)), before, started))
+    new_stale = {s: r for _, c, _, _ in listed for s, r in c.stale_scopes.items()}
+    fail_closed_when_every_scope_is_stale(scopes, new_stale)
+
+    # The batch scope filter: the other allowlisted scopes keep their stored keys, cursors and
+    # stale records. A stored key in no allowlisted scope is not seen, so it is Tombstoned.
+    others = [adapter.scope_prefix(s) for s in adapter.scopes if s not in scopes]
+    changes = Changes(
+        refs={k: v for _, c, _, _ in listed for k, v in c.refs.items()},
+        seen_keys=frozenset().union(*(c.seen_keys for _, c, _, _ in listed), stored_keys_under(prior, others)),
+        versions={k: v for _, c, _, _ in listed for k, v in c.versions.items()},
+        stale_scopes=new_stale,
+        cursors={**{p: prior.cursors[p] for p in others if p in prior.cursors},
+                 **{p: v for _, c, _, _ in listed for p, v in c.cursors.items()}},
+    )
+    stale = {s: prior.stale[s] for s in adapter.scopes if s not in scopes and s in prior.stale}
+    stale.update({
+        s: _stale(adapter.name, s, r, prior.stale[s].last_good_sync if s in prior.stale else last_sync)
+        for s, r in new_stale.items()
+    })
+
+    run = _Run(adapter, store, exact, changes, prior, raw_state, stale)
+    for scope, scope_changes, before, started in listed:
+        totals = dict(run.totals)
+        keys = list(scope_changes.refs)
+        for i in range(0, len(keys), checkpoint_every):
+            chunk = keys[i:i + checkpoint_every]
+            run.fetch(chunk)
+            assert_owner()
+            run.checkpoint(chunk)
+        calls, http429 = (now - then for now, then in zip(meter(), before))
+        log.info("%s %s", SCOPE_DONE_LOG_EVENT, json.dumps({
+            "source": adapter.name, "scope": scope, "ms": round((time.monotonic() - started) * 1000),
+            "calls": calls, "http429": http429, "fetched": len(keys),
+            "written": run.totals["written"] - totals["written"],
+            "tombstoned": run.totals["tombstoned"] - totals["tombstoned"],
+        }))
+    assert_owner()
+    run.checkpoint(())  # Tombstones and cursors when no scope had a document to fetch
+
+    prefixes = [adapter.scope_prefix(s) for s in scopes]
+    return SyncResult(
+        written=run.totals["written"],
+        tombstoned=run.totals["tombstoned"],
+        export_complete=not run.unread,
+        incomplete=len(run.unread),
+        quarantined=sum(1 for k in run.state.quarantined if any(k.startswith(p) for p in prefixes)),
+        stale=len(new_stale),
     )
 
 

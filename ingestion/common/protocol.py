@@ -1,0 +1,162 @@
+"""The exporter side of the design 69 sync protocol (v5.3 section 5, slice 69b).
+
+The ExportAll and IngestAll machines (slices 69c to 69e) invoke the exporter Lambda with an
+``action``. The shapes are pinned by ``contracts/sync-protocol.contract.json``, which ships in the
+package root as ``sync-protocol.contract.json`` (``PROTOCOL_FILE``); the TypeScript ExportAll bound
+reads the same file. Every action first checks the event ``source`` against ``SOURCE_NAME``.
+
+- ``acquire {owner, source, plan}``: add this run's hold on ``lock#<source>`` (owner
+  ``export#<run>`` or ``ingest#<run>``; a retry by the same owner succeeds). Held by another owner:
+  ``{acquired: false, heldBy}`` and 1 ``RAG_SYNC_SOURCE_SKIPPED`` line. With ``plan: true`` it
+  also returns the batch plan (``plan_batches``).
+- ``exportBatch {owner, source, index, scopes}``: export 1 batch (``engine.export_batch``) with a
+  request pacer at the contract rate. Raises ``ScopeNotAllowed`` for a name outside the bundled
+  allowlist and ``LockLost`` when the lock is not this run's. Returns ``batch_result``.
+- ``summarise {startedAt, batches}``: pure; turns the batch results into 1 outcome.
+- ``release`` and ``commit``: ``common.lease.settle_source``, as today.
+
+Nothing here reads a clock to decide anything (design 69 D5).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from . import engine
+from .allowlist import PACKAGE_ROOT
+from .engine import utc_iso
+from .lease import EXPIRES_ATTR, OWNER_ATTR, DynamoSourceLease, LockLost, SourceLocked, settle_source
+from .retry import RetryPolicy
+
+log = logging.getLogger(__name__)
+
+PROTOCOL_FILE = "sync-protocol.contract.json"
+SKIPPED_LOG_EVENT = "RAG_SYNC_SOURCE_SKIPPED"
+
+
+class ScopeNotAllowed(Exception):
+    """``exportBatch`` got a scope name outside this exporter's bundled allowlist (D15, ADR-0010)."""
+
+
+def load_protocol(base_dir: Path | None = None) -> dict:
+    """The contract, from the package root (the Lambda) or ``base_dir`` (tests: ``contracts/``)."""
+    return json.loads(((base_dir or PACKAGE_ROOT) / PROTOCOL_FILE).read_text("utf-8"))
+
+
+def plan_batches(scopes, known, plan: dict, source: str) -> list[dict]:
+    """The batch plan of 1 run and 1 source (design section 7.1). New scopes first, then ``known``
+    ones (the Sync State holds their cursor), each in sorted order. A batch closes when the next
+    scope would pass the budget; a scope heavier than the budget is a batch of its own. No cap."""
+    numbers = plan["sources"][source]
+    budget = plan["batchBudgetSeconds"] / 60 * numbers["callsPerMinute"]
+    ordered = sorted(s for s in scopes if s not in known) + sorted(s for s in scopes if s in known)
+    batches: list[list[str]] = []
+    used = 0.0
+    for scope in ordered:
+        weight = numbers["knownScopeCalls"] if scope in known else numbers["newScopeCalls"]
+        if not batches or used + weight > budget:
+            batches.append([])
+            used = 0.0
+        batches[-1].append(scope)
+        used += weight
+    return [{"index": i, "scopes": names} for i, names in enumerate(batches)]
+
+
+def batch_result(index: int, complete: bool, quarantined: int, stale: int) -> dict:
+    """The ``exportBatch`` result: at most 128 bytes (contract ``batchResultMaxBytes``). The other
+    counts go only to the ``RAG_INGEST_SCOPE_DONE`` lines."""
+    return {"index": index, "complete": complete, "quarantined": quarantined, "stale": stale}
+
+
+def _count(value) -> bool:
+    return type(value) is int and value >= 0
+
+
+def summarise(started_at, batches) -> dict:
+    """1 outcome for 1 source from its batch results (design section 5.2). Every batch complete:
+    ``ok``; any incomplete: ``incomplete``; no batch, a malformed batch or a malformed
+    ``startedAt``: ``failed``. ``snapshotCapturedAt`` is ``startedAt`` (the ExportAll execution
+    start, D14) through ``utc_iso``; the counts are summed (each batch counts only its scopes)."""
+    try:
+        started = datetime.fromisoformat(started_at)
+    except (TypeError, ValueError):
+        return {"outcome": "failed"}
+    if started.tzinfo is None:  # Step Functions sends UTC with "Z"; a naive time has no meaning here
+        return {"outcome": "failed"}
+    captured = utc_iso(started)
+    if not isinstance(batches, list) or not batches or not all(
+        isinstance(b, dict) and _count(b.get("index")) and type(b.get("complete")) is bool
+        and _count(b.get("quarantined")) and _count(b.get("stale"))
+        for b in batches
+    ):
+        return {"outcome": "failed"}
+    complete = all(b["complete"] for b in batches)
+    return {"outcome": "ok" if complete else "incomplete", "export": {
+        "exportComplete": complete,
+        "snapshotCapturedAt": captured,
+        "quarantined": sum(b["quarantined"] for b in batches),
+        "stale": sum(b["stale"] for b in batches),
+    }}
+
+
+def run_action(event: dict, env, table_factory, build, session) -> dict:
+    """Dispatch 1 protocol action. ``build(session, retry)`` returns the source wiring."""
+    action, source = event["action"], env.get("SOURCE_NAME", "")
+    # Today's machine (until slice 69e removes it) sends commit and release without a source.
+    if action in ("commit", "release") and "source" not in event:
+        return settle_source(table_factory, env, event)
+    if event.get("source") != source:
+        raise ValueError(f"event source {event.get('source')!r} is not this Lambda's SOURCE_NAME {source!r}")
+    if action in ("commit", "release"):
+        return settle_source(table_factory, env, event)
+    if action == "summarise":
+        return summarise(event.get("startedAt"), event.get("batches"))
+    if action not in ("acquire", "exportBatch"):
+        raise ValueError(f"unknown action {action!r}")
+
+    owner = event.get("owner")
+    if not owner or not env.get("CONTROL_TABLE_NAME") or not env.get("SOURCE_LEASE_SECONDS"):
+        raise ValueError(f"{action} needs the owner, CONTROL_TABLE_NAME and SOURCE_LEASE_SECONDS")
+    lease = DynamoSourceLease(table_factory(env["CONTROL_TABLE_NAME"]), int(env["SOURCE_LEASE_SECONDS"]))
+    protocol = load_protocol()
+    if action == "acquire":
+        return _acquire(lease, source, owner, event.get("plan") is True, protocol, build, session)
+    return _export_batch(lease, source, owner, event, protocol, build, session)
+
+
+def _acquire(lease: DynamoSourceLease, source, owner, plan, protocol, build, session) -> dict:
+    try:
+        lease.acquire(source, owner, or_own=True)
+    except SourceLocked:
+        held = lease.holder(source)
+        log.info("%s %s", SKIPPED_LOG_EVENT, json.dumps(
+            {"source": source, "heldBy": held.get(OWNER_ATTR, ""), "leaseExpiresAt": held.get(EXPIRES_ATTR, "")}
+        ))
+        return {"acquired": False, "heldBy": held.get(OWNER_ATTR, "")}
+    if not plan:
+        return {"acquired": True}
+    wiring = build(session)
+    adapter = wiring.adapter
+    state = adapter.decode_state(wiring.store.get(adapter.state_key))
+    known = {s for s in adapter.scopes if adapter.scope_prefix(s) in state.cursors}
+    return {"acquired": True, "batches": plan_batches(adapter.scopes, known, protocol["plan"], source)}
+
+
+def _export_batch(lease: DynamoSourceLease, source, owner, event, protocol, build, session) -> dict:
+    retry = RetryPolicy(calls_per_minute=protocol["plan"]["sources"][source]["callsPerMinute"])
+    wiring = build(session, retry)
+    scopes = event.get("scopes")
+    if not isinstance(scopes, list) or not scopes or any(s not in wiring.adapter.scopes for s in scopes):
+        raise ScopeNotAllowed(f"{source} batch {event.get('index')} names a scope outside the allowlist")
+
+    def assert_owner() -> None:
+        if lease.holder(source).get(OWNER_ATTR) != owner:
+            raise LockLost(f"{owner} does not hold the {source} lock; writing nothing more")
+
+    result = engine.export_batch(
+        wiring.adapter, wiring.store, wiring.exact, tuple(scopes), assert_owner,
+        last_sync=lease.last_snapshot(source), meter=lambda: (retry.calls, retry.http429),
+    )
+    return batch_result(event.get("index"), result.export_complete, result.quarantined, result.stale)

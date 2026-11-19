@@ -283,5 +283,84 @@ class TestWorkflowEntryPoints(unittest.TestCase):
             self._invoke(table, {"action": "release"})
 
 
+class TestDesign69Locks(unittest.TestCase):
+    """Design 69 v5.3 section 3: 1 lock item per source, 2 owner kinds (``export#<run>``,
+    ``ingest#<run>``). ``acquire`` adds a hold or reports who holds it; a retried acquire by the
+    same owner succeeds (reserved concurrency 1 means it cannot run beside the first call, D20)."""
+
+    def _acquire(self, table, owner, plan=False, source="gitlab"):
+        from tests.sync_support import invoke
+        return invoke(table, {"action": "acquire", "owner": owner, "source": source, "plan": plan})
+
+    def test_a_fresh_source_is_acquired_and_the_item_keeps_its_4_fields(self):
+        table = FakeControlTable()
+        self.assertEqual(self._acquire(table, "export#run-1"), {"acquired": True})
+        self.assertEqual(set(table.items["lock#gitlab"]), set(CONTRACT["lease"]["attributes"]))
+        self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "export#run-1")
+
+    def test_a_retried_acquire_by_the_same_owner_succeeds(self):
+        table = FakeControlTable()
+        self._acquire(table, "ingest#run-1")
+        self.assertEqual(self._acquire(table, "ingest#run-1"), {"acquired": True})
+
+    def test_export_and_ingest_owners_exclude_each_other(self):
+        for holder, other in (("export#run-1", "ingest#run-1"), ("ingest#run-1", "export#run-2"),
+                              ("export#run-1", "export#run-2"), ("ingest#run-1", "ingest#run-2")):
+            table = FakeControlTable()
+            self._acquire(table, holder)
+            with self.assertLogs("common.protocol", "INFO") as logs:
+                self.assertEqual(self._acquire(table, other), {"acquired": False, "heldBy": holder})
+            self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], holder)
+            line = next(r for r in logs.output if "RAG_SYNC_SOURCE_SKIPPED" in r)
+            self.assertEqual(json.loads(line.split("RAG_SYNC_SOURCE_SKIPPED ", 1)[1])["heldBy"], holder)
+
+    def test_an_expired_hold_is_taken_over(self):
+        table = FakeControlTable()
+        table.items["lock#gitlab"] = {"pk": "lock#gitlab", "leaseOwner": "export#old",
+                                      "leaseExpiresAt": "2000-01-01T00:00:00Z", "acquiredAt": "1999-12-31T00:00:00Z"}
+        self.assertEqual(self._acquire(table, "export#run-1"), {"acquired": True})
+        self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "export#run-1")
+
+    def test_release_by_another_owner_does_nothing(self):
+        from tests.sync_support import invoke
+        table = FakeControlTable()
+        self._acquire(table, "export#run-1")
+        out = invoke(table, {"action": "release", "owner": "ingest#run-1", "source": "gitlab"})
+        self.assertEqual(out, {"released": True})
+        self.assertEqual(table.items["lock#gitlab"]["leaseOwner"], "export#run-1")
+
+    def test_commit_by_the_ingest_owner_writes_the_watermark_and_removes_the_lock_in_1_transaction(self):
+        from tests.sync_support import invoke
+        table = FakeControlTable()
+        self._acquire(table, "ingest#run-1")
+        export = {"exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 0}
+        out = invoke(table, {"action": "commit", "owner": "ingest#run-1", "source": "gitlab", "export": export, "jobId": "job-1"})
+        self.assertEqual(out, {"committed": True, "partial": False})
+        self.assertEqual(table.transactions, 1)
+        self.assertEqual(table.items["source#gitlab"]["snapshotCapturedAt"], "2026-11-19T03:00:04.123000Z")
+        self.assertNotIn("lock#gitlab", table.items)
+
+    def test_every_action_refuses_another_source(self):
+        from tests.sync_support import invoke
+        for action in ("acquire", "exportBatch", "summarise", "release", "commit"):
+            table = FakeControlTable()
+            with self.assertRaisesRegex(ValueError, "SOURCE_NAME"):
+                invoke(table, {"action": action, "owner": "export#run-1", "source": "confluence"})
+            self.assertEqual(table.items, {})
+
+    def test_the_legacy_acquire_still_refuses_its_own_live_lease(self):
+        # Today's machine (until slice 69e) has no reserved concurrency, so its export keeps the
+        # condition without the "or own" clause (tests/test_source_lease.py explains why).
+        table = FakeControlTable()
+        _leased(table, "exec-1")
+        with self.assertRaises(engine_locked()):
+            DynamoSourceLease(table, lease_seconds=14400).acquire("gitlab", owner="exec-1", now=LATER)
+
+
+def engine_locked():
+    from common.lease import SourceLocked
+    return SourceLocked
+
+
 if __name__ == "__main__":
     unittest.main()

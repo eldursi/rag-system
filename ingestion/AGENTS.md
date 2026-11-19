@@ -7,6 +7,9 @@ Rules: see the root AGENTS.md.
   `run_sync` saves the state after each scope (project or space) and starts no new scope with less than
   `BUDGET_RESERVE_MS` (90 s) left; the next run resumes from the saved scopes (D-96).
 - `common/handler.py` - `run_export`, the one Lambda body: lease, then engine, then summary; also commit and release.
+- `common/protocol.py` - design 69 actions (`acquire`, `exportBatch`, `summarise`), the batch plan, and the reader of
+  `sync-protocol.contract.json` (bundled in the package root; in tests, `../contracts/`). `engine.export_batch` exports 1
+  batch. Not used by today's machine until slice 69e (D-131).
 - `common/lease.py` - the only writer of the source record: lease and Source Watermark (D-70).
 - `common/retry.py` - transient-error retries for every source request (D-61).
 - `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS` (D-88).
@@ -44,6 +47,7 @@ Rules: see the root AGENTS.md.
   `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44),
   `tests/test_run_budget.py` (D-96).
   `tests/test_withdrawn_content.py` (D-101), `tests/test_allowlist.py` (D-121).
+  Design 69 (D-131): `tests/test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 
 ## Gotchas

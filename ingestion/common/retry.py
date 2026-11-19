@@ -6,6 +6,12 @@ otherwise full-jitter exponential backoff from 1 s, capped at 20 s per wait. One
 serves one run, and its waits never add up to more than 180 s: a call whose next wait would pass
 that budget fails at once. A call that still fails raises its last error; the caller decides what
 that means (a listing fails closed, a document is left unread). Permanent errors are not retried.
+
+Request pacer (design 69 v5.3, section 7.2). Given ``calls_per_minute``, the policy starts requests
+(each attempt) at most that often: before a request it waits until 1 interval after the previous
+start. The pacer decides when to send, never whether to stop, so it is no time budget (D5). The
+exporter's ``exportBatch`` gets the rate from ``contracts/sync-protocol.contract.json``. The policy
+also counts requests and HTTP 429 answers for the ``RAG_INGEST_SCOPE_DONE`` line.
 """
 from __future__ import annotations
 
@@ -43,11 +49,29 @@ class RetryPolicy:
     """One run's retry policy: it holds the run's 180 s wait budget, so a client keeps one."""
 
     def __init__(
-        self, sleep: Callable[[float], None] = time.sleep, jitter: Callable[[], float] = random.random
+        self,
+        sleep: Callable[[float], None] = time.sleep,
+        jitter: Callable[[], float] = random.random,
+        calls_per_minute: float | None = None,  # None: unpaced (the legacy export path)
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sleep = sleep
         self._jitter = jitter
         self._spent = 0.0
+        self._clock = clock
+        self.interval_seconds = 60 / calls_per_minute if calls_per_minute else 0.0
+        self._next_start: float | None = None
+        self.calls = 0
+        self.http429 = 0
+
+    def _pace(self) -> None:
+        if not self.interval_seconds:
+            return
+        now = self._clock()
+        if self._next_start is not None and now < self._next_start:
+            self._sleep(self._next_start - now)
+            now = self._next_start
+        self._next_start = now + self.interval_seconds
 
     def wait_for(self, attempt: int, exc: BaseException) -> float:
         """The wait after failed attempt ``attempt`` (1-based)."""
@@ -60,9 +84,13 @@ class RetryPolicy:
         """Run ``request``, retrying a transient error; raise the last error when retries end."""
         attempt = 1
         while True:
+            self._pace()
+            self.calls += 1
             try:
                 return request()
             except Exception as exc:
+                if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
+                    self.http429 += 1
                 if attempt == ATTEMPTS or not is_transient(exc):
                     raise
                 wait = self.wait_for(attempt, exc)

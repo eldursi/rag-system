@@ -11,6 +11,10 @@ Per allowlisted project, ``list_changes`` reads the default branch and its HEAD 
 
 The new branch and SHA go into ``Changes.cursors``; the engine keeps the old ones while a file of
 the project is unread. A project that cannot be read is stale and keeps everything (ticket 07).
+
+Compare-size cap (design 69 v5.3, slice 69b): a compare of more than ``COMPARE_MAX_PATHS`` paths
+walks the tree instead. A compare has no blob ids, so a project whose export stopped mid-way would
+fetch the same paths again on every run; the tree walk skips each file already saved.
 """
 from __future__ import annotations
 
@@ -19,6 +23,9 @@ from common.engine import Changes, Document, SyncState, fail_closed_when_every_s
 from . import content, manifest
 from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable
 from .ports import GitLabSource
+
+# 500 paths at the 80 a minute pacer take 375 s, under 1 exporter call (900 s).
+COMPARE_MAX_PATHS = 500
 
 
 class GitLabAdapter:
@@ -40,13 +47,20 @@ class GitLabAdapter:
     def encode_state(self, state: SyncState) -> bytes:
         return manifest.serialize_manifest(manifest.from_state(state)).encode("utf-8")
 
-    def list_changes(self, state: SyncState) -> Changes:
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return tuple(self._source.projects)
+
+    def scope_prefix(self, project: str) -> str:
+        return content.s3_key_for(project, "")
+
+    def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
         refs: dict[str, GitLabFile] = {}
         seen: set[str] = set()
         versions: dict[str, str] = {}
         stale: dict[str, str] = {}
         cursors: dict[str, dict[str, str]] = {}
-        for project in self._source.projects:
+        for project in self.scopes if scopes is None else scopes:
             prefix = content.s3_key_for(project, "")
             stored = stored_keys_under(state, [prefix])
             prior = state.cursors.get(prefix)
@@ -59,6 +73,8 @@ class GitLabAdapter:
                         cursors[prefix] = prior
                         continue
                     diffs = self._source.compare(project, prior["sha"], head.sha)
+                    if diffs is not None and len(diffs) > COMPARE_MAX_PATHS:
+                        diffs = None  # a compare has no blob ids: a resumed scope must walk (design 69)
                 if diffs is None:
                     project_refs, project_seen, project_versions = self._walk(project, head, state)
                 else:
@@ -74,7 +90,8 @@ class GitLabAdapter:
             seen |= project_seen
             versions.update(project_versions)
             cursors[prefix] = {"defaultBranch": head.branch, "sha": head.sha}
-        fail_closed_when_every_scope_is_stale(self._source.projects, stale)
+        if scopes is None:  # a batch (design 69) applies the rule to its own scopes in the engine
+            fail_closed_when_every_scope_is_stale(self._source.projects, stale)
         return Changes(
             refs=refs, seen_keys=frozenset(seen), versions=versions, stale_scopes=stale, cursors=cursors,
         )

@@ -1,10 +1,12 @@
 // Design 69 v5.3, slice 69a: the timing numbers of the sync machines (sections 6.1, 6.2, 6.4).
 // Each test pins a relation the design proves, so a changed number fails here, not in production.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   SYNC_TIMING, SOURCE_LOCK, HEALTHY_RUN_HOURS, RETRIERS, EXPORTER_BUSY_RETRY,
   LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY,
-  retryWaitSeconds, exportBoundSeconds, historyBound,
+  retryWaitSeconds, exportBoundSeconds, historyBound, SYNC_PLAN,
 } from '../infra/constructs/sync-timing.js';
 
 const DAY = 86_400;
@@ -49,6 +51,18 @@ describe('sync timing (design 69 v5.3, section 6)', () => {
     // The bound passes 24 h at 92 batches of 20 GitLab projects (section 6.1.1: "about 1,820").
     expect(exportBoundSeconds({ gitlab: 1_820, confluence: 0 })).toBeLessThanOrEqual(DAY);
     expect(exportBoundSeconds({ gitlab: 1_840, confluence: 0 })).toBeGreaterThan(DAY);
+  });
+
+  it('reads the plan numbers from contracts/sync-protocol.contract.json, the file the Python plan reads (D-131)', () => {
+    const plan = JSON.parse(readFileSync(join(__dirname, '..', 'contracts', 'sync-protocol.contract.json'), 'utf8')).plan;
+    expect(SYNC_PLAN).toEqual(plan);
+    // The batch budget is half the exporter Lambda timeout (section 7.2).
+    expect(plan.batchBudgetSeconds * 2).toBe(SYNC_TIMING.exporterLambdaTimeout.toSeconds());
+    // The bound uses the contract's first-import batch size: 7 full GitLab batches, 7 x 900 s + 3 x 1,364 s.
+    const { callsPerMinute, newScopeCalls } = plan.sources.gitlab;
+    const perBatch = Math.floor((plan.batchBudgetSeconds / 60) * callsPerMinute / newScopeCalls);
+    expect(exportBoundSeconds({ gitlab: 7 * perBatch, confluence: 0 })).toBe(7 * 900 + 3 * 1_364);
+    expect(exportBoundSeconds({ gitlab: 7 * perBatch + 1, confluence: 0 })).toBe(8 * 900 + 3 * 1_364);
   });
 
   it('history: both machines stay under 80 % of the 25,000-event quota (section 6.4)', () => {

@@ -21,12 +21,17 @@ import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { SYNC_TIMING } from './sync-timing.js';
 import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 
 const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
+// Design 69 (D-131): the sync protocol contract ships in every exporter package root, byte for byte,
+// so ingestion/common/protocol.py reads the same plan numbers as sync-timing.ts.
+const SYNC_PROTOCOL_FILE = 'sync-protocol.contract.json';
+const SYNC_PROTOCOL_TEXT = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'contracts', SYNC_PROTOCOL_FILE), 'utf8');
 const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'];
 
 export interface PythonExportLambdaProps {
@@ -92,7 +97,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   // CDK copies the asset into the cloud assembly inside the Function constructor below (AssetStaging
   // hashes and copies synchronously), so the temp folder is dead right after it (M2, D-123). With
   // staging disabled CDK uses the source path itself, so the folder must stay for that run.
-  const stagedDir = props.bundledFiles ? stageAsset(props.bundledFiles) : undefined;
+  const stagedDir = stageAsset({ [SYNC_PROTOCOL_FILE]: SYNC_PROTOCOL_TEXT, ...props.bundledFiles });
   const stagingDisabled = Boolean(stack.node.tryGetContext(DISABLE_ASSET_STAGING_CONTEXT));
 
   // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling. The folder is removed in
@@ -101,7 +106,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   try {
     fn = new LambdaFunction(scope, props.fnId, {
       runtime: Runtime.PYTHON_3_14,
-      code: Code.fromAsset(stagedDir ?? ASSET, { exclude: ASSET_EXCLUDE }),
+      code: Code.fromAsset(stagedDir, { exclude: ASSET_EXCLUDE }),
       handler: props.handler,
       timeout: EXPORT_TIMEOUT,
       memorySize: EXPORT_MEMORY_MB,
@@ -110,7 +115,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
       environment: props.environment,
     });
   } finally {
-    if (stagedDir && !stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
+    if (!stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
   }
 
   fn.addToRolePolicy(

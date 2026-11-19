@@ -109,13 +109,20 @@ class ConfluenceAdapter:
         return json.dumps(manifest, sort_keys=True).encode("utf-8")
 
     # -- the two adapter operations -------------------------------------------------------------
-    def list_changes(self, state: SyncState) -> Changes:
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return tuple(self._source.spaces)
+
+    def scope_prefix(self, space: str) -> str:
+        return _prefix(space)
+
+    def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
         refs: dict[str, PageSummary] = {}
         seen: set[str] = set()
         versions: dict[str, str] = {}
         stale: dict[str, str] = {}
         cursors: dict[str, dict[str, str]] = {}
-        for space in self._source.spaces:
+        for space in self.scopes if scopes is None else scopes:
             prefix = _prefix(space)
             prior = state.cursors.get(prefix)
             try:
@@ -142,7 +149,8 @@ class ConfluenceAdapter:
                     str(page.version), page.parent_id, page.title
                 ) or page.page_id in flipped:
                     refs[key] = page
-        fail_closed_when_every_scope_is_stale(self._source.spaces, stale)
+        if scopes is None:  # a batch (design 69) applies the rule to its own scopes in the engine
+            fail_closed_when_every_scope_is_stale(self._source.spaces, stale)
         return Changes(
             refs=refs, seen_keys=frozenset(seen), versions=versions, stale_scopes=stale, cursors=cursors,
         )

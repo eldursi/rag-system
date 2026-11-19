@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .engine import BUDGET_RESERVE_MS, ExactIndex, KbSync, ObjectStore, SourceAdapter, export_summary, run_sync, snapshot_captured_at
-from .lease import SourceLocked, lease_source, locked_summary, settle_source, workflow_will_release
+from .lease import SourceLocked, lease_source, locked_summary, workflow_will_release
+from .protocol import run_action
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -38,8 +39,10 @@ def run_export(event, context, build: Callable[[object], Wiring]) -> dict:  # no
     session = boto3.session.Session(region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # AGENTS.md rule 1
     # Ticket 49: the sync workflow invokes this same Lambda again to commit or release the source
     # record, so the engine stays its only writer. Neither action builds the wiring or exports.
+    # Design 69 adds acquire, exportBatch and summarise (common.protocol); the legacy export below
+    # stays until slice 69e removes today's machine.
     if (event or {}).get("action"):
-        result = settle_source(lambda table: session.resource("dynamodb").Table(table), os.environ, event)
+        result = run_action(event, os.environ, lambda table: session.resource("dynamodb").Table(table), build, session)
         log.info("%s %s: %s", os.environ.get("SOURCE_NAME"), event["action"], json.dumps(result))
         return result
     wiring = build(session)

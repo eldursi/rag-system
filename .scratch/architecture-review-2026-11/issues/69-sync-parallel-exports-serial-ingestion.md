@@ -93,6 +93,19 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
   instead of `releaseOnFailure()`; `AddLock-<s>` seeds `$.error` so a Choice default reaches
   `NotifyFailure-<s>` without `States.Runtime`; the exporter Lambda timeout is read from `SYNC_TIMING`;
   the first-import pacer rates and new-scope weights sit in `sync-timing.ts` until 69b gives them 1 home.
+- 2026-11-19 (late): **slice 69b built** (design v5.3 section 11; D-131). Base `c494911`. Not wired into any machine;
+  the legacy export path and today's machine are unchanged. New: `contracts/sync-protocol.contract.json` (section 5
+  shapes plus `plan`: pacer rates, scope weights, batch budget), `ingestion/common/protocol.py` (`acquire` with
+  `plan`, `exportBatch`, `summarise`, `plan_batches`), `engine.export_batch` (batch scope filter, checkpoint every
+  200 documents, lock re-read, `RAG_INGEST_SCOPE_DONE`), the pacer and counters in `RetryPolicy`, the GitLab
+  compare-size cap (500). `sync-timing.ts` reads `plan` from the contract; each exporter package ships the file.
+  Green checkpoint: `pnpm run check` exit 0 (vitest 89 files, 878 tests; eval gate 16 of 16; synth ok); ingestion
+  321 tests OK (276 before); `mkdocs build --strict` exit 0. The `eval/` suite was not run (the agent's guard refuses it).
+  **Open for the owner (69a note):** the section 6.1.1 bound leaves out `EXPORTER_BUSY_RETRY` on `ExportBatch`.
+  With it, each batch can take 900 s + 1,050 s, and GitLab at 960 projects needs 97,692 s (27.1 h), over the 24 h
+  backstop; 24 h holds 840 projects. `exportBoundSeconds` is unchanged, because the fix is an owner choice: a longer
+  `EXPORT_ALL_TIMEOUT` and `SOURCE_LOCK`, or a bound that assumes no batch is refused 6 times. Other points the design
+  left open are in D-131 (the "or own" clause only on the new action until 69e; "new" = no cursor; the all-stale rule per batch).
 
 ## Build handoff (2026-11-18, for a fresh agent)
 

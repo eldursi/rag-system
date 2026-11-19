@@ -27,11 +27,12 @@ def _credentials(secrets_client, secret_arn: str) -> tuple[str, str]:
     return email, token
 
 
-def _build(session) -> Wiring:
+def _build(session, retry=None) -> Wiring:
+    """``retry``: the paced policy of an ``exportBatch`` call (design 69); None for the legacy run."""
     cfg = Config.from_env()
     email, token = _credentials(session.client("secretsmanager"), cfg.confluence_secret_arn)
     source = ConfluenceHttpSource(
-        base_url=cfg.confluence_base_url, email=email, api_token=token, spaces=list(cfg.spaces)
+        base_url=cfg.confluence_base_url, email=email, api_token=token, spaces=list(cfg.spaces), retry=retry
     )
     return Wiring(
         adapter=ConfluenceAdapter(source),

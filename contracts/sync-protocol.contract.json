@@ -1,0 +1,105 @@
+{
+  "_comment": [
+    "The sync protocol of design 69 v5.3 (section 5): what the 2 sync machines send the exporter",
+    "Lambda, what it returns, and the numbers the batch plan uses. 1 file, read by both sides:",
+    "",
+    "- Python: ingestion/common/protocol.py reads it at run time. The file ships in each exporter",
+    "  package root (infra/constructs/python-export-lambda.ts copies it at synth).",
+    "  Tests: ingestion/tests/test_contract.py, test_batch_plan.py.",
+    "- TypeScript: infra/constructs/sync-timing.ts reads `plan` for the ExportAll bound.",
+    "  Test: tests/sync-timing.test.ts (the bound reads these numbers).",
+    "",
+    "`plan`: the batch budget is half the 900 s exporter Lambda timeout (section 7.2). Calls per batch =",
+    "batchBudgetSeconds / 60 x callsPerMinute. A new scope weighs newScopeCalls, a known scope (the",
+    "Sync State holds its cursor) knownScopeCalls. Assumed numbers: the owner has no corpus numbers.",
+    "`callsPerMinute` is also the request pacer rate of an exportBatch call.",
+    "",
+    "Each action's `example` is run through the real Python action by test_contract.py."
+  ],
+
+  "version": 1,
+
+  "plan": {
+    "batchBudgetSeconds": 450,
+    "sources": {
+      "gitlab": { "callsPerMinute": 80, "newScopeCalls": 30, "knownScopeCalls": 3 },
+      "confluence": { "callsPerMinute": 300, "newScopeCalls": 450, "knownScopeCalls": 6 }
+    }
+  },
+
+  "owners": { "exportPrefix": "export#", "ingestPrefix": "ingest#", "maxLength": 87 },
+
+  "batchResultMaxBytes": 128,
+
+  "actions": {
+    "acquire": {
+      "in": ["action", "owner", "source", "plan"],
+      "out": { "planned": ["acquired", "batches"], "unplanned": ["acquired"], "held": ["acquired", "heldBy"] },
+      "batch": ["index", "scopes"],
+      "errors": [],
+      "example": {
+        "in": { "action": "acquire", "owner": "export#run-1", "source": "gitlab", "plan": true },
+        "out": { "acquired": true, "batches": [{ "index": 0, "scopes": ["team/docs"] }] }
+      }
+    },
+    "exportBatch": {
+      "in": ["action", "owner", "source", "index", "scopes"],
+      "out": ["index", "complete", "quarantined", "stale"],
+      "errors": ["LockLost", "ScopeNotAllowed"],
+      "example": {
+        "in": { "action": "exportBatch", "owner": "export#run-1", "source": "gitlab", "index": 0, "scopes": ["team/docs"] },
+        "out": { "index": 0, "complete": true, "quarantined": 0, "stale": 0 }
+      }
+    },
+    "summarise": {
+      "in": ["action", "owner", "source", "startedAt", "batches"],
+      "out": ["outcome", "export"],
+      "outcomes": ["ok", "incomplete", "failed"],
+      "export": ["exportComplete", "snapshotCapturedAt", "quarantined", "stale"],
+      "errors": [],
+      "example": {
+        "in": { "action": "summarise", "owner": "export#run-1", "source": "gitlab", "startedAt": "2026-11-19T03:00:04.123Z",
+                "batches": [{ "index": 0, "complete": true, "quarantined": 0, "stale": 1 }] },
+        "out": { "outcome": "ok",
+                 "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } }
+      }
+    },
+    "release": {
+      "in": ["action", "owner", "source"],
+      "out": ["released"],
+      "errors": [],
+      "example": {
+        "in": { "action": "release", "owner": "export#run-1", "source": "gitlab" },
+        "out": { "released": true }
+      }
+    },
+    "commit": {
+      "in": ["action", "owner", "source", "export", "jobId"],
+      "out": ["committed", "partial"],
+      "errors": ["LeaseLost"],
+      "example": {
+        "in": { "action": "commit", "owner": "ingest#run-1", "source": "gitlab", "jobId": "JOB12345AB",
+                "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } },
+        "out": { "committed": true, "partial": true }
+      }
+    }
+  },
+
+  "ingestAllInput": {
+    "version": 2,
+    "outcomes": ["ok", "incomplete", "failed", "skipped"],
+    "usableOutcomes": ["ok", "incomplete"],
+    "example": {
+      "version": 2,
+      "sources": [
+        { "source": "gitlab", "outcome": "ok",
+          "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "quarantined": 0, "stale": 1 } },
+        { "source": "confluence", "outcome": "skipped" }
+      ]
+    }
+  },
+
+  "ingestAllOutput": { "outcomes": ["ingested", "incomplete", "failed", "skipped", "notIngested"] },
+
+  "opsAlertMessage": { "keys": ["source", "error", "execution"] }
+}

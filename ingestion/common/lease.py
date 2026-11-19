@@ -53,6 +53,11 @@ EXPIRES_ATTR = "leaseExpiresAt"
 # lock on the same door, so re-enabling them cannot silently reopen the hole.
 _ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now"
 _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
+# Design 69 v5.3 (section 3.5): the `acquire` action of the new protocol adds "or I own it". Each
+# exporter then runs with reserved concurrency 1 (D20, slice 69e), so a retried acquire can never
+# run beside the first call, and it writes no S3 object. Until 69e removes today's machine, its
+# export keeps the condition above.
+_ACQUIRE_OR_OWN_CONDITION = f"{_ACQUIRE_CONDITION} OR {_RELEASE_CONDITION}"
 
 
 class SourceLocked(Exception):
@@ -64,6 +69,11 @@ class SourceLocked(Exception):
     RETURNS `sourceLocked: true` instead, which the workflow branches on with a Choice - the same
     deterministic, integration-independent shape used for `exportComplete`.
     """
+
+
+class LockLost(Exception):
+    """``exportBatch`` (design 69): the source lock is not, or no longer, this run's. Raised before
+    the first read or at a checkpoint, so nothing more is written."""
 
 
 class LeaseLost(Exception):
@@ -115,15 +125,17 @@ class DynamoSourceLease:
         self._table = table
         self._lease_seconds = lease_seconds
 
-    def acquire(self, source: str, owner: str, now: datetime | None = None) -> str:
+    def acquire(self, source: str, owner: str, now: datetime | None = None, *, or_own: bool = False) -> str:
         """Take exclusive ownership of ``source``, or raise :class:`SourceLocked`.
 
         Returns the lease expiry, which the caller may log. Any error that is NOT a conditional
         check failure propagates unchanged: an unavailable control table is an outage, not a
-        licence to export without ownership.
+        licence to export without ownership. ``or_own`` also accepts a lock that ``owner``
+        already holds (design 69, the ``acquire`` action only).
         """
         moment = now or datetime.now(timezone.utc)
         expires_at = utc_iso(moment + timedelta(seconds=self._lease_seconds))
+        values = {":now": utc_iso(moment), **({":me": owner} if or_own else {})}
         try:
             self._table.put_item(
                 Item={
@@ -132,8 +144,8 @@ class DynamoSourceLease:
                     EXPIRES_ATTR: expires_at,
                     "acquiredAt": utc_iso(moment),
                 },
-                ConditionExpression=_ACQUIRE_CONDITION,
-                ExpressionAttributeValues={":now": utc_iso(moment)},
+                ConditionExpression=_ACQUIRE_OR_OWN_CONDITION if or_own else _ACQUIRE_CONDITION,
+                ExpressionAttributeValues=values,
             )
         except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
             if _is_conditional_failure(exc):
@@ -184,6 +196,10 @@ class DynamoSourceLease:
             raise LeaseLost(f"{owner} no longer owns the {source} lease; watermark not recorded") from exc
         log.info("committed %s watermark for job %s (partial=%s)", source, job_id, item["partial"])
         return item
+
+    def holder(self, source: str) -> dict:
+        """The lock item of ``source`` as it is now (strongly consistent), or {} when free."""
+        return self._table.get_item(Key={"pk": f"{LOCK_PK_PREFIX}{source}"}, ConsistentRead=True).get("Item") or {}
 
     def last_snapshot(self, source: str) -> str:
         """The Source Watermark's ``snapshotCapturedAt``, or "" before the first commit. The
