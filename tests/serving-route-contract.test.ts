@@ -49,7 +49,6 @@ function synthesizedResourcePaths(): string[] {
       groundingThreshold: '0.7',
       numberOfResults: '12',
       suppressDeprecated: 'true',
-      generationPromptTemplate: 'off',
       queryDecomposition: 'off',
       opsAlertEmail: 'ops@example.test',
     },

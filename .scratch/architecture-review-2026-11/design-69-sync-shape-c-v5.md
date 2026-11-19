@@ -660,7 +660,9 @@ from v5.3 expires within 24 h 30 min; delete it by hand to rerun at once (runboo
 per source, with 2 kinds of owner (section 3.3). Behaviour is the same; 2 items add a transaction
 on every acquire. Recommendation: 1 item. Please confirm.
 
-Everything else follows from the 2026-11-19 decisions.
+**Answered 2026-11-19:** the owner chose 1 lock item per source.
+
+No question is open. Everything follows from the 2026-11-19 decisions.
 
 ## 14. AWS sources (read 2026-11-19)
 

@@ -130,9 +130,9 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
   // Verifies the s3-vectors runtime toggles are first-class IaC (Codex Low): context values reach
   // the query Lambda's env, so they're tuned via `cdk deploy --context`, not console edits.
-  it('threads numberOfResults / suppressDeprecated / generationPromptTemplate context into the query Lambda', () => {
+  it('threads numberOfResults / suppressDeprecated context into the query Lambda', () => {
     const app2 = new App({
-      context: { numberOfResults: '20', suppressDeprecated: 'false', generationPromptTemplate: 'off' },
+      context: { numberOfResults: '20', suppressDeprecated: 'false' },
     });
     const ing = buildIngestionStack(app2, false);
     const ret = Template.fromStack(buildRetrievalStack(app2, ing, false));
@@ -141,7 +141,6 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
         Variables: Match.objectLike({
           NUMBER_OF_RESULTS: '20',
           SUPPRESS_DEPRECATED: 'false',
-          GENERATION_PROMPT_TEMPLATE: 'off',
         }),
       }),
     });

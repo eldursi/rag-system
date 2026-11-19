@@ -682,7 +682,7 @@ Python side ships one production *null* implementation, `NoopKbSync`. `NoopFeedb
 
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
 `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
-`QUERY_DECOMPOSITION`, `GENERATION_PROMPT_TEMPLATE`, `ANSWERABILITY_CHECK`,
+`QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK`,
 `GENERATION_PATH` and `RERANKER_MODEL_ARN` (D-100), `IO_GUARDRAIL_ID` and `IO_GUARDRAIL_VERSION` (D-99),
 `FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). Every variable
 is listed in `contracts/query-lambda-env.contract.json` with its context key (D-104): the construct
@@ -690,7 +690,7 @@ writes from that list and `readConfig` reads through it. Two tiers:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_PROMPT_TEMPLATE`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); the guardrail versions, re-cut by context `guardrailTier` (D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value — no code change |
+| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); the guardrail versions, re-cut by context `guardrailTier` (D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value — no code change |
 | Fixed by the stack | `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.

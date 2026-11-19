@@ -38,7 +38,6 @@ export interface DeploymentConfig {
     readonly groundingThreshold: number;
     readonly numberOfResults: number;
     readonly suppressDeprecated: boolean;
-    readonly generationPromptTemplate: string;
     readonly queryDecomposition: boolean;
     readonly generationTemperature?: number;
     // Named without "tokens": the secret-key scan in assertNoSecretKeys matches that word. Emitted as
@@ -138,7 +137,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   assertExactKeys(context, [
     'modelArn', 'dailyCap', 'allowedOrigins', 'gitlabProjects', 'gitlabBaseUrl',
     'confluenceSpaces', 'confluenceBaseUrl', 'groundingThreshold',
-    'numberOfResults', 'suppressDeprecated', 'generationPromptTemplate', 'queryDecomposition',
+    'numberOfResults', 'suppressDeprecated', 'queryDecomposition',
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours',
     'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount', 'anomalyMonitorArn',
@@ -168,13 +167,6 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   const groundingThreshold = unitInterval(context.groundingThreshold, 'context.groundingThreshold');
   const numberOfResults = positiveInteger(context.numberOfResults, 'context.numberOfResults');
   if (typeof context.suppressDeprecated !== 'boolean') throw new Error('context.suppressDeprecated must be true or false');
-  const generationPromptTemplate = string(context.generationPromptTemplate, 'context.generationPromptTemplate');
-  if (generationPromptTemplate !== 'off' && !generationPromptTemplate.includes('$search_results$')) {
-    throw new Error('context.generationPromptTemplate must be off or contain $search_results$');
-  }
-  if (generationPromptTemplate !== 'off' && !generationPromptTemplate.includes('$output_format_instructions$')) {
-    throw new Error('context.generationPromptTemplate must be off or contain $output_format_instructions$');
-  }
   if (typeof context.queryDecomposition !== 'boolean') throw new Error('context.queryDecomposition must be true or false');
   // D-57: optional so existing reviewed configs stay valid; unset -> the stack defaults (0.2 / 800).
   const generationTemperature = context.generationTemperature === undefined ? undefined : parseGenerationTemperature(context.generationTemperature);
@@ -223,7 +215,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     context: {
       modelArn, ...(answerabilityModelArn ? { answerabilityModelArn } : {}), dailyCap, allowedOrigins, gitlabProjects, gitlabBaseUrl, confluenceSpaces,
       confluenceBaseUrl, groundingThreshold, numberOfResults,
-      suppressDeprecated: context.suppressDeprecated, generationPromptTemplate, queryDecomposition: context.queryDecomposition,
+      suppressDeprecated: context.suppressDeprecated, queryDecomposition: context.queryDecomposition,
       ...(generationTemperature !== undefined ? { generationTemperature } : {}),
       ...(generationMaxOutput !== undefined ? { generationMaxOutput } : {}),
       ...(apiProtection !== undefined ? { apiProtection } : {}),
@@ -297,7 +289,6 @@ export function contextArguments(config: DeploymentConfig): string[] {
     '--context', `groundingThreshold=${c.groundingThreshold}`,
     '--context', `numberOfResults=${c.numberOfResults}`,
     '--context', `suppressDeprecated=${c.suppressDeprecated}`,
-    '--context', `generationPromptTemplate=${c.generationPromptTemplate}`,
     '--context', `queryDecomposition=${c.queryDecomposition ? 'on' : 'off'}`,
     ...(c.generationTemperature !== undefined ? ['--context', `generationTemperature=${c.generationTemperature}`] : []),
     ...(c.generationMaxOutput !== undefined ? ['--context', `generationMaxTokens=${c.generationMaxOutput}`] : []),

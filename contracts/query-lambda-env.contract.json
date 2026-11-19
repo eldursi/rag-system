@@ -39,7 +39,6 @@
     { "name": "NUMBER_OF_RESULTS", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration", "contextKey": "numberOfResults" },
     { "name": "SUPPRESS_DEPRECATED", "presence": "optional", "default": "true", "readBy": "S3VectorsRetrieval, ConverseGeneration", "contextKey": "suppressDeprecated" },
     { "name": "QUERY_DECOMPOSITION", "presence": "optional", "default": "off", "readBy": "S3VectorsRetrieval", "contextKey": "queryDecomposition" },
-    { "name": "GENERATION_PROMPT_TEMPLATE", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval (absent or off = Bedrock default prompt, D-58; dev sets the checked-in prompt, D-129)", "contextKey": "generationPromptTemplate" },
     { "name": "GENERATION_TEMPERATURE", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration (D-57)", "contextKey": "generationTemperature" },
     { "name": "GENERATION_MAX_TOKENS", "presence": "optional", "default": null, "readBy": "S3VectorsRetrieval, ConverseGeneration (D-57)", "contextKey": "generationMaxTokens" },
     { "name": "GENERATION_PATH", "presence": "optional", "default": "retrieve-and-generate", "readBy": "compose (S3VectorsRetrieval or ConverseGeneration, D-100)", "contextKey": "generationPath" },

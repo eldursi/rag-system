@@ -4,9 +4,6 @@
 // knowledgeBaseId, exactTable, freshnessTable, freshnessSources and the shared opsTopic, nothing more.
 import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
@@ -45,8 +42,6 @@ export interface RetrievalStackProps extends StackProps {
   readonly queryConsole?: boolean;
 }
 
-const GENERATION_PROMPT_FILE = join(dirname(fileURLToPath(import.meta.url)), 'prompts', 'generation-prompt.txt');
-
 export class RetrievalStack extends Stack {
   constructor(scope: Construct, id: string, props: RetrievalStackProps) {
     super(scope, id, props);
@@ -66,7 +61,7 @@ export class RetrievalStack extends Stack {
       ? taggedProfile(this, 'AnswerabilityProfile', 'answerability', answerabilityModelArn)
       : generationProfile && answerabilityModelArn ? generationProfile : undefined;
     // s3-vectors runtime toggles from CDK context:
-    //   --context numberOfResults=20 / suppressDeprecated=false / generationPromptTemplate=off
+    //   --context numberOfResults=20 / suppressDeprecated=false
     const numberOfResults = parseOptionalPositiveInteger(
       this.node.tryGetContext('numberOfResults'),
       'numberOfResults',
@@ -75,12 +70,6 @@ export class RetrievalStack extends Stack {
     const suppressDeprecated = suppressDeprecatedCtx === undefined
       ? undefined
       : parseBoolean(suppressDeprecatedCtx, true, 'suppressDeprecated context');
-    // D-129: dev (context env=dev, set by scripts/deploy-dev.sh) uses the checked-in custom prompt unless the
-    // context says otherwise (`generationPromptTemplate=off` switches back). Production passes the value
-    // from deployment/production.json ('off') and never reads the file.
-    const generationPromptContext = this.node.tryGetContext('generationPromptTemplate') as string | undefined;
-    const generationPromptTemplate = generationPromptContext
-      ?? (this.node.tryGetContext('env') === 'dev' ? readFileSync(GENERATION_PROMPT_FILE, 'utf8').trim() : undefined);
     const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature')); // D-57
     const generationMaxTokens = parseGenerationMaxTokens(this.node.tryGetContext('generationMaxTokens'));
 
@@ -137,7 +126,6 @@ export class RetrievalStack extends Stack {
       queryConsole: props.queryConsole ?? true,
       numberOfResults,
       suppressDeprecated,
-      generationPromptTemplate,
       generationTemperature,
       generationMaxTokens,
       queryDecomposition: parseOnOff(this.node.tryGetContext('queryDecomposition'), 'queryDecomposition'),
