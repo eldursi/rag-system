@@ -65,6 +65,13 @@ Rules: see the root AGENTS.md.
   D-125 is not deployed as of 2026-11-19.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
+- Never give 1 Lambda function both an `AWS::Lambda::Permission` (CDK `addPermission`, `grantInvoke`, an
+  EventBridge target) and an `AWS::Lambda::ResourcePolicy` (CDK `CfnResourcePolicy`). AWS says: "Don't use both
+  `AWS::Lambda::Permission` and `AWS::Lambda::ResourcePolicy` to set permissions on a function"
+  (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-lambda-resourcepolicy.html).
+  A `ResourcePolicy` owns the whole policy document; a `Permission` adds 1 statement to it. They can overwrite
+  each other or fail the deploy. To switch a function from `Permission` to `ResourcePolicy`, remove every
+  `Permission` in 1 deploy, then add the `ResourcePolicy` in a later deploy (design 69 §8.5, 2026-11-19).
 - The query API's CORS preflight allows `x-idempotency-key` and `x-rag-session-id` (follow-up questions, D-120).
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.
