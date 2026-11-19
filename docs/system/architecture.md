@@ -530,7 +530,8 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
     `errorDetail`, `traceId`, `trace` (on a Refusal and, since D-105, on an answer too),
     `lookupFault` when the exact lookup failed (D-98), and for an answer `citedUris` and
-    `contextUsagePercent`. **A request
+    `contextUsagePercent`, plus `sessionId` and `sessionRestarted` when the turn ran in a Bedrock
+    conversation session (D-120). **A request
     that reached the pipeline fails closed:** if the audit write fails or throws, the caller gets
     the audit error, not the answer. The edge logs `audit-delivery-failed`, which
     `AuditDeliveryFailedAlarm` counts (D-105). The policy per request kind is stated once,

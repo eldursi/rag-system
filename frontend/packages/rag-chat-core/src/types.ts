@@ -49,6 +49,11 @@ export interface RagAnswer {
   lane: RagLane;
   latencyMs: number;
   traceId: string;
+  /**
+   * The conversation session this answer ended in (ticket 70, D-120). Send it back as
+   * `RagQueryOptions.sessionId` to ask a follow-up. Absent when the backend keeps no session.
+   */
+  sessionId?: string;
 }
 
 /**

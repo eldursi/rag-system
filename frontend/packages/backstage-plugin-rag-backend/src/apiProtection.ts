@@ -14,6 +14,19 @@
 /** The header the API's secret-header mode checks (ADR-0020). */
 export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
 
+/**
+ * The conversation header (ticket 70, D-120): the session id the last answer returned. It lives in
+ * this file because D-92 keeps every change to outgoing headers here. The plugin copies it from the
+ * browser request on `/query` only, and never logs it: whoever holds the id can continue that
+ * conversation.
+ */
+export const SESSION_HEADER = 'x-rag-session-id';
+
+/** Adds the browser's session id to an outgoing `/query` request; an absent or empty one adds nothing. */
+export function withSessionHeader(headers: Record<string, string>, sessionId: string | undefined): Record<string, string> {
+  return sessionId ? { ...headers, [SESSION_HEADER]: sessionId } : headers;
+}
+
 /** The allowed values of `rag.apiProtection.mode`. */
 export const API_PROTECTION_MODES = ['none'] as const;
 

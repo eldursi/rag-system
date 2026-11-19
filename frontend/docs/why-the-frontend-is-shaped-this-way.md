@@ -33,6 +33,13 @@ Not inside Backstage. Backstage renders plugins in its Material-UI theme; shadcn
 
 Both work. Backstage's convention is that plugins live in the Backstage repository. The source stays here while the API still changes, and the portability check (`pnpm run backstage:check`) proves the 2 plugins pack as tarballs and install into a Backstage host (`packages/backstage-plugin-rag/README.md`). Copying them into the Backstage repository is the documented install step. When the API is stable, move them there once, or publish them to the company npm registry.
 
-## Context management: not yet
+## Context management: continuing a conversation
 
-Each question is one turn. There is no conversation memory, no follow-up resolution ("and what about the other one?") and no session. `contextUsagePercent` in the response only says how much of the model's window the retrieved passages used. Multi-turn needs a session store, a rewrite step that turns a follow-up into a standalone question, and a cost rule per session. Ticket 70 holds it; it belongs with the agentic work in the "later" list.
+Updated 2026-11-19 (ticket 70, D-120). A reader can now ask a follow-up ("and for production?") in the same thread.
+
+- **Where the memory lives.** Bedrock keeps it. The first answer returns a `sessionId`, a conversation id that Bedrock creates. The client sends it back in the `x-rag-session-id` header with the next question, and Bedrock reads the follow-up in the light of the earlier turns. We store no turns on the server.
+- **What the browser keeps.** `@rag/chat-core` has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`react.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
+- **What the reader sees.** `<RagChat>` shows every question above its answer, and a "New conversation" button once there is a turn. The button stops any request in flight and forgets the turns and the session. The widget and the page both get it, because both render `<RagChat>`.
+- **The backend plugin.** It forwards `x-rag-session-id` on `/query` only and never logs it (`apiProtection.ts`, D-92).
+- **What does not change.** Every turn is one question against the daily cap, and every answer still passes the grounding check. On the Converse path (an experiment, D-100) Bedrock keeps no session, so each question there stands alone.
+- **Limits.** Bedrock keeps a session for 24 hours `[VERIFY]`; an expired one silently starts a new session. `contextUsagePercent` still only says how much of the retrieved passages the answer cited. Research: `docs/research/bedrock-rag-sessions-2026-11-18.md`.

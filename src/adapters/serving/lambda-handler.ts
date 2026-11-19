@@ -62,6 +62,10 @@ export const REQUEST_ERROR_KINDS = [
 export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
 export type ProxySecret = () => Promise<string>;
 
+// The conversation header (ticket 70, D-120): the session id an earlier answer returned. The
+// Backstage backend plugin forwards it on /query (its `apiProtection.ts`); CORS allows it.
+export const SESSION_HEADER = 'x-rag-session-id';
+
 // Constant-time comparison. Hashing first gives both sides the same length, so neither the
 // comparison nor an early length check leaks how much of the secret a guess got right.
 async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySecret): Promise<boolean> {
@@ -185,10 +189,15 @@ export function makeApiGatewayHandler(
       return reject(400, 'idempotency key too long', 'idempotency key too long', text);
     }
 
+    // Ticket 70 (D-120): the conversation to continue. Carried, not checked: the format is the
+    // generation engine's, and a value it cannot continue starts a new session, never a 4xx.
+    const sessionId = header(event, SESSION_HEADER)?.trim();
+
     const req: QueryRequest = {
       text,
       sourceIp,
       idempotencyKey,
+      ...(sessionId ? { sessionId } : {}),
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
     };

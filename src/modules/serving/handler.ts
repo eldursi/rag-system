@@ -23,6 +23,9 @@ export interface QueryRequest {
   // Set only by the Lambda edge. It leaves time for the required audit write before the hard
   // Lambda timeout; local callers intentionally run without a transport deadline.
   readonly deadlineMs?: number;
+  // The conversation to continue (ticket 70, D-120): the `x-rag-session-id` header as the caller
+  // sent it, trimmed. Not checked here; the generation engine decides whether it can continue it.
+  readonly sessionId?: string;
 }
 
 // Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
@@ -47,6 +50,9 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly contextUsagePercent: number;
   // How old and how complete the index behind this answer or Refusal is (D-75).
   readonly index: IndexStatus;
+  // The conversation session this turn ended in (ticket 70, D-120). The caller sends it back as
+  // `x-rag-session-id` to ask a follow-up. Absent when the engine keeps no sessions (Converse).
+  readonly sessionId?: string;
 }
 export interface ErrorBody extends ResponseDiagnostics {
   readonly error: string;
@@ -203,6 +209,7 @@ function toResponse(served: RoutedQuery): QueryResponse {
         related: outcome.related ?? [],
         contextUsagePercent: contextUsagePercent(outcome),
         index: outcome.index ?? UNKNOWN_INDEX,
+        ...(outcome.session ? { sessionId: outcome.session.id } : {}),
       },
     }),
     err: (error) => errorResponse(diagnostics, error, outcome.index),
@@ -241,6 +248,9 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     latencyMs,
     retrievalTrace: outcome.retrievalTrace,
     lookupFault: outcome.lookupFault,
+    // Ticket 70 (D-120): the session Bedrock returned, never the raw header the caller sent.
+    sessionId: outcome.session?.id,
+    sessionRestarted: outcome.session?.restarted,
   };
 }
 
@@ -268,7 +278,7 @@ export async function handleQuery(
   auditLog: AuditLogPort,
   req: QueryRequest,
 ): Promise<QueryResponse> {
-  const query: Query = { text: req.text, sourceIp: req.sourceIp };
+  const query: Query = { text: req.text, sourceIp: req.sourceIp, ...(req.sessionId ? { sessionId: req.sessionId } : {}) };
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
   let outcome: QueryOutcome;

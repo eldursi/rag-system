@@ -15,7 +15,7 @@ import {
   type Citation as SdkCitation,
 } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { Citation, Draft, Passage, Query, TraceEvent } from '../../core/entities/entities.js';
+import type { Citation, Draft, Passage, Query, Session, TraceEvent } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 import { toRetrievalError } from './retrieval-error-map.js';
@@ -115,12 +115,39 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
 
   // RetrieveAndGenerate - retrieval + generation in one metered call. The Router cost-guards
   // this call (ADR-0007).
+  //
+  // Conversations (ticket 70, D-120): a well-formed caller session id is sent as `sessionId`, so
+  // Bedrock continues that conversation. A malformed id is never sent. When Bedrock refuses a sent
+  // id (an expired or unknown session; AWS documents no session error, so `ValidationException`
+  // and `ResourceNotFoundException` both count, [VERIFY at a dev deploy]), the question is asked
+  // once more without it and starts a new session. It never fails the question. The retry stays
+  // inside the one cost-guard unit the Router took for this question.
   async generate(query: Query): Promise<Result<Draft, RetrievalError>> {
+    const { sessionId } = query;
+    const continuable = sessionId !== undefined && BEDROCK_SESSION_ID.test(sessionId) ? sessionId : undefined;
+    try {
+      const first = await this.send(query.text, continuable);
+      if (first.ok) return this.toDraft(first.value, sessionId);
+      if (continuable !== undefined && isSessionRefusal(first.error)) {
+        const fresh = await this.send(query.text, undefined);
+        return fresh.ok ? this.toDraft(fresh.value, sessionId) : err(toRetrievalError(fresh.error));
+      }
+      return err(toRetrievalError(first.error));
+    } catch (e) {
+      // A response the mapping cannot read is a backend failure, as it was before sessions.
+      return err(toRetrievalError(e));
+    }
+  }
+
+  // One RetrieveAndGenerate call. The thrown SDK error is kept as it is, so `generate` can tell a
+  // refused session from any other failure before it maps the error.
+  private async send(text: string, sessionId: string | undefined): Promise<Result<RetrieveAndGenerateCommandOutput, unknown>> {
     try {
       const generationConfiguration = this.generationConfiguration();
       const out = (await this.client.send(
         new RetrieveAndGenerateCommand({
-          input: { text: query.text },
+          input: { text },
+          ...(sessionId !== undefined ? { sessionId } : {}),
           retrieveAndGenerateConfiguration: {
             type: 'KNOWLEDGE_BASE',
             knowledgeBaseConfiguration: {
@@ -139,9 +166,9 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
           },
         }),
       )) as RetrieveAndGenerateCommandOutput;
-      return this.toDraft(out);
+      return ok(out);
     } catch (e) {
-      return err(toRetrievalError(e));
+      return err(e);
     }
   }
 
@@ -157,10 +184,17 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
   //     answer WITH references is a masked answer: it passes through to grounding.
   // The retrieval trace lists the cited references only, without scores: that is all
   // RetrieveAndGenerate returns.
-  private toDraft(out: RetrieveAndGenerateCommandOutput): Result<Draft, RetrievalError> {
+  // `askedSession` is the id the caller sent, if any. Every Draft, the empty ones included, carries
+  // the session Bedrock returned, so a refused turn does not end the conversation. The turn counts
+  // as restarted when the caller sent an id and Bedrock answered in a different session.
+  private toDraft(out: RetrieveAndGenerateCommandOutput, askedSession: string | undefined): Result<Draft, RetrievalError> {
+    const session: Session | undefined = out.sessionId
+      ? { id: out.sessionId, restarted: askedSession !== undefined && askedSession !== out.sessionId }
+      : undefined;
+    const withSession = (draft: Draft): Draft => (session ? { ...draft, session } : draft);
     const intervened = out.guardrailAction !== undefined && out.guardrailAction !== 'NONE';
     if (intervened && out.output?.text === IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE) {
-      return ok(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: String(out.guardrailAction) }]));
+      return ok(withSession(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: String(out.guardrailAction) }])));
     }
     const outputIntervention: TraceEvent[] = intervened
       ? [{ step: 0, type: 'guardrail-intervened/output', detail: String(out.guardrailAction) }]
@@ -181,14 +215,27 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
     }
     if (passages.length === 0) {
       // Answer with no supporting references is uncitable - refusal-eligible empty Draft (case 2).
-      return ok(emptyDraft([...outputIntervention, { step: outputIntervention.length, type: 'no-evidence' }]));
+      return ok(withSession(emptyDraft([...outputIntervention, { step: outputIntervention.length, type: 'no-evidence' }])));
     }
-    return ok({
+    return ok(withSession({
       text,
       evidence: { passages, citations },
       retrievalTrace: passages.map((p) => ({ key: p.key ?? '', cited: true })),
-    });
+    }));
   }
+}
+
+// Bedrock's own rule for a `sessionId`: 2 to 100 characters of `[0-9a-zA-Z._:-]` (RetrieveAndGenerate
+// API reference). An id outside it would only come back as a ValidationException, so it is not sent.
+const BEDROCK_SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
+
+// True when Bedrock refused the call in a way a sent session id can cause: a ValidationException
+// that is not the Legacy-model refusal (that maps to `retrieval/permanent`), or a
+// ResourceNotFoundException. A wrong knowledge base id also gives the second; its retry fails the
+// same way and surfaces as `retrieval/permanent`, as before.
+function isSessionRefusal(e: unknown): boolean {
+  const name = (e as { name?: string } | null)?.name;
+  return name === 'ResourceNotFoundException' || toRetrievalError(e).kind === 'retrieval/invalid-query';
 }
 
 function emptyDraft(trace: TraceEvent[]): Draft {

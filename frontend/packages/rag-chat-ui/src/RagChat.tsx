@@ -1,5 +1,6 @@
-// `<RagChat>`: the question box, status line and answer area.
-// It only draws what `rag-chat-core` decides (D-60); request state lives in `useRagQuery`.
+// `<RagChat>`: the question box, status line and the conversation thread (ticket 70, D-120).
+// It only draws what `rag-chat-core` decides (D-60); request and thread state live in
+// `useRagConversation`.
 // The Backstage plugin renders it too (D-90), theming it through `style`.
 import {
   useCallback,
@@ -11,8 +12,8 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { RagClient, isSubmitKey, toErrorView } from '@rag/chat-core';
-import type { ErrorView } from '@rag/chat-core';
-import { useRagQuery } from '@rag/chat-core/react';
+import type { ErrorView, RagTurn } from '@rag/chat-core';
+import { useRagConversation } from '@rag/chat-core/react';
 import { AnswerView, IndexNotice } from './AnswerView.js';
 import './styles.css';
 
@@ -32,6 +33,17 @@ function ErrorBox({ error }: { error: ErrorView }): React.JSX.Element {
       <p className="rag-chat__error-title">{error.title}</p>
       <p>{error.message}</p>
       <IndexNotice index={error.index} />
+    </div>
+  );
+}
+
+/** One turn of the thread: the question as asked, then its answer, refusal or error. */
+function Turn({ turn, client }: { turn: RagTurn; client: RagClient }): React.JSX.Element {
+  const { question, result } = turn;
+  return (
+    <div className="rag-chat__turn">
+      <p className="rag-chat__question">{question}</p>
+      {result.ok ? <AnswerView answer={result.answer} client={client} /> : <ErrorBox error={toErrorView(result.error)} />}
     </div>
   );
 }
@@ -57,14 +69,19 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clientIdentity]
   );
-  const { ask, cancel, loading, result } = useRagQuery(client);
+  const { ask, cancel, reset, loading, conversation } = useRagConversation(client);
   const [text, setText] = useState('');
   const inputId = useId();
 
   const submit = useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed || loading) return;
-    void ask(trimmed);
+    // The field keeps the question while it is in flight (it stays readable and focused, see the
+    // textarea below). It empties once an answer is in the thread; after an error, a timeout or a
+    // Stop the question stays, so the reader can send it again with one press.
+    void ask(trimmed).then((result) => {
+      if (result?.ok) setText('');
+    });
   }, [ask, loading, text]);
 
   const handleFormSubmit = useCallback(
@@ -136,10 +153,21 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
       </form>
 
       <div className="rag-chat__result" aria-live="polite">
+        {conversation.turns.map((turn, i) => (
+          // Turns are only ever appended or all cleared, so the position is a stable key.
+          <Turn key={i} turn={turn} client={client} />
+        ))}
         {loading && <p className="rag-chat__status">Thinking…</p>}
-        {!loading && result && !result.ok && <ErrorBox error={toErrorView(result.error)} />}
-        {!loading && result && result.ok && <AnswerView answer={result.answer} client={client} />}
       </div>
+      {/*
+        "New conversation" (ticket 70): the next question starts without the earlier turns'
+        context. Shown once there is something to forget; it also stops a request in flight.
+      */}
+      {conversation.turns.length > 0 && (
+        <button className="rag-chat__new" type="button" onClick={reset}>
+          New conversation
+        </button>
+      )}
     </div>
   );
 }

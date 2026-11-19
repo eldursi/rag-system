@@ -166,6 +166,31 @@
   margin-top: 1rem;
 }
 
+/* The conversation thread (ticket 70): each question above its answer, turns spaced apart. */
+.rag-chat__turn + .rag-chat__turn {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rag-chat-border);
+}
+
+.rag-chat__question {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+/* Secondary, like Stop: starting over is not the action the user came for. */
+.rag-chat__new {
+  margin-top: 1rem;
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  color: var(--rag-chat-fg);
+  background: transparent;
+  border: 1px solid var(--rag-chat-border);
+  border-radius: var(--rag-chat-radius);
+  cursor: pointer;
+}
+
 .rag-chat__status {
   color: var(--rag-chat-muted);
   font-size: 0.9rem;

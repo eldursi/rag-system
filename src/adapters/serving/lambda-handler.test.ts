@@ -263,3 +263,28 @@ describe('secret-header API protection (ADR-0020)', () => {
     expect((await handler(event(body, { 'x-rag-proxy-secret': SECRET }))).statusCode).toBe(200);
   });
 });
+
+// Ticket 70 (D-120): the caller continues a conversation with the `x-rag-session-id` header. The
+// edge only carries it to the Router; a bad value is never a 4xx or a 5xx.
+describe('x-rag-session-id, the conversation header (ticket 70, D-120)', () => {
+  async function sessionSeenBy(headers: Record<string, string>): Promise<{ status: number; sessionId: string | undefined }> {
+    const router = createFakeRouter();
+    const run = vi.spyOn(router, 'run');
+    const res = await makeApiGatewayHandler(router, new FakeAuditLog())(
+      event(JSON.stringify({ text: 'and for production?' }), { 'x-idempotency-key': 'k1', ...headers }),
+    );
+    return { status: res.statusCode, sessionId: run.mock.calls[0]?.[0].sessionId };
+  }
+
+  it('carries the header, trimmed and in any case, to the Query pipeline', async () => {
+    expect(await sessionSeenBy({ 'X-Rag-Session-Id': ' sess-1 ' })).toEqual({ status: 200, sessionId: 'sess-1' });
+  });
+
+  it('treats an empty header as no session', async () => {
+    expect(await sessionSeenBy({ 'x-rag-session-id': '   ' })).toEqual({ status: 200, sessionId: undefined });
+  });
+
+  it('still answers 200 for a malformed value: the engine starts a new session', async () => {
+    expect((await sessionSeenBy({ 'x-rag-session-id': 'not a valid id!' })).status).toBe(200);
+  });
+});

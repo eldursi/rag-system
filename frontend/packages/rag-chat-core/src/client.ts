@@ -50,6 +50,11 @@ export interface RagRequestOptions {
 export interface RagQueryOptions extends RagRequestOptions {
   /** Idempotency key sent as `x-idempotency-key`. A fresh UUID is generated if omitted. */
   idempotencyKey?: string;
+  /**
+   * The conversation to continue (ticket 70, D-120): the `sessionId` of the previous answer, sent
+   * as `x-rag-session-id`. Omit it for the first question of a conversation.
+   */
+  sessionId?: string;
 }
 
 /**
@@ -112,6 +117,7 @@ export class RagClient {
         headers: {
           'content-type': 'application/json',
           'x-idempotency-key': idempotencyKey,
+          ...(opts?.sessionId ? { 'x-rag-session-id': opts.sessionId } : {}),
         },
         body: JSON.stringify({ text }),
         ...(signal ? { signal } : {}),
@@ -229,6 +235,7 @@ function toRagAnswer(body: unknown): RagAnswer | null {
     latencyMs:
       typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) ? body.latencyMs : 0,
     traceId: typeof body.traceId === 'string' ? body.traceId : '',
+    ...(typeof body.sessionId === 'string' && body.sessionId !== '' ? { sessionId: body.sessionId } : {}),
   };
 }
 

@@ -406,3 +406,28 @@ describe('RagClient.query: index (D-75)', () => {
     expect(!result.ok && result.error.index).toEqual(index);
   });
 });
+
+// Ticket 70 (D-120): a conversation continues by sending back the session id the last answer gave.
+describe('RagClient.query: conversation session (ticket 70)', () => {
+  it('sends x-rag-session-id when a session is given', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => jsonResponse(200, sampleAnswer));
+    await new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('and for prod?', { sessionId: 'sess-1' });
+    expect((calls[0]?.init?.headers as Record<string, string>)['x-rag-session-id']).toBe('sess-1');
+  });
+
+  it('sends no session header on a first question', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => jsonResponse(200, sampleAnswer));
+    await new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('q');
+    expect(calls[0]?.init?.headers).not.toHaveProperty('x-rag-session-id');
+  });
+
+  it('parses sessionId on an answer, and drops a non-string one', async () => {
+    const { fetchImpl } = fakeFetch((call) =>
+      jsonResponse(200, { ...sampleAnswer, sessionId: call.url.includes('bad') ? 42 : 'sess-2' })
+    );
+    const good = await new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('q');
+    const bad = await new RagClient({ apiBaseUrl: 'https://bad.example.com', fetchImpl }).query('q');
+    expect(good.ok && good.answer.sessionId).toBe('sess-2');
+    expect(bad.ok && 'sessionId' in bad.answer).toBe(false);
+  });
+});

@@ -13,6 +13,8 @@ export type {
 } from './answer-view.js';
 export { formatFreshness, isHttpUrl, previewSnippet } from './citation-view.js';
 export { RagClient } from './client.js';
+export { NEW_CONVERSATION, addTurn } from './conversation.js';
+export type { RagConversation, RagTurn } from './conversation.js';
 export { isSubmitKey } from './submit-key.js';
 export type { SubmitKeyInput } from './submit-key.js';
 export type { RagClientOptions, RagQueryOptions, RagRequestOptions } from './client.js';
