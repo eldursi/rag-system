@@ -263,8 +263,8 @@ The two lists can be long (960 GitLab projects, 127 Confluence spaces). Nothing 
 in your steps, and you do not copy the lists anywhere else.
 
 - **Where the lists live.** Only in `deployment/production.json`, under `gitlabProjects` and
-  `confluenceSpaces`. This public repository keeps empty placeholder lists: the owner has not
-  approved real lists here. Fill the real lists in the copy of the file that your pipeline deploys.
+  `confluenceSpaces`. This public repository keeps empty placeholder lists: the owner decided
+  the real lists stay private (D-124). Fill the real lists in the copy of the file that your pipeline deploys.
 - **How they reach the Lambda.** The deploy reads the file and passes each list to CDK as a context
   value. CDK writes each list into a JSON file inside the exporter's deployment package:
   `allowed-projects.json` for GitLab and `allowed-spaces.json` for Confluence (D-121). The

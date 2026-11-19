@@ -59,18 +59,24 @@ The feedback endpoint itself does not change. A failure of the notification path
 what `/feedback` returns.
 
 ### What the message contains
-Plain text, no free text from a user in the subject or body.
+Plain text. The subject holds no text a user wrote.
 - Allowed: the count of new thumbs-down in this batch, the oldest and newest `timestamp`, up to 5
-  `traceId` values, the table name, and the runbook section name.
-- Not allowed: the `comment`, `sourceIp`, the question text, and any answer text.
+  `traceId` values, the `comment` of each of those up to 5 items (in the body only), the table name,
+  and the runbook section name.
+- Not allowed: `sourceIp`, the question text, and any answer text.
 
-Why. `docs/system/data-flow-inventory.md` lists the comment and `sourceIp` as personal data that
-lives in `FeedbackTable` for 30 days, and says people can type personal data into a question. An
-email is a copy outside that 30-day rule, in an inbox we do not control, and SNS email bodies cannot
-be edited later. The `traceId` is a random correlation id, not personal data. It is enough to find the
-audit record (`/rag/audit-retrieval`, kept 1 month) with the steps in RUNBOOK "Diagnosing a 👎 report".
-The inventory row "Feedback comments" gains one line: the notifier reads the table, copies only counts
-and `traceId` values into email, and keeps the cap counter item (30 days at most).
+Owner decision 2026-11-19 (D-124): the email includes the comment. The comment is the useful part of
+a thumbs-down, and opening the table for each one defeats the purpose of the email.
+The cost of that choice: `docs/system/data-flow-inventory.md` lists the comment as personal data that
+lives in `FeedbackTable` for 30 days. The email is a copy outside that 30-day rule, in an inbox we do not
+control, and SNS email bodies cannot be edited later. The owner accepts this.
+Size: a comment is at most 2000 characters, so 5 comments are about 10 KB. The SNS message limit is
+256 KB, so the body needs no cut. The body prints the comment as plain text, after a fixed label, on its
+own lines, so a comment cannot pose as part of the notice.
+The question text and `sourceIp` stay out. The `traceId` is enough to find the question in the audit
+record (`/rag/audit-retrieval`, kept 1 month) with the steps in RUNBOOK "Diagnosing a 👎 report".
+The inventory row "Feedback comments" gains one line: the notifier copies counts, `traceId` values and
+comments into email, and keeps the cap counter item (30 days at most).
 
 ## Options compared
 
@@ -81,7 +87,7 @@ and `traceId` values into email, and keeps the cap counter item (30 days at most
 | Batching | None. 1 post is 1 publish. A flood is a flood of emails. | Native: batch size and a window up to 5 minutes, then 1 digest. | Pipes batch settings exist. How an SNS target handles a batch is not stated in the docs `[VERIFY]` (docs say only that Lambda and Step Functions get the batch as a JSON array). |
 | Hard daily cap | Needs a counter in the handler path (extra write on every post) | 1 counter write per email, off the hot path | Not possible without an enrichment Lambda, which removes the benefit of C |
 | Filter to thumbs-down only | In code | Free: the event filter stops the Lambda from starting | Free: pipe filter |
-| Message control (no personal data) | Full | Full (code builds the text) | Input template only. A mistake could pass `comment` through. |
+| Message control (only the allowed fields) | Full | Full (code builds the text) | Input template only. A mistake could pass `sourceIp` through. |
 | Cost per month at expected volume | about $0 | about $0 (stream reads by Lambda are free) | about $0 (see below) |
 | New moving parts | 0 resources, more code in a hot path | stream + Lambda + log group + alarm | stream + pipe + role |
 | Test effort | Small | Medium (pure module + adapters + synth test) | Synth test only, but cap and dedupe untestable |
@@ -161,9 +167,9 @@ only if the owner asks to tune it; otherwise a constant. No other new context ke
 - [ ] Owner confirms the recommendation, the message content and the default cap (questions below).
 - [ ] A failing test first: a pure module test in `src/modules/serving/` shows (a) only `down` records
       become a notice, (b) a repeated `down` is skipped, (c) the text has the count, the time range, up
-      to 5 `traceId` values, and never the `comment`, `sourceIp` or any text a user wrote (use a
-      comment containing `SECRET-COMMENT` and an IP, assert neither appears), (d) a batch of 100 gives 1
-      message.
+      to 5 `traceId` values with their comments in the body, never a comment in the subject, and never
+      the `sourceIp` (use a comment `COMMENT-TEXT` and an IP: the comment appears in the body only, the
+      IP nowhere), (d) a batch of 100 gives 1 message.
 - [ ] A cap test with a fake counter: the 10th email of the day sends, the 11th does not, the first
       refusal sends exactly one closing line, the next day starts again.
 - [ ] An adapter test with a stubbed client (as `dynamo-feedback.test.ts`): the counter uses a
@@ -203,9 +209,8 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
 `FEEDBACK_NOTIFY_DAILY_MAX` to 0).
 
 ## Owner questions
-1. Is it right that the email carries no comment text and no question text, so you open the table to
-   read the comment? The alternative is the first 80 characters of the comment. That puts user text
-   (possibly personal data) in your mailbox. Recommended: no text.
+1. ~~Is it right that the email carries no comment text?~~ Answered 2026-11-19 (D-124): the email
+   includes the comment. The question text and `sourceIp` stay out.
 2. Is it fine that these emails go to the same address as the alarms, with a `source: feedback`
    header? Alternative: a separate topic and address.
 3. SMS: do you still want it after seeing email work? If yes, which country is the phone in (UK or
@@ -223,3 +228,5 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
 - 2026-11-19: filed from the owner's question and handoff section 4. Facts read from the repo and from
   the official AWS pages named above; items marked `[VERIFY]` are not confirmed by a source I could
   read. No AWS calls were made.
+- 2026-11-19: owner answered question 1 (D-124): the email includes the comment. "What the message
+  contains" and the first "Done when" test changed to match. Questions 2 to 4 stay open.
