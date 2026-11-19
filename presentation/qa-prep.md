@@ -9,14 +9,17 @@ Read the page before the talk; quote its numbers, not these.
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
-   the `eu.` inference profile, which routes inside the EU geography (6 Regions), and the deploy
-   refuses any other geography. Nothing leaves the EU; prompts are not logged by Bedrock.
+   the `eu.` inference profile. The deploy refuses any destination outside the 8 European Regions
+   in `infra/model-residency.ts`: eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2,
+   eu-north-1, eu-south-1 and eu-south-2. London and Zurich are in Europe but not in the EU.
+   The owner decides separately whether to tighten the list. Prompts are not logged by Bedrock.
    Backing: `docs/system/data-flow-inventory.md`, D-45, D-56.
 
 2. **Why is there no per-user authorisation?**
    The corpus rule replaces it: only sources a source owner has attested as readable by every
-   employee are indexed (ADR-0010). The API is reached through Backstage's backend plugin, and in
-   the company account the shared-secret mode keeps other callers out (ADR-0020). Restricted
+   employee are indexed (ADR-0010). The API is reached through Backstage's backend plugin, and the
+   shared-secret mode (`secret-header`, ADR-0020) is built and intended for the company account.
+   The repository default is mode `none`, so it is not enabled until the deploy sets it. Restricted
    content is a new architecture, not a setting.
    Backing: ADR-0010, ADR-0019, ADR-0020, `docs/owner-checklist.md` row 2.1.
 
@@ -35,21 +38,22 @@ Read the page before the talk; quote its numbers, not these.
 
 5. **What happens when GitLab or Confluence is down?**
    The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
-   the other source still runs. Answers keep coming from the last index, marked `index.partial` or,
-   after 48 hours, `index.stale`, and an alarm pages the on-call. Nothing is deleted on a failure.
+   the other source still runs. Answers keep coming from the last index, marked `index.stale`
+   after 48 hours. `index.partial` shows only when the last committed source record says partial,
+   and an alarm pages the on-call. Nothing is deleted on a failure.
    Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75.
 
 6. **Why not fine-tune a model or just use a huge context window?**
    The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
-   cite. A huge context costs per question what retrieval costs per month, and it still cannot say
-   which page an answer came from. Retrieval with citations is the cheapest design that can refuse.
+   cite. We have not measured the size or cost of all pages in 1 prompt. It would be much larger than
+   retrieved context, and it still cannot say which page an answer came from. Retrieval with citations is a design that can cite and refuse.
    Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
 
 7. **Why S3 Vectors, and not a Managed KB, OpenSearch or pgvector?**
    We started in June on a Bedrock Managed Knowledge Base, but Bedrock runs its store, it has no
    GitLab connector, and its Confluence connector cannot drop a `deprecated` page; in July the owner
-   chose our own Knowledge Base on S3 Vectors for the lowest running cost and full control (ADR-0015,
-   ADR-0017, reconfirmed in D-52). Against the other stores, S3 Vectors has no cluster and costs cents
+   chose our own Knowledge Base on S3 Vectors for low storage cost and full control (ADR-0015,
+   ADR-0017, reconfirmed in D-52), and accepted that Haiku 4.5 generation costs more than the Managed KB (77 against 59 USD a month at 9,000 questions). Against the other stores, S3 Vectors has no cluster and costs cents
    a month at this size, while OpenSearch Serverless bills by the hour even when idle and Aurora
    pgvector adds a cost floor and a database to run. The price we accept is semantic-only search and
    our own exporters; the index mode is ENHANCED, verified live.
@@ -99,8 +103,8 @@ Read the page before the talk; quote its numbers, not these.
     Hybrid search runs a keyword search and a vector search together. Bedrock supports it only on
     Amazon RDS, OpenSearch Serverless and MongoDB Atlas, which all cost more (a cluster that runs
     all the time) and Atlas is a third-party processor; S3 Vectors costs cents a month but is
-    semantic only. We cover exact identifiers with the exact index in DynamoDB and metadata filters,
-    and we revisit if the golden set shows identifier questions failing.
+    semantic only. The exact index in DynamoDB only adds optional related links; it does not change retrieval or the answer.
+    Identifier retrieval quality is an evaluation risk, and we revisit if the golden set shows identifier questions failing.
     Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
 
 14. **Is this agentic RAG?**

@@ -139,9 +139,9 @@ Retrieval reads only the 12 closest chunks, sees a change after the next sync, a
 
 <!--
 [min 6] Two more ideas complete RAG.
-Citations: because the model only saw the passages we gave it, we know where each statement came from. Every answer links to its source pages, so a reader can open the page and check. On the screenshot, each answer shows a citation card with only the title as a link, and the age of the index: "Index updated 3 hours ago". The card has no snippet, no date and no badges: the owner wanted the link and nothing else (D-119).
+Citations: every answer links to its supporting pages, so a reader can open a page and check. The links are per answer, not per statement. The grounding check can refuse an answer that the passages do not support. On the screenshot, each answer shows a citation card with only the title as a link, and the age of the index: "Index updated 3 hours ago". The card has no snippet, no date and no badges: the owner wanted the link and nothing else (D-119).
 Refusal: when no passage supports an answer, the service says "I couldn't find a grounded answer in the docs." and shows no citations. A refusal is a normal response, HTTP 200 with refused set to true (FR-2, docs/requirements.md).
-Follow-ups (D-120, ticket 70): the next question continues the conversation. A conversation is a Bedrock session: Bedrock creates the session id on the first answer, the browser sends it back on the next question in the header x-rag-session-id, and Bedrock reads the earlier turns inside the same RetrieveAndGenerate call. So "who owns the communications?" is understood as a follow-up. The "New conversation" button forgets the thread and starts fresh. Honest limits: the thread lives in memory in the browser tab, so a reload ends it; we have not yet verified how long Bedrock keeps a session (AWS re:Post says 24 hours, the API reference is silent), which needs a dev deploy; a short follow-up may be refused more often, because the grounding check sees the follow-up as typed (to be measured in the eval). The screenshot is the real chat component against a stub API, made on 2026-11-19; it is not a live answer.
+Follow-ups (D-120, ticket 70): the next question continues the conversation. A conversation is a Bedrock session: Bedrock creates the session id on the first answer, the browser sends it back on the next question in the header x-rag-session-id, and Bedrock reads the earlier turns inside the same RetrieveAndGenerate call. So "who owns the communications?" is understood as a follow-up. The "New conversation" button forgets the thread and starts fresh. Honest limits: the thread lives in memory in the browser tab, so a reload ends it; deploy 11 (2026-11-19, dev, mode none) showed that follow-ups and the stale-session restart work, but we have not measured how long Bedrock keeps a session (AWS re:Post says 24 hours, the API reference is silent), and the secret-header session binding is not yet run live (docs/owner-checklist.md rows 8.2 to 8.5); a short follow-up may be refused more often, because the grounding check sees the follow-up as typed (to be measured in the eval). The screenshot is the real chat component against a stub API, made on 2026-11-19; it is not a live answer.
 Why this matters: an engineer can trust a cited answer only because the service is also willing to say no.
 -->
 
@@ -227,7 +227,7 @@ clicks: 4
 [min 11] 4 clicks.
 Click 1, step D: the workflow starts a Knowledge Base ingestion job. Bedrock cuts each new page into chunks of 512 tokens with 20% overlap and embeds them with Titan Text Embeddings V2, 1024 numbers per vector. Both settings are one-way doors: changing them rebuilds the index (D-22).
 Click 2, step E: the vectors land in the S3 Vectors index. Live, the seed corpus indexed 11 of 11 documents (live proof).
-Click 3, step F: only a complete run without errors moves the watermark, the time of the last good sync, and releases the lock, in 1 DynamoDB transaction. Every answer shows the index age and warns after 48 hours (D-75).
+Click 3, step F: only a complete export with a finished KB job commits the watermark (a source can still be recorded as partial), the time of the last good sync, and releases the lock, in 1 DynamoDB transaction. Every answer shows the index age and warns after 48 hours (D-75).
 Click 4: the whole picture again. The 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.
 -->
 
@@ -407,7 +407,7 @@ clicks: 3
 <!--
 [min 19] A knowledge base, in Bedrock, is the managed part that does indexing and retrieval for you.
 Click 1: we started in June on a Bedrock Managed Knowledge Base. AWS runs the vector store and offers native connectors. It was fast: live on 2026-06-23, 10 of 10 documents indexed (ADR-0011 update). But we cannot choose its store, Bedrock has no GitLab connector, and its Confluence connector could not do our change-only sync or hide a deprecated page (managed-services review, item 6).
-Click 2: in July the owner chose a classic Knowledge Base that we own, on S3 Vectors, for the lowest running cost and full control (ADR-0015, ADR-0017; reconfirmed in D-52). The price: we write our own exporters (consideration 5).
+Click 2: in July the owner chose a classic Knowledge Base that we own, on S3 Vectors, for low storage cost and full control (ADR-0015, ADR-0017; reconfirmed in D-52). At Haiku 4.5 prices our generation costs more than the Managed KB (77 USD against 59 USD a month at 9,000 questions, alternatives-and-cost.md); the owner accepted that. The price: we write our own exporters (consideration 5).
 Click 3: no Knowledge Base at all, our own pipeline straight into S3 Vectors, was rejected: the most code to own, and it reopens solved problems (ADR-0015). The old Managed KB code is deleted (D-109).
 -->
 
@@ -432,7 +432,7 @@ Click 1: S3 Vectors. AWS runs it in eu-west-1, and at our size it costs cents to
 Click 2: OpenSearch Serverless gives hybrid search but bills by the hour even when idle (architecture.md section 6, decision 1).
 Click 3: Aurora PostgreSQL with pgvector: hybrid in Bedrock, but a cost floor and a database to operate (ADR-0015).
 Click 4: MongoDB Atlas: hybrid, but a dedicated cluster that runs all the time, about 60 USD a month and up [VERIFY], and a third-party processor for the EU rule.
-Bedrock supports hybrid search only on RDS, OpenSearch Serverless and MongoDB Atlas. Our answer to exact identifiers: an exact-lookup table in DynamoDB, filled from GitLab front matter, plus metadata filters. We revisit if the golden set shows identifier questions failing (alternatives-and-cost.md).
+Bedrock supports hybrid search only on RDS, OpenSearch Serverless and MongoDB Atlas. For exact identifiers, an exact-lookup table in DynamoDB, filled from GitLab front matter, adds optional related links next to the answer. It does not change retrieval or generation, so identifier retrieval quality is an evaluation risk. We revisit if the golden set shows identifier questions failing (alternatives-and-cost.md).
 -->
 
 ---
@@ -452,7 +452,7 @@ clicks: 3
 <!--
 [min 21] Click 1: RetrieveAndGenerate searches the Knowledge Base and writes the answer with citations in 1 managed call. It is the live default (GENERATION_PATH retrieve-and-generate).
 Click 2: the Converse path: Retrieve, an optional rerank in eu-central-1, then the Converse API with the system prompt from slide 17 and our own citation parser. Built and off (D-100); ticket 21 decides it on the golden set, or we delete it.
-Click 3: the first dev deploy on 2026-11-18 called Sonnet 4.5 and got "This Model is marked by provider as Legacy" (D-86). We moved to Claude Haiku 4.5 through an EU inference profile, which keeps every call inside 6 EU Regions. CDK creates that profile with the project tag, so model spend reaches the budget (D-56, D-107). The model is configuration: no model ID in code (AGENTS.md rule 2).
+Click 3: the first dev deploy on 2026-11-18 called Sonnet 4.5 and got "This Model is marked by provider as Legacy" (D-86). We moved to Claude Haiku 4.5 through an EU inference profile, which keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. CDK creates that profile with the project tag, so model spend reaches the budget (D-56, D-107). The model is configuration: no model ID in code (AGENTS.md rule 2).
 -->
 
 ---
@@ -502,7 +502,7 @@ Scale: the sync redesign (ticket 69, design 69 v3) is being sized for 960 GitLab
 
 ---
 
-# The evidence: 835 tests pass and 10 of 14 live checks passed, in a dev account
+# The evidence: 835 tests and 10 of 14 live checks passed on 2026-11-18, in a dev account
 
 <div class="stats compact">
   <div class="stat"><strong>835</strong><span>tests passed</span><small>verification, check 10a</small></div>
@@ -524,7 +524,7 @@ Scale: the sync redesign (ticket 69, design 69 v3) is being sized for 960 GitLab
 11 of 11: the first ingestion job indexed every seed document (docs/live-proof-2026-11-18.md).
 Where it runs: both stacks run in a development AWS account in eu-west-1, deployed from a laptop with scripts/deploy-dev.sh. The corpus is 11 seed documents. The GitLab source is a placeholder project with no real token, and no Confluence space is configured. The API is public with no authentication, an owner-accepted risk (ADR-0019).
 Proven live (docs/live-proof-2026-11-18.md): a grounded question gets a cited answer, an off-topic one is refused, the cap answers 429 past 10, the pause answers 503, every request is audited, and a failed sync released its lock.
-Not proven: follow-up questions on a deployed account (the code and tests exist, D-120; the session lifetime and the stale-id error need a dev deploy), a real GitLab or Confluence sync, a real Backstage host, the secret-header mode, the budget breaker firing, alert email delivery, a GitLab CI run, tagged spend, the golden set, and the D-125 guardrail settings.
+Follow-ups: deploy 11 on 2026-11-19 showed that follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2 and 8.3). Not proven: the Bedrock session lifetime and the secret-header session binding, a real GitLab or Confluence sync, a real Backstage host, the secret-header mode, the budget breaker firing, alert email delivery, a GitLab CI run, tagged spend, the golden set, and the D-125 guardrail settings.
 -->
 
 ---
