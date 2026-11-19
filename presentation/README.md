@@ -8,7 +8,7 @@ people who have not met RAG yet. It has 27 slides. Every fact on a slide comes f
 | [`slidev/`](slidev/README.md) | The deck. Install, present, keys, export and how to edit the notes are in its README. |
 | `rag-system-talk.pdf` | The light PDF, 1 page per slide. Use it if the laptop or the network fails. |
 | `rag-system-talk-dark.pdf` | The same PDF in the dark theme, for a dark room or an LED wall. |
-| [`qa-prep.md`](qa-prep.md) | The 18 hardest questions with short answers, and the rehearsal plan. |
+| [`qa-prep.md`](qa-prep.md) | The 19 hardest questions with short answers, and the rehearsal plan. |
 
 ## The plan of the talk
 

@@ -91,7 +91,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | # | Slide | Ends at |
 |---|---|---|
 | 1 | Cover | min 0.5 |
-| 2-4 | What RAG is: the problem; index, retrieve, generate; citations and refusal | min 4 |
+| 2-4 | What RAG is: the problem; index, retrieve, generate; citations, refusal and follow-ups | min 4 |
 | 5 | What we built: the full architecture diagram | min 5.5 |
 | 6-9 | The question path (6, 7) and the sync path (8, 9) on the same diagram | min 10 |
 | 10-11 | How we connect to GitLab and to Confluence | min 12 |

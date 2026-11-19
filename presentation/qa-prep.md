@@ -1,11 +1,11 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 18 questions a principal or
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 19 questions a principal or
 platform engineer, or someone new to RAG, is most likely to ask, each with a short answer and the
 page that backs it.
 Read the page before the talk; quote its numbers, not these.
 
-## The 18 hardest questions
+## The 19 hardest questions
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
@@ -72,7 +72,9 @@ Read the page before the talk; quote its numbers, not these.
 10. **What is not proven yet?**
     A full sync against a real company GitLab project and Confluence space (the dev token is a
     placeholder), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
-    and the 48-hour stale warning. Tagged spend is not proven either: on 2026-11-18 the `project` cost
+    and the 48-hour stale warning. Follow-up questions are built and tested but not run on a deployed
+    account: Bedrock's session lifetime and the error a stale session gives need a dev deploy (D-120).
+    Tagged spend is not proven either: on 2026-11-18 the `project` cost
     tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
     Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 24.
 
@@ -87,7 +89,9 @@ Read the page before the talk; quote its numbers, not these.
 
 12. **How does my team get its docs in?**
     Today: the source owner attests the repo or space is readable by every employee, and the
-    deployer adds the project path or space key to the settings; the next sync indexes it.
+    deployer adds the project path or space key to the settings; the next sync indexes it. The lists
+    ship inside the deploy package as JSON files, because 960 project paths (about 47 KB) do not fit
+    the 4 KB limit on Lambda environment variables (D-121).
     Next phase: one annotation line in the repo's `catalog-info.yaml`.
     Backing: ADR-0010, `DEPLOYER.md` section 3, design 57 v3.
 
@@ -117,11 +121,13 @@ Read the page before the talk; quote its numbers, not these.
     Backing: deck slide 3; `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`, section 1.
 
 16. **What exactly does a guardrail block, and what does the user see?**
-    Guardrail 1 blocks prompt attacks and 5 harmful-content types in the question, and masks 10 types
-    of personal data in the answer. Guardrail 2 scores whether the passages support the answer; below
+    Guardrail 1 blocks prompt attacks and 5 harmful-content types in the question, and masks 9 types
+    of personal data in the answer (email, phone, address, password, username, 2 AWS key types, card
+    number, UK national insurance number). It does not mask names: team names are also first names
+    (D-118). Guardrail 2 scores whether the passages support the answer; below
     0.7 it blocks. A blocked question or answer reaches the user as "I couldn't find a grounded answer
     in the docs." with no citations.
-    Backing: deck slides 16 and 17; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108.
+    Backing: deck slides 16 and 17; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108, D-118.
 
 17. **What is the system prompt?**
     In production we send none of our own: Bedrock's built-in knowledge-base prompt is used, because a
@@ -133,6 +139,16 @@ Read the page before the talk; quote its numbers, not these.
     The plan is the platform team: service accounts for GitLab, Confluence and Jira so no token
     belongs to a person, and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
     Backing: deck slide 25; `DEPLOYER.md`.
+
+19. **Does it remember the conversation? Can I ask a follow-up?**
+    Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
+    the browser sends it back in the header `x-rag-session-id`, and Bedrock reads the earlier turns in
+    the same call. "New conversation" forgets the thread. Limits: the thread lives in memory in one
+    browser tab, so a reload ends it; how long Bedrock keeps a session is not verified until a dev
+    deploy (AWS re:Post says 24 hours); a short follow-up may be refused more often, because the
+    grounding check sees it as typed. It costs 1 question of the daily cap per turn, plus the extra
+    tokens of the rewrite.
+    Backing: deck slide 4; D-120; `docs/research/bedrock-rag-sessions-2026-11-18.md`.
 
 ## Rehearsal plan
 

@@ -3,7 +3,7 @@ theme: seriph
 title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
-  A 28-minute talk for engineers who may not know RAG yet. Facts as of 2026-11-18.
+  A 28-minute talk for engineers who may not know RAG yet. Facts as of 2026-11-18, with the code changes of 2026-11-19.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -61,7 +61,7 @@ Source of this framing: docs/research/rag-talks-and-aws-diagram-style-2026-11-18
 <MiniFlow :numbered="false" :width="880" :items="[
   { name: 'Index', icon: 's3', lines: ['cut pages into chunks', 'store each as a vector'] },
   { name: 'Retrieve', icon: 's3vectors', lines: ['find the chunks', 'closest to the question'] },
-  { name: 'Generate', icon: 'kb', lines: ['the model answers', 'from those chunks only'] },
+  { name: 'Generate', icon: 'kb', lines: ['the model answers', 'only from chunks'] },
 ]" />
 
 <p class="def">A <b>vector</b> is a list of numbers that stands for the meaning of a passage.</p>
@@ -77,20 +77,22 @@ This is the order AWS uses in the Prescriptive Guidance and the Bedrock User Gui
 
 ---
 
-# Each answer cites its sources, or the service refuses
+# Each answer cites its sources, the service can refuse, and you can ask a follow-up
 
 <div class="cite">
-  <img src="/ui-answer.png" alt="The chat UI answering 'What is the on-call escalation process?' with 1 citation and the age of the index" />
+  <img src="/ui-answer.png" alt="The chat UI with 2 turns: a question and its answer with 1 citation link, then a follow-up question, and a New conversation button" />
   <div class="cite-pts">
     <p><b>Citation:</b> each answer links to the pages it used.</p>
     <p><b>Refusal:</b> no supporting passage, no answer.</p>
+    <p><b>Follow-up:</b> the next question continues the conversation.</p>
   </div>
 </div>
 
 <!--
 [min 4] Two more ideas complete RAG.
-Citations: because the model only saw the passages we gave it, we know where each statement came from. Every answer links to its source pages, so a reader can open the page and check. On the screenshot, the answer cites the Incident Response Runbook and shows the age of the index: "Index updated 3 hours ago".
+Citations: because the model only saw the passages we gave it, we know where each statement came from. Every answer links to its source pages, so a reader can open the page and check. On the screenshot, each answer shows a citation card with only the title as a link, and the age of the index: "Index updated 3 hours ago". The card has no snippet, no date and no badges: the owner wanted the link and nothing else (D-119).
 Refusal: when no passage supports an answer, the service says "I couldn't find a grounded answer in the docs." and shows no citations. A refusal is a normal response, HTTP 200 with refused set to true (FR-2, docs/requirements.md).
+Follow-ups (D-120, ticket 70): the next question continues the conversation. A conversation is a Bedrock session: Bedrock creates the session id on the first answer, the browser sends it back on the next question in the header x-rag-session-id, and Bedrock reads the earlier turns inside the same RetrieveAndGenerate call. So "who owns the communications?" is understood as a follow-up. The "New conversation" button forgets the thread and starts fresh. Honest limits: the thread lives in memory in the browser tab, so a reload ends it; we have not yet verified how long Bedrock keeps a session (AWS re:Post says 24 hours, the API reference is silent), which needs a dev deploy; a short follow-up may be refused more often, because the grounding check sees the follow-up as typed (to be measured in the eval). The screenshot is the real chat component against a stub API, made on 2026-11-19; it is not a live answer.
 Why this matters: an engineer can trust a cited answer only because the service is also willing to say no.
 -->
 
@@ -123,7 +125,7 @@ clicks: 3
 
 <!--
 [min 6.5] 3 clicks. The same diagram; the outlined part is what I am talking about.
-Click 1: an employee asks in Backstage. The Backstage backend plugin checks the sign-in and sends POST /query with the question, an idempotency key and only a SHA-256 hash of the user (D-93). Bad JSON, empty text or more than 4000 characters gets a 400 before any paid work (FR-22).
+Click 1: an employee asks in Backstage. The Backstage backend plugin checks the sign-in and sends POST /query with the question, an idempotency key, only a SHA-256 hash of the user (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters gets a 400 before any paid work (FR-22).
 Click 2: one Lambda function handles every question (D-53).
 Click 3: before any paid call, the Lambda reads 2 things in DynamoDB. Is the service paused by an operator? Then 503. Is the daily cap of questions reached? Then 429 until 00:00 UTC. The cap check and the counter increase are 1 DynamoDB transaction, so 2 questions at the cap cannot both pass (D-105). If DynamoDB is down, no answer and no spend (NFR-7).
 -->
@@ -140,9 +142,9 @@ clicks: 4
 <!--
 [min 8] 4 clicks. Only now does the request cost money.
 Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It retrieves and generates in 1 managed call. A guardrail, a set of safety checks that Bedrock runs, screens the question inside this call; a prompt attack is refused here in about 1 second (latencyMs 990, deploy 9 addendum).
-Click 2, step 5: Bedrock turns the question into a vector, finds the 12 closest chunks in S3 Vectors, drops pages marked deprecated, and Claude Haiku 4.5 writes a draft with citations.
+Click 2, step 5: on a follow-up, Bedrock first reads the earlier turns of the session (D-120). Then it turns the question into a vector, finds the 12 closest chunks in S3 Vectors, drops pages marked deprecated, and Claude Haiku 4.5 writes a draft with citations.
 Click 3, step 6: the Lambda sends the sources, the question and the draft to the second guardrail, the grounding check. It scores how well the passages support the answer. Below 0.7, the user gets the refusal. This is the only answer check (AnswerPolicy.finalise, D-49).
-Click 4, step 7: the answer goes back with its citations, the index age and a traceId. One audit record per request is written first; if that write fails, the user gets an error, not the answer (NFR-5).
+Click 4, step 7: the answer goes back with its citations, the index age, a traceId and the session id for the next question. One audit record per request is written first; if that write fails, the user gets an error, not the answer (NFR-5).
 Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of France?" was refused (verification 2.2 and 2.3).
 -->
 
@@ -197,7 +199,7 @@ Click 4: the whole picture again. The 2 paths meet in DynamoDB and in the Knowle
 <!--
 [min 11] How we connect to GitLab. Source: ingestion/gitlab_export/gitlab_client.py and docs/13_connecting_data_sources.md.
 Arrow 1: the exporter calls the GitLab REST API, version 4, with a personal access token that has only the read_api scope. read_repository is not enough: it cannot list a project's files. The token lives in AWS Secrets Manager; rotating it needs no redeploy.
-What it reads: only the projects listed in deployment/production.json (gitlabProjects), and optionally only some folders. No list means nothing is read: closed by default (ADR-0010). Only .md files, up to 1 MB each (D-11).
+What it reads: only the projects listed in deployment/production.json (gitlabProjects), and optionally only some folders. No list means nothing is read: closed by default (ADR-0010). Only .md files, up to 1 MB each (D-11). At company size the list is 960 projects, about 47 KB. A Lambda allows 4 KB for all its environment variables, so the list ships as a bundled JSON file in the deploy package, not as an environment variable (D-121).
 Change-only: 2 calls read the project's newest commit. If it equals the last synced commit, the project costs nothing more. Otherwise the compare API lists the changed files, and only those are fetched. If the compare fails, it walks the whole file tree instead.
 Arrow 2: each changed file goes to S3 with a metadata file. Front matter can declare identifiers, such as a service name or an error code; those go to an exact-lookup table in DynamoDB.
 Today the token belongs to a person. A service account is on the next-steps slide.
@@ -224,7 +226,7 @@ Arrow 1: the exporter calls the Confluence Cloud REST API, version 2. It uses a 
 What it reads: only the spaces listed in deployment/production.json (confluenceSpaces); no space means the exporter refuses to run. It lists the current pages of each space without their bodies, then fetches only pages whose version number changed.
 Labels: a page labelled deprecated is still exported, but its metadata marks it deprecated, and the retrieval filter drops it from every answer. Adding a label does not change the page version, so the exporter reads the space's labels on every run (D-101).
 Arrow 2: the page text goes to S3 as Markdown with its metadata file.
-The Confluence branch does not exist yet in dev: no space and no token were configured (verification 6b).
+The 127 spaces use the same bundled-file route as the GitLab list (D-121). The Confluence branch does not exist yet in dev: no space and no token were configured (verification 6b).
 -->
 
 ---
@@ -324,7 +326,7 @@ Callout 3: the prompt on screen is the one we wrote, word for word, for the seco
 <!--
 [min 17.5] Bedrock Guardrails is a managed service of configurable safety checks. AWS: it helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html, checked 2026-11-18).
 It works in 2 passes. First it checks the input, the question. If a policy intervenes, it returns a blocked message you configure and the model is never called, so there is no model charge. If the input passes, it checks the output, the model's answer, and blocks it or masks parts of it (guardrails-how.html).
-The 6 policy types: content filters, for harmful categories and prompt attacks, an attempt to make the model ignore its instructions; denied topics; word filters; sensitive information filters for PII, personal data such as names, emails or keys, which they block or replace with a tag such as {EMAIL}; contextual grounding, which scores whether the answer is supported by the sources and relevant to the question; and Automated Reasoning checks, which only report.
+The 6 policy types: content filters, for harmful categories and prompt attacks, an attempt to make the model ignore its instructions; denied topics; word filters; sensitive information filters for PII, personal data such as emails, phone numbers or keys, which they block or replace with a tag such as {EMAIL}; contextual grounding, which scores whether the answer is supported by the sources and relevant to the question; and Automated Reasoning checks, which only report.
 The 3 outlined types are the ones we run. Next slide: how.
 -->
 
@@ -338,7 +340,7 @@ clicks: 3
   { name: 'Question', ext: true, lines: ['from Backstage'] },
   { name: 'Guardrail 1', icon: 'guardrails', lines: ['prompt attack', '5 content filters'] },
   { name: 'Haiku 4.5', icon: 'kb', lines: ['writes the draft'] },
-  { name: 'Guardrail 1', icon: 'guardrails', lines: ['masks 10 types', 'of personal data'] },
+  { name: 'Guardrail 1', icon: 'guardrails', lines: ['masks 9 types', 'of personal data'] },
   { name: 'Guardrail 2', icon: 'guardrails', lines: ['grounding check', 'score 0.7 or more'] },
 ]" />
 
@@ -347,7 +349,7 @@ clicks: 3
 <!--
 [min 18.5] 3 clicks. Source: infra/constructs/query-api-construct.ts; decisions D-49, D-99, D-108.
 Click 1, guardrail 1 on the question: rag-input-output-guardrail rides inside the RetrieveAndGenerate call. It blocks prompt attacks at HIGH strength, plus 5 content categories: sexual, violence, hate, insults and misconduct. When it blocks, Bedrock returns "This request cannot be processed." with nothing to cite, and our Answer policy turns that into the refusal. The audit trace records it as guardrail-intervened/input (D-108).
-Click 2, the same guardrail on the answer: it masks 10 types of personal data, such as email, phone, name, password and AWS keys, with a tag such as {EMAIL}. The answer still goes out, masked. It does not content-filter the answer: the answer comes from our approved pages.
+Click 2, the same guardrail on the answer: it masks 9 types of personal data: email, phone, address, password, username, AWS access key, AWS secret key, card number and UK national insurance number, with a tag such as {EMAIL}. Names are not masked: our team names are also first names, so the mask turned them into {NAME} (D-118, owner decision). The corpus is internal pages that every employee can read, so a name in an answer leaks nothing new. The answer still goes out, masked. It does not content-filter the answer: the answer comes from our approved pages.
 Click 3, guardrail 2: rag-grounding-guardrail has 1 filter, GROUNDING at 0.7, action BLOCK. AnswerPolicy.finalise calls it once per answer through ApplyGuardrail with all 3 inputs: the sources, the question and the answer. Below 0.7: the refusal. It is the only grounding check; an earlier design ran it twice, and we removed the copy (D-49).
 Both guardrails were READY in the live check (deploy 9 addendum, check 3). Open: 0.7 is not calibrated yet; that needs the golden set (ADR-0008).
 -->
@@ -459,6 +461,7 @@ clicks: 3
 Click 1: GitLab and Confluence share 1 engine, ingestion/common/engine.py; each source is an adapter with 2 operations, list changes and fetch (D-50). A batch twice a day, at 03:00 and 15:00 UTC, means 1 missed run still leaves the index under 24 hours old, inside the 48-hour warning (D-39). The owner's bar is 1 update a day.
 Click 2: webhooks would update within minutes, but they need a public route into the system and add a GitLab Premium dependency. Nobody asked for minutes.
 Click 3: on our Knowledge Base type, the Confluence connector works only with OpenSearch Serverless, and since 2026-09-30 no new one can be created. Bedrock has no GitLab connector at all (managed-services review, item 6). Our engine also does what connectors do not document: stop on a listing error, keep an unreadable space, honour the deprecated label (D-74, D-101).
+Scale: the sync redesign (ticket 69, design 69 v3) is being sized for 960 GitLab projects and 127 Confluence spaces, with batches inside 1 run. It is a design under review, not built: today's exporter is the one on the earlier slides.
 -->
 
 ---
@@ -493,7 +496,7 @@ Click 3: on our Knowledge Base type, the Confluence connector works only with Op
 [min 25.5] The honest state on 2026-11-18.
 What runs where: both stacks run in a development AWS account in eu-west-1, deployed from a laptop with scripts/deploy-dev.sh. The corpus is 11 seed documents. The GitLab source is a placeholder project with no real token, and no Confluence space is configured. The API is public with no authentication, an owner-accepted risk (ADR-0019).
 Proven live (docs/live-proof-2026-11-18.md): a grounded question gets a cited answer, an off-topic one is refused, the cap answers 429 past 10, the pause answers 503, every request is audited, and a failed sync released its lease.
-Not proven: a real GitLab or Confluence sync, a real Backstage host, the secret-header mode, the budget breaker firing, alert email delivery, a GitLab CI run, tagged spend, and the golden set.
+Not proven: follow-up questions on a deployed account (the code and tests exist, D-120; the session lifetime and the stale-id error need a dev deploy), a real GitLab or Confluence sync, a real Backstage host, the secret-header mode, the budget breaker firing, alert email delivery, a GitLab CI run, tagged spend, and the golden set.
 -->
 
 ---
@@ -510,7 +513,7 @@ Not proven: a real GitLab or Confluence sync, a real Backstage host, the secret-
 <!--
 [min 26.5] The next weeks.
 1, secure the endpoint. Today anyone with the URL can ask. The secret-header mode is built (ADR-0020): the Backstage backend adds a shared secret, and the Lambda refuses any other caller with 403. The company deploy turns it on with apiProtection in deployment/production.json. Proper per-user authentication, for example signed requests from Backstage, needs a new design and an ADR.
-2, evals: an evaluation measures answer quality on a fixed list of questions with approved answers, the golden set. It calibrates the 0.7 grounding threshold and decides the Converse comparison (ADR-0008, ticket 13). The harness exists in eval/; the approved answers do not.
+2, evals: an evaluation measures answer quality on a fixed list of questions with approved answers, the golden set. It calibrates the 0.7 grounding threshold and decides the Converse comparison (ADR-0008, ticket 13). It will also show whether follow-up questions are refused more often than first questions (D-120). The harness exists in eval/; the approved answers do not.
 3 and 4: I leave at the end of the year. Today the tokens and the AWS account are personal. With the platform team: service accounts for GitLab, Confluence and Jira, so no token belongs to a person, and a separate company AWS account owned by the platform team. DEPLOYER.md is the 1-page guide for that deploy. Then the first sync of real company pages.
 -->
 
