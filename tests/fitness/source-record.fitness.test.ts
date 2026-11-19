@@ -106,6 +106,11 @@ describe('fitness: the engine is the only writer of the source record (D-70)', (
       // A refused commit (lock lost) alerts, then the failure path releases.
       expect(commit.Catch?.map((c) => c.Next)).toEqual([`NotifyFailure-${source}`]);
       expect(ingest[`NotifyFailure-${source}`]!.Next).toBe(`ReleaseLockOnFailure-${source}`);
+      // D-134: an unknown job outcome alerts and holds the lock; it never reaches a release state.
+      for (const task of ['GetIngestionJob', 'StartIngestionJob']) {
+        expect(ingest[`${task}-${source}`]!.Catch?.at(-1)?.Next, task).toBe(`NotifyHold-${source}`);
+      }
+      expect(ingest[`NotifyHold-${source}`]!.Next).toBe(`Failed-${source}`);
 
       const releases: [Record<string, State>, string, string][] = [
         ...['ReleaseLock', 'ReleaseLockOnFailure', 'ReleaseLockKbBusy'].map((r): [Record<string, State>, string, string] => [ingest, r, 'ingest']),

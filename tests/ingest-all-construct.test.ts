@@ -153,6 +153,30 @@ describe('IngestAllConstruct (design 69 v5.3, section 4.3)', () => {
     expect(forSource(run.calls, 'gitlab').slice(-2)).toEqual(['NotifyFailure-gitlab', 'ReleaseLockOnFailure-gitlab']);
   });
 
+  // D-134: these 2 errors do not prove the Bedrock job stopped, so the lock stays until its TTL.
+  const HOLD_SUBJECT = 'RAG sync: ingest outcome unknown (gitlab) - lock held until it expires';
+  const holdCases: [string, string, string][] = [
+    ['a GetIngestionJob timeout', 'GetIngestionJob-gitlab', 'States.Timeout'],
+    ['a StartIngestionJob server error', 'StartIngestionJob-gitlab', 'BedrockAgent.InternalServerException'],
+  ];
+  for (const [label, failing, error] of holdCases) {
+    it(`${label}: 1 email, no release, the lock is held; the next source still runs (D-134)`, () => {
+      const run = simulate(DEF, ingester(({ state }) => {
+        if (state === failing) throw new TaskFailure(error);
+        return undefined;
+      }), { input: INPUT });
+      expect(callsTo(run.calls, 'NotifyHold-gitlab').length).toBe(1);
+      expect(callsTo(run.calls, 'NotifyHold-gitlab')[0]!.input).toMatchObject({
+        Subject: HOLD_SUBJECT, Message: { source: 'gitlab', error, execution: EXECUTION },
+      });
+      expect(run.calls.filter((c) => /^ReleaseLock/.test(c.state) && c.state.endsWith('-gitlab'))).toEqual([]);
+      expect(callsTo(run.calls, 'NotifyFailure-gitlab')).toEqual([]);
+      expect(run.visited).toContain('Failed-gitlab');
+      expect(callsTo(run.calls, 'CommitSource-confluence').length).toBe(1);
+      expect(run).toMatchObject({ status: 'FAILED', end: { state: 'IngestAllFailed', type: 'Fail' } });
+    });
+  }
+
   it('a throttled poll loops back to the wait, with no email', () => {
     let thrown = false;
     const run = simulate(DEF, ingester(({ state }) => {
@@ -223,7 +247,7 @@ describe('IngestAllConstruct (design 69 v5.3, section 4.3)', () => {
       }
     }
     const emails = Object.entries(DEF.States).filter(([name]) => name.startsWith('Notify'));
-    expect(emails.length).toBe(SOURCES.length + 1);
+    expect(emails.length).toBe(2 * SOURCES.length + 1); // NotifyFailure and NotifyHold per source, NotifyInputRejected
     for (const [name, s] of emails) {
       expect(Object.keys((s.Parameters as { Message: object }).Message).sort(), name).toEqual(['error.$', 'execution.$', 'source']);
     }

@@ -378,6 +378,9 @@ sequenceDiagram
         else FAILED, STOPPED or failed documents
             IA->>SNS: NotifyFailure-n
             IA->>EX: ReleaseLockOnFailure-n - release
+        else GetIngestionJob timeout, or an unknown error from GetIngestionJob or StartIngestionJob
+            IA->>SNS: NotifyHold-n
+            Note over IA,EX: no release - the lock stays until it expires (D-134)
         end
     end
     IA->>IA: next source, then AnyFailed - IngestAllFailed if any source failed

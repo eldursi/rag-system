@@ -2,6 +2,8 @@
 // (slice 69c) starts it with 1 entry per source. Per source, in configured order, it adds the
 // ingest hold, starts the ingestion job, polls every 60 s until the job ends (no poll limit, D18),
 // then commits or removes the hold. A failed source never stops the next one (D-98).
+// Alert and hold (D-134): a timeout or server error on GetIngestionJob or StartIngestionJob does not
+// prove the Bedrock job stopped, so that source sends 1 email and keeps its hold until the lock expires.
 // It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
 // publishes the watermark heartbeat. Wired into RagIngestionStack in slice 69e (D-133).
 // Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
@@ -164,6 +166,12 @@ export class IngestAllConstruct extends Construct {
     const unexpected = this.errorPass(`UnexpectedResult-${s}`, 'UnexpectedResult').next(notifyFailure);
     const jobFailed = this.errorPass(`JobFailed-${s}`, 'IngestionJobFailed').next(notifyFailure);
 
+    // Alert and hold (D-134): the job may still run, so 1 email, no release; the lock TTL ends the hold.
+    const notifyHold = notify(this, `NotifyHold-${s}`, {
+      topic, subject: `RAG sync: ingest outcome unknown (${s}) - lock held until it expires`, source: s,
+    });
+    notifyHold.addCatch(failed, DISCARD).next(failed);
+
     const releaseThen = (id: string, to: IChainable): INextable & IChainable => {
       const release = releaseLock(this, `${id}-${s}`, { exportFn, source: s, owner });
       release.addCatch(notifyFailure, TO_NOTIFY);
@@ -230,7 +238,7 @@ export class IngestAllConstruct extends Construct {
       taskTimeout: Timeout.duration(SYNC_TIMING.getJobTimeout),
     });
     getJob.addCatch(wait, { errors: THROTTLED, ...DISCARD });
-    getJob.addCatch(notifyFailure, TO_NOTIFY);
+    getJob.addCatch(notifyHold, TO_NOTIFY);
     getJob.next(verdict);
     wait.next(getJob);
 
@@ -251,7 +259,7 @@ export class IngestAllConstruct extends Construct {
     startJob.addRetry(KB_BUSY_RETRY);
     // A busy KB means another run is doing the work, as with a held lock: skip, no email.
     startJob.addCatch(releaseKbBusy, { errors: [...KB_BUSY_ERRORS], ...DISCARD });
-    startJob.addCatch(notifyFailure, TO_NOTIFY);
+    startJob.addCatch(notifyHold, TO_NOTIFY);
     startJob.next(jobStarted);
 
     const acquired = `$.${s}Lock.acquired`;

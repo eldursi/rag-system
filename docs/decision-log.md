@@ -16,6 +16,20 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-134"></a>
+### D-134 🟢 IngestAll: alert and hold the lock when a job outcome is unknown *(2026-11-19, owner rules: least code, rely on AWS features, no clock checks; defect found by a Codex review and the chief of staff)*
+- **The defect.** `GetIngestionJob-<s>` and `StartIngestionJob-<s>` each had a catch-all that led to `NotifyFailure-<s>` and then `ReleaseLockOnFailure-<s>`. A task timeout or `BedrockAgent.InternalServerException` does not prove the Bedrock ingestion job stopped. `StartIngestionJob` is asynchronous and idempotent through its `ClientToken`, so the job may have started. Releasing `ingest#<run>` then lets ExportAll take the lock and overwrite S3 objects while Bedrock scans them.
+- **Alternatives.**
+  1. Keep polling on every error until the 24 h machine timeout. Rejected: no alert for up to 24 h, and an error from `StartIngestionJob` has no job id to poll.
+  2. Release anyway. Rejected: this is the data race above.
+  3. **Alert and hold. Chosen.** The 2 catch-alls go to `NotifyHold-<s>`: 1 email, then `Failed-<s>`, with no release. The next source still runs (D-98).
+- **Why alert and hold wins.** It alerts at once. It has no data race, because the lock stays. The lock TTL (`SOURCE_LOCK`, 24 h 30 min, `sync-timing.ts`) already bounds the hold, so no new timer or clock check is needed. The code is 1 `notify` state and 2 changed catches.
+- **Unchanged.** Throttling on `GetIngestionJob` goes back to the wait. A busy KB releases and skips. `FAILED`, `STOPPED` and `COMPLETE` with failed documents release, because the job has ended. Other failures (commit, metric, lock) keep `NotifyFailure`.
+- **Cost of the choice.** The source skips the next ExportAll runs until the lock expires, even if the job had stopped.
+- **Tests (test first).** 2 simulator tests in `tests/ingest-all-construct.test.ts` failed first: each sends the email, calls no release and runs the next source. A fitness assertion in `source-record.fitness.test.ts` pins the wiring. The email-count assertion became 2 per source plus 1.
+
+---
+
 <a id="d-133"></a>
 ### D-133 🟡 Design 69 slice 69e: the Shape C cutover - ExportAll and IngestAll replace the sync machine; decisions the design does not state *(2026-11-19, design 69 v5.3 section 11 slice 69e; owner decision of 2026-11-19 on the timeouts; built, not deployed: the 69e dev deploy and its live checks are open)*
 - **What changed.** `RagIngestionStack` builds `IngestAllConstruct` and `ExportAll` (D-131, D-132) when a source is configured. `infra/constructs/sync-workflow-construct.ts` is deleted, with the 2 schedule rules, the exporters' `NightlySchedule` rules and their `schedule`/`scheduleEnabled` props. 1 EventBridge Scheduler schedule (`ExportAll/Schedule`, `cron(0 3,15 * * ? *)`, UTC, flexible window off, 2 retries, 3,600 s event age, DLQ) starts ExportAll (D9). Each exporter has `reservedConcurrentExecutions: 1` (D20). `SOURCE_LEASE_SECONDS` = `SOURCE_LOCK` = 88,200 s. The D-96 time budget is gone: `remaining_ms`, `BUDGET_RESERVE_MS`, `RAG_INGEST_BUDGET_STOP`, `scopes_not_reached`, the 2 `BudgetStop` filters and alarms, `ingestion/tests/test_run_budget.py`. The managed policy `SyncNoRedrive` denies `states:RedriveExecution` (D25). Alarms 27 to 30 (`RagIngestionStack` 18): removed the 2 `BudgetStop` and the 6 `SyncWorkflow*`; added each machine's failed, timed-out and aborted executions (6), `ExportAllScheduleDlqAlarm`, 2 `IngestAllSourceFreshnessAlarm<source>`, 2 `ExportDurationAlarm` (Maximum at 720 s). Docs: `docs/RUNBOOK.md` (a row per new alarm, redrive denied, a skip is normal, stop the KB job after an IngestAll timeout, the Scheduler stop commands, the rollback), `DEPLOYER.md` (section 2 check 8: Lambda concurrency at least 122; section 5 check 2 runs ExportAll and IngestAll; check 5: attach `SyncNoRedrive`), `docs/system/{failure-modes,architecture,services,code-tour,diagrams}.md`, `ingestion/README.md`, the 4 AGENTS.md files, `CONTEXT.md` (Hold, Skip, Batch plan), `scripts/try-it.sh` step 9.
