@@ -11,6 +11,7 @@ import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
 import type { IndexStatus } from '../ports/freshness-gate-port.js';
 import { withRequestDeadline } from './request-deadline.js';
+import { openSession, sealSession, sessionHash, type SessionBinding } from './session-binding.js';
 
 export interface QueryRequest {
   readonly text: string;
@@ -24,7 +25,8 @@ export interface QueryRequest {
   // Lambda timeout; local callers intentionally run without a transport deadline.
   readonly deadlineMs?: number;
   // The conversation to continue (ticket 70, D-120): the `x-rag-session-id` header as the caller
-  // sent it, trimmed. Not checked here; the generation engine decides whether it can continue it.
+  // sent it, trimmed. With a SessionBinding (mode `secret-header`, D-122) it must be a token sealed
+  // for this caller; otherwise the generation engine decides whether it can continue it.
   readonly sessionId?: string;
 }
 
@@ -51,7 +53,8 @@ export interface AnswerBody extends ResponseDiagnostics {
   // How old and how complete the index behind this answer or Refusal is (D-75).
   readonly index: IndexStatus;
   // The conversation session this turn ended in (ticket 70, D-120). The caller sends it back as
-  // `x-rag-session-id` to ask a follow-up. Absent when the engine keeps no sessions (Converse).
+  // `x-rag-session-id` to ask a follow-up. In mode `secret-header` it is a token sealed for the
+  // caller, not Bedrock's raw id (D-122). Absent when the engine keeps no sessions (Converse).
   readonly sessionId?: string;
 }
 export interface ErrorBody extends ResponseDiagnostics {
@@ -157,6 +160,17 @@ export interface RoutedQuery {
   readonly traceId: string;
   readonly latencyMs: number;
   readonly outcome: QueryOutcome;
+  // How this turn's session reaches the caller and the audit record (D-122). Absent when the
+  // turn ended in no session.
+  readonly conversation?: ConversationTurn;
+  // D-122: the caller's session token was not sealed for it, so the turn started a new session.
+  readonly sessionOwnerMismatch: boolean;
+}
+
+interface ConversationTurn {
+  readonly token: string; // what the response returns: the raw id, or a token sealed for the caller
+  readonly hash: string; // what the audit record keeps (`sessionHash`)
+  readonly restarted: boolean;
 }
 
 // A request the edge refused (bad origin, content type or body). It has no tier and no traceId.
@@ -209,7 +223,7 @@ function toResponse(served: RoutedQuery): QueryResponse {
         related: outcome.related ?? [],
         contextUsagePercent: contextUsagePercent(outcome),
         index: outcome.index ?? UNKNOWN_INDEX,
-        ...(outcome.session ? { sessionId: outcome.session.id } : {}),
+        ...(served.conversation ? { sessionId: served.conversation.token } : {}),
       },
     }),
     err: (error) => errorResponse(diagnostics, error, outcome.index),
@@ -223,7 +237,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     const { status, note, queryText, idempotencyKey, sourceIp } = served;
     return { timestamp, sourceIp, queryText, outcome: 'rejected', status, note, idempotencyKey };
   }
-  const { request, traceId, latencyMs, outcome } = served;
+  const { request, traceId, latencyMs, outcome, conversation } = served;
   const { result } = outcome;
   const answer = result.ok ? result.value : undefined;
   return {
@@ -248,9 +262,10 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     latencyMs,
     retrievalTrace: outcome.retrievalTrace,
     lookupFault: outcome.lookupFault,
-    // Ticket 70 (D-120): the session Bedrock returned, never the raw header the caller sent.
-    sessionId: outcome.session?.id,
-    sessionRestarted: outcome.session?.restarted,
+    // Ticket 70 (D-120), D-122: a hash of the session Bedrock returned, never a raw id or token.
+    sessionHash: conversation?.hash,
+    sessionRestarted: conversation?.restarted,
+    sessionOwnerMismatch: served.sessionOwnerMismatch ? true : undefined,
   };
 }
 
@@ -273,12 +288,17 @@ export async function auditRejected(auditLog: AuditLogPort, rejected: Omit<Rejec
 
 // Drives one query through the Query pipeline, writes its audit record and returns its response.
 // It never throws: the pipeline returns an outcome for every request, including a timeout.
+// `binding` is set only in mode `secret-header` (D-122): the session is then bound to the caller.
 export async function handleQuery(
   router: Router,
   auditLog: AuditLogPort,
   req: QueryRequest,
+  binding?: SessionBinding,
 ): Promise<QueryResponse> {
-  const query: Query = { text: req.text, sourceIp: req.sourceIp, ...(req.sessionId ? { sessionId: req.sessionId } : {}) };
+  // A token not sealed for this caller is not continued: the turn starts a new session (fail soft).
+  const sessionId = req.sessionId && binding ? openSession(req.sessionId, binding) : req.sessionId;
+  const sessionOwnerMismatch = req.sessionId !== undefined && req.sessionId !== '' && sessionId === undefined;
+  const query: Query = { text: req.text, sourceIp: req.sourceIp, ...(sessionId ? { sessionId } : {}) };
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
   let outcome: QueryOutcome;
@@ -294,7 +314,23 @@ export async function handleQuery(
       clearTimeout(timer);
     }
   }
-  const served: RoutedQuery = { kind: 'routed', request: req, traceId, latencyMs: Date.now() - start, outcome };
+  const { session } = outcome;
+  const conversation: ConversationTurn | undefined = session
+    ? {
+        token: binding ? sealSession(session.id, binding) : session.id,
+        hash: sessionHash(session.id),
+        restarted: session.restarted || sessionOwnerMismatch,
+      }
+    : undefined;
+  const served: RoutedQuery = {
+    kind: 'routed',
+    request: req,
+    traceId,
+    latencyMs: Date.now() - start,
+    outcome,
+    ...(conversation ? { conversation } : {}),
+    sessionOwnerMismatch,
+  };
   const logged = await writeAudit(auditLog, served);
   if (!logged.ok) return errorResponse(diagnosticsOf(served), logged.error, outcome.index);
   return toResponse(served);

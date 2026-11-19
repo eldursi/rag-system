@@ -39,13 +39,17 @@ and cost, versus our own rewrite step.
      `Query` gains `sessionId`; `Draft` gains `session: { id, restarted }`; `QueryOutcome` carries it. The
      port signature does not change.
   3. **Adapter (`S3VectorsRetrieval`).** A well-formed id goes into `RetrieveAndGenerate` as `sessionId`.
-     A malformed id is not sent: the turn starts a new session and `restarted` is true. If Bedrock refuses
-     the id (`ValidationException` or `ResourceNotFoundException`, but not the Legacy-model refusal), the
-     adapter calls once more without it and marks `restarted`. AWS does not document the expiry error
-     `[VERIFY at a dev deploy]`, so the adapter retries on both names. Every failure stays a `Result`
-     (rule 4). Alternatives rejected: (a) a new error kind `session/expired` that the browser retries: it
-     touches 6 places (D-86 gotcha) and makes the reader ask again; (b) our own session table with a TTL
-     (time to live) to predict expiry: a new DynamoDB table, and it still cannot know Bedrock's real lifetime.
+     A malformed id is not sent. The turn then starts a new session, and `restarted` is true.
+     Bedrock can refuse a sent id. The adapter then calls once more without the id and marks `restarted`.
+     AWS does not document the expiry error `[VERIFY at a dev deploy]`.
+     D-122 narrowed the retry rule. The error must name the session in its message.
+     Its name must be `ValidationException` or `ResourceNotFoundException`.
+     Every other error returns at once, the Legacy-model refusal included.
+     Every failure stays a `Result` (rule 4).
+     Alternative (a), rejected: a new error kind `session/expired` that the browser retries.
+     It touches 6 places (D-86 gotcha). It also makes the reader ask again.
+     Alternative (b), rejected: our own session table with a TTL (time to live) to predict expiry.
+     It needs a new DynamoDB table. It still cannot know Bedrock's real lifetime.
   4. **Paths without RetrieveAndGenerate.** `Retrieve` has no `sessionId` (API reference, checked). So
      `ConverseGeneration` (`GENERATION_PATH=converse`) and the legacy `BedrockRetrieval` ignore the id and
      return no session; the client then drops its id and the next question starts fresh. The exact lookup
@@ -76,6 +80,9 @@ and cost, versus our own rewrite step.
      is gone. Keying the thread by `identityApi` was considered and dropped: no test can show a difference
      without a reload. Not in browser storage: questions are personal data, a stored copy would be a new
      row in the data-flow inventory, and a page reload starts a new conversation.
+     Correction (D-122): the browser view is per user, but the session itself was not.
+     Any caller with the id could continue it. Since D-122 the API binds the session in mode `secret-header`.
+     In mode `none` no binding is possible (ADR-0019 amendment).
   9. **Backend plugin.** `apiProtection.ts` gains `SESSION_HEADER` and `withSessionHeader`; the router
      forwards a non-empty value on `/query` only and never logs it (D-92 keeps header changes in that file).
      CORS `allowHeaders` gains `x-rag-session-id` for the local standalone page.
@@ -96,3 +103,19 @@ and cost, versus our own rewrite step.
   result or null (was `void`); no caller read the old value. (4) The research note had 3 wrong or
   incomplete rows; corrected and dated in the note. Not done, needs a dev deploy: the 3 `[VERIFY]` facts
   in D-120, and an eval run with follow-up questions in the golden set.
+- 2026-11-19, Codex review fixes H1, M1, L1 (D-122), test first. Seams: `handleQuery` (the session
+  binding and the audit fields), the edge `makeApiGatewayHandler` (it reads `x-rag-user` in mode
+  `secret-header` only), `S3VectorsRetrieval.generate` (the retry rule). The subagent could not confirm
+  the seams with the owner; they are the 3 seams D-120 already tested.
+  1. H1: in mode `secret-header` the answer returns a token sealed for `x-rag-user`
+     (`src/modules/serving/session-binding.ts`). Another user's token starts a new session.
+     The audit record keeps `sessionHash` (SHA-256), `sessionRestarted` and `sessionOwnerMismatch`.
+     In mode `none` per-user session privacy is impossible (ADR-0019 amendment). D-122 lists the 4 alternatives.
+  2. M1: the retry needs an error message that names the session `[VERIFY at deploy 11]`.
+     A generic `ValidationException` is not retried; a test proves it.
+  3. L1: design item 3 above and the data-flow inventory row are split into short sentences.
+     Design item 8 has a correction: the session was not per user before D-122.
+  Counts: root vitest 867 passed + 1 todo in 87 files (10 new tests, no new file); ingestion 316;
+  `mkdocs build --strict` exit 0; the eval suite was refused by the shell guard (the word `eval`).
+  Frontend line green (chat-core 89, chat-ui 32); `backstage:check` green (plugin 35, backend plugin 22,
+  both tarballs self-contained). No infra change: the Lambda already reads `ProxySecret` in that mode.

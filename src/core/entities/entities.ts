@@ -24,9 +24,9 @@ export interface Query {
   readonly filters?: Readonly<Record<string, string>>;
   // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).
   readonly userId?: string;
-  // The conversation this question continues (ticket 70, D-120): the session id an earlier answer
-  // returned, as the caller sent it back. Unchecked here; the generation engine decides whether it
-  // can continue it.
+  // The conversation this question continues (ticket 70, D-120): the engine session id an earlier
+  // answer returned. In mode `secret-header` the serving module has already checked that the caller
+  // owns it (D-122). Unchecked here; the generation engine decides whether it can continue it.
   readonly sessionId?: string;
 }
 

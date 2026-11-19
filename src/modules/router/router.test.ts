@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
 import { handleQuery, type QueryResponse } from '../serving/handler.js';
+import type { SessionBinding } from '../serving/session-binding.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation.js';
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
@@ -239,6 +240,10 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 // engine; the engine's session comes back in the answer and in the audit record; every turn still
 // ends in the Answer policy and takes one cost-guard unit.
 describe('Query pipeline - conversations (ticket 70, D-120)', () => {
+  // `shasum -a 256` of the 2 ids (D-122): the audit record keeps this, never the id itself.
+  const SESS_1_SHA256 = 'abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c';
+  const SESS_NEW_SHA256 = 'c111347658f47333fa9b28e2c22916796238909b8459d9e198179b4e1950d904';
+
   // A generation engine that records what it was asked and answers in the given session.
   function sessionEngine(session?: { id: string; restarted: boolean }) {
     const asked: { text: string; sessionId?: string }[] = [];
@@ -263,7 +268,7 @@ describe('Query pipeline - conversations (ticket 70, D-120)', () => {
     expect(asked).toEqual([{ text: 'and for production?', sessionId: 'sess-1' }]);
     expect(res.status).toBe(200);
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
-    expect(audit.events[0]).toMatchObject({ sessionId: 'sess-1', sessionRestarted: false });
+    expect(audit.events[0]).toMatchObject({ sessionHash: SESS_1_SHA256, sessionRestarted: false });
   });
 
   it('records a restarted session in the audit record only', async () => {
@@ -273,7 +278,7 @@ describe('Query pipeline - conversations (ticket 70, D-120)', () => {
 
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-new');
     expect(res.body).not.toHaveProperty('sessionRestarted');
-    expect(audit.events[0]).toMatchObject({ sessionId: 'sess-new', sessionRestarted: true });
+    expect(audit.events[0]).toMatchObject({ sessionHash: SESS_NEW_SHA256, sessionRestarted: true });
   });
 
   it('a refused follow-up still returns its session, and grounding saw the follow-up as typed', async () => {
@@ -300,7 +305,7 @@ describe('Query pipeline - conversations (ticket 70, D-120)', () => {
     expect(asked[0]?.sessionId).toBe('sess-1');
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('sessionId');
-    expect(audit.events[0]?.sessionId).toBeUndefined();
+    expect(audit.events[0]?.sessionHash).toBeUndefined();
   });
 
   it('an error before generation returns no sessionId, so the caller keeps its own', async () => {
@@ -320,5 +325,85 @@ describe('Query pipeline - conversations (ticket 70, D-120)', () => {
     expect((await askIn(router, audit, 'first question')).status).toBe(200);
     expect((await askIn(router, audit, 'a follow-up', 'sess-1')).status).toBe(200);
     expect((await askIn(router, audit, 'another follow-up', 'sess-1')).status).toBe(429);
+  });
+});
+
+// D-122 (Codex review H1): in mode `secret-header` the session is bound to the signed-in user. The
+// edge passes a SessionBinding: the caller (`x-rag-user`, set by the trusted Backstage plugin) and
+// the proxy secret. The caller then gets a sealed session token, not Bedrock's raw id, and a token
+// sealed for someone else starts a new session instead of continuing theirs.
+describe('Query pipeline - a session bound to its owner (D-122)', () => {
+  const SECRET = 'proxy-secret-value';
+  const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
+  const bob: SessionBinding = { owner: 'hash-of-bob', secret: SECRET };
+
+  function engine() {
+    const asked: (string | undefined)[] = [];
+    const generation: AnswerGenerationPort = {
+      async generate(query) {
+        asked.push(query.sessionId);
+        return ok({ ...FakeAnswerGeneration.defaultDraft(), session: { id: 'sess-1', restarted: false } });
+      },
+    };
+    return { generation, asked };
+  }
+
+  async function turn(router: Router, audit: FakeAuditLog, binding: SessionBinding, sessionId?: string) {
+    const res = await handleQuery(router, audit, { text: 'q', idempotencyKey: 'bound', ...(sessionId ? { sessionId } : {}) }, binding);
+    return 'sessionId' in res.body ? res.body.sessionId : undefined;
+  }
+
+  it('the owner gets a sealed token, not the raw id, and the token continues the same Bedrock session', async () => {
+    const { generation, asked } = engine();
+    const router = new Router(deps({ generation }));
+    const audit = new FakeAuditLog();
+
+    const token = await turn(router, audit, alice);
+    expect(token).toBeDefined();
+    expect(token).not.toBe('sess-1');
+    expect(await turn(router, audit, alice, token)).toBe(token);
+    expect(asked).toEqual([undefined, 'sess-1']);
+    expect(audit.events[1]).toMatchObject({ sessionRestarted: false });
+    expect(audit.events[1]?.sessionOwnerMismatch).toBeUndefined();
+  });
+
+  it("another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit record", async () => {
+    const { generation, asked } = engine();
+    const router = new Router(deps({ generation }));
+    const audit = new FakeAuditLog();
+    const alicesToken = await turn(router, audit, alice);
+
+    const res = await handleQuery(router, audit, { text: 'q', idempotencyKey: 'bound', ...(alicesToken ? { sessionId: alicesToken } : {}) }, bob);
+    expect(res.status).toBe(200);
+    expect(asked[1]).toBeUndefined();
+    expect(audit.events[1]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
+    // Bob gets his own token for the new session, which is not Alice's.
+    expect('sessionId' in res.body && res.body.sessionId).not.toBe(alicesToken);
+  });
+
+  it("the raw Bedrock id, for example copied from an old record, does not continue anyone's session", async () => {
+    const { generation, asked } = engine();
+    const audit = new FakeAuditLog();
+    await turn(new Router(deps({ generation })), audit, alice, 'sess-1');
+    expect(asked).toEqual([undefined]);
+    expect(audit.events[0]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
+  });
+
+  it('a token sealed with another secret (a replaced proxy secret) starts a new session', async () => {
+    const { generation, asked } = engine();
+    const router = new Router(deps({ generation }));
+    const oldToken = await turn(router, new FakeAuditLog(), { owner: alice.owner, secret: 'old-secret' });
+    await turn(router, new FakeAuditLog(), alice, oldToken);
+    expect(asked).toEqual([undefined, undefined]);
+  });
+
+  it('the audit record keeps neither the raw id nor the token, only the SHA-256 of the id', async () => {
+    const { generation } = engine();
+    const audit = new FakeAuditLog();
+    const token = await turn(new Router(deps({ generation })), audit, alice);
+    const record = JSON.stringify(audit.events[0]);
+    expect(record).not.toContain('sess-1');
+    expect(record).not.toContain(String(token));
+    expect(audit.events[0]?.sessionHash).toBe('abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c');
   });
 });

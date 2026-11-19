@@ -16,7 +16,7 @@ import {
 } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { Citation, Draft, Passage, Query, Session, TraceEvent } from '../../core/entities/entities.js';
-import type { RetrievalError } from '../../core/errors/errors.js';
+import { errorMessage, type RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import { toPassage, vectorSearchConfiguration, type KnowledgeBaseSettings } from './knowledge-base-retrieval.js';
@@ -118,10 +118,9 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
   //
   // Conversations (ticket 70, D-120): a well-formed caller session id is sent as `sessionId`, so
   // Bedrock continues that conversation. A malformed id is never sent. When Bedrock refuses a sent
-  // id (an expired or unknown session; AWS documents no session error, so `ValidationException`
-  // and `ResourceNotFoundException` both count, [VERIFY at a dev deploy]), the question is asked
-  // once more without it and starts a new session. It never fails the question. The retry stays
-  // inside the one cost-guard unit the Router took for this question.
+  // id with an error that names the session (an expired or unknown session, `isSessionRefusal`,
+  // D-122), the question is asked once more without it and starts a new session. The retry stays
+  // inside the one cost-guard unit the Router took for this question. Any other error returns as is.
   async generate(query: Query): Promise<Result<Draft, RetrievalError>> {
     const { sessionId } = query;
     const continuable = sessionId !== undefined && BEDROCK_SESSION_ID.test(sessionId) ? sessionId : undefined;
@@ -132,7 +131,7 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
         const fresh = await this.send(query.text, undefined);
         return fresh.ok ? this.toDraft(fresh.value, sessionId) : err(toRetrievalError(fresh.error));
       }
-      return err(toRetrievalError(first.error));
+      return err(withoutSessionId(toRetrievalError(first.error), continuable));
     } catch (e) {
       // A response the mapping cannot read is a backend failure, as it was before sessions.
       return err(toRetrievalError(e));
@@ -229,13 +228,25 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
 // API reference). An id outside it would only come back as a ValidationException, so it is not sent.
 const BEDROCK_SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
 
-// True when Bedrock refused the call in a way a sent session id can cause: a ValidationException
-// that is not the Legacy-model refusal (that maps to `retrieval/permanent`), or a
-// ResourceNotFoundException. A wrong knowledge base id also gives the second; its retry fails the
-// same way and surfaces as `retrieval/permanent`, as before.
+// D-122 (Codex review M1): the retry is a second paid call, so only a refusal that names the
+// session counts. AWS documents no session error, so the message is the only signal.
+// [VERIFY at deploy 11]: Bedrock's message for an expired or unknown `sessionId` contains the word
+// "session" (any case), and it comes as a ValidationException or a ResourceNotFoundException.
+// If it does not, a stale id fails as `retrieval/invalid-query` (a 502), and this pattern changes.
+const SESSION_REFERENCE = /session/i;
+
+// True when Bedrock refused the sent session id. Every other ValidationException (query shaping,
+// configuration, the Legacy-model refusal) and a wrong knowledge base id return their error at
+// once, as they did before sessions.
 function isSessionRefusal(e: unknown): boolean {
   const name = (e as { name?: string } | null)?.name;
-  return name === 'ResourceNotFoundException' || toRetrievalError(e).kind === 'retrieval/invalid-query';
+  return (name === 'ValidationException' || name === 'ResourceNotFoundException') && SESSION_REFERENCE.test(errorMessage(e));
+}
+
+// The error message becomes the audit record's `errorDetail`. A raw session id there would let an
+// audit reader continue the conversation (D-122), so a quoted sent id is replaced.
+function withoutSessionId(error: RetrievalError, sentId: string | undefined): RetrievalError {
+  return sentId === undefined ? error : { ...error, message: error.message.split(sentId).join('[session id]') };
 }
 
 function emptyDraft(trace: TraceEvent[]): Draft {

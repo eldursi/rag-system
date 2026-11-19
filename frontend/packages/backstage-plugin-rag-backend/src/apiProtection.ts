@@ -17,8 +17,9 @@ export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
 /**
  * The conversation header (ticket 70, D-120): the session id the last answer returned. It lives in
  * this file because D-92 keeps every change to outgoing headers here. The plugin copies it from the
- * browser request on `/query` only, and never logs it: whoever holds the id can continue that
- * conversation.
+ * browser request on `/query` only, and never logs it. In API mode `secret-header` the API binds the
+ * session to `x-rag-user`, so another user's id starts a new session (D-122). In mode `none`
+ * whoever holds the id can continue that conversation.
  */
 export const SESSION_HEADER = 'x-rag-session-id';
 

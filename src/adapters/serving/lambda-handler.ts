@@ -66,6 +66,11 @@ export type ProxySecret = () => Promise<string>;
 // Backstage backend plugin forwards it on /query (its `apiProtection.ts`); CORS allows it.
 export const SESSION_HEADER = 'x-rag-session-id';
 
+// The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user (D-93).
+// Read only in secret-header mode, where only the plugin can reach this code, to bind a session to
+// its owner (D-122). In mode `none` anyone can send it, so it binds nothing there.
+export const USER_HEADER = 'x-rag-user';
+
 // Constant-time comparison. Hashing first gives both sides the same length, so neither the
 // comparison nor an early length check leaks how much of the secret a guess got right.
 async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySecret): Promise<boolean> {
@@ -191,7 +196,9 @@ export function makeApiGatewayHandler(
 
     // Ticket 70 (D-120): the conversation to continue. Carried, not checked: the format is the
     // generation engine's, and a value it cannot continue starts a new session, never a 4xx.
+    // In secret-header mode the session is bound to the caller (D-122, `session-binding.ts`).
     const sessionId = header(event, SESSION_HEADER)?.trim();
+    const binding = proxySecret ? { owner: header(event, USER_HEADER)?.trim() ?? '', secret: await proxySecret() } : undefined;
 
     const req: QueryRequest = {
       text,
@@ -201,7 +208,7 @@ export function makeApiGatewayHandler(
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
     };
-    const response = await handleQuery(router, reportedAuditLog, req);
+    const response = await handleQuery(router, reportedAuditLog, req, binding);
     return json(response.status, response.body, origin, browserPolicy);
   };
 }

@@ -56,6 +56,10 @@ the Lambda fail at cold start.
   Work to teach them the header is still open. Until then, run them against a deployment with mode `none`.
 - Rotation: the Lambda keeps the value that it read until its execution environment ends. Both sides
   must hold the new value. Expect some 403 responses in between.
+- Amendment 2026-11-19 (D-122): the secret has a second use. In this mode only the backend plugin can
+  call the API, so the Lambda trusts its `x-rag-user` header. It seals each conversation session for
+  that user with a key derived from the secret. A new secret value makes old session tokens invalid.
+  The next question then starts a new conversation; no request fails.
 - The REST API still has no resource policy and no authorizer. API Gateway admits every request.
   The check is in the Lambda.
 - `tests/fitness/query-api.fitness.test.ts` pins exactly these 2 modes. Mode `none` deploys no secret and

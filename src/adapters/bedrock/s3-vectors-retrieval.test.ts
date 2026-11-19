@@ -407,10 +407,18 @@ describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => 
     expect(client.sent[0]?.input.sessionId).toBeUndefined();
   });
 
+  // D-122 (Codex M1): only an error whose message names the session is a refused session.
+  // [VERIFY at deploy 11]: the exact text Bedrock gives for an expired or unknown session id.
+  function sessionError(name: string): Error {
+    const e = new Error('Session with Id sess-old is not valid. Please check and try again.');
+    e.name = name;
+    return e;
+  }
+
   it.each(['ValidationException', 'ResourceNotFoundException'])(
-    'Bedrock refusing the id (%s, e.g. an expired session) starts a new session: one retry, no error',
+    'Bedrock refusing the id (%s naming the session, e.g. an expired one) starts a new session: one retry, no error',
     async (name) => {
-      const client = clientAnswering(namedError(name), answered('sess-new'));
+      const client = clientAnswering(sessionError(name), answered('sess-new'));
       const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'and for production?', sessionId: 'sess-old' });
       expect(client.sent).toHaveLength(2);
       expect(client.sent[0]?.input.sessionId).toBe('sess-old');
@@ -435,8 +443,30 @@ describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => 
     expect(!result.ok && result.error.kind).toBe('retrieval/permanent');
   });
 
+  it('a generic ValidationException on a follow-up is not retried: one paid call, the error as before sessions (D-122)', async () => {
+    const client = clientAnswering(namedError('ValidationException'), answered('never'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(1);
+    expect(!result.ok && result.error.kind).toBe('retrieval/invalid-query');
+  });
+
+  it('a ResourceNotFoundException that does not name the session (a wrong KB id) is not retried (D-122)', async () => {
+    const client = clientAnswering(namedError('ResourceNotFoundException'), answered('never'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(1);
+    expect(!result.ok && result.error.kind).toBe('retrieval/permanent');
+  });
+
+  it('an error message that quotes the sent id never carries it on to the audit record (D-122)', async () => {
+    const denied = new Error('User is not authorized to access session sess-1');
+    denied.name = 'AccessDeniedException';
+    const client = clientAnswering(denied);
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(!result.ok && result.error).toEqual({ kind: 'retrieval/permanent', message: 'User is not authorized to access session [session id]' });
+  });
+
   it('a retry that fails too returns its own error, never a throw', async () => {
-    const client = clientAnswering(namedError('ValidationException'), namedError('ValidationException'));
+    const client = clientAnswering(sessionError('ValidationException'), namedError('ValidationException'));
     const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
     expect(client.sent).toHaveLength(2);
     expect(!result.ok && result.error.kind).toBe('retrieval/invalid-query');

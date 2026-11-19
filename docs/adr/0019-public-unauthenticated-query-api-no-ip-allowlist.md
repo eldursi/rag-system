@@ -84,3 +84,12 @@ We did not consider authentication for each user (SSO). It remains out of scope 
 The decision stands. The text above stays as written. The words "and Jira when it is enabled" in the accepted
 risk no longer apply. The Jira live tier is deleted (D-47), so the API reads only the indexed GitLab and
 Confluence text. `tests/no-live-tier.test.ts` keeps the tier out.
+
+## Amendment - 2026-11-19 - conversation sessions (D-122)
+
+The decision stands. Ticket 70 added follow-up questions (D-120). A follow-up continues a Bedrock session.
+In mode `none` the API cannot tell users apart. Anyone can send any `x-rag-user` header.
+So in mode `none` per-user session privacy is impossible. Whoever holds a session id can continue that
+conversation and read its answers. This adds to the accepted risk above. The owner must confirm the addition (D-122).
+The audit record keeps only a SHA-256 of the session id (D-122). So an audit reader cannot continue a conversation.
+Mode `secret-header` (ADR-0020) binds each session to the signed-in Backstage user.
