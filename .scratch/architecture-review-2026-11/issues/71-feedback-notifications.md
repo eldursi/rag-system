@@ -211,10 +211,10 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
 ## Owner questions
 1. ~~Is it right that the email carries no comment text?~~ Answered 2026-11-19 (D-124): the email
    includes the comment. The question text and `sourceIp` stay out.
-2. Is it fine that these emails go to the same address as the alarms, with a `source: feedback`
-   header? Alternative: a separate topic and address.
-3. SMS: do you still want it after seeing email work? If yes, which country is the phone in (UK or
-   Ireland)? That decides the sender type and the roughly $2 per month long code.
+2. ~~Same address as the alarms?~~ Answered 2026-11-19 (D-124): yes. Feedback emails go to
+   `OpsAlerts` with a `source: feedback` attribute. No new topic.
+3. ~~SMS?~~ Answered 2026-11-19 (D-124): no SMS for now. The SMS add-on is out of this ticket's
+   build; a new ticket can add it later.
 4. Is a limit of 10 emails per day right? One thumbs-down may be the only signal you get on a quiet
    day, but a public endpoint can be flooded.
 
@@ -229,4 +229,6 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
   the official AWS pages named above; items marked `[VERIFY]` are not confirmed by a source I could
   read. No AWS calls were made.
 - 2026-11-19: owner answered question 1 (D-124): the email includes the comment. "What the message
-  contains" and the first "Done when" test changed to match. Questions 2 to 4 stay open.
+  contains" and the first "Done when" test changed to match.
+- 2026-11-19: owner answered questions 2 and 3 (D-124): reuse the alarm inbox (`OpsAlerts`); no SMS
+  for now. Question 4 (the cap of 10 a day) stays open.
