@@ -55,6 +55,8 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   --context gitlabBaseUrl=https://gitlab.your-company.com   # omit for gitlab.com
 ```
 - `gitlabProjects` is a CSV of project paths (`group/subgroup/repo`). Empty = GitLab ingestion OFF.
+  The list ships inside the exporter's deployment package as `allowed-projects.json`, not as an env var
+  (Lambda env vars hold 4 KB in total), so a change needs a redeploy (D-121).
 - **Only Markdown (`.md`) file changes are ingested** (owner constraint - do not broaden). Each `.md`
   becomes one citable document; front-matter `title`/`date`/`status: deprecated`/`identifiers` feed the
   sidecar (title + `modified_at` freshness + `deprecated` suppression + exact-identifier lookup).
@@ -118,6 +120,7 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
 ```
 - `confluenceSpaces` is a CSV of **space keys** (the short key in a space URL, e.g. `ENG`). Empty =
   Confluence ingestion OFF; the exporter fails closed with zero spaces (ADR-0010).
+- The list ships inside the exporter's deployment package as `allowed-spaces.json`, not as an env var (D-121).
 - **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy - the
   exporter picks it up on the next sync. To disconnect one, remove it and redeploy; its docs are
   tombstoned (never cited again).

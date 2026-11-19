@@ -162,6 +162,14 @@ so `Code.fromAsset` zips the source directly with no Docker step
 `boto3` is imported lazily inside the handler so unit tests stay boto3-free
 (`ingestion/gitlab_export/handler.py`).
 
+**Allowlists are bundled files (D-121).** Lambda environment variables hold 4 KB in total, and 960
+GitLab project paths are about 47 KB. So `addPythonExportLambda` copies `ingestion/` to a temporary
+folder, writes `allowed-projects.json` (GitLab) or `allowed-spaces.json` (Confluence) into its root
+(`bundledFiles`, `allowlistJson`), and zips that folder. The lists come from the CDK context
+`gitlabProjects` and `confluenceSpaces`. At cold start `common/allowlist.py` `load_allowlist` reads the
+file and returns the whole list; a missing, empty or malformed file raises. The file content is part of
+the asset hash, so a changed list redeploys the function.
+
 ### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `pnpm exec tsx infra/app.ts`)
 
 `infra/app.ts` `buildApp()` synthesizes **up to three** stacks — the two-stack application
@@ -630,7 +638,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    substitutes.
 8. **Index only employee-readable content (ADR-0010).** Every exporter is **closed by default**:
    no configured projects/spaces means the Lambda refuses at cold start
-   (`ingestion/gitlab_export/config.py`), the schedule stays off, and the seed corpus is used
+   (`ingestion/common/allowlist.py`, called from the two `config.py` files), the schedule stays off, and the seed corpus is used
    instead. There is no document-level ACL and no `userContext` logic — deliberately.
 9. **Never invent an AWS fact.** Unproven claims stay marked `[VERIFY]` in the code itself, and
    missing configuration fails fast at cold start rather than being guessed

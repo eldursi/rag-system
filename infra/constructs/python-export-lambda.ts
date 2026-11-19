@@ -19,8 +19,10 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
 const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'];
@@ -31,6 +33,10 @@ export interface PythonExportLambdaProps {
   readonly fnId: string;
   readonly handler: string;
   readonly environment: Record<string, string>;
+  // Files written into the deployment package root at synth time, as { file name: text } (D-121).
+  // Lambda env vars are capped at 4 KB in total, so a long allowlist ships here, not in `environment`.
+  // The file content is part of the asset hash: a changed list changes the code and redeploys.
+  readonly bundledFiles?: Readonly<Record<string, string>>;
   readonly schedule: Schedule;
   readonly scheduleEnabled: boolean;
   // Bedrock StartIngestionJob grant target (the KB this exporter's data source belongs to).
@@ -53,6 +59,26 @@ const EXPORT_MEMORY_MB = 512;
 // least 10 times this (tests/fitness/stack-ownership.fitness.test.ts).
 const EXPORT_TIMEOUT = Duration.minutes(15);
 
+// Copies `ingestion/` to a fresh temp folder and writes the bundled files beside `common/`, so the
+// Lambda finds them at /var/task. The temp folder is the asset source; the same ASSET_EXCLUDE
+// patterns then apply to it as before. Caches and virtual environments are skipped in the copy.
+function stageAsset(bundledFiles: Readonly<Record<string, string>>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rag-export-asset-'));
+  cpSync(ASSET, dir, {
+    recursive: true,
+    filter: (source) => !['__pycache__', '.venv', '.pytest_cache'].includes(basename(source)),
+  });
+  for (const [name, text] of Object.entries(bundledFiles)) writeFileSync(join(dir, name), text, 'utf8');
+  return dir;
+}
+
+// The JSON text of an allowlist file. Blank and repeated entries are dropped (first position wins).
+// Always an array: the Python loader (ingestion/common/allowlist.py) is the trust boundary that
+// refuses an empty or malformed file at cold start.
+export function allowlistJson(entries: readonly string[]): string {
+  return JSON.stringify([...new Set(entries.map((e) => e.trim()).filter((e) => e.length > 0))]);
+}
+
 export function addPythonExportLambda(scope: Construct, props: PythonExportLambdaProps): PythonExportLambdaResult {
   const stack = Stack.of(scope);
 
@@ -63,7 +89,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling.
   const fn = new LambdaFunction(scope, props.fnId, {
     runtime: Runtime.PYTHON_3_14,
-    code: Code.fromAsset(ASSET, { exclude: ASSET_EXCLUDE }),
+    code: Code.fromAsset(props.bundledFiles ? stageAsset(props.bundledFiles) : ASSET, { exclude: ASSET_EXCLUDE }),
     handler: props.handler,
     timeout: EXPORT_TIMEOUT,
     memorySize: EXPORT_MEMORY_MB,

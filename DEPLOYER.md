@@ -257,6 +257,50 @@ the key to fix.
 No check proves that a host, path, space key or token is real. Only the first sync proves it
 (section 5, check 2).
 
+### Long project and space lists
+
+The two lists can be long (960 GitLab projects, 127 Confluence spaces). Nothing about them changes
+in your steps, and you do not copy the lists anywhere else.
+
+- **Where the lists live.** Only in `deployment/production.json`, under `gitlabProjects` and
+  `confluenceSpaces`. This public repository keeps empty placeholder lists: the owner has not
+  approved real lists here. Fill the real lists in the copy of the file that your pipeline deploys.
+- **How they reach the Lambda.** The deploy reads the file and passes each list to CDK as a context
+  value. CDK writes each list into a JSON file inside the exporter's deployment package:
+  `allowed-projects.json` for GitLab and `allowed-spaces.json` for Confluence (D-121). The
+  Lambda reads that file when it starts. It does not use an environment variable, because a Lambda
+  allows 4 KB of environment variables in total and 960 project paths are about 47 KB.
+- **Size.** The 960 paths are about 47 KB in the file, and about 47 KB on the CDK command line. The
+  Lambda package limits (50 MB zipped, 250 MB unpacked) are far away. One command-line argument can
+  hold about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number], which is roughly 2,500
+  project paths. Past that, stop and report (section 8).
+- **A change needs a redeploy.** The list is part of the deployed code. Edit
+  `deployment/production.json`, then run the pipeline again. The next sync uses the new list. A
+  removed project or space is tombstoned (its documents are never cited again).
+- **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
+  Lambda fail when it starts, and the alarm `ExportErrorsAlarm` fires. The Lambda never falls back
+  to "index everything".
+- **`jq` is not needed in the pipeline.** `pnpm run deploy:production` already reads the file and
+  builds the `--context` arguments (`contextArguments` in `infra/deployment-config.ts`). It starts
+  `cdk` without a shell, so the long value needs no quoting. Use `jq` only when a pipeline of your
+  own must call `cdk` directly. Read each list into one `--context` value, as a comma-separated
+  string, the same way `contextArguments` does:
+
+```bash
+CFG=deployment/production.json
+--context "gitlabProjects=$(jq -r '.context.gitlabProjects | join(",")' "$CFG")"
+--context "confluenceSpaces=$(jq -r '.context.confluenceSpaces | join(",")' "$CFG")"
+```
+
+  These 2 lines are arguments to your `cdk` command, not a command to run alone. Production
+  deploys still go only through the protected `deployment:production` job. To count and size the
+  lists before a deploy, run these (no AWS call):
+
+```bash
+jq '.context.gitlabProjects | length' deployment/production.json
+jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
+```
+
 ---
 
 ## 4. Deploy through GitLab CI

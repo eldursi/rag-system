@@ -1,0 +1,91 @@
+// D-121: the exporter allowlists (GitLab projects, Confluence spaces) ship as JSON files in the
+// Lambda deployment package, written at synth time from CDK context. Lambda env vars are capped at
+// 4 KB in total (https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html), and 960
+// GitLab project paths join to about 47 KB. These tests pin: a company-size list synthesises, the
+// list stays out of the environment, and the exact list lands in the bundle that the Lambda runs.
+import { describe, it, expect } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { buildIngestionStack } from '../infra/ingestion-stack.js';
+
+type Resource = { Type: string; Properties: Record<string, any> };
+
+const projects = Array.from({ length: 960 }, (_, i) => `company/division-${i % 12}/team-${i % 40}/project-${String(i).padStart(4, '0')}`);
+const spaces = Array.from({ length: 127 }, (_, i) => `~personal${String(i).padStart(3, '0')}0123456789abcdef`);
+
+function synth(context: Record<string, unknown>) {
+  const outdir = mkdtempSync(join(tmpdir(), 'rag-synth-'));
+  const app = new App({ outdir, context });
+  const template = Template.fromStack(buildIngestionStack(app, false)).toJSON() as { Resources: Record<string, Resource> };
+  const functions = Object.values(template.Resources).filter((r) => r.Type === 'AWS::Lambda::Function' && r.Properties.Handler?.includes('_export.'));
+  const byHandler = (handler: string) => functions.find((f) => f.Properties.Handler === handler)!;
+  const bundleFile = (fn: Resource, name: string): string | undefined => {
+    const hash = String(fn.Properties.Code.S3Key).replace(/\.zip$/, '');
+    const path = join(outdir, `asset.${hash}`, name);
+    return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+  };
+  return { byHandler, bundleFile };
+}
+
+describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
+  const { byHandler, bundleFile } = synth({ gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(',') });
+  const gitlab = byHandler('gitlab_export.handler.lambda_handler');
+  const confluence = byHandler('confluence_export.handler.lambda_handler');
+
+  it('synthesises a 960-project list and a 127-space list', () => {
+    expect(gitlab).toBeDefined();
+    expect(confluence).toBeDefined();
+  });
+
+  it('keeps the lists out of the Lambda environment, which stays far below 4 KB', () => {
+    for (const fn of [gitlab, confluence]) {
+      const vars = fn.Properties.Environment.Variables as Record<string, unknown>;
+      expect(Object.keys(vars)).not.toContain('ALLOWED_PROJECTS');
+      expect(Object.keys(vars)).not.toContain('CONFLUENCE_SPACES');
+      expect(JSON.stringify(vars)).not.toContain('project-0959');
+      expect(JSON.stringify(vars)).not.toContain('~personal');
+      expect(JSON.stringify(vars).length).toBeLessThan(4096);
+    }
+  });
+
+  it('puts the exact project list in allowed-projects.json inside the GitLab bundle', () => {
+    expect(JSON.parse(bundleFile(gitlab, 'allowed-projects.json')!)).toEqual(projects);
+  });
+
+  it('puts the exact space list in allowed-spaces.json inside the Confluence bundle', () => {
+    expect(JSON.parse(bundleFile(confluence, 'allowed-spaces.json')!)).toEqual(spaces);
+  });
+
+  it('gives each exporter only its own list', () => {
+    expect(bundleFile(gitlab, 'allowed-spaces.json')).toBeUndefined();
+    expect(bundleFile(confluence, 'allowed-projects.json')).toBeUndefined();
+  });
+
+  it('ships the Python source next to the list, so the loader finds the file beside `common/`', () => {
+    expect(bundleFile(gitlab, 'common/allowlist.py')).toContain('def load_allowlist');
+  });
+
+  it('keeps tests and notes out of the bundle, as before', () => {
+    expect(bundleFile(gitlab, 'tests/test_allowlist.py')).toBeUndefined();
+    expect(bundleFile(gitlab, 'README.md')).toBeUndefined();
+  });
+
+  it('changes the bundle hash when the list changes, so a list change redeploys the function', () => {
+    const other = synth({ gitlabProjects: [...projects, 'company/extra'].join(','), confluenceSpaces: spaces.join(',') });
+    const changed = other.byHandler('gitlab_export.handler.lambda_handler');
+    expect(changed.Properties.Code.S3Key).not.toBe(gitlab.Properties.Code.S3Key);
+  });
+
+  it('uses the file names that the Python configs read', () => {
+    expect(readFileSync(join(__dirname, '..', 'ingestion', 'gitlab_export', 'config.py'), 'utf8')).toContain('"allowed-projects.json"');
+    expect(readFileSync(join(__dirname, '..', 'ingestion', 'confluence_export', 'config.py'), 'utf8')).toContain('"allowed-spaces.json"');
+  });
+
+  it('drops blank and repeated entries, keeping the first position', () => {
+    const s = synth({ gitlabProjects: 'team/b, team/a ,team/b,,', confluenceSpaces: 'ENG' });
+    expect(JSON.parse(s.bundleFile(s.byHandler('gitlab_export.handler.lambda_handler'), 'allowed-projects.json')!)).toEqual(['team/b', 'team/a']);
+  });
+});

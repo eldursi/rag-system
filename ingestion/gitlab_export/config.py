@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
+from common.allowlist import load_allowlist
 from common.config import csv, required
+
+# Written at synth time into the deployment package (infra/constructs/ingestion-construct.ts).
+ALLOWED_PROJECTS_FILE = "allowed-projects.json"
 
 
 @dataclass(frozen=True)
@@ -23,13 +28,11 @@ class Config:
     allowed_path_prefixes: tuple[str, ...]
 
     @staticmethod
-    def from_env(env: dict[str, str] | None = None) -> "Config":
+    def from_env(env: dict[str, str] | None = None, bundle_dir: Path | None = None) -> "Config":
         env = dict(os.environ if env is None else env)
-        allowed = csv("ALLOWED_PROJECTS", env)
-        if not allowed:
-            # Closed by default (ADR-0010): no allowlist means ingest nothing, surfaced as an
-            # error rather than a silent wide crawl.
-            raise RuntimeError("ALLOWED_PROJECTS must list the employee-readable repos (ADR-0010)")
+        # D-121: the list is a bundled file, not an env var (4 KB env cap). Closed by default
+        # (ADR-0010): a missing, empty or malformed file raises here, never a wide crawl.
+        allowed = load_allowlist(ALLOWED_PROJECTS_FILE, base_dir=bundle_dir)
         return Config(
             s3_bucket=required("S3_BUCKET", env),
             exact_table=required("EXACT_TABLE_NAME", env),
