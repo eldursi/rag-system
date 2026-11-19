@@ -1775,6 +1775,26 @@ New in v4.1:
     The simulator runs it through the shared `ingestDeadlineOffsets` function, with no new npm
     dependency; `TestState` proves the real expression. The alternative is adding the `jsonata`
     package to the simulator. **Recommendation: 1 JSONata state, no new package.**
+15. **(new 2026-11-19, owner) The export fan-out: a Map over the sources, or generated Parallel
+    branches?** The owner liked "same steps, different input". This design never compared the 2
+    options; V1 (section 7) compares other shapes only. No recommendation yet.
+    - **Option A: an inline Map over `[gitlab, confluence]`, `MaxConcurrency: 2`.** The definition
+      holds 1 copy of the steps. The source name is a runtime input to each iteration. Each Task
+      picks its Lambda from the input (for example `FunctionName.$`). Gains: 1 copy of the states in
+      the template and the history view; a third source is 1 more item, not 1 more branch. Costs:
+      state names no longer name the source, so the console and failure emails must read the source
+      from the input. The role grants and alias checks (section 8) can no longer be pinned per
+      state at synth; a test must prove the item list is a fixed constant, not caller input. A
+      nested inline Map (the batch Map inside the source Map) needs a check against F2. The
+      structural tests (18.3) and the simulator change.
+    - **Option B: today's generated Parallel branches (`exportBatches()` once per source).** The
+      source and its Lambda are fixed at build time. Gains: named states (`ExportBatches-gitlab`,
+      `NotifyFailure-confluence`), so the history, the emails and any per-source alarm or metric
+      filter on a state name read directly. Synth tests pin each grant and alias per state. Costs:
+      the template and the history view hold 1 copy of the steps per source; a third source adds
+      a branch (still 1 call to `exportBatches()`, so the code has 1 copy).
+    - Both options run the 2 sources at the same time, keep 1 batch at a time per source (V3), and
+      need a Catch inside each source path so 1 source's failure does not end the other.
 
 Closed since v3: Confluence in a bundled file, and where the real lists live (both settled by
 D-121).

@@ -134,10 +134,10 @@ _Avoid_: last sync time, last run timestamp
 Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified ([[D-27]]).
 _Avoid_: partial sync, successful export
 
-**Source Lease**:
-Exclusive ownership of one source for the length of a sync. The exporter (the code that copies documents from the source into S3) takes the lease before its first write and holds it through indexing. A run that cannot take the lease exports nothing. Expiry of the lease is safe by design. The lease lasts longer than the exporter's own runtime. So a lapsed lease means that the writer is gone, not only slow ([[D-28]]).
-Also called the source lock in design 69 and ticket 69. The built code keeps the name Source Lease.
-_Avoid_: lock, mutex, single-flight
+**Source Lock**:
+Exclusive ownership of one source for the length of a sync. The exporter (the code that copies documents from the source into S3) takes the lock before its first write and holds it through indexing. A run that cannot take the lock exports nothing. Expiry of the lock is safe by design. The lock lasts longer than the exporter's own runtime. So a lapsed lock means that the writer is gone, not only slow ([[D-28]]).
+The owner chose "lock" over "lease" (2026-11-19). The built code keeps the older name: `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
+_Avoid_: lease (except in code names), mutex, single-flight
 
 ### Cost & evaluation
 

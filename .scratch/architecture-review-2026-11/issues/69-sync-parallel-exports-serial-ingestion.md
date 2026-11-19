@@ -61,7 +61,7 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
   The build plan in v4.1 section 19 replaces the 69a-69f plan in the build handoff below.
   Gates still open before any build:
   1. The owner approves the redrawn diagram for v4.1 (2 machines, the batch Map, the ingest deadline).
-  2. The owner answers the questions in v4.1 section 23 (questions 8 and 9 changed; 13 and 14 are new).
+  2. The owner answers the questions in v4.1 section 23 (questions 8 and 9 changed; 13 and 14 are new; 15, Map or Parallel fan-out, added 2026-11-19).
   3. Live proof: gate G1 (ticket 69d, dev scale proof) before 69c-B reaches production, and gate G2
      (ticket 69h) before the Shape C cutover reaches production. Production also needs the
      `policyStageA` record (deploy A plus the `get-policy` check) before 69c-B.

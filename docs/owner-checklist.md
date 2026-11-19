@@ -79,7 +79,7 @@ Source: `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, sec
 | 7.2 | Build order: build 69a to 69d now (the cure and its gate), then 69e to 69h | Yes. Waiting leaves GitLab unindexable at company scale | | |
 | 7.3 | Corpus numbers from the deployer: Markdown files per project, pages per space, the largest space, the GitLab plan, gitlab.com or self-managed | They set the batch size and the pacing | | |
 | 7.4 | Dev load test: may dev index about 100 public gitlab.com projects, deleted after the proof? | Yes. Gate G1 needs it | | |
-| 7.5 | Lease 6 hours (ExportAll 90 min, IngestAll 4 h, margin 30 min; freshness alarm 20 h) | Yes | | |
+| 7.5 | Source lock 6 hours (ExportAll 90 min, IngestAll 4 h, margin 30 min; freshness alarm 20 h) | Yes | | |
 | 7.6 | Add `lastRun` to the source record (changes `contracts/source-record.contract.json`) | Yes | | |
 | 7.7 | Export deadline 45 minutes, was 60 (the first Confluence index takes 8 runs, not 6) | Yes | | |
 | 7.8 | Remove the disabled old schedule rule from both exporters, the rule named in design v4 section 23, item 8 (needed for the deny policies) | Yes | | |
