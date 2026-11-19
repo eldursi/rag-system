@@ -103,6 +103,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 ## One-way doors (replacement, not configuration)
 - KB chunking settings, and the vector index dimension, metric and `nonFilterableMetadataKeys`:
   changing any replaces the data source or index; the fixed KB name then fails with a 409 (D-22).
+  Chunking is `SEMANTIC` (512 tokens, buffer 1, breakpoint 95; ADR-0021, D-128). A chunking change
+  must also change the data source name suffix (now `-sem`), or the replacement collides with the old name.
 - Sidecar metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per
   vector, not the raw S3 Vectors 2 KB filterable and 50 keys. An over-cap vector fails the whole
   ingestion job (D-25, D-44).

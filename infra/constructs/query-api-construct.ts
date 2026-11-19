@@ -132,7 +132,7 @@ export interface QueryApiConstructProps {
   // `cdk deploy --context`, not console edits. Each sets the query Lambda env compose.ts reads:
   readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
   readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
-  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (D-58)
+  readonly generationPromptTemplate?: string; // custom prompt or 'off' -> GENERATION_PROMPT_TEMPLATE (D-58); dev default: infra/prompts/generation-prompt.txt (D-129)
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
   readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)

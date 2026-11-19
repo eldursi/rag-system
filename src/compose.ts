@@ -186,9 +186,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           queryDecomposition: config.optional('QUERY_DECOMPOSITION') === 'on', // docs/14 R2, default OFF
           generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
           generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
-          // Slice 6: the generation prompt (attribution + recency). Built-in default unless the env
-          // overrides it; GENERATION_PROMPT_TEMPLATE='off' reverts to Bedrock's default prompt, and
-          // a custom value must contain both placeholders (D-58) - see resolveGenerationPromptTemplate.
+          // Slice 6: the generation prompt. Unset or 'off' = Bedrock's default prompt (production, D-129);
+          // dev deploys infra/prompts/generation-prompt.txt. A custom value must contain both
+          // placeholders (D-58) - see resolveGenerationPromptTemplate.
           generationPromptTemplate: resolveGenerationPromptTemplate(config.optional('GENERATION_PROMPT_TEMPLATE')),
           // Ticket 15 (D-99): the non-grounding input-output guardrail, applied in-call.
           inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },

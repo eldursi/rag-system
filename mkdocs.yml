@@ -120,6 +120,7 @@ nav:
       - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
       - ADR 0019: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
       - ADR 0020: adr/0020-api-protection-modes-none-and-secret-header.md
+      - ADR 0021: adr/0021-semantic-chunking-on-both-kb-data-sources.md
   - Archive:
       - Archive Index: archive/index.md
       - Handoff (2026-06-23): archive/HANDOFF.md

@@ -56,8 +56,11 @@ export interface S3VectorsRetrievalConfig extends KnowledgeBaseSettings {
 // citable reference per answer (C1), so a custom template makes EVERY grounded query refuse. So the
 // DEFAULT is Bedrock's own prompt (undefined) - citations intact; recency/attribution come from
 // Bedrock's built-in RAG prompt + the slice-6 chunk metadata surfaced in passages. A custom template
-// is still accepted (it must contain both placeholders, D-58) but currently loses citations -
-// do NOT use one until a citation-preserving template is found.
+// must contain both placeholders (D-58). The 2026-07-28 template had only $search_results$ and
+// $query$ (git 8d8fc48), so the likely cause of the empty references is the missing
+// $output_format_instructions$, not custom templates in general [VERIFY in dev]. The dev deploy now
+// sends infra/prompts/generation-prompt.txt (D-129); production stays on Bedrock's default until the
+// dev citation check in docs/RUNBOOK.md passes.
 //  - unset / blank / 'off' -> undefined (Bedrock default prompt)
 //  - custom -> used as-is if it has $search_results$ and $output_format_instructions$, else THROW at cold start (fail fast)
 export function resolveGenerationPromptTemplate(raw: string | undefined): string | undefined {

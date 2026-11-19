@@ -51,21 +51,24 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
   // Verifies the data-source model: ONE data source per prefix (the classic S3 data source
   // allows at most one inclusion prefix - CFN docs; Codex 019f609c High #2), each pinning the
-  // one-way-door chunking choice (docs/11 D2) and delete propagation (invariant #10).
+  // one-way-door chunking choice and delete propagation (AGENTS.md rule 7). Chunking is SEMANTIC
+  // (ADR-0021, D-128); the `-sem` name lets CloudFormation create the replacement data source
+  // before it deletes the old one without a name conflict (D-22).
   it('IngestionStack has one single-prefix data source per indexed prefix', () => {
     template.resourceCountIs('AWS::Bedrock::DataSource', 2);
     for (const prefix of ['gitlab/', 'confluence/']) {
       template.hasResourceProperties('AWS::Bedrock::DataSource', {
+        Name: `rag-s3v-kb-s3-${prefix.replace('/', '')}-sem`,
         DataDeletionPolicy: 'DELETE',
         DataSourceConfiguration: Match.objectLike({
           Type: 'S3',
           S3Configuration: Match.objectLike({ InclusionPrefixes: [prefix] }),
         }),
         VectorIngestionConfiguration: Match.objectLike({
-          ChunkingConfiguration: Match.objectLike({
-            ChunkingStrategy: 'FIXED_SIZE',
-            FixedSizeChunkingConfiguration: { MaxTokens: 512, OverlapPercentage: 20 },
-          }),
+          ChunkingConfiguration: {
+            ChunkingStrategy: 'SEMANTIC',
+            SemanticChunkingConfiguration: { MaxTokens: 512, BufferSize: 1, BreakpointPercentileThreshold: 95 },
+          },
         }),
       });
     }

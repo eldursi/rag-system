@@ -145,14 +145,19 @@ export class S3VectorsKbConstruct extends Construct {
     kb.applyRemovalPolicy(props.removalPolicy);
     kb.node.addDependency(role);
 
-    // Chunking is a ONE-WAY DOOR (D-22): changing it means recreating the data source and
-    // re-ingesting. Fixed 512 tokens / 20% overlap. One data source per prefix (the
-    // max-one-inclusion-prefix CFN constraint).
+    // Chunking is a ONE-WAY DOOR (D-22): `ChunkingConfiguration` is "Update requires: Replacement",
+    // so a change recreates the data source and re-ingests its prefix. SEMANTIC since D-128
+    // (ADR-0021): Bedrock splits between sentences where the meaning changes most, chunks capped at
+    // 512 tokens, a 3-sentence window (bufferSize 1) to find breakpoints, breakpoint at the 95th
+    // percentile. Semantic chunking has no overlap setting. The name carries `-sem`: CloudFormation
+    // creates the replacement before it deletes the old data source, and a name already in use
+    // conflicts; change the suffix again with any later chunking change. One data source per prefix
+    // (the max-one-inclusion-prefix CFN constraint).
     const dataSourceIds: Record<string, string> = {};
     for (const prefix of props.inclusionPrefixes) {
       const suffix = prefix.replace(/\W+/g, '') || 'root';
       const dataSource = new CfnDataSource(this, `CorpusDataSource-${suffix}`, {
-        name: `${props.knowledgeBaseName}-s3-${suffix}`,
+        name: `${props.knowledgeBaseName}-s3-${suffix}-sem`,
         knowledgeBaseId: kb.attrKnowledgeBaseId,
         // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from
         // the index on the next sync (AGENTS.md rule 7 - never cite a tombstoned doc).
@@ -166,8 +171,8 @@ export class S3VectorsKbConstruct extends Construct {
         },
         vectorIngestionConfiguration: {
           chunkingConfiguration: {
-            chunkingStrategy: 'FIXED_SIZE',
-            fixedSizeChunkingConfiguration: { maxTokens: 512, overlapPercentage: 20 },
+            chunkingStrategy: 'SEMANTIC',
+            semanticChunkingConfiguration: { maxTokens: 512, bufferSize: 1, breakpointPercentileThreshold: 95 },
           },
         },
       });
