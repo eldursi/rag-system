@@ -39,6 +39,12 @@ versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHE
   Until the first complete run, the source has no watermark and `BudgetStopAlarm` pages OpsAlerts.
 - The unit of progress is 1 project or space. One project or space with more documents than 1 run
   can read never completes; the next step is ticket 35 (fan-out per scope, not built).
+- **Known limit: the listing comes first and saves nothing.** Before it reads any document, the
+  engine lists every project or space (`run_sync` calls `adapter.list_changes`), and the time check
+  runs only after that. A first GitLab listing costs about 5 calls per project, so about 960 projects
+  need about 24 minutes at 0.3 s per call [VERIFY]. That is more than 1 run: the run times out,
+  nothing is saved, and the next run lists again. Ticket 69 (design v4, batches, not built) fixes it.
+  Until then, keep a first GitLab list well below that size (the design suggests at most 300).
 - The exact-row rewrite window (after a sync-state format change) reads every document again on
   each run until 1 run completes. On a corpus larger than 1 run, it does not close.
 - To resume sooner than the next scheduled run, start the sync state machine by hand. The

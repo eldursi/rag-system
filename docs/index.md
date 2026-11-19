@@ -2,12 +2,12 @@
 
 **An internal, org-wide, high-accuracy RAG assistant over your GitLab and Confluence docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
 
-Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. The intended route is Backstage: a chat widget plus a backend plugin that checks sign-in and forwards to the API. The API is public by default (`apiProtection: none`, ADR-0019); the optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). One org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
+Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. Ask a follow-up in the same chat and the answer keeps the earlier turns in mind (D-120). The intended route is Backstage: a chat widget plus a backend plugin that checks sign-in and forwards to the API. The API is public by default (`apiProtection: none`, ADR-0019); the optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). One org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
 
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
     <strong>🔎 Ask the docs</strong>
-    <span>A chat UI that queries the live <code>/query</code> API and renders answers, citations, and freshness.</span>
+    <span>A chat UI that queries the live <code>/query</code> API and renders answers, numbered citation links, and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
   </div>
   <div class="rag-status-item">
     <strong>🧩 Drop-in or Backstage</strong>
@@ -15,7 +15,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID and a 👍 / 👎 "report a problem" control that records feedback.</span>
+    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. Nobody is notified of a new report yet (ticket 71).</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
@@ -77,7 +77,8 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 
 - ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)).
 - ✅ **Legacy `RagStack`** (Managed Bedrock KB) - deleted on 2026-11-18 (D-109), together with the `legacyStack` flag and the managed-KB custom resource.
-- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), and tagged spend in Cost Explorer.
+- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), tagged spend in Cost Explorer, and the 2026-11-19 changes (follow-up questions, names no longer masked, bundled allowlists: [owner checklist](owner-checklist.md) section 8).
+- ⚠️ **Known limit** - a first GitLab sync of about 960 projects does not finish today; ticket 69 (design v4, not built) fixes it ([failure mode D3.10](system/failure-modes.md)).
 
 ---
 
@@ -151,6 +152,7 @@ Dated history lives in the [archive](archive/index.md).
 Do not treat these as finished:
 
 - Confluence spaces, permissions and delete behaviour. Attachments are not exported (D-71).
+- GitLab at company scale: a first sync of about 960 projects does not finish until ticket 69 is built.
 - The S3 Vectors create, update and delete lifecycle, its pricing, and the Knowledge Base behaviour in that account.
 - The metadata sidecar fits the Knowledge Base cap of 1 KB and 35 keys per vector (D-25). A sidecar is a small JSON file next to each document that holds its metadata.
 - Residency: an `eu.` inference profile routes across EU Regions. Check this if you need strict eu-west-1 residency.

@@ -429,6 +429,20 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   The record deliberately does **not** hold text snippets. The URI identifies the document. Copying
   document text into a second store would give that text a second retention policy.
 
+  **A follow-up question (D-120, D-122).** A turn that ran in a Bedrock conversation session also
+  carries `sessionHash`, `sessionRestarted` and `sessionOwnerMismatch`. `sessionHash` is the SHA-256
+  of Bedrock's session id; the record never holds the id. To find every turn of 1 conversation, take
+  the `sessionId` the user's browser received (in mode `secret-header` use the part before the `~`),
+  hash it with `printf '%s' '<session id>' | shasum -a 256`, and search `/rag/audit-retrieval` for that
+  hash. `sessionRestarted: true` means the turn did not continue the earlier conversation (an expired
+  id, or a token that does not belong to the caller). `sessionOwnerMismatch: true` means the token was
+  sealed for another user or under an old proxy secret.
+
+  **Nobody is told about a new 👎.** `POST /feedback` writes 1 item to `FeedbackTable` and sends no
+  message. Read the table to see reports; items expire after 30 days. Ticket 71
+  (`.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md`) designs an email notice
+  with a daily limit. It is not built, and it waits on 4 owner questions (`owner-checklist.md`, rows 6.3 to 6.6).
+
 ## P6b operational-readiness drill (destination account only)
 
 P6b is the "operational readiness" phase of the archived project plan (`docs/archive/PROJECT-PLAN.md`).
@@ -660,6 +674,21 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   partly migrated index. Documents that the run could not fetch keep their old rows. They migrate on
   the first run that reads them. A destination account that is truly empty has no manifest and needs
   none of this.
+
+## Known limits (not yet seen live)
+
+- **A first GitLab sync of about 960 projects never finishes** (ticket 69). `run_sync` calls
+  `adapter.list_changes(prior)` over every allowlisted project before the first time check, and that
+  listing saves nothing. At company scale it takes longer than the 15-minute Lambda, so every run
+  times out with no `RAG_INGEST_BUDGET_STOP` line and the next run starts again. Confluence keeps
+  syncing (D-98). Until design 69 v4 is built, the owner decides whether the first sync uses a shorter
+  list (`owner-checklist.md`, row 7.1). Failure mode: `docs/system/failure-modes.md` D3.10.
+- **A follow-up after Bedrock forgets the session can fail with 502** (D-122, `[VERIFY at deploy 11]`).
+  The query Lambda asks once more without the session id only when Bedrock's error message contains
+  "session" (`SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`). If Bedrock's
+  message does not, each follow-up in that thread gets 502 until the reader presses "New
+  conversation". Read the audit `errorDetail` (the id is replaced by `[session id]`) and change the
+  pattern. Failure mode: `docs/system/failure-modes.md` Q7.12.
 
 ## Teardown (dev)
 AWS deletes a vector bucket only when the bucket is **empty**. After any ingestion, the bucket is not

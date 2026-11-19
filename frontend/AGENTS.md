@@ -12,6 +12,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin:
   sign-in check, then forward `POST /query` and `POST /feedback` to the API unchanged (D-90, D-91).
   With `rag.proxySecret` set it sends `x-rag-proxy-secret` (API mode `secret-header`, ADR-0020, D-95).
+  On `/query` only it also forwards `x-rag-session-id` (`withSessionHeader`, D-120) and never logs it.
   Header changes live only in `src/apiProtection.ts` (D-92). Install guide for both plugins:
   `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that mounts `<RagChat>`; a local dev harness.
@@ -46,6 +47,9 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
   pnpm roots with their own lock files (`pnpm-workspace.yaml` says why). Without the install, the check fails with
   "Cannot find module '@backstage/backend-plugin-api'". `backstage:install` also builds chat-core and chat-ui first.
 - Surfaces only draw: wording and tones come from `answer-view.ts`.
+- A citation card shows its number and its title as a link, nothing else; the answer has no footer chips
+  and the trace id is not on screen (D-119). `laneLabel` and `RAG_LANES` stay for the wire contract only.
+  The wire type `RagCitation` still carries `snippet` and `modifiedAt`.
 - `degraded` is always false and only the `agentic` lane is reachable (D-53).
 - Copy and comments name no Jira tier (D-47) and no IP allowlist (D-48).
 - Why 4 packages, why the backend plugin exists, shadcn, which repo, context management: `docs/why-the-frontend-is-shaped-this-way.md`.

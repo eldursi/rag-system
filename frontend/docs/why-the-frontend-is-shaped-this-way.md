@@ -31,7 +31,7 @@ Not inside Backstage. Backstage renders plugins in its Material-UI theme; shadcn
 
 ## Same repository or the Backstage repository?
 
-Both work. Backstage's convention is that plugins live in the Backstage repository. The source stays here while the API still changes, and the portability check (`pnpm run backstage:check`) proves the 2 plugins pack as tarballs and install into a Backstage host (`packages/backstage-plugin-rag/README.md`). Copying them into the Backstage repository is the documented install step. When the API is stable, move them there once, or publish them to the company npm registry.
+Both work. Backstage's convention is that plugins live in the Backstage repository. The source stays here while the API still changes, and the portability check (`pnpm run backstage:check`) proves the 2 plugins pack as tarballs and install into a Backstage host (`packages/backstage-plugin-rag/README.md`). Copying them into the Backstage repository is a documented install step (section 2b of that README: rename `@rag/*` to the company scope, and drop the `.js` import suffix if the host's bundler needs it). When the API is stable, move them there once, or publish them to the company npm registry.
 
 ## Context management: continuing a conversation
 
@@ -41,5 +41,6 @@ Updated 2026-11-19 (ticket 70, D-120). A reader can now ask a follow-up ("and fo
 - **What the browser keeps.** `@rag/chat-core` has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`react.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
 - **What the reader sees.** `<RagChat>` shows every question above its answer, and a "New conversation" button once there is a turn. The button stops any request in flight and forgets the turns and the session. The widget and the page both get it, because both render `<RagChat>`.
 - **The backend plugin.** It forwards `x-rag-session-id` on `/query` only and never logs it (`apiProtection.ts`, D-92).
+- **Who owns a conversation (D-122).** In API mode `secret-header` the `sessionId` the browser gets is a token sealed for the signed-in user (`x-rag-user`). Another user's token starts a new conversation. In mode `none` the API cannot tell users apart, so whoever holds a session id can continue that conversation. The client needs no change: it sends back what it got.
 - **What does not change.** Every turn is one question against the daily cap, and every answer still passes the grounding check. On the Converse path (an experiment, D-100) Bedrock keeps no session, so each question there stands alone.
-- **Limits.** Bedrock keeps a session for 24 hours `[VERIFY]`; an expired one silently starts a new session. `contextUsagePercent` still only says how much of the retrieved passages the answer cited. Research: `docs/research/bedrock-rag-sessions-2026-11-18.md`.
+- **Limits.** Bedrock keeps a session for 24 hours `[VERIFY]`. An expired one starts a new session only when Bedrock's error names the session (D-122, `[VERIFY at deploy 11]`); otherwise the follow-up gets a 502 and the reader presses "New conversation". `contextUsagePercent` still only says how much of the retrieved passages the answer cited. Research: `docs/research/bedrock-rag-sessions-2026-11-18.md`.

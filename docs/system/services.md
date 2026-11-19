@@ -130,7 +130,8 @@ construct, deliberately — so logical IDs of the stateful DLQ/log groups never 
 throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
 table is supplied), `GET /` (console, dev only: not in the production template, ticket 20). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
-enforces the same origin list, including `x-idempotency-key`; wildcard origins are rejected.
+enforces the same origin list. The preflight allows the headers `x-idempotency-key` and
+`x-rag-session-id` (follow-up questions, D-120); wildcard origins are rejected.
 There is **no access control** on the API: no resource policy, no IP allowlist (removed, ADR-0019;
 supersedes ADR-0009). `AuthorizationType.NONE` on every method — there is no Cognito,
 no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional
@@ -286,7 +287,7 @@ filter and `numberOfResults`. A reranker runs only in the Converse experiment, w
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Atlassian Jira Cloud** | Removed (D-47). The live tier, its adapter and the `JIRA_*` variables are deleted. A `jira-key` front-matter identifier still resolves through the exact index. | None |
-| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`. The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.proxySecret` (optional, a Backstage secret; sent as `x-rag-proxy-secret` for the API's secret-header mode, D-95), `rag.transport` (optional, frontend). See the plugin README |
+| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up (D-120). The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.proxySecret` (optional, a Backstage secret; sent as `x-rag-proxy-secret` for the API's secret-header mode, D-95), `rag.transport` (optional, frontend). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
 ---

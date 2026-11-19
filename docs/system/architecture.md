@@ -144,6 +144,11 @@ Three packages: one shared engine and 2 source adapters (D-50). Read the docstri
   scope (GitLab project, Confluence space) and starts no new scope with less than
   `BUDGET_RESERVE_MS` (90 s) of the Lambda time left, so a first sync larger than 1 run resumes on
   the next run ([D-96](../decision-log.md#d-96)).
+  **Known limit (ticket 69, not built).** The time check runs only between scopes. Before the first
+  scope, `run_sync` calls `adapter.list_changes(prior)` over every allowlisted scope; that listing has
+  no time check and saves nothing. About 960 GitLab projects do not list inside 1 run, so a first
+  GitLab sync at that size never finishes. Design 69 v4 (batch-scoped invocations) fixes it
+  (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 2.1).
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
   `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
   `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
@@ -205,7 +210,11 @@ stacks cheaply without a full synth.
   network and HTTP failures come back as a discriminated `RagResult`. React hooks live behind a
   separate `@rag/chat-core/react` entry point so React stays an optional peer dependency.
 - `packages/rag-chat-ui` — the shared React chat components (`RagChat`, `AnswerView`,
-  `CitationCard`, `FeedbackControl`) with their own stylesheet.
+  `CitationCard`, `FeedbackControl`) with their own stylesheet. `RagChat` shows every turn of a
+  conversation and a "New conversation" button; `useRagConversation` (`@rag/chat-core/react`) keeps the
+  turns and the session id in memory only ([D-120](../decision-log.md#d-120)). A `CitationCard` shows
+  only its number and its title as a link; the answer has no footer chips and does not show the trace
+  id ([D-119](../decision-log.md#d-119)).
 - `packages/backstage-plugin-rag` — `@internal/plugin-rag`: the `RagChatWidget` (a global button and
   drawer) and the optional `RagPage`, both rendering `@rag/chat-ui` through a MUI v4 theme bridge
   ([D-90](../decision-log.md#d-90)).
@@ -213,6 +222,7 @@ stacks cheaply without a full synth.
   `POST /feedback` behind Backstage sign-in. It forwards the body unchanged (D-91), adds
   `x-rag-user` (SHA-256 of the user entity ref, D-93) and, when `rag.proxySecret` is set,
   `x-rag-proxy-secret` for the API's `secret-header` mode (`src/apiProtection.ts`, D-92, D-95).
+  On `/query` only it forwards `x-rag-session-id` (`withSessionHeader`, D-120).
   In that mode the API binds a conversation session to `x-rag-user` (D-122).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
@@ -500,7 +510,8 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 ### The query path, end to end
 
 1. Browser (SPA, Backstage plugin, or the built-in console) `POST`s `{ text }` with an
-   `x-idempotency-key` header. The client never throws — failures return a discriminated result
+   `x-idempotency-key` header. A follow-up question also sends the `sessionId` of the last answer
+   in the `x-rag-session-id` header (D-120). The client never throws — failures return a discriminated result
    (`frontend/packages/rag-chat-core/src/client.ts`).
 2. API Gateway has no resource policy (ADR-0019): any caller reaches the Lambda. Stage throttling,
    reserved concurrency and the daily cap bound cost, not confidentiality
@@ -515,7 +526,12 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    projection (`auditRejected`), so audit pressure cannot turn a 400 into a 500 (ADR-0019, D-69)
    (`src/adapters/serving/lambda-handler.ts`).
 5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls `router.run` under
-   the request deadline (`src/modules/serving/handler.ts`).
+   the request deadline (`src/modules/serving/handler.ts`). In mode `secret-header` the edge passes a
+   `SessionBinding` built from `x-rag-user` and the proxy secret; `handleQuery` opens the caller's token
+   with `openSession`, and a token sealed for anyone else starts a new session with status 200
+   (`src/modules/serving/session-binding.ts`, D-122). In mode `none` the header goes to generation as it is.
+   `S3VectorsRetrieval` sends a well-formed id to `RetrieveAndGenerate`. It asks once more without the id
+   only when Bedrock's error names the session (`SESSION_REFERENCE`, D-122).
 6. The Router is the **Query pipeline** (D-69): `classify()` runs once, then freshness gate → cost
    guard → exact lookup → generate → Answer policy. Every question takes the answer lane (D-53);
    detected identifiers only drive the exact lookup, whose hits come back as `related` links. The
@@ -534,7 +550,9 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
 9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
    `toResponse` shapes **response v2** — `lane`, `latencyMs`, `traceId` on *every* response, plus
-   `related` and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers — and
+   `related` and `contextUsagePercent` (cited passages ÷ retrieved passages) on answers, plus
+   `sessionId` when the turn ran in a Bedrock session (the sealed token from `sealSession` in mode
+   `secret-header`) — and
    `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
 10. The audit record is written to CloudWatch, carrying tier, outcome, status, error kind,
     `errorDetail`, `traceId`, `trace` (on a Refusal and, since D-105, on an answer too),

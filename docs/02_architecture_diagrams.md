@@ -212,7 +212,7 @@ question passes the grounding check and uses the daily cap.
   `related`, and the audit record keeps the fault.
 - **Two guardrails (D-99).** A guardrail is a Bedrock filter that checks text. The input-output
   guardrail runs inside the RetrieveAndGenerate call. It blocks prompt attacks and harmful
-  questions, and masks personal data in the answer. The grounding check runs once, after
+  questions, and masks 9 types of personal data in the answer, not names (D-118). The grounding check runs once, after
   generation, in the Answer policy (D-49).
 - **Converse (D-100).** An experiment, off by default. It has no input-output guardrail.
 
@@ -227,13 +227,13 @@ one view-model for both frontends (D-60, D-78).
 flowchart LR
     U[Employee]
     UI[Backstage plugin - or chat SPA in dev]
-    BE[plugin-rag-backend<br/>sign-in · hashed x-rag-user · optional proxy secret]
+    BE[plugin-rag-backend<br/>sign-in · hashed x-rag-user · optional proxy secret · x-rag-session-id]
     API[API Gateway REST /query<br/>public · apiProtection none or secret-header]
     L[QueryFn - handleQuery]
     PIPE[Query pipeline]
-    AUD[toAuditRecord<br/>retrievalTrace · latencyMs · citedUris]
+    AUD[toAuditRecord<br/>retrievalTrace · latencyMs · citedUris · sessionHash]
     LOG[(CloudWatch audit log)]
-    RESP[toResponse<br/>answer · citations · related · index]
+    RESP[toResponse<br/>answer · citations · related · index · sessionId]
     VM[rag-chat-core toAnswerView<br/>index age + stale or partial warning]
 
     U --> UI --> BE --> API --> L --> PIPE

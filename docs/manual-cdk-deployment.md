@@ -179,6 +179,8 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
    the sample-corpus seed is off. To run it now, start the state machine (`SyncMachine`). See
    "Re-ingest" in [RUNBOOK.md](RUNBOOK.md). Do not use `start-ingestion-job` for this: it only
    re-indexes what is already in S3. It runs no exporter and takes no source lease.
+   Known limit: a first GitLab sync of about 960 projects does not finish today (ticket 69; see
+   "Long project and space lists" in `DEPLOYER.md`).
 3. **Smoke-test the API:**
 
    ```bash

@@ -6,9 +6,9 @@ The rules and entry points are in `frontend/AGENTS.md`.
 
 - `packages/rag-chat-core` - the API client (`src/client.ts`), the types for data sent over the network (`src/types.ts`),
   and the answer view-model (`src/answer-view.ts`, D-60). The view-model turns an API answer into the text the page shows. React hooks are in `@rag/chat-core/react`.
-- `packages/rag-chat-ui` - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it.
+- `packages/rag-chat-ui` - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it. It shows every turn of a conversation and a "New conversation" button (D-120). A citation card shows only its number and its title as a link (D-119).
 - `packages/backstage-plugin-rag` - the Backstage frontend plugin: a floating widget and an optional page (Material UI v4). Both render `<RagChat>` from `rag-chat-ui`. It has its own pnpm root and lock file.
-- `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
+- `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). On `/query` it also forwards the `x-rag-session-id` header of a follow-up (D-120). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
 
 To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then
@@ -20,6 +20,8 @@ Run `build` first. The packages resolve through `dist/`, which is not committed,
 
 > This section records evidence from a past date. Since D-53 every answer takes one lane (one way of finding the answer).
 > So the lane label in the rows below (`Exact match`) no longer appears on answers. The scenarios and the repeat steps still hold.
+> Since D-119 (2026-11-19) a citation card shows only its number and its title as a link: no snippet, no "Updated" date,
+> and no footer chips (lane, context %, latency, trace id). The rows below record what the page showed on 2026-09-24.
 
 The frontend had unit tests, but nobody had **built it and shown it on a screen locally**.
 Earlier reviews found 2 defects here. Both appear only when the page is drawn:

@@ -4,7 +4,10 @@
 
 This guide is for the person who installs "Ask the docs" in the company Backstage app.
 "Ask the docs" lets people ask a question and get an answer with sources from the company documents.
-The guide covers 2 private packages. Neither package is on a package registry, so you install each one from a tarball (a single `.tgz` file that holds the package).
+The guide covers 2 private packages. Neither package is on a package registry. There are 2 ways to install them:
+
+- **From 2 tarballs** (sections 1 and 2). A tarball is a single `.tgz` file that holds the package.
+- **By copying the source into the Backstage repository** (section 2b). Backstage keeps plugins in the host repository by convention.
 
 | Package | Role | What it does |
 |---|---|---|
@@ -13,6 +16,7 @@ The guide covers 2 private packages. Neither package is on a package registry, s
 
 The browser never calls the RAG API itself.
 The backend plugin forwards the question. It also sends a hashed user id (a scrambled id that hides the real name) in the `x-rag-user` header.
+On `/query` it also forwards the `x-rag-session-id` header. That header keeps a follow-up question in the same conversation (D-120). The plugin never logs it.
 It never forwards `Origin`, `Cookie` or `Authorization`.
 ADR-0019 says Backstage is the intended route to the API. It is not a barrier that the API enforces.
 
@@ -38,6 +42,49 @@ Each tarball holds everything it needs. The Backstage repository (the host) need
 
 Yarn writes the `file:` dependency into each `package.json` for you.
 Do not type a version range for these packages. They are private, so an install from a registry fails with a 404 error.
+
+## 2b. Or copy the source into the Backstage repository
+
+Use this way when the company wants the plugin source in its Backstage repository. Skip sections 1 and 2.
+Sections 3 to 6 then apply unchanged.
+
+1. Create 4 folders under `plugins/` in the Backstage repository. Copy into each one the `src/` folder and
+   the `package.json` of 1 package from `frontend/packages/` in this repository:
+
+   | From `frontend/packages/` | To the Backstage repository | Package name |
+   |---|---|---|
+   | `backstage-plugin-rag` | `plugins/rag` | `@internal/plugin-rag` (unchanged) |
+   | `backstage-plugin-rag-backend` | `plugins/rag-backend` | `@internal/plugin-rag-backend` (unchanged) |
+   | `rag-chat-core` | `plugins/rag-chat-core` | `@internal/rag-chat-core` (was `@rag/chat-core`) |
+   | `rag-chat-ui` | `plugins/rag-chat-ui` | `@internal/rag-chat-ui` (was `@rag/chat-ui`) |
+
+   Also copy `config.d.ts` of both plugins and `app-config.rag.example.yaml` of the frontend plugin.
+   Do not copy `scripts/`, `dist/`, `node_modules/`, `pnpm-lock.yaml` or `pnpm-workspace.yaml`. The script
+   `scripts/vendor-shared.mjs` exists only to make the tarballs self-contained.
+   The `test/` folders use Vitest. Copy them only if the host runs Vitest.
+2. Rename the `@rag/*` scope to the company scope. Use `@internal/*` unless the company uses another scope.
+   Change the `name` in the 2 shared `package.json` files, and change every import in the 4 folders:
+   - `@rag/chat-core` becomes `@internal/rag-chat-core` (and `@rag/chat-core/react` becomes `@internal/rag-chat-core/react`).
+   - `@rag/chat-ui` becomes `@internal/rag-chat-ui`.
+
+   Worked when: `grep -rn "@rag/" plugins/rag plugins/rag-backend plugins/rag-chat-core plugins/rag-chat-ui` prints nothing.
+3. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
+   `dependencies`, under their new names. Use the version form that the host uses for its own packages (in
+   Yarn 3 or later, `workspace:^`). Do the same for the chat-core dependency in `plugins/rag-chat-ui/package.json`.
+   Replace each package's `scripts` with the scripts of the host's other plugins (usually `backstage-cli package
+   build`, `lint` and `test`). Point `main`, `types` and each `exports` entry at the `src/` files, as the host's
+   other plugins do [VERIFY in the host]. Keep the 2 extra entry points: `./react` in chat-core (`src/react.ts`)
+   and `./styles.css` in chat-ui (`src/styles.css`).
+4. Fix the relative imports if the host's bundler needs it. The 3 frontend packages import their own files
+   with a `.js` suffix, for example `from './plugin.js'`, because this repository compiles them as Node ES
+   modules. The backend plugin has no suffix. If the host's build fails with `Can't resolve './plugin.js'`,
+   remove the `.js` suffix from each relative import in those 3 packages, for example `from './plugin'`.
+   Do not change package imports.
+5. Add the plugins to the host apps: `"@internal/plugin-rag": "workspace:^"` in `packages/app/package.json`,
+   and `"@internal/plugin-rag-backend": "workspace:^"` in `packages/backend/package.json`. Run `yarn install`.
+6. Run the host's checks, for example `yarn tsc` and `yarn test`. Worked when: both pass. Then continue with section 3.
+
+The copy is a snapshot. A later change in this repository must be copied again by hand, with steps 2 and 4.
 
 ## 3. Edit the host files
 
@@ -139,6 +186,9 @@ Do this test in the real Backstage, after you sign in.
 2. Ask: `How do I roll back a deployment?`
 3. Expect an answer with at least 1 numbered citation (a link to a source), and an index line "Index updated ...".
 
+4. Ask a follow-up in the same panel: `And who approves it?` Expect a second answer below the first, and a
+   "New conversation" button.
+
 The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
 A source can be connected but not hold that page. Then you get a refusal, "Couldn't find a grounded answer", instead.
 That result still proves the route works, because sign-in, the backend plugin and the API all answered.
@@ -156,4 +206,5 @@ Connect a source before this test.
 | 429, "Daily limit reached" | The daily cost cap is reached, or the RAG owner engaged the cost kill switch. | Wait for the next UTC day, or ask the RAG owner. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
+| An error on a follow-up after a long pause | Bedrock no longer knows the conversation, and its error did not name the session (D-122, `docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |
 | 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |

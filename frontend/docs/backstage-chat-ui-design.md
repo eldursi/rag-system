@@ -36,10 +36,13 @@ On a desktop screen (600 px and wider), the panel is 420 px wide on the right. T
 |                   |                         | Ask a question      |
 |                   |                         | [textarea, 3 rows ] |
 |                   |                         |        [Stop] [Ask] |
+|                   |                         | question 1          |
 |                   |                         | answer / error      |
-|                   |                         | [1] citation card   |
+|                   |                         | [1] citation link   |
 |                   |                         | index line          |
 |                   |                         | feedback            |
+|                   |                         | question 2 ...      |
+|                   |                         | [New conversation]  |
 +---------------------------------------------+------- 420 px ------+
 ```
 
@@ -114,7 +117,7 @@ Contrast is how well text stands out from its background. In both themes, the ch
 - The field becomes `readOnly`, not disabled. So the focus and the typed question stay in place.
 - The button reads "Asking…" and is disabled. A "Stop" button shows next to it.
 - The result region shows "Thinking…".
-- Driven by: `useRagQuery().loading`.
+- Driven by: `useRagConversation().loading` (it builds on `useRagQuery`, D-120).
 
 ### 3.3 Answer with citations
 
@@ -126,6 +129,10 @@ Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
    There is no footer with chips: the answer has no badges (D-119).
 3. Index line: `IndexView.age`, for example "Index updated 3 hours ago".
 4. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
+
+Each question stays above its answer, so the result region shows the whole conversation. A
+"New conversation" button follows the last turn. It stops any request in flight and forgets the
+turns and the session (D-120). Driven by: `useRagConversation().conversation.turns`.
 
 ### 3.4 Related links (not built)
 
@@ -232,8 +239,8 @@ Reduced motion: some readers set `prefers-reduced-motion: reduce` to avoid movem
 It does not add:
 
 - A link to a specific question or answer. The URL does not hold a question.
-- Shared state with the widget. Each copy holds its own question and answer.
-- History, conversation memory, or a different set of states. Sections 3 and 4 apply as written.
+- Shared state with the widget. Each copy holds its own conversation, in memory only (D-120).
+- Stored history or a different set of states. Sections 3 and 4 apply as written.
 
 ## 6. Open points
 

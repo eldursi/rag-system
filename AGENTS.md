@@ -27,7 +27,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   are being amended (plan row R24); the owner decisions in the plan override them until then.
   Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
   Lambda env contract = D-104; the exporter time budget = D-96; the tagged model profile copy = D-107;
-  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109.
+  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109;
+  output PII list without NAME = D-118; citation cards show only the link = D-119; follow-up
+  questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
+  exporter allowlists as bundled files = D-121.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -85,7 +88,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019) and
    `secret-header` (the API accepts only requests with the shared `x-rag-proxy-secret`, ADR-0020). Answered requests fail closed on the audit write;
    rejected requests log best effort. There is no IP allowlist. In mode `none`, Backstage is the
-   intended route, not an enforced boundary: anyone with the URL can read the corpus.
+   intended route, not an enforced boundary: anyone with the URL can read the corpus. A follow-up
+   session is bound to `x-rag-user` only in mode `secret-header` (`src/modules/serving/session-binding.ts`,
+   D-122); in mode `none` whoever holds a session id can continue that conversation.
 9. **Tests are author-owned.** Make code meet the tests; `*.fitness.test.ts` encode architecture
    rules and change only with an ADR.
 10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven

@@ -57,7 +57,7 @@ graph TD
     end
 
     subgraph bs["Backstage host"]
-        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret"]
+        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id"]
     end
 
     EMP -->|"question, gets a cited answer or a Refusal, plus index age"| BSB
@@ -225,7 +225,7 @@ graph TD
         SEC["Secrets Manager ProxySecret - secret-header mode only"]
         UIFN["Lambda UiFn - query console on GET /, dev only"]
         GR["Bedrock grounding Guardrail - contextual grounding only, used by ApplyGuardrail"]
-        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer, D-99"]
+        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer - 9 types, not names, D-99 and D-118"]
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
@@ -290,6 +290,9 @@ The engine is the only writer of the source record (D-70): it takes the lease be
 write, and the workflow invokes the same Lambda again with `action: commit` or
 `action: release`. The workflow writes no DynamoDB item. The engine saves the sync state after
 each scope and stops before the 15-minute timeout (D-96), so a large first sync resumes on the next run.
+Known limit: `list_changes` (the listing step below) runs before the first time check and saves
+nothing. About 960 GitLab projects do not list inside 1 run, so a first GitLab sync at that size never
+finishes. Ticket 69 (design v4, not built) fixes it with batches.
 
 The branches are independent (D-98). When one branch fails, its failure path ends in
 `MarkFailed-n`. That state records the failure and hands on to the next source, so a GitLab
@@ -383,22 +386,26 @@ sequenceDiagram
 
 ## 5. Sequence: query to answer
 
-*As of 2026-11-18, D-80.* The Query pipeline (D-69): one lane for every question (D-53),
+*As of 2026-11-19 (D-80; follow-up sessions D-120, D-122).* The Query pipeline (D-69): one lane for every question (D-53),
 freshness gate, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (fail closed), then the
 response. A stale index answers and says so in `index` (D-75); only the operator pause blocks.
 
-Three changes since D-97:
+Changes since D-97:
 
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
-  It blocks prompt attacks and harmful questions, and masks personal data in the answer. It does
-  no grounding. The grounding check (is the answer supported by the sources?) runs once, in
+  It blocks prompt attacks and harmful questions, and masks 9 types of personal data in the answer
+  (names are not masked, D-118). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.
 - **Exact lookup fails soft (D-98).** A lookup fault no longer stops the question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
+- **Follow-up questions (D-120, D-122).** A follow-up sends the last answer's `sessionId` in the
+  header `x-rag-session-id`, and RetrieveAndGenerate continues that Bedrock session. In mode
+  `secret-header` the `sessionId` is a token sealed for the signed-in user (`x-rag-user`); a token
+  for anyone else starts a new session. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
 ```mermaid
 sequenceDiagram
@@ -414,7 +421,7 @@ sequenceDiagram
     participant G as Bedrock grounding Guardrail
     participant A as CloudWatch audit log
 
-    U->>GW: POST /query with text and x-idempotency-key
+    U->>GW: POST /query with text, x-idempotency-key and, for a follow-up, x-rag-session-id
     GW->>L: proxy event
     L->>L: secret-header mode only - check x-rag-proxy-secret
     L->>L: decode, validate origin, body, text and key
@@ -425,6 +432,9 @@ sequenceDiagram
         L->>A: auditRejected - best effort
         L-->>U: 400
     else valid
+        opt secret-header mode and a session token sent - D-122
+            L->>L: openSession - a token sealed for another user starts a new session
+        end
         L->>R: run with the request deadline
         R->>R: classify once - tier and identifiers
         R->>DF: freshness gate - strongly consistent read of pause and watermarks
@@ -443,7 +453,10 @@ sequenceDiagram
                     DX-->>R: matches, or a fault - kept as lookupFault, no related links - D-98
                 end
                 alt generationPath retrieve-and-generate - the default
-                    R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call - D-99
+                    R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call - D-99, sessionId when continuable - D-120
+                    opt Bedrock refuses the session id and its error names the session - D-122
+                        R->>B: RetrieveAndGenerate again without the session id - a new session
+                    end
                     B-->>R: Draft - an input block or no references is an empty Draft, trace guardrail-intervened/input or no-evidence - D-108
                 else generationPath converse - D-100
                     R->>B: Retrieve - top k 12, deprecated filtered
@@ -462,12 +475,12 @@ sequenceDiagram
             end
         end
         R-->>L: one QueryOutcome - tier, result, index, related, retrievalTrace, lookupFault
-        L->>A: toAuditRecord - outcome, status, citedUris, retrievalTrace, trace, lookupFault, latencyMs
+        L->>A: toAuditRecord - outcome, status, citedUris, retrievalTrace, trace, lookupFault, latencyMs, sessionHash
         alt audit write fails
             L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm - D-105
             L-->>U: 502 - the routed path fails closed
         else audit written
-            L-->>U: toResponse - answer or Refusal, citations, related, index, lane, traceId
+            L-->>U: toResponse - answer or Refusal, citations, related, index, lane, traceId, sessionId
         end
     end
 ```
