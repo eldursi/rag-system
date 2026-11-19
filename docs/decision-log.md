@@ -26,6 +26,7 @@ prose. If you are about to re-argue something, check here first.
 - **Docs.** `frontend/docs/backstage-chat-ui-design.md` (section 3.3 and the layout notes), `frontend/README.md`, `frontend/AGENTS.md`. The dated 2026-09-24 smoke table in `frontend/README.md` is a record of that run and is not edited.
 
 ---
+
 <a id="d-118"></a>
 ### D-118 🟢 The output PII mask no longer covers NAME, and the input-output guardrail version description fingerprints the PII list *(2026-11-19, owner decision 2026-11-18, amends D-99)*
 - **What.** `NAME` leaves `OUTPUT_PII_ENTITIES` (`infra/constructs/query-api-construct.ts`). 9 entities remain: `EMAIL`, `PHONE`, `ADDRESS`, `PASSWORD`, `USERNAME`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`, `CREDIT_DEBIT_CARD_NUMBER`, `UK_NATIONAL_INSURANCE_NUMBER`.
