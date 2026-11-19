@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Slide 3: RAG in 2 phases, drawn as 2 rows. Row 1 (index, ahead of time) uses the green and
-// the letters A to C of the sync path; row 2 (ask, per question) uses the blue and the numbers
-// 1 to 3 of the question path. The architecture diagram (ArchDiagram) uses the same colours and
-// labels, so the newcomer meets them here first.
+// Slide 3: RAG in 2 phases, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
+// sync path; row 2 (ask, per question) uses the blue of the question path. The architecture
+// diagram (ArchDiagram) uses the same colours. Its letters and numbers count other steps, so the
+// arrows here carry no labels (Claude review 2026-11-19, finding 2).
 // Why 2 rows: LangChain and the Bedrock User Guide draw indexing and answering as 2 separate
 // pictures (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 // Steps: 0 = whole, 1 = the index row in focus, 2 = the ask row in focus, 3 = whole again
@@ -12,27 +12,27 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
 
-type Box = { name: string, sub: string, glyph: 'doc' | 'chunks' | 'numbers' | 'icon' | 'search' | 'answer', icon?: string, ext?: boolean }
+type Box = { name: string, sub: string, glyph: 'doc' | 'chunks' | 'numbers' | 'icon' | 'search' | 'answer' | 'user', icon?: string, ext?: boolean }
 const W = 330
 const GAP = 120
 const X0 = 60
 const x = (i: number) => X0 + i * (W + GAP)
-const rows: { y: number, colour: string, labels: string[], title: string, boxes: Box[] }[] = [
+const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
   {
-    y: 84, colour: '#1D8102', labels: ['A', 'B', 'C'], title: 'Index (A to C): ahead of time, and after each sync',
+    y: 84, colour: '#1D8102', title: 'Index: ahead of time, and after each sync',
     boxes: [
       { name: 'Pages', sub: 'GitLab, Confluence', glyph: 'doc', ext: true },
-      { name: 'Chunks', sub: 'about 512 tokens', glyph: 'chunks' },
+      { name: 'Chunks', sub: 'short passages', glyph: 'chunks' },
       { name: 'Embedding model', sub: 'meaning as numbers', glyph: 'numbers' },
       { name: 'Vector store', sub: 'S3 Vectors', glyph: 'icon', icon: 's3vectors' },
     ],
   },
   {
-    y: 474, colour: '#0972D3', labels: ['1', '2', '3'], title: 'Ask (1 to 3): per question, in seconds',
+    y: 474, colour: '#0972D3', title: 'Ask: per question, in seconds',
     boxes: [
-      { name: 'Question', sub: 'from Backstage', glyph: 'icon', icon: 'backstage', ext: true },
+      { name: 'Question', sub: 'from an employee', glyph: 'user', ext: true },
       { name: 'Closest chunks', sub: 'the 12 nearest', glyph: 'search' },
-      { name: 'Language model', sub: 'question + chunks', glyph: 'icon', icon: 'kb' },
+      { name: 'Language model', sub: 'question + chunks', glyph: 'icon', icon: 'model' },
       { name: 'Answer', sub: 'with citations', glyph: 'answer' },
     ],
   },
@@ -82,6 +82,10 @@ function head(xt: number, yt: number, dx: number, dy: number) {
         <g v-else-if="b.glyph === 'numbers'">
           <text :x="x(i) + W / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 26px" font-family="Menlo, monospace" fill="#545B64">[0.12, -0.40, …]</text>
         </g>
+        <g v-else-if="b.glyph === 'user'">
+          <circle :cx="x(i) + W / 2" :cy="row.y + 34" r="14" fill="none" stroke="#545B64" stroke-width="3" />
+          <path :d="`M${x(i) + W / 2 - 26},${row.y + 78} Q${x(i) + W / 2},${row.y + 40} ${x(i) + W / 2 + 26},${row.y + 78} Z`" fill="none" stroke="#545B64" stroke-width="3" stroke-linejoin="round" />
+        </g>
         <g v-else-if="b.glyph === 'search'">
           <circle :cx="x(i) + W / 2 - 6" :cy="row.y + 42" r="20" fill="none" stroke="#545B64" stroke-width="4" />
           <line :x1="x(i) + W / 2 + 8" :y1="row.y + 56" :x2="x(i) + W / 2 + 26" :y2="row.y + 74" stroke="#545B64" stroke-width="5" stroke-linecap="round" />
@@ -93,8 +97,6 @@ function head(xt: number, yt: number, dx: number, dy: number) {
       <g v-for="i in 3" :key="`a${i}`">
         <line :x1="x(i - 1) + W + 8" :x2="x(i) - 8" :y1="row.y + BH / 2" :y2="row.y + BH / 2" :stroke="row.colour" stroke-width="3" />
         <polyline :points="head(x(i) - 8, row.y + BH / 2, 1, 0)" fill="none" :stroke="row.colour" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-        <circle :cx="x(i) - GAP / 2" :cy="row.y + BH / 2 - 36" r="22" fill="#232F3E" />
-        <text :x="x(i) - GAP / 2" :y="row.y + BH / 2 - 26" text-anchor="middle" style="font-size: 28px" font-weight="700" fill="#ffffff">{{ row.labels[i - 1] }}</text>
       </g>
     </g>
   </svg>

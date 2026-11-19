@@ -22,8 +22,8 @@ const nodes: Node[] = [
   { id: 'lambda', x: 600, y: 200, name: 'Query Lambda', sub: 'checks, audit log', icon: 'lambda', w: 240 },
   { id: 'bedrock', x: 1100, y: 200, name: 'Bedrock Knowledge Base', sub: 'Claude Haiku 4.5', icon: 'kb', w: 360 },
   { id: 'vectors', x: 1420, y: 200, name: 'S3 Vectors', sub: 'vector index', icon: 's3vectors', w: 190 },
-  { id: 'dynamo', x: 600, y: 405, name: 'DynamoDB', sub: 'cap, pause, lock', icon: 'dynamodb', w: 240 },
-  { id: 'guard', x: 860, y: 405, name: 'Guardrails', sub: '2 policies', icon: 'guardrails', w: 190 },
+  { id: 'dynamo', x: 600, y: 405, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 240 },
+  { id: 'guard', x: 860, y: 405, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 190 },
   { id: 'sfn', x: 360, y: 405, name: 'Step Functions', sub: 'twice a day', icon: 'stepfunctions', w: 220 },
   { id: 'sources', x: 100, y: 640, name: 'GitLab,', sub: 'Confluence', w: 190, ext: true },
   { id: 'export', x: 360, y: 640, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 240 },
@@ -83,7 +83,7 @@ const scenes: Record<string, Step[]> = {
   ],
   sync1: [
     { nodes: ['sfn', 'export', 'sources', 'corpus'], edges: ['sA', 'sB', 'sC'], path: 's', say: 'Steps A to C: at 03:00 and 15:00 UTC, copy the pages that changed' },
-    { nodes: ['sfn', 'export'], edges: ['sA'], n: 'A', path: 's', say: 'Step Functions takes a lock on the source and starts its exporter' },
+    { nodes: ['sfn', 'export'], edges: ['sA'], n: 'A', path: 's', say: 'Step Functions adds a DynamoDB lock for each source and starts its exporter' },
     { nodes: ['sources', 'export'], edges: ['sB'], n: 'B', path: 's', say: 'The exporter asks GitLab or Confluence only for what changed' },
     { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are marked deleted' },
   ],
@@ -91,7 +91,7 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sD', 'sE', 'sF'], path: 's', say: 'Steps D to F: turn the pages into vectors, then record the progress' },
     { nodes: ['corpus', 'bedrock'], edges: ['sD'], n: 'D', path: 's', say: 'The Knowledge Base cuts each page into chunks and embeds them' },
     { nodes: ['vectors'], edges: ['sE'], n: 'E', path: 's', say: 'The vectors are stored in the S3 Vectors index' },
-    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'Only a complete run moves the watermark and releases the lock' },
+    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'A complete run records the watermark in DynamoDB and removes the DynamoDB lock' },
     { all: true, say: 'Both paths meet in 2 places: DynamoDB and the Knowledge Base' },
   ],
 }

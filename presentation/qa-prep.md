@@ -41,7 +41,9 @@ Read the page before the talk; quote its numbers, not these.
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
    and an alarm pages the on-call. Nothing is deleted on a failure.
-   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75.
+   In the target sync (design 69 v5, deck slides 14 and 15, being built), a failed batch stops only
+   its own source; the next run resumes from the last checkpoint.
+   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6.
 
 6. **Why not fine-tune a model or just use a huge context window?**
    The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
@@ -57,7 +59,7 @@ Read the page before the talk; quote its numbers, not these.
    a month at this size, while OpenSearch Serverless bills by the hour even when idle and Aurora
    pgvector adds a cost floor and a database to run. The price we accept is semantic-only search and
    our own exporters; the index mode is ENHANCED, verified live.
-   Backing: deck slides 20, 21 and 24; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
+   Backing: deck slides 18 and 19; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
    AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
@@ -80,16 +82,16 @@ Read the page before the talk; quote its numbers, not these.
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: on 2026-11-18 the `project` cost
     tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 25.
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 22.
 
 11. **What comes next?**
-    Soon: turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
+    Soon: build the target sync (design 69 v5), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
     access would need a new design), the first real sync of company GitLab and Confluence, and the
     cost tag plus the first month of real cost. Later: images and architecture diagrams (a research
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
     removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
     (design 57 v3, a proposal) and the Converse A/B (ticket 21).
-    Backing: deck slides 26 and 27; tickets 57, 62, 63, 21; D-47, D-95.
+    Backing: deck slides 23 and 24; tickets 57, 62, 63, 21; D-47, D-95.
 
 12. **How does my team get its docs in?**
     Today: the source owner attests the repo or space is readable by every employee, and the
@@ -114,7 +116,7 @@ Read the page before the talk; quote its numbers, not these.
     It would add questions that need several sources at once, a retry with a rewritten query before
     a refusal, and draft fixes a human approves, but each step is another paid model call and
     another way to fail, inside the same daily cap.
-    Backing: deck slide 27; Amazon Bedrock Agents user guide, "Augment response generation for your
+    Backing: deck slide 24; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
 
@@ -129,29 +131,28 @@ Read the page before the talk; quote its numbers, not these.
     `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`, section 1.
 
 16. **What exactly does a guardrail block, and what does the user see?**
-    Guardrail 1 blocks prompt attacks (HIGH) and 5 harmful-content types in the question. From the
-    next deploy (D-125), sexual and hate stay HIGH, and violence, insults and misconduct are MEDIUM,
-    so ops words such as "kill the process" are less likely to be blocked. In the answer it masks 6
-    types of data: address, password, 2 AWS key types, card number and UK national insurance number.
-    From the next deploy it does not mask email, phone or username: people ask the docs who to
-    contact (D-125). It does not mask names: team names are also first names (D-118). Until that
-    deploy, deploy 11 runs all 6 filters at HIGH and masks 9 types, including email, phone and
-    username. Guardrail 2 scores whether the passages support the answer; below 0.7 it blocks. A
+    Guardrail 1 blocks prompt attacks (HIGH) and 5 harmful-content types in the question. Sexual
+    and hate are HIGH, and violence, insults and misconduct are MEDIUM, so ops words such as "kill
+    the process" are less likely to be blocked (D-125). In the answer it masks 6 types of data:
+    address, password, 2 AWS key types, card number and UK national insurance number. It does not
+    mask email, phone or username: people ask the docs who to contact (D-125). It does not mask
+    names: team names are also first names (D-118). Guardrail 2 scores whether the passages support the answer; below 0.7 it blocks. A
     blocked question or answer reaches the user as "I couldn't find a grounded answer in the docs."
     with no citations.
-    Backing: deck slides 18 and 19; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
-    D-118, D-125 (`docs/decision-log.md`; not deployed as of 2026-11-19).
+    Backing: deck slides 16 and 17; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
+    D-118, D-125 (`docs/decision-log.md`). The deck shows the D-125 settings as the live settings
+    (owner decision, 2026-11-19).
 
 17. **What is the system prompt?**
     In production we send none of our own: Bedrock's built-in knowledge-base prompt is used, because a
     custom template returned empty citations on 2026-07-28. Our own prompt exists for the switched-off
     Converse path. A custom template must contain `$search_results$` and `$output_format_instructions$`.
-    Backing: deck slide 17; `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100.
+    Backing: deck slide 20 (consideration 3, note); `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100.
 
 18. **Who owns this after the owner leaves at the end of the year?**
-    The plan is the platform team: service accounts for GitLab, Confluence and Jira so no token
-    belongs to a person, and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
-    Backing: deck slide 26; `DEPLOYER.md`.
+    The plan is the platform team: service accounts for GitLab and Confluence so no token
+    belongs to a person (Jira later, with per-user access), and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
+    Backing: deck slide 23; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
     Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
@@ -167,13 +168,14 @@ Read the page before the talk; quote its numbers, not these.
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
    press the presenter key named in its README): read every note aloud, note the time at slides
-   8, 14 and 20 against the marks in the notes (min 7, 13 and 19).
+   8, 14 and 20 against the marks in the notes (min 7, 13.25 and 19.5). Read only the "Say" part.
 2. Run-through 2, standing, with a timer: cut what pushed you past the marks. If behind, say
-   slides 15 and 16 in 1 sentence each, and slide 25 in 1 sentence.
+   slides 14 and 15 in 1 sentence each, and slide 22 in 1 sentence. The last content slide must end
+   by minute 25.
 3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
    build.
 4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what
-   would you have done differently?" before the "what we considered" slides (20 to 24).
+   would you have done differently?" before the "what we considered" slides (18 to 21).
 5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop; the 45-second
    demo is a recording made with `scripts/try-it.sh` while deploy 9 is live, never a live call.
 6. After the talk: write the questions you did not expect into this file.

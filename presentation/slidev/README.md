@@ -25,7 +25,7 @@ pnpm run dev
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
 projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
-`slides.md`). The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
+`slides.md`). The last content slide ends at minute 24.5; questions fill the rest. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
 The deck opens in the theme of your operating system. Use the light theme on stage: press `d` to
@@ -65,7 +65,8 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 - Slides are separated by a line with `---`. A slide that needs settings starts with a small block
   between 2 `---` lines (for example `clicks: 3`).
 - The speaker note of a slide is the HTML comment (`<!-- ... -->`) at the end of that slide. Keep
-  the time mark (`[min 12.5]`) at its start, and name the page each number comes from.
+  the time mark (`[min 12.5]`) at its start. Then "Say:" holds what you say (about 130 words a
+  minute, sentences of 20 words or fewer) and "Sources:" names the page each number comes from.
 - The diagrams follow the AWS architecture-blog style: white background, thin lines, flat official
   icons with the name under each icon, open arrowheads, black numbered circles on the arrows,
   left-to-right flow. The rules and their sources are in
@@ -78,18 +79,23 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   time a diagram appears (slide 8, slide 14) it is shown whole, with nothing dimmed. The RAG
   diagrams (slides 2, 3 and 5) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
-- `components/StateMachine.vue` draws the sync state machine (slides 14 to 16). It shows the
-  GitLab branch in full and the Confluence branch as 1 box, because the Confluence branch is the
-  same 15 states. `public/sync-state-machine.svg` is the same drawing saved as a file; the old
-  console-style graph is `public/sync-state-machine.v1.svg`.
-- `components/MiniFlow.vue` draws the small left-to-right flows (slides 13 and 19).
+- `components/SyncV5.vue` draws the target sync of design 69 v5 (slides 14 and 15, labelled
+  "Target design, being built"): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
+  the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
+  "Add DynamoDB lock", "Remove DynamoDB lock", "up to 6 batches per run", "publish to SNS
+  OpsAlerts (email)", "Record the watermark in DynamoDB". Today's state machine is no longer in
+  the deck; `public/sync-state-machine.svg` and `sync-states-notes.md` keep it for questions.
+- `components/MiniFlow.vue` draws the small left-to-right flows (slides 13 and 17). `colour` sets
+  the path colour (green sync, blue question) and `labels` the circle labels.
 - The RAG introduction has 4 components in the same style (white background, thin grey boxes,
   open arrowheads, black numbered circles, the blue focus outline, 40% dimming):
   `RagCompare.vue` (slide 2, closed book and open book), `RagPhases.vue` (slide 3, index then ask;
-  green letters A to C and blue numbers 1 to 3, as on the architecture diagram),
+  the green and blue of the architecture diagram, with no step labels, because its letters count other steps),
   `EmbeddingMap.vue` (slide 4, chunks as points on a map) and `WorkedExample.vue` (slide 5, the
   live question of 2026-11-18). Why each one: `docs/research/rag-intro-explainers-2026-11-19.md`,
   section 3.
+- 1 icon per concept. `public/icons/model.svg` is a plain glyph for the language model (not an AWS
+  icon); `kb.svg` stands only for the Bedrock Knowledge Base.
 - The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-18.svg`
   (AWS Architecture Icons, package 07312026).
 - Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
@@ -105,24 +111,24 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 4 | Chunks and embeddings as points on a map | min 3.5 |
 | 5 | 1 question from start to finish | min 4.75 |
 | 6 | Why not fine-tuning, and why not paste in every page | min 5.25 |
-| 7 | Citations, refusal and follow-ups | min 6 |
+| 7 | Citations, refusals and follow-ups | min 6 |
 | 8 | What we built: the full architecture diagram | min 7 |
 | 9-12 | The question path (9, 10) and the sync path (11, 12) on the same diagram | min 11 |
-| 13 | How we connect to GitLab and to Confluence | min 12 |
-| 14-16 | The sync state machine: whole, then the success path, then the other paths | min 15 |
-| 17 | The system prompt | min 16 |
-| 18-19 | Guardrails: the policy types, then our 2 guardrails | min 18 |
-| 20-24 | Considerations 1 to 5: knowledge base, vector store and search, call and model, cost, sync | min 23 |
-| 25 | The evidence and the current setup | min 24.5 |
-| 26-27 | What comes next: soon, later | min 27 |
-| 28 | Questions | min 28 |
+| 13 | How the exporters reach GitLab and Confluence (target design) | min 12 |
+| 14 | The sync, part 1: ExportAll (target design, design 69 v5) | min 13.25 |
+| 15 | The sync, part 2: IngestAll (target design, design 69 v5) | min 14.25 |
+| 16-17 | What a guardrail is, then our 2 guardrails | min 16.25 |
+| 18-21 | Considerations 1 to 4: knowledge base and loading, vector store and search, call and model, cost | min 20.5 |
+| 22 | What was proven on 2026-11-18 | min 21.75 |
+| 23-24 | Next steps, later | min 24.5 |
+| 25 | Questions | min 28 (30 at the latest) |
 
 ## Design rules this deck follows
 
 From `docs/research/architecture-presentation-practices-2026-11-18.md` and the owner:
 
 - At most 25 words of body text per slide; the rest is in the notes.
-- Every title is a sentence that states the point.
+- Plain titles, no slogans, on 1 line (owner, 2026-11-19).
 - 1 architecture diagram for the whole talk. Each click outlines the next step in the order the
   request or the page travels and shows its caption under the diagram. The note uses the same
   numbers (1 to 7) and letters (A to F).

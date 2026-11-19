@@ -137,3 +137,18 @@ html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
 .now.compact { margin-top: 1.2rem; }
 .now.compact .col { padding: 0.7rem 1.4rem; }
 .now.compact p { margin: 0.3rem 0; }
+
+/* Target-design label (owner, 2026-11-19): slides that show design 69 v5, not today's code */
+.target { position: absolute; top: 1.7rem; right: 2.4rem; border: 1px solid var(--deck-amber); color: var(--deck-amber);
+  border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
+
+/* Consideration 1: the 1-line definition under the choice */
+.small.sub { margin: 0.3rem 0 0; }
+
+/* Cost: the open risk row, in amber, not greyed out */
+.opt.risk { border-color: var(--deck-amber); }
+.opt.risk em { color: var(--deck-amber); font-size: 20px; }
+
+/* Evidence: the answer-quality line */
+.quality { text-align: center; font-size: 19px; font-weight: 600; color: var(--deck-amber); margin: 0.9rem 0 0; }
+.gap-top { height: 2.2rem; }

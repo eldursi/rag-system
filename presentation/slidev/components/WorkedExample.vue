@@ -22,11 +22,11 @@ const stroke = (i: number, base: string) => (props.step === i + 1 ? '#0972D3' : 
 const titles = ['Question', 'Closest chunks', 'What the model gets', 'Answer']
 const say = computed(() => [
   'The live question of 2026-11-18, on the seed pages',
-  'The question as typed in Backstage',
-  'Search by meaning; a page marked deprecated is dropped',
+  'The question, as an employee typed it',
+  'Search by meaning; an old page, marked deprecated, is dropped',
   'The question, the numbered passages and the rule: use only these, cite them',
   'The answer cites the page it used',
-  'From question to cited answer in 1 managed Bedrock call',
+  'All of this is 1 call to Amazon Bedrock, the AWS service that runs the model',
 ][Math.min(props.step, 5)])
 
 function head(xt: number, yt: number) {
@@ -75,15 +75,15 @@ function head(xt: number, yt: number) {
           <text :x="x(1) + 38" :y="Y + 418" style="font-size: 26px" font-weight="700" fill="#879196">Legacy runbook</text>
           <text :x="x(1) + 38" :y="Y + 454" style="font-size: 26px" fill="#879196">"owned by the Platform</text>
           <text :x="x(1) + 38" :y="Y + 488" style="font-size: 26px" fill="#879196">Operations team"</text>
-          <text :x="x(1) + 38" :y="Y + 522" style="font-size: 24px" font-weight="700" fill="#D13212">deprecated: dropped</text>
+          <text :x="x(1) + 38" :y="Y + 522" style="font-size: 24px" font-weight="700" fill="#D13212">old page: dropped</text>
         </g>
       </g>
 
       <!-- 3: what the model gets -->
       <g :opacity="op(2)" class="fade">
         <rect :x="x(2)" :y="Y" :width="W" :height="H" rx="8" fill="#ffffff" :stroke="stroke(2, '#879196')" stroke-width="2.5" />
-        <image href="/icons/kb.svg" :x="x(2) + W / 2 - 36" :y="Y + 40" width="72" height="72" />
-        <text :x="x(2) + W / 2" :y="Y + 150" text-anchor="middle" style="font-size: 26px" fill="#414D5C">Claude Haiku 4.5</text>
+        <image href="/icons/model.svg" :x="x(2) + W / 2 - 36" :y="Y + 40" width="72" height="72" />
+        <text :x="x(2) + W / 2" :y="Y + 150" text-anchor="middle" style="font-size: 26px" fill="#414D5C">the model: Claude Haiku 4.5</text>
         <text :x="x(2) + 32" :y="Y + 230" style="font-size: 28px" fill="#16191F">
           <tspan :x="x(2) + 32" dy="0">the question</tspan>
           <tspan :x="x(2) + 32" dy="52">+ passages [1], [2], …</tspan>

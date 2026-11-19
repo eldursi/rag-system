@@ -3,12 +3,15 @@
 // official icon on top, the name under it, open arrowheads and black numbered circles on the
 // arrows. Used for the GitLab and Confluence connections (2 rows on 1 slide) and the guardrails.
 // `focus` (0-based box index list) outlines those boxes and drops the rest to 40% opacity.
+// `colour` sets the arrow colour (blue = the question path, green = the sync path, as on
+// ArchDiagram); `labels` replaces the numbers in the circles (for example the sync letters).
+// An external box with no icon gets the same document glyph as ArchDiagram.
 // Sizes: 1 box is 300 units wide; with 5 boxes the viewBox is about 1940 wide and is shown at
 // 900 px, so 28-unit text projects at about 25 px on a 1920 px screen (floor: 24 px).
 import { computed } from 'vue'
 
 type Item = { name: string, lines?: string[], icon?: string, ext?: boolean, tone?: 'red' | 'green' }
-const props = withDefaults(defineProps<{ items: Item[], numbered?: boolean, focus?: number[], width?: number }>(), { numbered: true, focus: () => [], width: 900 })
+const props = withDefaults(defineProps<{ items: Item[], numbered?: boolean, focus?: number[], width?: number, colour?: string, labels?: string[] }>(), { numbered: true, focus: () => [], width: 900, colour: '#414D5C', labels: () => [] })
 
 const BW = 300
 const GAP = 110
@@ -20,7 +23,8 @@ const VH = computed(() => BH.value + 20)
 const x = (i: number) => 10 + i * (BW + GAP)
 const focused = computed(() => new Set(props.focus))
 const op = (i: number) => (focused.value.size === 0 || focused.value.has(i) ? 1 : 0.4)
-const stroke = (i: number, it: Item) => (focused.value.has(i) ? '#0972D3' : it.tone === 'red' ? '#D13212' : it.tone === 'green' ? '#1D8102' : '#879196')
+const focusColour = computed(() => (props.colour === '#1D8102' ? '#1D8102' : '#0972D3'))
+const stroke = (i: number, it: Item) => (focused.value.has(i) ? focusColour.value : it.tone === 'red' ? '#D13212' : it.tone === 'green' ? '#1D8102' : '#879196')
 </script>
 
 <template>
@@ -29,15 +33,19 @@ const stroke = (i: number, it: Item) => (focused.value.has(i) ? '#0972D3' : it.t
     <g v-for="(it, i) in items" :key="i" :opacity="op(i)" class="fade">
       <rect :x="x(i)" y="10" :width="BW" :height="BH" rx="8" fill="#ffffff" :stroke="stroke(i, it)" stroke-width="2.5" :stroke-dasharray="it.ext ? '9 6' : undefined" />
       <image v-if="it.icon" :href="`/icons/${it.icon}.svg`" :x="x(i) + BW / 2 - 40" y="34" width="80" height="80" />
+      <g v-else-if="hasIcon">
+        <rect :x="x(i) + BW / 2 - 30" y="38" width="60" height="72" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
+        <line v-for="k in 4" :key="k" :x1="x(i) + BW / 2 - 18" :x2="x(i) + BW / 2 + 18" :y1="48 + k * 12" :y2="48 + k * 12" stroke="#545B64" stroke-width="3" />
+      </g>
       <text :x="x(i) + BW / 2" :y="(hasIcon ? 120 : 30) + 50" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">{{ it.name }}</text>
       <text v-for="(l, k) in it.lines ?? []" :key="k" :x="x(i) + BW / 2" :y="(hasIcon ? 120 : 30) + 50 + 38 * (k + 1)" text-anchor="middle" style="font-size: 28px" fill="#414D5C">{{ l }}</text>
     </g>
     <g v-for="i in items.length - 1" :key="`a${i}`" :opacity="Math.min(op(i - 1), op(i))" class="fade">
-      <line :x1="x(i - 1) + BW + 8" :x2="x(i) - 8" :y1="10 + BH / 2" :y2="10 + BH / 2" stroke="#414D5C" stroke-width="3" />
-      <polyline :points="`${x(i) - 24},${10 + BH / 2 - 10} ${x(i) - 8},${10 + BH / 2} ${x(i) - 24},${10 + BH / 2 + 10}`" fill="none" stroke="#414D5C" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+      <line :x1="x(i - 1) + BW + 8" :x2="x(i) - 8" :y1="10 + BH / 2" :y2="10 + BH / 2" :stroke="colour" stroke-width="3" />
+      <polyline :points="`${x(i) - 24},${10 + BH / 2 - 10} ${x(i) - 8},${10 + BH / 2} ${x(i) - 24},${10 + BH / 2 + 10}`" fill="none" :stroke="colour" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
       <g v-if="numbered">
         <circle :cx="x(i) - GAP / 2 - 4" :cy="10 + BH / 2 - 34" r="22" fill="#232F3E" />
-        <text :x="x(i) - GAP / 2 - 4" :y="10 + BH / 2 - 24" text-anchor="middle" style="font-size: 28px" font-weight="700" fill="#ffffff">{{ i }}</text>
+        <text :x="x(i) - GAP / 2 - 4" :y="10 + BH / 2 - 24" text-anchor="middle" style="font-size: 28px" font-weight="700" fill="#ffffff">{{ labels[i - 1] ?? i }}</text>
       </g>
     </g>
   </svg>

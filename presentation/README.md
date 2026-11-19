@@ -1,7 +1,8 @@
 # The rag-system talk
 
 A 28-minute conference talk for about 120 engineers (principal, senior and platform), including
-people who have not met RAG yet. It has 28 slides. Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page.
+people who have not met RAG yet. It has 25 slides: 24.5 minutes of slides, then questions until minute 28 (30 at the latest).
+Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page under "Sources".
 
 | File | What it is |
 |---|---|
@@ -17,14 +18,17 @@ people who have not met RAG yet. It has 28 slides. Every fact on a slide comes f
 | 1 | Cover | minute 0.5 |
 | 2-7 | What retrieval-augmented generation (RAG) is, for a newcomer: closed book and open book, index then ask, embeddings as points on a map, 1 question end to end, why not fine-tuning or a long prompt, citations and refusal | minute 6 |
 | 8-12 | Our design: the full architecture diagram, then the question path and the sync path on it | minute 11 |
-| 13-16 | How we connect to GitLab and Confluence (1 slide), and the sync state machine in full | minute 15 |
-| 17-19 | The system prompt, and what guardrails are and which 2 we run | minute 18 |
-| 20-24 | Considerations 1 to 5: knowledge base, vector store and search type, call and model, cost, sync | minute 23 |
-| 25 | The evidence and the current setup (1 slide) | minute 24.5 |
-| 26-28 | What comes next, then questions | minute 28 |
+| 13-15 | The sync, target design (design 69 v5, being built): the exporters, ExportAll, IngestAll | minute 14.25 |
+| 16-17 | What a guardrail is, and our 2 guardrails | minute 16.25 |
+| 18-21 | Considerations 1 to 4: knowledge base and loading, vector store and search, call and model, cost | minute 20.5 |
+| 22 | What was proven on 2026-11-18, and the honest line on answer quality | minute 21.75 |
+| 23-24 | Next steps, then later | minute 24.5 |
+| 25 | Questions | minute 28 (30 at the latest) |
 
 Each note starts with a time mark such as `[min 12]`: the minute you should reach at the end of
-that slide. If you are behind, say slides 15 and 16 in 1 sentence each.
+that slide. Then comes "Say:" (what you say, about 2,800 words in all, about 130 words a minute)
+and "Sources:" (paths and decision numbers, not spoken). If you are behind, say slides 14 and 15
+in 1 sentence each.
 
 The structure and the diagram style follow
 `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md` (how AWS explains RAG to a newcomer,
@@ -37,9 +41,21 @@ Changes of 2026-11-19 (owner brief: a mixed audience, an easy RAG introduction w
 - To stay at 28 minutes, the GitLab and Confluence slides became 1 slide, and the evidence and the
   current setup became 1 slide. The state machine, prompt, guardrail and consideration slides each
   give up about 30 seconds.
-- "Lease" became "lock" on every slide and note (owner). The code name `LeaseLost` stays in 1 note.
-- The guardrail slides and `qa-prep.md` show the D-125 settings "from the next deploy". The slide-by-slide review of the previous version is
-`slide-review-2026-11-18.md`; that deck was replaced on 2026-11-18 after the owner's review.
+- "Lease" became "lock" on every slide and note (owner). On the sync slides the owner wording is "Add DynamoDB lock" and "Remove DynamoDB lock".
+- The slide-by-slide review of the previous version is `slide-review-2026-11-18.md`; that deck was
+  replaced on 2026-11-18 after the owner's review.
+
+Changes of 2026-11-19, final pass (owner decisions; Claude review `.claude/reports/slide-review-2026-11-19-claude.md`):
+- The sync slides show the target design, design 69 v5
+  (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`,
+  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`), labelled "Target design, being built".
+  2 new slides (ExportAll, IngestAll) replace the 3 slides of today's state machine.
+  Confluence pages are stored as rendered HTML (v5 decision D12).
+- The guardrail slides show the D-125 settings as the live settings (owner decision).
+- The system prompt slide is gone; its point is in consideration 3. Considerations 1 and 5 are
+  merged. The evidence slide says that answer quality is not measured yet.
+- Every note is split into "Say" and "Sources". Plain titles on 1 line. 1 icon per concept: the
+  model has its own glyph (`public/icons/model.svg`); the Knowledge Base icon is only the KB.
 
 ## Sources of the facts
 
@@ -47,9 +63,9 @@ Changes of 2026-11-19 (owner brief: a mixed audience, an easy RAG introduction w
 `docs/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
 `docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-125) and
 `docs/diagrams/aws-architecture-2026-11-18.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
-`docs/verification-2026-11-18.md` (check 2.2, the live question). The next-phase slide quotes the draft design 57 v3
+`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (14, 15) draw design 69 v5, a draft that is being built. The next-phase slide quotes the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`). It is a proposal,
-not a built feature, and the slide says so. The code slide quotes `src/adapters/bedrock/converse-generation.ts`; the guardrail slides use
+not a built feature, and the slide says so. The guardrail slides use
 `infra/constructs/query-api-construct.ts`; the connection slides use `ingestion/gitlab_export/` and
 `ingestion/confluence_export/`.
 

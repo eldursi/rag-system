@@ -27,9 +27,9 @@ const pts: Pt[] = [
 ]
 const Q = { x: 1245, y: 340 }
 const say = computed(() => [
-  'Each chunk becomes a point; chunks with similar meaning sit close together',
-  'The question (the blue diamond) becomes a point on the same map',
-  'The nearest points are the passages the model gets: we take the 12 nearest',
+  'Each chunk of every page becomes a point; similar meaning sits close together',
+  'Your question becomes a point on the same map',
+  'The nearest points are the passages the model gets (we take 12)',
 ][Math.min(props.step, 2)])
 const bands = ['Severity levels', 'Escalation path', 'Declaring an incident']
 </script>
@@ -40,7 +40,7 @@ const bands = ['Severity levels', 'Escalation path', 'Declaring an incident']
       <rect x="0" y="0" width="1800" height="700" fill="#ffffff" />
 
       <!-- left: 1 page cut into chunks -->
-      <text x="240" y="62" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">1 page, cut into chunks</text>
+      <text x="240" y="62" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">Each page is cut into chunks</text>
       <rect x="50" y="90" width="380" height="560" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="3" />
       <text x="240" y="134" text-anchor="middle" style="font-size: 26px" font-weight="700" fill="#16191F">Incident Response Runbook</text>
       <g v-for="(b, k) in bands" :key="k">
@@ -72,6 +72,7 @@ const bands = ['Severity levels', 'Escalation path', 'Declaring an incident']
 
       <g v-if="step >= 1">
         <polygon :points="`${Q.x},${Q.y - 20} ${Q.x + 20},${Q.y} ${Q.x},${Q.y + 20} ${Q.x - 20},${Q.y}`" fill="#0972D3" />
+        <text :x="Q.x + 34" :y="Q.y + 9" text-anchor="start" style="font-size: 26px" font-weight="700" fill="#0972D3" stroke="#ffffff" stroke-width="8" paint-order="stroke">your question</text>
       </g>
     </svg>
     <p class="em-cap">{{ say }}</p>
