@@ -20,11 +20,14 @@ Rules: see the root AGENTS.md.
 ## Tests that pin the rules
 - Layering (rule 3): `fitness/no-aws-in-core`, `fitness/adapters`, `port-fake-coverage.test.ts`.
 - EU only (rule 1): `fitness/region`; model residency: `model-residency.test.ts`.
-- Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version` (also the `guardrailTier` versions, D-99).
+- Answer gate and agent bound (rule 5): `fitness/max-agent-iteration`, `fitness/guardrail-version` (also the `guardrailTier` versions, D-99, and the output PII list without NAME
+  plus its version-description fingerprint, D-118).
 - Query Lambda env (D-104): `fitness/env-contract` - the synthesised env equals `../contracts/query-lambda-env.contract.json`.
 - Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
   `api-protection.test.ts` (modes `none` and `secret-header`, ADR-0020).
-- Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`.
+- Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/source-record`, `ingestion-engine-synth.test.ts`;
+  `export-allowlist-synth.test.ts` (the allowlists ship as bundled files, not env vars, D-121; the staged temp
+  folder is removed, D-123).
 - Alarms: `fitness/alarm-names` pins the 27 alarm logical ids across both stacks, and each id has a row in the runbook alarm table (D-114, D-115).
 - Toolchain: `toolchain-pnpm.test.ts`, `toolchain-version.test.ts`, `doctor-script.test.ts`.
 - Deployer docs: `deploy-guide.test.ts`, `doc-drift.test.ts`, `doc-unsafe-commands.test.ts`; the Bruno

@@ -96,6 +96,9 @@ recommends. Overlaps with R5's generation metrics.
   good. Optionally test Bedrock *implicit* metadata filtering (adds an inference hop).
 - **R8. Multi-turn query rewriting (S):** condense a follow-up + history into a standalone query before
   retrieval (semantic-only retrieval degrades on "what about X?"). Overlaps R2; pairs with [[S1]].
+  *Status 2026-11-19:* follow-ups are built another way: they continue a Bedrock `RetrieveAndGenerate`
+  session, and Bedrock rewrites the follow-up inside the same call (D-120). Our own rewrite step stays
+  the fallback if the evaluation shows weak follow-up answers or too many follow-up refusals.
 - **R9. Cost/latency:** each added stage multiplies model calls (decomposition + wide-retrieve + judge can
   be 3-5 calls). Use **Haiku (latency-optimized)** for judge/decomposition hops, reserve Sonnet for final
   generation; cap chunks passed after wide retrieve; R1's pre-gen gate is itself a cost win.

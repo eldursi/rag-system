@@ -53,3 +53,6 @@ Rules: see the root AGENTS.md.
   A list change needs a redeploy.
 - With the sync workflow on, `TRIGGER_INGESTION=false`: the workflow starts the KB ingestion job.
 - A `RAG_INGEST_BUDGET_STOP` log line means the run ran out of time; repeated stops mean the corpus is too large for 1 run (ticket 35).
+- Known limit: `run_sync` calls `adapter.list_changes(prior)` over every allowlisted scope before the first
+  time check, and the listing saves nothing. About 960 GitLab projects do not list inside 1 run, so a first
+  GitLab sync at that size never finishes. Ticket 69 (design v4, batches through a Map, not built) fixes it.

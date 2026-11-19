@@ -54,9 +54,9 @@ a fresh one is generated on each run) spends 1 question of the org-wide daily ca
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |
-| 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId`, the `index` fields and a `related` list (it can be empty). `lookupFault` and `trace` are not in the body. | yes |
+| 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId`, the `index` fields and a `related` list (it can be empty). `lookupFault` and `trace` are not in the body. It captures `sessionId` for request 3. | yes |
 | 2 | `Query - out of corpus` | A question the docs cannot answer gets status 200, `refused: true` and no citations. | yes |
-| 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. | yes |
+| 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header (D-120). | yes |
 | 4 | `Query - missing idempotency key` | A body with no idempotency key gets 400 `request/malformed` at the edge. | no |
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
 | 6 | `Query console (dev only)` | `GET /` serves the diagnostic console. The production API does not serve it (D-51 amendment). | no |
@@ -65,6 +65,15 @@ a fresh one is generated on each run) spends 1 question of the org-wide daily ca
 
 Requests 1, 2, 3 and 8 spend 4 questions per run. Request 7 sends no idempotency key on purpose, so even
 if the API is in mode `none` it answers 400 and spends none.
+
+## The session header (`x-rag-session-id`)
+
+An answer can carry `sessionId`. Send it back in the header `x-rag-session-id` with the next question, and
+the answer keeps the earlier turn in mind (D-120). Request 3 does this with the value request 1 captured.
+In mode `secret-header` the value is a token sealed for the `x-rag-user` that asked (D-122). The collection
+sends no `x-rag-user`, so Bruno's own token keeps working for Bruno. A value the API cannot continue starts a
+new conversation and still answers 200. When request 1 returned no `sessionId` (the Converse path), request 3
+sends no header.
 
 ## What a refusal can mean
 

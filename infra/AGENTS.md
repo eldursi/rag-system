@@ -60,5 +60,9 @@ Rules: see the root AGENTS.md.
   Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
 - `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT`, 15 min, the Lambda maximum (D-96).
   The lease (4 h) must stay at least 10 times that timeout.
+- The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-api-construct.ts` (9 types, no `NAME`, D-118).
+  `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
+  only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
+- The query API's CORS preflight allows `x-idempotency-key` and `x-rag-session-id` (follow-up questions, D-120).
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

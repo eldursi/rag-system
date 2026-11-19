@@ -553,8 +553,8 @@ CDK. Unset means the default.
 |---|---|---|---|
 | `allowedOrigins` | Retrieval | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and the Backstage server-side proxy still work. |
 | `modelArn` | Retrieval | _(none)_ | **Required.** The `eu.` inference profile for generation (dev default Claude Haiku 4.5). The stack makes the tagged copy (D-107). `deploy-dev.sh` reads it from Bedrock. |
-| `gitlabProjects` | Ingestion | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no GitLab sync. |
-| `confluenceSpaces` | Ingestion | _(none)_ | CSV of Confluence space keys; empty = no Confluence sync. |
+| `gitlabProjects` | Ingestion | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no GitLab sync. CDK writes it into the exporter package as `allowed-projects.json`, not an env var (D-121). |
+| `confluenceSpaces` | Ingestion | _(none)_ | CSV of Confluence space keys; empty = no Confluence sync. Shipped as `allowed-spaces.json` (D-121). |
 | `gitlabBaseUrl` | Ingestion | `https://gitlab.com` | A self-managed GitLab base URL. |
 | `dailyCap` | Retrieval | `10` | Org-wide question cap per UTC day; every question counts (D-53). Raise only after measured token cost (ADR-0007). |
 | `groundingThreshold` | Retrieval | 0.7 | Answer policy grounding threshold. Range (0, 1]: 0 is refused, because it would block nothing while the guardrail still reports itself as on. Provisional until calibrated (ADR-0008). |

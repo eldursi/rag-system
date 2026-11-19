@@ -31,6 +31,13 @@ less than 90 s left (`EXPORT_RESERVE_SECONDS` overrides it). It then logs one
 `incompleteReason: "time budget"` and `scopesNotReached`. The workflow withholds the watermark and
 releases the lease. The Lambda timeout is 15 minutes. Sizing: `docs/13_connecting_data_sources.md`.
 
+Known limit (ticket 69, not built). The time check runs only between scopes. Before the first scope,
+`run_sync` calls `adapter.list_changes(prior)` over every allowlisted project or space, and that listing
+has no time check and saves nothing. At company scale (about 960 GitLab projects, about 5 GitLab calls
+each on a first run) the listing alone takes longer than 1 run, so the Lambda times out, nothing is
+saved, and the next run repeats the same listing. Design 69 v4 cures it with batch-scoped invocations
+(`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 2.1).
+
 The workflow runs at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
 `infra/constructs/sync-workflow-construct.ts`). There is no webhook (D-77).
 

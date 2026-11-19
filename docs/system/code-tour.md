@@ -5,7 +5,9 @@ file and the symbol (a function, class or constant name) that does the work. Sea
 find the line: names stay correct after a refactor, line numbers do not
 ([architecture.md](architecture.md) explains this rule).
 
-Facts on this page were checked against the code at commit `03bb0f5` on 2026-11-18. The page came
+Facts on this page were checked against the code at commit `03bb0f5` on 2026-11-18. The rows on
+follow-up sessions, the personal-data mask and the exporter allowlists were checked again at `a18430a`
+on 2026-11-19. The page came
 from tab 5 of the retired System Map ([D-117](../decision-log.md#d-117)). Which languages the code
 uses and why, and every dependency, are in [languages-and-dependencies.md](languages-and-dependencies.md).
 
@@ -23,16 +25,16 @@ Some words used below:
 
 | # | Layer | What happens | File and symbol | What can stop it |
 |---|---|---|---|---|
-| 1 | Browser | The chat widget in Backstage sends `{text}`. The view-model turns the reply into what the screen shows, including the index age. | `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView` | `RagClient` never throws. It returns a result value. |
-| 2 | Backstage backend | The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user, D-93) and, when `rag.proxySecret` is set, the proxy secret header. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`; `apiProtection.ts` `protectRequest` | No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. |
+| 1 | Browser | The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header (D-120). The view-model turns the reply into what the screen shows, including the index age. | `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/conversation.ts` `addTurn`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView` | `RagClient` never throws. It returns a result value. |
+| 2 | Backstage backend | The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user, D-93) and, when `rag.proxySecret` is set, the proxy secret header. On `/query` it also forwards `x-rag-session-id`. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`; `apiProtection.ts` `protectRequest`, `withSessionHeader` | No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. |
 | 3 | API Gateway | A public REST API. Mode `none` adds nothing; mode `secret-header` adds a secret the Lambda checks (ADR-0019, ADR-0020). | `infra/api-protection.ts` `MODES`; `infra/constructs/query-api-construct.ts` `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` | 20 requests per second, burst 40: 429. |
 | 4 | Edge (the Lambda entry) | Checks the proxy secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort. | `src/adapters/serving/entry.ts` `handler`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000) | Wrong secret or origin: 403. Bad body: 400. Not JSON: 415. |
-| 5 | Serving | Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
+| 5 | Serving | In mode `secret-header` it opens the caller's session token and seals the returned id for the same user (D-122). Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `sealSession` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
 | 6 | Query pipeline | Classifies the question once, then runs the fixed lane: freshness gate, cost guard, exact lookup, generation, answer policy (D-53, D-69). | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `classify`; `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate.authorizeAnswering` | Operator pause: 503. A stale index still answers and warns (D-75). A lookup fault only drops the related links (D-98). |
 | 7 | Cost guard | 1 DynamoDB transaction checks the kill switch and counts the question. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAgenticCall` | Over the daily cap (`DEFAULT_DAILY_CAP` 10 in `infra/config.ts`) or kill switch on: 429. |
-| 8 | Generation | `AnswerGenerationPort.generate` returns a Draft. The default adapter calls `RetrieveAndGenerate`: top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`), with the input-output guardrail inside the call. | `src/modules/ports/answer-generation-port.ts` `AnswerGenerationPort`; `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; `src/adapters/bedrock/knowledge-base-retrieval.ts` | Timeout: 504. Empty text or a blocked question: an empty Draft, so the answer policy refuses. |
+| 8 | Generation | `AnswerGenerationPort.generate` returns a Draft. The default adapter calls `RetrieveAndGenerate`: top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`), with the input-output guardrail inside the call. A well-formed session id continues the Bedrock session; it retries once without the id only when Bedrock's error names the session (D-122). | `src/modules/ports/answer-generation-port.ts` `AnswerGenerationPort`; `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; `src/adapters/bedrock/knowledge-base-retrieval.ts` | Timeout: 504. Empty text or a blocked question: an empty Draft, so the answer policy refuses. |
 | 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the answerability judge (D-49). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
-| 10 | Audit | Writes the audit record with the retrieval trace and the latency. An answered question fails closed: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
+| 10 | Audit | Writes the audit record with the retrieval trace and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. An answered question fails closed: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
 
 The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is the only place
 that names adapters (AGENTS.md rule 3).
@@ -74,7 +76,8 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
 
 - The grounding guardrail, called by the answer policy. It is the only grounding check (D-49).
 - The input-output guardrail ([D-99](../decision-log.md#d-99)), sent inside `RetrieveAndGenerate`. It
-  blocks prompt attacks and harmful questions, and masks personal data in the answer. CDK declares it
+  blocks prompt attacks and harmful questions, and masks 9 types of personal data in the answer
+  (`OUTPUT_PII_ENTITIES`; names are not masked, D-118). CDK declares it
   as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 
@@ -99,4 +102,7 @@ Converse path does not send this guardrail (failure mode Q7.10 in [failure-modes
 | Add an API protection mode | `infra/api-protection.ts` (`MODES`), the edge check in `src/adapters/serving/lambda-handler.ts` (`hasProxySecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/apiProtection.ts`. A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/fitness/query-api.fitness.test.ts` |
 | Add a query Lambda setting | 1 row in `contracts/query-lambda-env.contract.json`; written by `queryLambdaEnvironment`, read by `readConfig` | `tests/fitness/env-contract.fitness.test.ts` |
 | Change the sync time budget or timeout | `BUDGET_RESERVE_MS` in `ingestion/common/engine.py`; `EXPORT_TIMEOUT` in `infra/constructs/python-export-lambda.ts` | `ingestion/tests/test_run_budget.py`, `tests/ingestion-engine-synth.test.ts` |
+| Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version (D-118) | `tests/fitness/guardrail-version.fitness.test.ts` (block "output PII list and its version fingerprint (D-118)") |
+| Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `src/adapters/serving/lambda-handler.ts`; `SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`; the client in `frontend/packages/rag-chat-core/src/conversation.ts` (D-120, D-122) | `src/modules/router/router.test.ts` (blocks for D-120 and D-122), `src/adapters/serving/lambda-handler.test.ts`, `src/adapters/bedrock/s3-vectors-retrieval.test.ts` |
+| Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the exporter package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-export-lambda.ts`, D-121) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
 | Add or rename an alarm | 1 of the 6 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/fitness/alarm-names.fitness.test.ts` (D-114, D-115) |

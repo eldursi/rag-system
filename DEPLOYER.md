@@ -277,6 +277,13 @@ in your steps, and you do not copy the lists anywhere else.
 - **A change needs a redeploy.** The list is part of the deployed code. Edit
   `deployment/production.json`, then run the pipeline again. The next sync uses the new list. A
   removed project or space is tombstoned (its documents are never cited again).
+- **Known limit: a first GitLab sync of about 960 projects does not finish today.** The exporter
+  lists every project before it saves anything, and that listing alone takes longer than 1 run of
+  the 15-minute Lambda. Each run times out and the next run starts the same listing again.
+  [Ticket 69](.scratch/architecture-review-2026-11/issues/69-sync-parallel-exports-serial-ingestion.md)
+  (design v4) fixes it with batches; it is not built. The owner decides what the first sync uses
+  (`docs/owner-checklist.md`, row 7.1): the design recommends at most 300 projects until then.
+  Confluence (127 spaces) is not affected by this listing limit.
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
   Lambda fail when it starts, and the alarm `ExportErrorsAlarm` fires. The Lambda never falls back
   to "index everything".
@@ -460,6 +467,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
    - Worked when: the last command prints `SUCCEEDED`. `RUNNING` means wait and ask again. `FAILED`
      means go to section 6.
+   - With about 960 GitLab projects this check fails today (section 3, "Long project and space
+     lists", known limit). Stop and report it with the execution history.
 
 3. **1 question gets a cited answer.** Ask a question that an approved page answers.
 
@@ -506,6 +515,9 @@ Report every command and its output.
   `StaleProjectAlarm` or `QuarantineAlarm` names it.
 - 403 `request/forbidden` from Backstage: Backstage has no proxy secret or the wrong one (section 4,
   step 9).
+- `Export-gitlab` fails on every run, its log says `Task timed out after 900.00 seconds`, and it has no
+  `RAG_INGEST_BUDGET_STOP` line: the project list is too long to list in 1 run (section 3, known
+  limit; ticket 69). Stop and report.
 
 Other messages:
 

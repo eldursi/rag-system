@@ -94,6 +94,10 @@ _Avoid_: hallucination check, fact-check
 An honest reply of the form "I couldn't find a grounded answer in the docs". The system returns it when the Evidence is not enough. We prefer it to a confident guess.
 _Avoid_: fallback, error, no-answer
 
+**Conversation**:
+The questions and answers in one chat thread. Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([[D-120]]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is Bedrock's raw id ([[D-122]]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
+_Avoid_: chat history, memory, thread store
+
 **Surface**:
 A frontend that shows the answer. It builds the screen from the answer view-model (the data shaped for display) in `rag-chat-core` (D-60). The Backstage plugin and the standalone page are Surfaces. A Surface only draws. It decides no wording.
 _Avoid_: leg
@@ -114,6 +118,10 @@ A sync that reprocesses only the documents that really changed, are new or were 
 **Sync State**:
 The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
 _Avoid_: manifest (the pre-D-77 per-file hash comparison), index, catalogue, database
+
+**Allowlist**:
+The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables ([[D-121]]). A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
+_Avoid_: whitelist, scope list
 
 **Source Eligibility**:
 The rule that the system may index a source only if its owner approves it for retrieval by all employees. A restricted source is either made readable by employees at its origin, or it is left out.

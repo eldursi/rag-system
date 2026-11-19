@@ -27,6 +27,7 @@ script:pre-request {
 
 vars:post-response {
   traceId: res.body.traceId
+  sessionId: res.body.sessionId
 }
 
 assert {
@@ -54,4 +55,5 @@ tests {
 docs {
   Proves a normal question gets a cited answer. related can be [] (D-98): a lookup fault, or no identifier
   in the question, gives an empty list, so this request only checks that it is an array.
+  It also captures sessionId (D-120): "Query - identifier" sends it back as x-rag-session-id, as a follow-up.
 }

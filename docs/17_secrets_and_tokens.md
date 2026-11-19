@@ -79,8 +79,8 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 |---|---|---|---|
 | `modelArn` | the `eu.` inference-profile ARN from §2; CDK makes the tagged copy (D-107, §2a) | **Yes** (RetrievalStack) | Without it the query Lambda fails fast at cold start. |
 | `env` | `prod` for production | prod only | Turns on RETAIN + termination protection. |
-| `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. Setting this turns the sample-corpus seed OFF. |
-| `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). |
+| `gitlabProjects` | CSV of employee-readable repo paths | only for GitLab ingestion | Empty = GitLab off. Setting this turns the sample-corpus seed OFF. Shipped as the file `allowed-projects.json` in the exporter package, so a change needs a redeploy (D-121). |
+| `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). Shipped as `allowed-spaces.json` (D-121). |
 | `confluenceBaseUrl` | `https://api.atlassian.com/ex/confluence/<cloudId>` for a scoped token (the default). `https://<site>.atlassian.net` only for a classic API token. | with `confluenceSpaces` | The wrong form for the token type gives HTTP 401 on every sync. `DEPLOYER.md` section 2, check 5, shows how to find the `<cloudId>`. |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
 | `dailyCap` | org-wide question cap (default 10 per UTC day; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |

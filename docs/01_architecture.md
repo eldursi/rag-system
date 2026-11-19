@@ -39,14 +39,14 @@ stack (ticket 20).
 | CloudWatch Logs/metrics + SNS | One-month audit/operational retention and operations notifications | Makes request outcomes and failures observable. The freshness heartbeat is published only after the durable source watermark write. Some alarm coverage remains a documented follow-up. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged monthly cost backstop that latches the DynamoDB kill switch; a daily budget and an anomaly monitor only alert (D-84) | A second, independent spend limit. The topic policy and breaker validate the source; the kill switch requires an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |
-| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the RetrieveAndGenerate call: it blocks prompt attacks and harmful questions, and masks personal data in answers (D-99) | One grounding check gives a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
+| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the RetrieveAndGenerate call: it blocks prompt attacks and harmful questions, and masks 9 types of personal data in answers, not names (D-99, D-118) | One grounding check gives a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
 
 ## Current runtime contract
 
 - Query Lambda: Node.js 24, 512 MB, reserved concurrency 20, **25-second** timeout. The application
   deadline uses remaining invocation time and leaves four seconds for serialisation and the required
   audit write; a deadline returns an audited typed HTTP 504.
-- Export Lambdas: Python 3.14, 15 minutes, the Lambda maximum (D-96). A run that nears the limit stops between scopes; the next run resumes.
+- Export Lambdas: Python 3.14, 15 minutes, the Lambda maximum (D-96). A run that nears the limit stops between scopes; the next run resumes. The listing of all scopes runs before the first time check, so a first GitLab sync of about 960 projects does not finish (known limit, ticket 69). The project and space lists ship as files in the exporter package (D-121).
 - API: public and unauthenticated (ADR-0019; the IP allowlist was removed). CORS is emitted only for configured exact
   trusted origins; no wildcard origin is configured by default.
 - Freshness: a stale, missing or partial watermark does not refuse; the answer carries
@@ -226,7 +226,7 @@ This target is now built and deployed to the dev account; the heading keeps its 
 1. **Source sync / acquisition plane** - gets the latest approved content from GitLab and custom Confluence-to-S3 page-text exports. The native Confluence connector is not used. This plane records owner, modified date, deletes, renames, and access status. There is no Jira source (D-47).
 2. **Document processing / indexing plane** - turns raw source content into documents Bedrock can index. It handles text extraction, Markdown/HTML cleanup, metadata sidecars, embeddings, exact-index records, delete markers, and Knowledge Base sync.
 3. **Retrieval strategy plane** - decides which evidence to use for a query. It owns freshness admission (operator pause only, D-75), query classification, exact-identifier `related` links (D-53), semantic retrieval, metadata filtering, deprecation rules, citation checks, answer grounding, refusal, and the temporary legacy/target selection seam. The S3 Vectors target has no reranking stage on its default path; the Converse experiment adds an optional one (D-100).
-4. **Serving / interaction plane** - exposes the controlled `/query` API. The frontends are the Backstage widget and page with their backend plugin, and a local standalone app (D-90). Each calls that API and never talks directly to Bedrock or a vector store.
+4. **Serving / interaction plane** - exposes the controlled `/query` API. The frontends are the Backstage widget and page with their backend plugin, and a local standalone app (D-90). Each calls that API and never talks directly to Bedrock or a vector store. A follow-up question continues a Bedrock session through the header `x-rag-session-id`; in mode `secret-header` the session belongs to 1 signed-in user (D-120, D-122).
 
 Cross-cutting controls apply to all four planes: CDK ownership, evaluation, observability, audit, source eligibility, cost controls, and future access-control readiness.
 
