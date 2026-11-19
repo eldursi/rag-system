@@ -157,3 +157,5 @@ watermark heartbeat and the S3 layout do not change.
 ### Owner facts you need
 Dev account 284455008985, eu-west-1; the dev GitLab token is a placeholder (401 is the expected export outcome until a real token exists); daily cap 40 in dev; SNS email confirmed; the deployer agent, not this one, deploys to the company account.
 
+
+- 2026-11-19 (chief): 69c landed as `04bdb3b`, 69d as `e1c9cf3`; both constructs are not wired. Deviations and items left for 69e: D-132.

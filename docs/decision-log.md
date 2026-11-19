@@ -16,6 +16,19 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-132"></a>
+### D-132 🟢 Design 69 slices 69c and 69d: the ExportAll and IngestAll constructs, and where they differ from the design *(2026-11-19, design 69 v5.3 section 11 slices 69c and 69d; not wired into any stack)*
+- **What.** `infra/constructs/export-all-construct.ts` (`ExportAll`) and `infra/constructs/ingest-all-construct.ts` (`IngestAll`), built from the [D-130](#d-130) builders and the [D-131](#d-131) contract. Tests: `tests/fitness/sync-machines.fitness.test.ts`, `tests/ingest-all-construct.test.ts`.
+- **IngestAll runs 1 state chain per source, not a Map.** A Map over sources needs the function name in the input (`FunctionName.$`); fixed chains let CDK grant the invoke and keep ARNs out of the input. Same order as `MaxConcurrency: 1`. State ids end in `-<source>`.
+- **Every IngestAll failure emails, then releases the lock.** The design sent an `AddLock` error to the release with no email; the build emails first, the same as the other failures.
+- **Choice defaults set `$.error`** through Pass states (`UnexpectedResult`, `JobFailed`, `InputRejected`), so `notify` never reads a missing field (the gap D-130 closed for ExportAll).
+- **IngestAll accepts `AWS_STEP_FUNCTIONS_STARTED_BY_EXECUTION_ID`,** which `associateWithParent: true` on `StartIngestAll` adds to its input.
+- **The ingestion job `ClientToken`** is `States.Hash(States.Format('ingest#{}-<source>', $$.Execution.Name), 'SHA-256')`: 64 characters, over the Bedrock minimum of 33. `[VERIFY]` in dev that Bedrock accepts it.
+- **The 2 machine-wide emails** (`NotifyExportsAborted`, `NotifyIngestNotStarted`) use `source: "all"`.
+- **Left for 69e.** (1) Only `ExportAll`'s own grant limits who starts `IngestAll`; 69e checks that no other principal can. (2) `StartIngestAll` retries `States.TaskFailed` 3 times, which includes `ExecutionAlreadyExists` before its catch takes it; 69e puts a 0-attempt retrier for that error first (`[VERIFY]` the error name). (3) The `Exports` catch is tested by its config only: no branch state can fail the Parallel. (4) The metric namespace and name come from `sync-workflow-construct.ts`, which 69e deletes; move them then.
+
+---
+
 <a id="d-131"></a>
 ### D-131 🟢 Design 69 slice 69b: the exporter protocol, batches and the contract; the plan numbers have 1 home for TypeScript and Python *(2026-11-19, design 69 v5.3 section 11 slice 69b; chief decisions of 2026-11-19; not wired into any machine)*
 - **What was built.** `contracts/sync-protocol.contract.json` (section 5: every action's input, output, errors and an example; the IngestAll input and output; the OpsAlerts keys; the plan numbers). `ingestion/common/protocol.py`: the actions `acquire` (with `plan`), `exportBatch`, `summarise`, plus today's `release` and `commit`; `plan_batches` (new scopes first, no cap, names only); `summarise`. `engine.export_batch`: the batch scope filter, a checkpoint every 200 documents inside a scope, the lock re-read before the first read and before every checkpoint (`LockLost`), 1 `RAG_INGEST_SCOPE_DONE` line per scope. `RetryPolicy`: the request pacer and the call and HTTP 429 counters. GitLab: the compare-size cap (`COMPARE_MAX_PATHS` 500). The legacy export path and today's machine are unchanged; the new actions run only when a machine sends them (69c to 69e).
