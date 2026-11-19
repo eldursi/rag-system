@@ -93,18 +93,23 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   const stagedDir = props.bundledFiles ? stageAsset(props.bundledFiles) : undefined;
   const stagingDisabled = Boolean(stack.node.tryGetContext(DISABLE_ASSET_STAGING_CONTEXT));
 
-  // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling.
-  const fn = new LambdaFunction(scope, props.fnId, {
-    runtime: Runtime.PYTHON_3_14,
-    code: Code.fromAsset(stagedDir ?? ASSET, { exclude: ASSET_EXCLUDE }),
-    handler: props.handler,
-    timeout: EXPORT_TIMEOUT,
-    memorySize: EXPORT_MEMORY_MB,
-    deadLetterQueue: dlq,
-    logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
-    environment: props.environment,
-  });
-  if (stagedDir && !stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
+  // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling. The folder is removed in
+  // `finally`, so a failure while CDK stages the asset does not leave it behind either.
+  let fn: LambdaFunction;
+  try {
+    fn = new LambdaFunction(scope, props.fnId, {
+      runtime: Runtime.PYTHON_3_14,
+      code: Code.fromAsset(stagedDir ?? ASSET, { exclude: ASSET_EXCLUDE }),
+      handler: props.handler,
+      timeout: EXPORT_TIMEOUT,
+      memorySize: EXPORT_MEMORY_MB,
+      deadLetterQueue: dlq,
+      logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
+      environment: props.environment,
+    });
+  } finally {
+    if (stagedDir && !stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
+  }
 
   fn.addToRolePolicy(
     new PolicyStatement({
