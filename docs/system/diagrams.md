@@ -254,11 +254,12 @@ graph TD
     SFI -->|"StartIngestionJob and poll"| KB
     KB --> VB
     KB --> BUCK
-    LGL -.->|"quarantine, stale project, duration"| OPS
+    LGL -.->|"errors, duration, quarantine, stale project"| OPS
     LCF -.-> OPS
     SFN -.->|"failed, timed out, aborted"| OPS
-    SFI -.->|"failed, no heartbeat"| OPS
+    SFI -.->|"failed, timed out, aborted, no heartbeat"| OPS
     DLQ -.-> OPS
+    KB -.->|"documents failed in an ingestion job"| OPS
 
     APIGW --> QFN
     APIGW --> UIFN
@@ -276,9 +277,11 @@ graph TD
     QFN -.->|"read once per cold start"| SEC
     AUD -->|"metric filters"| OBS
     OBS -.->|"5 alarms"| OPS
+    QFN -.->|"API 5xx, errors, throttles, p95 duration"| OPS
+    COST -.->|"kill switch engaged"| OPS
     BUDG --> BRK
     BRK -->|"engage kill switch item"| COST
-    BRK -.->|"unrecognised message alarm"| OPS
+    BRK -.->|"unrecognised message, breaker errors"| OPS
 
 ```
 

@@ -7,7 +7,7 @@
 // Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline; every
 // other node and arrow drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom.
 //
-// Icons: public/icons/, cut from docs/diagrams/aws-architecture-2026-11-18.svg (AWS Architecture
+// Icons: public/icons/, cut from docs/diagrams/aws-architecture-2026-11-19.svg (AWS Architecture
 // Icons, package 07312026). Style rules: docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md.
 // Sizes: the viewBox is 1600 wide and the slide shows it about 840 px wide on the 980 px canvas,
 // so 28-unit text projects at about 29 px on a 1920 px screen (floor: 24 px).
@@ -24,15 +24,17 @@ const nodes: Node[] = [
   { id: 'vectors', x: 1420, y: 200, name: 'S3 Vectors', sub: 'vector index', icon: 's3vectors', w: 190 },
   { id: 'dynamo', x: 600, y: 405, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 240 },
   { id: 'guard', x: 860, y: 405, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 190 },
-  { id: 'sfn', x: 360, y: 405, name: 'Step Functions', sub: 'twice a day', icon: 'stepfunctions', w: 220 },
+  { id: 'sfn', x: 360, y: 405, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 220 },
+  { id: 'ingest', x: 1360, y: 440, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', w: 220 },
   { id: 'sources', x: 100, y: 640, name: 'GitLab,', sub: 'Confluence', w: 190, ext: true },
   { id: 'export', x: 360, y: 640, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 240 },
   { id: 'corpus', x: 1100, y: 640, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 230 },
 ]
 
 // Arrows. `path` sets the colour: q = the question path (blue), s = the sync path (green).
-// `n` is the label of the numbered circle and `at` is where it sits on the arrow.
-type Edge = { id: string, d: string, path: 'q' | 's', n: string, at: [number, number] }
+// `n` is the label of the numbered circle and `at` is where it sits on the arrow. An arrow with no
+// `at` has no circle: it belongs to the step of the arrow next to it.
+type Edge = { id: string, d: string, path: 'q' | 's', n: string, at?: [number, number] }
 const edges: Edge[] = [
   { id: 'q1', path: 'q', n: '1', d: 'M152,200 L306,200', at: [186, 200] },
   { id: 'q2', path: 'q', n: '2', d: 'M412,200 L546,200', at: [478, 200] },
@@ -44,7 +46,8 @@ const edges: Edge[] = [
   { id: 'sA', path: 's', n: 'A', d: 'M360,517 L360,592', at: [394, 555] },
   { id: 'sB', path: 's', n: 'B', d: 'M152,640 L306,640', at: [186, 640] },
   { id: 'sC', path: 's', n: 'C', d: 'M412,652 L1046,652', at: [760, 652] },
-  { id: 'sD', path: 's', n: 'D', d: 'M1100,592 L1100,314', at: [1100, 470] },
+  { id: 'sD', path: 's', n: 'D', d: 'M1324,440 L1160,440 L1160,318', at: [1240, 440] },
+  { id: 'sDjob', path: 's', n: 'D', d: 'M1100,592 L1100,318' },
   { id: 'sE', path: 's', n: 'E', d: 'M1152,222 L1366,222', at: [1300, 222] },
   { id: 'sF', path: 's', n: 'F', d: 'M412,616 L600,616 L600,521', at: [520, 616] },
 ]
@@ -88,10 +91,10 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are marked deleted' },
   ],
   sync2: [
-    { nodes: ['corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sD', 'sE', 'sF'], path: 's', say: 'Steps D to F: turn the pages into vectors, then record the progress' },
-    { nodes: ['corpus', 'bedrock'], edges: ['sD'], n: 'D', path: 's', say: 'The Knowledge Base cuts each page into chunks and embeds them' },
+    { nodes: ['ingest', 'corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sD', 'sDjob', 'sE', 'sF'], path: 's', say: 'Steps D to F: ExportAll starts IngestAll, which indexes the pages and records the progress' },
+    { nodes: ['ingest', 'corpus', 'bedrock'], edges: ['sD', 'sDjob'], n: 'D', path: 's', say: 'IngestAll starts 1 ingestion job per source; the Knowledge Base chunks and embeds the pages' },
     { nodes: ['vectors'], edges: ['sE'], n: 'E', path: 's', say: 'The vectors are stored in the S3 Vectors index' },
-    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'A complete run records the watermark in DynamoDB and removes the DynamoDB lock' },
+    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock' },
     { all: true, say: 'Both paths meet in 2 places: DynamoDB and the Knowledge Base' },
   ],
 }
@@ -142,9 +145,9 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
       </template>
 
       <!-- numbered circles: black with a bold white label (AWS toolkit rule) -->
-      <g v-for="e in edges" :key="`n-${e.id}`" class="edge" :class="edgeClass(e.id)">
-        <circle :cx="e.at[0]" :cy="e.at[1]" r="19" fill="#232F3E" />
-        <text :x="e.at[0]" :y="e.at[1] + 9" text-anchor="middle" style="font-size: 26px" font-weight="700" fill="#ffffff">{{ e.n }}</text>
+      <g v-for="e in edges.filter(x => x.at)" :key="`n-${e.id}`" class="edge" :class="edgeClass(e.id)">
+        <circle :cx="e.at?.[0]" :cy="e.at?.[1]" r="19" fill="#232F3E" />
+        <text :x="e.at?.[0]" :y="(e.at?.[1] ?? 0) + 9" text-anchor="middle" style="font-size: 26px" font-weight="700" fill="#ffffff">{{ e.n }}</text>
       </g>
     </svg>
 

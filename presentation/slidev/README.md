@@ -97,7 +97,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   section 3.
 - 1 icon per concept. `public/icons/model.svg` is a plain glyph for the language model (not an AWS
   icon); `kb.svg` stands only for the Bedrock Knowledge Base.
-- The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-18.svg`
+- The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-19.svg`
   (AWS Architecture Icons, package 07312026).
 - Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
   the 980 px canvas, and below 24 px for diagram labels projected at 1920 px.

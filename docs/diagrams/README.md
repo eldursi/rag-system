@@ -1,17 +1,21 @@
 # AWS architecture diagram
 
 This folder holds 1 slide-ready picture of the rag-system on AWS, in several file formats.
-It shows the system as of 2026-11-18, commit `b652b2e`.
-The sources are `docs/system/diagrams.md`, `docs/system/services.md`, `docs/system/architecture.md`,
-`docs/system/data-flow-inventory.md` and decisions D-98 to D-106 in `docs/decision-log.md`.
+It shows the system as of 2026-11-19, commit `1a2ba09`. The code in `infra/` is the source of truth.
+The other sources are `docs/system/diagrams.md`, `docs/system/services.md`, `docs/system/architecture.md`,
+`docs/system/data-flow-inventory.md` and decisions D-98 to D-106 and D-133 in `docs/decision-log.md`.
 
 The picture has 3 lanes:
 
 1. **Ask a question.** Backstage, API Gateway, the query Lambda, Bedrock (Knowledge Base, 2 guardrails,
    Claude Haiku 4.5), S3 Vectors, DynamoDB and the CloudWatch audit log.
-2. **Keep the corpus fresh.** The EventBridge schedule (03:00 and 15:00 UTC) starts the Step Functions
-   sync. The sync runs the 2 exporter Lambdas. They read GitLab.com and Confluence Cloud and write to the
-   S3 corpus bucket. The Knowledge Base ingestion job then writes the vectors.
+2. **Keep the corpus fresh.** 1 EventBridge Scheduler schedule (03:00 and 15:00 UTC) starts the Step
+   Functions machine ExportAll. If the start fails, the schedule tries 2 more times, then sends the event
+   to the queue `ScheduleDlq`. ExportAll runs the 2 exporter Lambdas in parallel. They read GitLab.com and
+   Confluence Cloud and write to the S3 corpus bucket. Then ExportAll starts the second machine, IngestAll.
+   IngestAll starts 1 Knowledge Base ingestion job per source, which writes the vectors. After a complete
+   job, IngestAll calls the exporter to commit the watermark, and publishes the freshness heartbeat
+   (design 69 Shape C, D-133). The detail of both machines is in `sync-design-69-v5-2026-11-19.svg`.
 3. **Operate and pay.** CloudWatch alarms, the SNS topic `OpsAlerts`, AWS Budgets and the circuit
    breaker, Cost Anomaly Detection, and the GitLab CI deploy with AWS CDK.
 
@@ -19,11 +23,11 @@ The picture has 3 lanes:
 
 | File | What it is |
 |---|---|
-| `aws-architecture-2026-11-18.drawio` | The editable diagram. Open it in draw.io (desktop app or app.diagrams.net). It uses the built-in AWS shapes (`shape=mxgraph.aws4.*`). Each lane is a swimlane container. |
-| `aws-architecture-2026-11-18.html` | The page that the SVG and PNG files come from. It holds the official AWS icon SVGs inline and loads nothing from the network. Add `?theme=dark` to the URL for the dark variant. |
-| `aws-architecture-2026-11-18.svg` | The light picture as a vector file, cut from the HTML page. Use it where the picture must scale. |
-| `aws-architecture-2026-11-18.png` | The light picture, 2400 x 1650 px, white background. Use it on a light slide. |
-| `aws-architecture-2026-11-18-dark.png` | The dark picture, 2400 x 1650 px. Use it on a dark slide. |
+| `aws-architecture-2026-11-19.drawio` | The editable diagram. Open it in draw.io (desktop app or app.diagrams.net). It uses the built-in AWS shapes (`shape=mxgraph.aws4.*`). Each lane is a swimlane container. |
+| `aws-architecture-2026-11-19.html` | The page that the SVG and PNG files come from. It holds the official AWS icon SVGs inline and loads nothing from the network. Add `?theme=dark` to the URL for the dark variant. |
+| `aws-architecture-2026-11-19.svg` | The light picture as a vector file, cut from the HTML page. Use it where the picture must scale. |
+| `aws-architecture-2026-11-19.png` | The light picture, 2400 x 1650 px, white background. Use it on a light slide. |
+| `aws-architecture-2026-11-19-dark.png` | The dark picture, 2400 x 1650 px. Use it on a dark slide. |
 
 ## Icons
 
@@ -38,7 +42,7 @@ The picture has 3 lanes:
 
 ## Export a PNG from draw.io
 
-1. Open `aws-architecture-2026-11-18.drawio` in draw.io.
+1. Open `aws-architecture-2026-11-19.drawio` in draw.io.
 2. Select **File → Export as → PNG**.
 3. Set **Zoom** to 100 %, **DPI** to 300 and turn **Transparent background** off.
 4. Click **Export** and save the file next to the `.drawio` file.
@@ -48,12 +52,12 @@ positions can differ by a few pixels.
 
 ## Render the PNG and SVG files from the HTML page again
 
-1. Open `aws-architecture-2026-11-18.html` in Chromium (for example through Playwright).
+1. Open `aws-architecture-2026-11-19.html` in Chromium (for example through Playwright).
    Set the window to 2400 px wide.
-2. Take a full-page screenshot. Save it as `aws-architecture-2026-11-18.png`.
-3. Open the same page with `?theme=dark` and save the screenshot as `aws-architecture-2026-11-18-dark.png`.
+2. Take a full-page screenshot. Save it as `aws-architecture-2026-11-19.png`.
+3. Open the same page with `?theme=dark` and save the screenshot as `aws-architecture-2026-11-19-dark.png`.
 4. For the SVG file, copy the `<svg id="diagram">` element from the HTML page into
-   `aws-architecture-2026-11-18.svg`, after an XML declaration line.
+   `aws-architecture-2026-11-19.svg`, after an XML declaration line.
 
 ## Update the diagram
 

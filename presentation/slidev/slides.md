@@ -353,10 +353,11 @@ clicks: 4
 <!--
 [min 11.5] 4 clicks.
 Say:
-Click 1, step D: an ingestion job of the Knowledge Base cuts each new page into chunks and embeds them.
+Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
+IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
 These 2 settings are one-way doors. To change them, we must rebuild the index.
 Click 2, step E: the vectors go into S3 Vectors. Live, the seed pages indexed 11 of 11.
-Click 3, step F: a complete run records the watermark in DynamoDB and removes the DynamoDB lock.
+Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.

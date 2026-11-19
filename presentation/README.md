@@ -44,7 +44,7 @@ an internal-docs assistant).
 `docs/requirements.md`, `docs/system/architecture.md`, `docs/system/failure-modes.md` (row count),
 `docs/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
 `docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-125) and
-`docs/diagrams/aws-architecture-2026-11-18.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
+`docs/diagrams/aws-architecture-2026-11-19.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
 `docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (15, 16) draw design 69 Shape C (D-133), built and not deployed yet. The next-phase slide quotes the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`). It is a proposal,
 not a built feature, and the slide says so. The guardrail slides use

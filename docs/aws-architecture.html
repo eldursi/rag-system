@@ -51,7 +51,7 @@
 <body>
 <div class="diagram">
   <h1>RAG System &mdash; AWS Architecture (S3 Vectors engine)</h1>
-  <p class="sub">The two-stack target (ADR-0017) in eu-west-1, <b>as of 2026-11-18, D-80</b> (refreshed by D-81).
+  <p class="sub">The two-stack target (ADR-0017) in eu-west-1, <b>as of 2026-11-19, commit 1a2ba09</b>.
   Ingestion is split from retrieval; both meet at one Amazon Bedrock Knowledge Base on Amazon S3 Vectors
   and the DynamoDB control table. This is a code-grounded architecture diagram, not deployment proof.
   Icon colours follow AWS service categories. Companion to <code>01_architecture.md</code> and
@@ -66,7 +66,7 @@
       </span><span><div class="t">GitLab</div><div class="d">Markdown in allowlisted projects; changed files only (HEAD SHA, compare)</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="#1868DB"/><path d="M11 25c4-7 9-8 15-3-3 6-8 7-15 3z" fill="#fff"/><path d="M29 15c-4 7-9 8-15 3 3-6 8-7 15-3z" fill="#9CC7FF"/></svg>
-      </span><span><div class="t">Confluence</div><div class="d">page text in allowlisted spaces; changed pages only (page versions)</div></span></div>
+      </span><span><div class="t">Confluence</div><div class="d">rendered page HTML in allowlisted spaces (D-126); changed pages only (page versions)</div></span></div>
     </div>
   </div>
 
@@ -86,13 +86,19 @@
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--storage)"/><path d="M12 15c0-2 4-3 8-3s8 1 8 3v10c0 2-4 3-8 3s-8-1-8-3z" fill="#fff"/><ellipse cx="20" cy="15" rx="8" ry="3" fill="#cfe6a8"/></svg>
-          </span><span><div class="t">Corpus S3 bucket</div><div class="d">Markdown bodies + typed .metadata.json sidecars + sync state</div></span></div>
+          </span><span><div class="t">Corpus S3 bucket</div><div class="d">GitLab Markdown and Confluence HTML bodies + typed .metadata.json sidecars + sync state</div></span></div>
         </div>
-        <div class="flow">&uarr; <span class="fl">invokes export, commit, release</span></div>
+        <div class="flow">&uarr; <span class="fl">invoke the exporters: acquire, exportBatch, summarise, commit, release</span></div>
         <div class="row">
           <div class="svc"><span class="ic">
             <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><circle cx="14" cy="14" r="3" fill="#fff"/><circle cx="26" cy="14" r="3" fill="#fff"/><circle cx="20" cy="26" r="3" fill="#fff"/><path d="M14 14h12M20 14v12" stroke="#fff" stroke-width="2"/></svg>
-          </span><span><div class="t">Step Functions sync</div><div class="d">03:00 and 15:00 UTC: ExportAll &rarr; IngestAll (StartIngestionJob, poll, commit or release; Standard)</div></span></div>
+          </span><span><div class="t">Step Functions ExportAll</div><div class="d">EventBridge Scheduler starts it at 03:00 and 15:00 UTC (2 retries, then the SQS queue ScheduleDlq). Exports all sources in parallel, in batches, then starts IngestAll and does not wait (D-133)</div></span></div>
+        </div>
+        <div class="flow">&darr; <span class="fl">starts</span></div>
+        <div class="row">
+          <div class="svc"><span class="ic">
+            <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><circle cx="14" cy="14" r="3" fill="#fff"/><circle cx="26" cy="14" r="3" fill="#fff"/><circle cx="20" cy="26" r="3" fill="#fff"/><path d="M14 14h12M20 14v12" stroke="#fff" stroke-width="2"/></svg>
+          </span><span><div class="t">Step Functions IngestAll</div><div class="d">1 source at a time: StartIngestionJob, poll, then commit through the exporter or release; publishes the freshness heartbeat</div></span></div>
         </div>
       </div>
       <div class="stackgrid">
@@ -121,7 +127,7 @@
     <div class="row" style="margin-top:.6rem">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--appint)"/><path d="M12 16h16l-8 9z" fill="#fff"/></svg>
-      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: sync failed, timed out, aborted, no watermark heartbeat; quarantine and stale project per source; KB ingestion failures; API, Lambda and observability alarms</div></span></div>
+      </span><span><div class="t">SNS &mdash; OpsAlerts</div><div class="d">alarms: each sync machine failed, timed out, aborted; schedule DLQ; no watermark heartbeat; exporter errors, duration, quarantine and stale project; KB ingestion failures; API, Lambda and observability alarms</div></span></div>
     </div>
   </div>
 
@@ -133,11 +139,11 @@
     <div class="row">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--ext)"/><circle cx="20" cy="15" r="5" fill="#fff"/><path d="M11 30c1.5-5 16.5-5 18 0z" fill="#fff"/></svg>
-      </span><span><div class="t">Colleague</div><div class="d">via Backstage, chat SPA or console</div></span></div>
+      </span><span><div class="t">Colleague</div><div class="d">via Backstage; chat SPA and console in dev only</div></span></div>
       <div class="flow" style="flex:0 0 auto;align-self:center">&rarr;</div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--network)"/><circle cx="20" cy="20" r="8" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 20h16M20 12v16" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">API Gateway (REST)</div><div class="d">/query, /feedback; public, <code>apiProtection</code> none (ADR-0019); throttle 20/s, X-Ray, access logs</div></span></div>
+      </span><span><div class="t">API Gateway (REST)</div><div class="d">/query, /feedback; public, <code>apiProtection</code> none (ADR-0019) or secret-header (ADR-0020); throttle 20/s, X-Ray, access logs</div></span></div>
       <div class="flow" style="flex:0 0 auto;align-self:center">&rarr;</div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--compute)"/><path d="M14 12l6 8-6 8h4l6-8-6-8z" fill="#fff"/></svg>
@@ -147,13 +153,13 @@
     <div class="row">
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--ml)"/><path d="M20 9a5 5 0 015 5 5 5 0 010 12 5 5 0 01-10 0 5 5 0 010-12 5 5 0 015-5z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="20" cy="20" r="2.4" fill="#fff"/></svg>
-      </span><span><div class="t">Bedrock RetrieveAndGenerate</div><div class="d"><code>AnswerGenerationPort</code> adapter; <code>eu.</code> application inference profile from <code>modelArn</code>, EU residency checked at deploy. Converse adapter planned (ticket 16)</div></span></div>
+      </span><span><div class="t">Bedrock RetrieveAndGenerate</div><div class="d"><code>AnswerGenerationPort</code> adapter (default); <code>eu.</code> application inference profile from <code>modelArn</code>, EU residency checked at deploy. Converse adapter, off by default, with optional Rerank in eu-central-1 (D-100)</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--security)"/><path d="M20 9l9 4v6c0 6-4 9-9 12-5-3-9-6-9-12v-6z" fill="none" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">Guardrail + Answerability</div><div class="d">one <code>ApplyGuardrail</code> grounding check in the Answer policy (D-49) + optional judge</div></span></div>
+      </span><span><div class="t">2 Guardrails + Answerability</div><div class="d">input-output guardrail in the RetrieveAndGenerate call (D-99); one <code>ApplyGuardrail</code> grounding check in the Answer policy (D-49); optional judge</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--database)"/><ellipse cx="20" cy="14" rx="8" ry="3.2" fill="#fff"/><path d="M12 14v12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V14" stroke="#fff" stroke-width="2" fill="none"/></svg>
-      </span><span><div class="t">DynamoDB cost table</div><div class="d">org-wide daily cap + kill-switch (ADR-0007)</div></span></div>
+      </span><span><div class="t">DynamoDB cost and feedback tables</div><div class="d">org-wide daily cap + kill-switch (ADR-0007); /feedback verdicts</div></span></div>
     </div>
     <div class="row" style="margin-top:.6rem">
       <div class="svc"><span class="ic">
@@ -164,7 +170,7 @@
       </span><span><div class="t">Circuit breaker Lambda</div><div class="d">Budgets alarm &rarr; engages kill-switch</div></span></div>
       <div class="svc"><span class="ic">
         <svg viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="8" fill="var(--network)"/><rect x="12" y="12" width="16" height="12" rx="2" fill="#fff"/><path d="M12 27h16" stroke="#fff" stroke-width="2"/></svg>
-      </span><span><div class="t">Query console (UI)</div><div class="d">framework-free same-origin page at GET /; separate SPA and Backstage plugin exist</div></span></div>
+      </span><span><div class="t">Query console (UI)</div><div class="d">dev only (D-51): framework-free page at GET /; the Backstage plugin is the intended route</div></span></div>
     </div>
   </div>
 
@@ -174,7 +180,7 @@
     <b><span class="dot" style="background:var(--compute)"></span>Compute (Lambda)</b>
     <b><span class="dot" style="background:var(--database)"></span>Database (DynamoDB)</b>
     <b><span class="dot" style="background:var(--network)"></span>Networking (API Gateway)</b>
-    <b><span class="dot" style="background:var(--appint)"></span>App Integration (Step Functions / SNS)</b>
+    <b><span class="dot" style="background:var(--appint)"></span>App Integration (Step Functions / SNS / Scheduler)</b>
     <b><span class="dot" style="background:var(--security)"></span>Security (Secrets / Guardrails)</b>
     <b><span class="dot" style="background:var(--mgmt)"></span>Management (CloudWatch)</b>
   </div>

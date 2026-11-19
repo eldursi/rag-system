@@ -135,9 +135,9 @@ flowchart TB
     CAPCHK{Sidecar within 921 bytes and 30 keys?}
     STATE[(Sync state - saved after each scope, only if bytes changed)]
     SUM[Run summary - exportComplete, incompleteReason, quarantined, stale]
-    SF[Step Functions - StartIngestionJob, poll]
+    SF[IngestAll - StartIngestionJob, poll]
     KBB[(Knowledge Base on S3 Vectors)]
-    COMMIT[CommitSource - source item with partial flag]
+    COMMIT[CommitSource via the exporter - source item with partial flag]
 
     REF --> FETCH
     FETCH -->|transient failure after retries| UNREAD
@@ -303,13 +303,16 @@ flowchart LR
         EP[ExactLookupPort]
         CP[CostGuardPort]
         GRP[GroundingPort]
+        ABP[AnswerabilityPort]
         AP[AuditLogPort]
+        FBP[FeedbackPort]
     end
     subgraph Adapters["Adapters - AWS only here"]
         A2[S3VectorsRetrieval - RetrieveAndGenerate]
         A0[ConverseGeneration - generationPath converse, D-100]
-        A3[dynamo freshness, exact, cost]
+        A3[dynamo freshness, exact, cost, feedback]
         A5[guardrails-grounding - ApplyGuardrail]
+        A6[bedrock-answerability - optional judge]
         A7[cloudwatch audit log]
         FAKE[fakes for tests]
     end
@@ -323,12 +326,15 @@ flowchart LR
     API --> SRV --> ROUTER
     ROUTER --> FP & CP & EP & GP
     ROUTER --> ANS --> GRP
-    SRV --> AP
+    ANS --> ABP
+    SRV --> AP & FBP
     GP --> A2 & A0
     FP --> A3
     EP --> A3
     CP --> A3
     GRP --> A5
+    ABP --> A6
+    FBP --> A3
     AP --> A7
     GP -.test.-> FAKE
     ENG --> GLA & CFA
@@ -366,7 +372,9 @@ flowchart TD
         NF1[NotifyFailure-n]
         FAIL1[Failed-n]
     end
+    USABLE{AnyExportUsable?<br/>any source ok or incomplete}
     START([StartIngestAll<br/>same execution name])
+    EAF{AnyExportFailed?<br/>ExportAll fails or succeeds}
     subgraph IA["IngestAll - 1 source at a time"]
         USE{Usable?-n}
         ADD2[AddLock-n<br/>acquire ingest hold]
@@ -380,7 +388,9 @@ flowchart TD
         REL[ReleaseLock-n]
         NF2[NotifyFailure-n]
         RLF2[ReleaseLockOnFailure-n]
+        RLKB[ReleaseLockKbBusy-n]
         SKIP2[Skipped-n - no email]
+        HOLD[NotifyHold-n - 1 email,<br/>lock held until it expires - D-134]
     end
 
     ADD --> ACQ
@@ -389,14 +399,19 @@ flowchart TD
     OUT -->|ok or incomplete| RM --> DONE1
     OUT -->|failed| RLF1
     MAP -.batch fails.-> RLF1 --> NF1 --> FAIL1
-    DONE1 --> START
-    SKIP1 --> START
-    FAIL1 --> START
-    START --> USE
+    DONE1 --> USABLE
+    SKIP1 --> USABLE
+    FAIL1 --> USABLE
+    USABLE -->|yes| START
+    USABLE -->|no| EAF
+    START --> EAF
+    START -.starts.-> USE
     USE -->|ok or incomplete| ADD2
     ADD2 -->|held| SKIP2
     ADD2 -->|mine| SJ --> WAIT --> GET --> DONE
-    SJ -.KB busy.-> SKIP2
+    SJ -.KB busy.-> RLKB --> SKIP2
+    SJ -.timeout or server error.-> HOLD
+    GET -.timeout or server error.-> HOLD
     DONE -->|in progress| WAIT
     DONE -->|COMPLETE, zero failed documents| EC
     DONE -->|FAILED, STOPPED or failed documents| NF2 --> RLF2
@@ -409,7 +424,9 @@ silence. That one alarm covers a failed, timed-out, aborted, incomplete or repea
 a schedule that never fired. Separate alarms watch each machine's failed, timed-out and aborted
 executions and the schedule DLQ. A failed source never stops the other one (D-98). StartIngestAll
 runs only when at least 1 export is usable; a held lock or a busy Knowledge Base is a skip, not a
-failure (design 69 D27).
+failure (design 69 D27). ExportAll does not wait for IngestAll. A timeout or a server error on
+StartIngestionJob or GetIngestionJob does not prove that the job stopped. So IngestAll sends 1 email
+and keeps the lock until it expires (D-134).
 
 ---
 
