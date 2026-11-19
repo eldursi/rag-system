@@ -53,10 +53,15 @@ cd ingestion && python3 -m unittest discover -s tests -t .
 
 ## Required env (live)
 - GitLab: `S3_BUCKET`, `EXACT_TABLE_NAME`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`,
-  `GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PROJECTS` (CSV, required: closed by default, ADR-0010),
+  `GITLAB_TOKEN_SECRET_ARN`,
   `ALLOWED_PATH_PREFIXES` (CSV, optional), `GITLAB_BASE_URL` (default gitlab.com).
 - Confluence: `S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `CONFLUENCE_BASE_URL`,
-  `CONFLUENCE_SECRET_ARN`, `CONFLUENCE_SPACES` (CSV; the client refuses zero spaces).
+  `CONFLUENCE_SECRET_ARN`.
+- The allowlists are **files, not env vars** (D-121; Lambda env vars are capped at 4 KB in total):
+  `allowed-projects.json` (GitLab) and `allowed-spaces.json` (Confluence), each a JSON array of strings in
+  the package root, written at synth time from the CDK context `gitlabProjects` and `confluenceSpaces`.
+  `common/allowlist.py` `load_allowlist` reads one; a missing, empty or malformed file raises at cold
+  start (ADR-0010: closed by default).
 - Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LEASE_SECONDS`, `TRIGGER_INGESTION`,
   `AWS_REGION` (default eu-west-1, AGENTS.md rule 1).
 

@@ -348,11 +348,13 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)
 `S3_BUCKET`, `EXACT_TABLE_NAME`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `GITLAB_BASE_URL`,
-`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PROJECTS`, `ALLOWED_PATH_PREFIXES`, `TRIGGER_INGESTION`, `AWS_REGION`.
+`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PATH_PREFIXES`, `TRIGGER_INGESTION`, `AWS_REGION`.
+The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (D-121; Lambda env vars hold 4 KB in total).
 
 **Confluence export Lambda** (`ingestion/confluence_export/config.py`)
 `S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`,
-`CONFLUENCE_SPACES`, `TRIGGER_INGESTION`, `AWS_REGION`.
+`TRIGGER_INGESTION`, `AWS_REGION`.
+The space allowlist is the bundled file `allowed-spaces.json` (D-121).
 
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
 `http://localhost:3000` if unset — `frontend/apps/standalone/src/App.tsx` `RAG_API_BASE_URL`).

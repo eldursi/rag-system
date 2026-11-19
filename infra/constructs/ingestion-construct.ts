@@ -16,6 +16,7 @@ import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
 import {
   addPythonExportLambda,
+  allowlistJson,
   addQuarantineAlarm,
   addBudgetStopAlarm,
   addStaleProjectAlarm,
@@ -30,7 +31,8 @@ export interface IngestionConstructProps {
   readonly gitlabTokenSecret: ISecret;
   readonly gitlabBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved projects. Empty projects is rejected
-  // at Lambda cold start (closed by default). ADR-0010's control is PROJECT-level plus upstream
+  // at Lambda cold start (closed by default): the list ships as `allowed-projects.json` in the
+  // deployment package (D-121), and `common/allowlist.py` refuses a missing or empty file. ADR-0010's control is PROJECT-level plus upstream
   // ("restricted spaces/repos/prefixes are made employee-readable upstream or excluded") - the
   // path allowlist below is a convenience narrowing, NOT the access control.
   readonly allowedProjects: readonly string[];
@@ -83,7 +85,6 @@ export class IngestionConstruct extends Construct {
         DATA_SOURCE_ID: props.dataSourceId,
         GITLAB_BASE_URL: props.gitlabBaseUrl,
         GITLAB_TOKEN_SECRET_ARN: props.gitlabTokenSecret.secretArn,
-        ALLOWED_PROJECTS: props.allowedProjects.join(','),
         ALLOWED_PATH_PREFIXES: (props.allowedPathPrefixes ?? []).join(','),
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         SOURCE_NAME: 'gitlab',
@@ -95,6 +96,8 @@ export class IngestionConstruct extends Construct {
           : {}),
         // AWS_REGION is set by the Lambda runtime; common/handler.py reads it (defaults to eu-west-1).
       },
+      // D-121: the project list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
+      bundledFiles: { 'allowed-projects.json': allowlistJson(props.allowedProjects) },
       schedule: props.schedule ?? Schedule.cron({ minute: '0', hour: '3' }),
       scheduleEnabled: props.scheduleEnabled ?? true,
       knowledgeBaseId: props.knowledgeBaseId,

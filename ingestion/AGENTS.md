@@ -11,6 +11,8 @@ Rules: see the root AGENTS.md.
 - `common/retry.py` - transient-error retries for every source request (D-61).
 - `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS` (D-88).
 - `common/config.py` - `required` and `csv`, the shared environment readers (D-88).
+- `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
+  root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
 - `common/aws_adapters.py` - the S3 store and the KB trigger.
 - `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
@@ -40,12 +42,14 @@ Rules: see the root AGENTS.md.
   `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
   `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44),
   `tests/test_run_budget.py` (D-96).
-  `tests/test_withdrawn_content.py` (D-101).
+  `tests/test_withdrawn_content.py` (D-101), `tests/test_allowlist.py` (D-121).
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
   F4 = lease before the first write; F5 = the exact-row rewrite window.
 - The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
+- The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
+  A list change needs a redeploy.
 - With the sync workflow on, `TRIGGER_INGESTION=false`: the workflow starts the KB ingestion job.
 - A `RAG_INGEST_BUDGET_STOP` log line means the run ran out of time; repeated stops mean the corpus is too large for 1 run (ticket 35).

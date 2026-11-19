@@ -12,6 +12,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import {
   addPythonExportLambda,
+  allowlistJson,
   addQuarantineAlarm,
   addBudgetStopAlarm,
   addStaleProjectAlarm,
@@ -24,7 +25,8 @@ export interface ConfluenceIngestionConstructProps {
   readonly dataSourceId: string;
   readonly confluenceSecret: ISecret; // JSON {"email": "...", "token": "..."} - Cloud Basic auth
   readonly confluenceBaseUrl: string;
-  // ADR-0010: the employee-readable, org-wide-approved spaces. Empty = Lambda refuses at cold start.
+  // ADR-0010: the employee-readable, org-wide-approved spaces. The list ships as `allowed-spaces.json` in the
+  // deployment package (D-121). Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
   readonly schedule?: Schedule;
   readonly scheduleEnabled?: boolean;
@@ -61,7 +63,6 @@ export class ConfluenceIngestionConstruct extends Construct {
         DATA_SOURCE_ID: props.dataSourceId,
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
-        CONFLUENCE_SPACES: props.allowedSpaces.join(','),
         ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         SOURCE_NAME: 'confluence',
         ...(props.controlTable
@@ -71,6 +72,8 @@ export class ConfluenceIngestionConstruct extends Construct {
             }
           : {}),
       },
+      // D-121: the space list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
+      bundledFiles: { 'allowed-spaces.json': allowlistJson(props.allowedSpaces) },
       // Deleted legacy RagStack only (D-109): 03:30 UTC, offset from the GitLab export (03:00) because there both
       // exporters start jobs on ONE shared data source. RagIngestionStack has one data source per
       // prefix and the sync workflow runs the branches in sequence (D-13, D-28).

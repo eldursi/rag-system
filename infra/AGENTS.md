@@ -54,6 +54,10 @@ Rules: see the root AGENTS.md.
   (`constructs/observability-construct.ts`, D-94), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`, D-97),
   `BudgetStopAlarm` per exporter (metric `BudgetStops-<source>`, `addBudgetStopAlarm`
   in `constructs/python-export-lambda.ts`, D-96). Each fires on the first event.
+- The exporter allowlists are bundled files, not env vars (D-121; Lambda env vars hold 4 KB in total, 960
+  GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addPythonExportLambda`:
+  `allowed-projects.json` and `allowed-spaces.json` in the package root. Never put a list in `environment`.
+  Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
 - `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT`, 15 min, the Lambda maximum (D-96).
   The lease (4 h) must stay at least 10 times that timeout.
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
