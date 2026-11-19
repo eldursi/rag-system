@@ -20,6 +20,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { SESSION_HEADER } from '../src/adapters/serving/lambda-handler.js';
 
 /** The resource path `entry.ts` treats as feedback, read from the entrypoint's own source. */
 function feedbackPathFromEntrypoint(): string {
@@ -107,5 +108,26 @@ describe('the browser allowlist entry.ts builds from the environment', () => {
 
   it('carries through the origins it is given', () => {
     expect(parse('https://a.test,https://b.test')).toEqual(['https://a.test', 'https://b.test']);
+  });
+});
+
+// Ticket 70 (D-120): a trusted browser page (the local standalone page) sends the conversation
+// header. Without it in the /query preflight, the browser blocks every follow-up before it leaves.
+describe('the /query CORS preflight allows the headers the client sends', () => {
+  it('allows x-idempotency-key and the conversation header x-rag-session-id', () => {
+    const app = new App({
+      context: {
+        modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
+        allowedOrigins: 'https://backstage.example.test',
+        gitlabProjects: 'group/repo',
+        gitlabBaseUrl: 'https://gitlab.example.test',
+      },
+    });
+    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const options = Object.values(template.findResources('AWS::ApiGateway::Method', { Properties: { HttpMethod: 'OPTIONS' } }));
+    const allowed = JSON.stringify(options.map((m) => (m as { Properties: { Integration: unknown } }).Properties.Integration));
+    expect(options.length, 'no OPTIONS method: the preflight route is missing').toBeGreaterThan(0);
+    expect(allowed).toContain('x-idempotency-key');
+    expect(allowed).toContain(SESSION_HEADER);
   });
 });

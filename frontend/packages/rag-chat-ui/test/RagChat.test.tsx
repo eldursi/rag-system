@@ -357,3 +357,47 @@ describe('<RagChat> index age (D-78)', () => {
     expect(screen.getByText('Index updated 3 hours ago')).toBeTruthy();
   });
 });
+
+// Ticket 70 (D-120): continuing a conversation. The thread keeps every turn; a follow-up sends
+// back the session; "New conversation" starts again.
+describe('<RagChat> conversation thread (ticket 70)', () => {
+  const sessionHeader = (call: RecordedCall | undefined) =>
+    (call?.init?.headers as Record<string, string> | undefined)?.['x-rag-session-id'];
+
+  it('keeps earlier turns on screen and continues the session with a follow-up', async () => {
+    const { client, calls } = makeClient((call) =>
+      call.url.endsWith('/query')
+        ? jsonResponse(200, { ...groundedAnswer, sessionId: 'sess-1', traceId: `trace-${calls.length}` })
+        : jsonResponse(404, {})
+    );
+    render(<RagChat client={client} />);
+
+    await askQuestion('why is the sky blue?');
+    await screen.findByText('trace: trace-1');
+    await askQuestion('and at sunset?');
+    await screen.findByText('trace: trace-2');
+
+    // Both questions and both answers stay in the thread, in order.
+    const questions = [...document.querySelectorAll('.rag-chat__question')].map((q) => q.textContent);
+    expect(questions).toEqual(['why is the sky blue?', 'and at sunset?']);
+    expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(2);
+    expect(sessionHeader(calls[0])).toBeUndefined();
+    expect(sessionHeader(calls[1])).toBe('sess-1');
+  });
+
+  it('offers "New conversation" once there is a turn; it clears the thread and the session', async () => {
+    const { client, calls } = makeClient(() => jsonResponse(200, { ...groundedAnswer, sessionId: 'sess-1' }));
+    render(<RagChat client={client} />);
+    expect(screen.queryByRole('button', { name: 'New conversation' })).not.toBeInTheDocument();
+
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'New conversation' }));
+
+    expect(screen.queryByText(/Rayleigh scattering/)).not.toBeInTheDocument();
+    expect(document.querySelector('.rag-chat__question')).toBeNull();
+    await askQuestion('something else');
+    await screen.findByText(/Rayleigh scattering/);
+    expect(sessionHeader(calls[1])).toBeUndefined();
+  });
+});

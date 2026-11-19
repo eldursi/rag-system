@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/query-response.json';
-import { json, renderInTheme, setUpBackstage, type FetchCall } from './backstage-fakes.js';
+import { DISCOVERY_ORIGIN, json, renderInTheme, setUpBackstage, type FetchCall } from './backstage-fakes.js';
 import { RagChatWidget } from '../src/components/RagChatWidget/index.js';
 
 vi.mock('@backstage/core-plugin-api', async (importOriginal) => {
@@ -107,6 +107,35 @@ describe('RagChatWidget: answers', () => {
 
     expect(within(panel).getByText(/The index may be out of date/)).toBeTruthy();
     expect(within(panel).getByText('Some sources could not be updated.')).toBeTruthy();
+  });
+});
+
+// Ticket 70 (D-120): the widget keeps a conversation. A follow-up sends the session the last answer
+// returned to the backend plugin, which forwards it; "New conversation" starts again.
+describe('RagChatWidget: conversation', () => {
+  const sessionHeader = (call: FetchCall | undefined) =>
+    (call?.init?.headers as Record<string, string> | undefined)?.['x-rag-session-id'];
+
+  it('sends a follow-up in the same session and keeps both turns in the panel', async () => {
+    const { calls, user, panel } = await ask(() => json(200, { ...fixture, sessionId: 'sess-1' }));
+    await user.type(within(panel).getByRole('textbox', { name: /ask a question/i }), 'and on staging?');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(panel.querySelectorAll('.rag-chat__question')).toHaveLength(2));
+
+    expect(calls.map((c) => c.url)).toEqual([`${DISCOVERY_ORIGIN}/api/rag/query`, `${DISCOVERY_ORIGIN}/api/rag/query`]);
+    expect(sessionHeader(calls[0])).toBeUndefined();
+    expect(sessionHeader(calls[1])).toBe('sess-1');
+  });
+
+  it('"New conversation" empties the panel and the next question starts a new session', async () => {
+    const { calls, user, panel } = await ask(() => json(200, { ...fixture, sessionId: 'sess-1' }));
+    await user.click(within(panel).getByRole('button', { name: 'New conversation' }));
+    expect(panel.querySelector('.rag-chat__question')).toBeNull();
+
+    await user.type(within(panel).getByRole('textbox', { name: /ask a question/i }), 'something else');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(sessionHeader(calls[1])).toBeUndefined();
   });
 });
 

@@ -24,6 +24,18 @@ export interface Query {
   readonly filters?: Readonly<Record<string, string>>;
   // userId stays optional/unused in MVP (ADR-0009/0010 accepted risk).
   readonly userId?: string;
+  // The conversation this question continues (ticket 70, D-120): the session id an earlier answer
+  // returned, as the caller sent it back. Unchecked here; the generation engine decides whether it
+  // can continue it.
+  readonly sessionId?: string;
+}
+
+// The conversation session a turn ended in (ticket 70, D-120). `id` is the engine's own session id,
+// returned to the caller for the next turn. `restarted` is true when the caller sent an id the
+// engine could not continue (malformed, expired or unknown), so this turn started a new session.
+export interface Session {
+  readonly id: string;
+  readonly restarted: boolean;
 }
 
 export interface QueryClassification {
@@ -97,6 +109,9 @@ export interface Draft {
   readonly text: string;
   readonly evidence: Evidence;
   readonly retrievalTrace: readonly RetrievalTraceEntry[];
+  // Set only by an engine that keeps conversations (RetrieveAndGenerate, D-120). Absent on the
+  // Converse path: `Retrieve` has no session, so each of its turns stands alone.
+  readonly session?: Session;
 }
 
 export interface Answer {

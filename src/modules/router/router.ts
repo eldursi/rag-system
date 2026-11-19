@@ -3,7 +3,7 @@
 // question takes one answer lane (D-53): freshness gate -> cost guard -> exact lookup -> generate
 // -> Answer policy, so grounding/refusal and the daily cap apply to all of them.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, ExactMatch, Query, QueryClassification, RetrievalTraceEntry, Tier } from '../../core/entities/entities.js';
+import type { Answer, ExactMatch, Query, QueryClassification, RetrievalTraceEntry, Session, Tier } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
 import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
@@ -52,6 +52,10 @@ export interface QueryOutcome {
   // successful gate read, the operator pause included; absent only when the gate read failed or
   // the run timed out or threw.
   readonly index?: IndexStatus;
+  // The conversation session this turn ended in (ticket 70, D-120), from the Draft. Set whenever
+  // generation ran on an engine that keeps sessions, a refusal included; absent on an earlier error
+  // and on the Converse path. The response returns its id; the audit record keeps both fields.
+  readonly session?: Session;
 }
 
 // Exact hits with a URL that the answer does not already cite, one link per URL. A hit without a
@@ -132,6 +136,7 @@ export class Router {
       result,
       retrievedPassages: draft.value.evidence.passages.length,
       retrievalTrace: draft.value.retrievalTrace,
+      ...(draft.value.session ? { session: draft.value.session } : {}),
       ...(lookupFault ? { lookupFault } : {}),
       ...(result.ok && !lookupFault ? { related: relatedLinks(matches, result.value) } : {}),
     };

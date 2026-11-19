@@ -234,3 +234,91 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(retrievalCalls).toBe(0);
   });
 });
+
+// Ticket 70 (D-120): continuing a conversation. The caller's session id reaches the generation
+// engine; the engine's session comes back in the answer and in the audit record; every turn still
+// ends in the Answer policy and takes one cost-guard unit.
+describe('Query pipeline - conversations (ticket 70, D-120)', () => {
+  // A generation engine that records what it was asked and answers in the given session.
+  function sessionEngine(session?: { id: string; restarted: boolean }) {
+    const asked: { text: string; sessionId?: string }[] = [];
+    const generation: AnswerGenerationPort = {
+      async generate(query) {
+        asked.push({ text: query.text, ...(query.sessionId !== undefined ? { sessionId: query.sessionId } : {}) });
+        return ok({ ...FakeAnswerGeneration.defaultDraft(), ...(session ? { session } : {}) });
+      },
+    };
+    return { generation, asked };
+  }
+
+  function askIn(router: Router, audit: FakeAuditLog, text: string, sessionId?: string): Promise<QueryResponse> {
+    return handleQuery(router, audit, { text, idempotencyKey: 'conversation-test', ...(sessionId ? { sessionId } : {}) });
+  }
+
+  it('hands the caller session to generation and returns the session the turn ended in', async () => {
+    const { generation, asked } = sessionEngine({ id: 'sess-1', restarted: false });
+    const audit = new FakeAuditLog();
+    const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-1');
+
+    expect(asked).toEqual([{ text: 'and for production?', sessionId: 'sess-1' }]);
+    expect(res.status).toBe(200);
+    expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
+    expect(audit.events[0]).toMatchObject({ sessionId: 'sess-1', sessionRestarted: false });
+  });
+
+  it('records a restarted session in the audit record only', async () => {
+    const { generation } = sessionEngine({ id: 'sess-new', restarted: true });
+    const audit = new FakeAuditLog();
+    const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-expired');
+
+    expect('sessionId' in res.body && res.body.sessionId).toBe('sess-new');
+    expect(res.body).not.toHaveProperty('sessionRestarted');
+    expect(audit.events[0]).toMatchObject({ sessionId: 'sess-new', sessionRestarted: true });
+  });
+
+  it('a refused follow-up still returns its session, and grounding saw the follow-up as typed', async () => {
+    const { generation } = sessionEngine({ id: 'sess-1', restarted: false });
+    const checked: string[] = [];
+    const grounding = {
+      async check(query: string) {
+        checked.push(query);
+        return ok({ grounded: false, trace: [] });
+      },
+    };
+    const res = await askIn(new Router(deps({ generation, answerPolicy: new AnswerPolicy(grounding) })), new FakeAuditLog(), 'and the other one?', 'sess-1');
+
+    expect('refused' in res.body && res.body.refused).toBe(true);
+    expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
+    expect(checked).toEqual(['and the other one?']);
+  });
+
+  it('an engine without sessions (the Converse path) returns no sessionId', async () => {
+    const { generation, asked } = sessionEngine(undefined);
+    const audit = new FakeAuditLog();
+    const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-1');
+
+    expect(asked[0]?.sessionId).toBe('sess-1');
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('sessionId');
+    expect(audit.events[0]?.sessionId).toBeUndefined();
+  });
+
+  it('an error before generation returns no sessionId, so the caller keeps its own', async () => {
+    const { generation, asked } = sessionEngine({ id: 'sess-1', restarted: false });
+    const res = await askIn(new Router(deps({ generation, freshnessGate: new FakeFreshnessGate('paused') })), new FakeAuditLog(), 'q', 'sess-1');
+
+    expect(res.status).toBe(503);
+    expect(res.body).not.toHaveProperty('sessionId');
+    expect(asked).toHaveLength(0);
+  });
+
+  it('every turn of a conversation takes one cost-guard unit: the third turn on a cap of 2 is refused 429', async () => {
+    const { generation } = sessionEngine({ id: 'sess-1', restarted: false });
+    const router = new Router(deps({ generation, costGuard: new FakeCostGuard(2) }));
+    const audit = new FakeAuditLog();
+
+    expect((await askIn(router, audit, 'first question')).status).toBe(200);
+    expect((await askIn(router, audit, 'a follow-up', 'sess-1')).status).toBe(200);
+    expect((await askIn(router, audit, 'another follow-up', 'sess-1')).status).toBe(429);
+  });
+});

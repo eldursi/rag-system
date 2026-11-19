@@ -348,3 +348,104 @@ describe('resolveGenerationPromptTemplate (slice 6 override validation)', () => 
     expect(() => resolveGenerationPromptTemplate('use $search_results$ for $query$')).toThrow(/\$output_format_instructions\$/);
   });
 });
+
+// Ticket 70 (D-120): a conversation continues through Bedrock's own session. Bedrock creates the
+// id; the caller sends it back on the next turn. An id Bedrock cannot continue starts a new session
+// instead of failing the question.
+describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => {
+  const answered = (sessionId: string) => ({
+    sessionId,
+    output: { text: 'The freeze starts Friday.' },
+    citations: [
+      {
+        generatedResponsePart: { textResponsePart: { text: 'freeze', span: { start: 0, end: 6 } } },
+        retrievedReferences: [{ content: { text: 'Freeze policy' }, location: { s3Location: { uri: 's3://corpus/policy.md' } } }],
+      },
+    ],
+  });
+
+  // Answers each call in turn; an Error in the list is thrown for that call.
+  function clientAnswering(...responses: unknown[]) {
+    const sent: RetrieveAndGenerateCommand[] = [];
+    return {
+      sent,
+      async send(command: unknown): Promise<unknown> {
+        sent.push(command as RetrieveAndGenerateCommand);
+        const next = responses[sent.length - 1];
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    };
+  }
+
+  it('a first question sends no sessionId and returns the session Bedrock started', async () => {
+    const client = clientAnswering(answered('sess-new'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'when is the freeze?' });
+    expect(client.sent[0]?.input.sessionId).toBeUndefined();
+    expect(result.ok && result.value.session).toEqual({ id: 'sess-new', restarted: false });
+  });
+
+  it('a follow-up sends the caller session id and continues it', async () => {
+    const client = clientAnswering(answered('sess-1'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'and for production?', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(1);
+    expect(client.sent[0]?.input.sessionId).toBe('sess-1');
+    expect(result.ok && result.value.session).toEqual({ id: 'sess-1', restarted: false });
+  });
+
+  it('a malformed id is never sent: the turn starts a new session', async () => {
+    const client = clientAnswering(answered('sess-new'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'and for production?', sessionId: 'bad id!' });
+    expect(client.sent).toHaveLength(1);
+    expect(client.sent[0]?.input.sessionId).toBeUndefined();
+    expect(result.ok && result.value.session).toEqual({ id: 'sess-new', restarted: true });
+  });
+
+  it('an id longer than 100 characters is malformed too', async () => {
+    const client = clientAnswering(answered('sess-new'));
+    await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'a'.repeat(101) });
+    expect(client.sent[0]?.input.sessionId).toBeUndefined();
+  });
+
+  it.each(['ValidationException', 'ResourceNotFoundException'])(
+    'Bedrock refusing the id (%s, e.g. an expired session) starts a new session: one retry, no error',
+    async (name) => {
+      const client = clientAnswering(namedError(name), answered('sess-new'));
+      const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'and for production?', sessionId: 'sess-old' });
+      expect(client.sent).toHaveLength(2);
+      expect(client.sent[0]?.input.sessionId).toBe('sess-old');
+      expect(client.sent[1]?.input.sessionId).toBeUndefined();
+      expect(result.ok && result.value.session).toEqual({ id: 'sess-new', restarted: true });
+    },
+  );
+
+  it('does not retry an error that is not about the session (throttling stays a backend error)', async () => {
+    const client = clientAnswering(namedError('ThrottlingException'), answered('never'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(1);
+    expect(!result.ok && result.error.kind).toBe('retrieval/backend-unavailable');
+  });
+
+  it('does not retry the Legacy-model refusal, which Bedrock also names ValidationException', async () => {
+    const legacy = new Error('Access denied. This Model is marked by provider as Legacy');
+    legacy.name = 'ValidationException';
+    const client = clientAnswering(legacy, answered('never'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(1);
+    expect(!result.ok && result.error.kind).toBe('retrieval/permanent');
+  });
+
+  it('a retry that fails too returns its own error, never a throw', async () => {
+    const client = clientAnswering(namedError('ValidationException'), namedError('ValidationException'));
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(client.sent).toHaveLength(2);
+    expect(!result.ok && result.error.kind).toBe('retrieval/invalid-query');
+  });
+
+  it('a refusal-eligible empty Draft still carries the session, so the conversation goes on', async () => {
+    const client = clientAnswering({ sessionId: 'sess-1', output: { text: 'I do not know.' }, citations: [] });
+    const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
+    expect(result.ok && result.value.text).toBe('');
+    expect(result.ok && result.value.session).toEqual({ id: 'sess-1', restarted: false });
+  });
+});

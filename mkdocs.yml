@@ -166,6 +166,7 @@ nav:
       - How AWS explains RAG and draws diagrams (2026-11-18): research/rag-talks-and-aws-diagram-style-2026-11-18.md
       - Knowledge Base ingestion concurrency and orchestration (2026-11-18): research/kb-ingestion-orchestration-2026-11-18.md
       - Our RAG against AWS best practice (2026-11-18): research/rag-best-practices-check-2026-11-18.md
+      - Bedrock RetrieveAndGenerate sessions, for follow-up questions (2026-11-18): research/bedrock-rag-sessions-2026-11-18.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

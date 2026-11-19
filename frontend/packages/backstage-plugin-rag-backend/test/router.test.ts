@@ -219,6 +219,33 @@ describe('POST /query', () => {
 
     expect(api.seen[0]!.headers['x-idempotency-key']).toBeUndefined();
   });
+
+  // Ticket 70 (D-120): a follow-up carries the conversation's session id. The plugin forwards it on
+  // /query only, and never logs it: whoever holds the id can continue that conversation.
+  it('forwards x-rag-session-id on /query and keeps it out of the log', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    await post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${USER_REF}`, 'x-rag-session-id': 'sess-1' });
+
+    expect(api.seen[0]!.headers['x-rag-session-id']).toBe('sess-1');
+    expect(JSON.stringify(host.logs)).not.toContain('sess-1');
+  });
+
+  it('sends no session header on a first question (absent stays absent)', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
+
+    await post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${USER_REF}`, 'x-rag-session-id': '' });
+
+    expect(api.seen[0]!.headers['x-rag-session-id']).toBeUndefined();
+  });
+
+  it('does not forward the session header on /feedback', async () => {
+    const { api, host } = await withApi(() => ({ status: 202, body: JSON.stringify({ ok: true }) }));
+
+    await post(host, '/feedback', { traceId: 't', verdict: 'up' }, { 'x-test-principal': `user:${USER_REF}`, 'x-rag-session-id': 'sess-1' });
+
+    expect(api.seen[0]!.headers['x-rag-session-id']).toBeUndefined();
+  });
 });
 
 describe('POST /feedback', () => {

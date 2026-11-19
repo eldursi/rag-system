@@ -9,10 +9,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RagClient, RagQueryOptions } from './client.js';
 import { RAG_CANCEL_ABORT_REASON, RAG_QUERY_TIMEOUT_MS, RAG_TIMEOUT_ABORT_REASON } from './errors.js';
+import { NEW_CONVERSATION, addTurn, type RagConversation } from './conversation.js';
 import type { RagFeedbackInput, RagResult } from './types.js';
 
 export interface UseRagQueryResult {
-  ask: (text: string, opts?: RagQueryOptions) => Promise<void>;
+  /**
+   * Asks one question. Resolves to the result it stored, or null when the result was dropped (a
+   * newer question overtook it, or the tree unmounted).
+   */
+  ask: (text: string, opts?: RagQueryOptions) => Promise<RagResult | null>;
   /** Stops the in-flight request, if any. The result comes back as `kind: 'cancelled'`. */
   cancel: () => void;
   loading: boolean;
@@ -100,8 +105,9 @@ export function useRagQuery(
         // Drop the response outright if the tree is gone or a newer ask() has overtaken this one.
         // The id check matters even though the superseded request was aborted above: a host
         // `fetchImpl` need not honour abort, and then a stale answer would land on a fresh one.
-        if (!mounted.current || requestId !== latestRequestId.current) return;
+        if (!mounted.current || requestId !== latestRequestId.current) return null;
         setResult(next);
+        return next;
       } finally {
         clearTimeout(timer);
         if (inFlight.current === controller) inFlight.current = null;
@@ -114,6 +120,61 @@ export function useRagQuery(
   );
 
   return { ask, cancel, loading, result };
+}
+
+export interface UseRagConversationResult {
+  /**
+   * Asks a question in this conversation: it sends back the session the last answer ended in.
+   * Resolves to the result added to the thread, or null when it was dropped (overtaken or reset).
+   */
+  ask: (text: string) => Promise<RagResult | null>;
+  /** Stops the in-flight request, if any; it shows as a cancelled turn. */
+  cancel: () => void;
+  /** "New conversation": stops any request and forgets the turns and the session. */
+  reset: () => void;
+  loading: boolean;
+  conversation: RagConversation;
+}
+
+/**
+ * The thread `<RagChat>` shows (ticket 70, D-120), on top of `useRagQuery`, which keeps the
+ * deadline, cancel and unmount rules. The backend keeps the conversation's memory; this hook keeps
+ * the session id and the turns, in memory only (`conversation.ts` says why).
+ *
+ * A reset bumps a generation counter, so an answer still in flight when the reader starts a new
+ * conversation is dropped instead of landing in the new, empty thread.
+ */
+export function useRagConversation(
+  client: RagClient,
+  timeoutMs: number = RAG_QUERY_TIMEOUT_MS
+): UseRagConversationResult {
+  const { ask: askOnce, cancel, loading } = useRagQuery(client, timeoutMs);
+  const [conversation, setConversation] = useState<RagConversation>(NEW_CONVERSATION);
+  /** The latest conversation, read at ask time: a quick second question still sees the newest session. */
+  const latest = useRef<RagConversation>(NEW_CONVERSATION);
+  const generation = useRef(0);
+
+  const ask = useCallback(
+    async (text: string) => {
+      const started = generation.current;
+      const { sessionId } = latest.current;
+      const next = await askOnce(text, sessionId ? { sessionId } : undefined);
+      if (!next || started !== generation.current) return null;
+      latest.current = addTurn(latest.current, text, next);
+      setConversation(latest.current);
+      return next;
+    },
+    [askOnce]
+  );
+
+  const reset = useCallback(() => {
+    generation.current += 1;
+    latest.current = NEW_CONVERSATION;
+    cancel();
+    setConversation(NEW_CONVERSATION);
+  }, [cancel]);
+
+  return { ask, cancel, reset, loading, conversation };
 }
 
 export type UseRagFeedbackState = 'idle' | 'sending' | 'sent' | 'error';

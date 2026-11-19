@@ -52,6 +52,12 @@ export interface QueryAuditEvent {
   // D-98: why the exact lookup failed, when it did. The answer went out without `related` links,
   // so this is the only record that the links were withheld rather than absent.
   readonly lookupFault?: string;
+  // Ticket 70 (D-120): the conversation session this turn ended in, as the engine returned it, so
+  // an operator can read a conversation turn by turn. The header the caller sent is never recorded.
+  readonly sessionId?: string;
+  // True when the caller sent a session id the engine could not continue (malformed, expired or
+  // unknown) and this turn started a new session. Absent when no session came back.
+  readonly sessionRestarted?: boolean;
 }
 
 // External-boundary port (ADR-0009/0012): the production adapter writes to CloudWatch or

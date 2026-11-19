@@ -6,7 +6,7 @@ import type {
   RootConfigService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
-import { parseApiProtectionMode, protectRequest } from './apiProtection';
+import { SESSION_HEADER, parseApiProtectionMode, protectRequest, withSessionHeader } from './apiProtection';
 
 /** The config reads the router needs; `RootConfigService` satisfies it. */
 export type RagRouterConfig = Pick<RootConfigService, 'getString' | 'getOptionalString' | 'getOptionalNumber'>;
@@ -64,9 +64,10 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     // A fresh header set: the caller's Origin, Cookie and Authorization are never forwarded.
     // x-rag-user is correlation only, never trust (D-93); the hash keeps names out of API logs.
     const user = createHash('sha256').update(userEntityRef).digest('hex');
-    const headers: Record<string, string> = { 'content-type': 'application/json', 'x-rag-user': user };
+    let headers: Record<string, string> = { 'content-type': 'application/json', 'x-rag-user': user };
     const idempotencyKey = req.header('x-idempotency-key');
     if (route === '/query' && idempotencyKey !== undefined) headers['x-idempotency-key'] = idempotencyKey;
+    if (route === '/query') headers = withSessionHeader(headers, req.header(SESSION_HEADER));
 
     const outcome = await callApi(route, protectRequest(protection, headers, proxySecret), req.body);
     // Never the question text and never the entity ref in clear.

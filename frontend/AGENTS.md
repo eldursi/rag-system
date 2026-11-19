@@ -21,6 +21,8 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `packages/rag-chat-core/src/answer-view.ts` `toAnswerView`, `toErrorView` - every display decision (D-60).
   A new display field goes here, not in a surface.
 - `packages/rag-chat-core/src/react.ts` `useRagQuery` - timeout, cancel and request state.
+  `useRagConversation` builds the thread on it: turns, the session id sent as `x-rag-session-id`, and
+  "New conversation" (ticket 70, D-120; the model is `conversation.ts`).
 - `packages/backstage-plugin-rag/src/hooks/useRagClient.ts` - the base URL is `discoveryApi.getBaseUrl('rag')`;
   `rag.transport: proxy` uses `/api/proxy/rag` instead.
 
@@ -35,6 +37,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `../tests/fitness/query-response-contract.fitness.test.ts` - the backend half.
 - `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
 - `packages/rag-chat-ui/test/useRagQuery.test.tsx` - the hook, once for both surfaces.
+- `packages/rag-chat-ui/test/useRagConversation.test.tsx` - the conversation thread and its session (D-120).
 - `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret.
 - `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
 
