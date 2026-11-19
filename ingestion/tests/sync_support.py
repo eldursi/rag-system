@@ -10,7 +10,8 @@ from unittest import mock
 from common.handler import Wiring, run_export
 from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.models import ConfluencePage, PageSummary
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all
+from tests.test_engine import Exact, Store
 
 CONTRACTS = pathlib.Path(__file__).resolve().parents[2] / "contracts"
 ENV = {"CONTROL_TABLE_NAME": "control", "SOURCE_LEASE_SECONDS": "14400", "SOURCE_NAME": "gitlab"}
@@ -39,7 +40,7 @@ def wiring(adapter, store=None, exact=None):
 
     def build(_session, retry=None):
         build.retry = retry
-        return Wiring(adapter=adapter, store=store, exact=exact or Exact(), kb=Kb())
+        return Wiring(adapter=adapter, store=store, exact=exact or Exact())
 
     build.retry = None
     return build

@@ -20,7 +20,8 @@ from gitlab_export.models import Identifier
 from tests.test_change_only_sync import (
     FakeConfluence, FakeGitLab, confluence_sync, deleted, key, modified, page_key, summary, sync,
 )
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all
+from tests.test_engine import Exact, Store
 
 ENG = f"{confluence_content.PAGE_PREFIX}ENG/"
 
@@ -114,10 +115,10 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
     def setUp(self):
         self.store, self.exact = Store(), Exact()
         self.gitlab = FakeGitLab({"a.md": "# a", "bad.md": "# old text"})
-        engine.run_sync(GitLabAdapter(self.gitlab), self.store, self.exact, Kb())
+        export_all(GitLabAdapter(self.gitlab), self.store, self.exact)
 
     def _run(self):
-        return engine.run_sync(GitLabAdapter(self.gitlab), self.store, self.exact, Kb())
+        return export_all(GitLabAdapter(self.gitlab), self.store, self.exact)
 
     def test_the_old_object_stays_but_its_sidecar_says_deprecated(self):
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
@@ -159,15 +160,13 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
 
 
 class TestATombstoneStaysDeleted(unittest.TestCase):
-    def test_a_tombstoned_key_is_not_written_again_and_the_next_run_still_starts_ingestion(self):
+    def test_a_tombstoned_key_is_not_written_again(self):
         store, gitlab = Store(), FakeGitLab({"a.md": "# a", "b.md": "# b"})
         sync(gitlab, store)
         gitlab.push("s2", (deleted("b.md"),), {"a.md": "# a"})
         sync(gitlab, store)  # the ingestion job of this run may end FAILED: vectors remain
         store.puts.clear()
-        kb = Kb()
-        engine.run_sync(GitLabAdapter(gitlab), store, Exact(), kb)  # the next scheduled sync (twice a day, D-39)
-        self.assertEqual(kb.calls, 1)  # a new ingestion job reconciles the deleted object
+        export_all(GitLabAdapter(gitlab), store, Exact())  # the next scheduled sync (twice a day, D-39)
         self.assertNotIn(key("b.md"), store.objects)
         self.assertNotIn(key("b.md") + engine.SIDECAR_SUFFIX, store.objects)
         self.assertEqual(store.puts, [])

@@ -79,11 +79,11 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   time a diagram appears (slide 9, slide 15) it is shown whole, with nothing dimmed. The opening and RAG
   diagrams (slides 2, 3, 4 and 6) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
-- `components/SyncV5.vue` draws the target sync of design 69 v5 (slides 15 and 16, labelled
-  "Target design, being built"): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
+- `components/SyncV5.vue` draws the sync of design 69 Shape C (slides 15 and 16, labelled
+  "Built, not deployed yet"; updated 2026-11-19 to the numbers of D-133 and D-134): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
   the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
-  "Add DynamoDB lock", "Remove DynamoDB lock", "up to 6 batches per run", "publish to SNS
-  OpsAlerts (email)", "Record the watermark in DynamoDB". Today's state machine is no longer in
+  "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
+  OpsAlerts (email)", "Record the watermark in DynamoDB". The old single state machine is no longer in
   the deck; `public/sync-state-machine.svg` and `sync-states-notes.md` keep it for questions.
 - `components/MiniFlow.vue` draws the small left-to-right flows (slides 14 and 18). `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
@@ -121,8 +121,8 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 12 | The sync path copies only the changed pages | min 10.5 |
 | 13 | Then the sync path indexes those pages | min 11.5 |
 | 14 | How the exporters read GitLab and Confluence (target design) | min 12.5 |
-| 15 | ExportAll copies the pages in batches (target design, design 69 v5) | min 13.75 |
-| 16 | IngestAll indexes 1 source at a time (target design, design 69 v5) | min 14.75 |
+| 15 | ExportAll copies the pages in batches (design 69, built) | min 13.75 |
+| 16 | IngestAll indexes 1 source at a time (design 69, built) | min 14.75 |
 | 17-18 | What a guardrail is; Our 2 guardrails | min 16.75 |
 | 19-22 | Consideration 1 to 4: knowledge base and loading, vector store and search, call and model, cost | min 21 |
 | 23 | What we proved in a dev account | min 22.25 |

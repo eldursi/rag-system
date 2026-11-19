@@ -568,7 +568,7 @@ in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
 
 ## Deploy with real sources (builder, after owner approval)
 
-1. Deploy with the sources set, so the token secrets exist. The Step Functions sync turns on once any
+1. Deploy with the sources set, so the token secrets exist. The 2 Step Functions sync machines (ExportAll, IngestAll) turn on once any
    source is configured, and the seed corpus turns off.
 
    ```bash

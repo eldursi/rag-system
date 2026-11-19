@@ -5,9 +5,8 @@ adapter. Everything a run does - lease, engine, summary - is the shared
 from __future__ import annotations
 
 import json
-import os
 
-from common.aws_adapters import S3ObjectStore, kb_sync
+from common.aws_adapters import S3ObjectStore
 from common.handler import Wiring, run_export
 
 from .adapter import ConfluenceAdapter
@@ -38,7 +37,6 @@ def _build(session, retry=None) -> Wiring:
         adapter=ConfluenceAdapter(source),
         store=S3ObjectStore(session.client("s3"), cfg.s3_bucket),
         exact=None,  # Confluence supplies no exact-index identifiers
-        kb=kb_sync(session, os.environ, cfg.knowledge_base_id, cfg.data_source_id),
     )
 
 

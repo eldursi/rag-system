@@ -17,8 +17,6 @@ ALLOWED_PROJECTS_FILE = "allowed-projects.json"
 class Config:
     s3_bucket: str
     exact_table: str
-    knowledge_base_id: str
-    data_source_id: str
     gitlab_base_url: str
     gitlab_token_secret_arn: str
     # ADR-0010: ONLY these employee-readable, org-wide-approved projects are ingested. Empty is a
@@ -36,8 +34,6 @@ class Config:
         return Config(
             s3_bucket=required("S3_BUCKET", env),
             exact_table=required("EXACT_TABLE_NAME", env),
-            knowledge_base_id=required("KNOWLEDGE_BASE_ID", env),
-            data_source_id=required("DATA_SOURCE_ID", env),
             gitlab_base_url=env.get("GITLAB_BASE_URL", "https://gitlab.com"),
             gitlab_token_secret_arn=required("GITLAB_TOKEN_SECRET_ARN", env),
             allowed_projects=allowed,

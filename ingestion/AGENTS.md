@@ -5,8 +5,7 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
   `engine.export_batch` exports 1 batch of scopes and saves the state every 200 documents; no clock decides
-  anything (design 69 D5: slice 69e removed the D-96 time budget, D-133). `run_sync` (the whole source in 1 call)
-  is reached only from tests now.
+  anything (design 69 D5: slice 69e removed the D-96 time budget, D-133).
 - `common/handler.py` - `run_export`, the one Lambda body: it runs 1 protocol action and refuses an event without one.
 - `common/protocol.py` - design 69 actions (`acquire`, `exportBatch`, `summarise`, `release`, `commit`), the batch
   plan, and the reader of `sync-protocol.contract.json` (bundled in the package root; in tests, `../contracts/`).
@@ -17,7 +16,7 @@ Rules: see the root AGENTS.md.
 - `common/config.py` - `required` and `csv`, the shared environment readers (D-88).
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
   root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
-- `common/aws_adapters.py` - the S3 store and the KB trigger.
+- `common/aws_adapters.py` - the S3 store.
 - `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
 - `confluence_export/content.py` - stores each page's rendered HTML (`body-format=export_view`) as
@@ -57,7 +56,7 @@ Rules: see the root AGENTS.md.
 - The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.
-- With a source configured, `TRIGGER_INGESTION=false`: IngestAll starts the KB ingestion job.
+- The exporters start no KB ingestion job: IngestAll does (D-133).
 - `RAG_INGEST_SCOPE_DONE` gives the real calls, HTTP 429s and time per scope of a batch; `RAG_SYNC_SOURCE_SKIPPED`
   means another run holds the source's lock (design 69 D27: normal, no email).
 - `acquire` takes a lock that is free, expired, or already held by the same owner (a retried call). This is safe

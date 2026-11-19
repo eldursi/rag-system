@@ -16,6 +16,13 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-135"></a>
+### D-135 🟢 Delete the code that only tests reached after the Shape C cutover *(2026-11-19, owner approved; follows item 2 of [D-133](#d-133))*
+- **Deleted.** `engine.run_sync`, `engine.export_summary`, `SyncResult.ingest_triggered` and the counters only `run_sync` set, `KbSync`, `kb_sync`, `BedrockKbSync`, `NoopKbSync`, the `Wiring.kb` field, the env `TRIGGER_INGESTION`, the `triggerIngestion` props, the exporters' `bedrock:StartIngestionJob` grant, and the 2 exporter SQS DLQs (`IngestionDlq`, `ConfluenceDlq`; stateful, 2 resource deletions). The exporters' `KNOWLEDGE_BASE_ID` and `DATA_SOURCE_ID` env vars and the matching `knowledgeBaseId` and `dataSourceId` props went too: only `kb_sync` read them.
+- **Why.** [D-133](#d-133) item 2 left them because `run_sync` carried most engine tests. IngestAll starts the ingestion job and ExportAll invokes each exporter synchronously, so no production code reached them. Nothing sends to the exporter DLQs: no schedule, no async invoke and no `onFailure` target uses an exporter.
+- **Tests.** The engine tests now call `engine.export_batch` through `export_all` in `ingestion/tests/fakes.py`. Assertions on the KB trigger and on the counters only `run_sync` reported are removed; the other assertions are unchanged.
+- **Kept.** `snapshot_captured_at` (still tested; not in the approved list).
+
 <a id="d-134"></a>
 ### D-134 🟢 IngestAll: alert and hold the lock when a job outcome is unknown *(2026-11-19, owner rules: least code, rely on AWS features, no clock checks; defect found by a Codex review and the chief of staff)*
 - **The defect.** `GetIngestionJob-<s>` and `StartIngestionJob-<s>` each had a catch-all that led to `NotifyFailure-<s>` and then `ReleaseLockOnFailure-<s>`. A task timeout or `BedrockAgent.InternalServerException` does not prove the Bedrock ingestion job stopped. `StartIngestionJob` is asynchronous and idempotent through its `ClientToken`, so the job may have started. Releasing `ingest#<run>` then lets ExportAll take the lock and overwrite S3 objects while Bedrock scans them.

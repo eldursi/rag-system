@@ -41,9 +41,10 @@ Read the page before the talk; quote its numbers, not these.
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
    and an alarm pages the on-call. Nothing is deleted on a failure.
-   In the target sync (design 69 v5, deck slides 15 and 16, being built), a failed batch stops only
-   its own source; the next run resumes from the last checkpoint.
-   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6.
+   In the new sync (design 69 Shape C, deck slides 15 and 16; built, not deployed yet), a failed batch stops only
+   its own source; the next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
+   Knowledge Base job did, it alerts and keeps the lock until it expires (D-134).
+   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6; D-133, D-134.
 
 6. **Why not fine-tune a model or just use a huge context window?**
    The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
@@ -85,7 +86,7 @@ Read the page before the talk; quote its numbers, not these.
     Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 23.
 
 11. **What comes next?**
-    Soon: build the target sync (design 69 v5), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
+    Soon: deploy the new sync (design 69 Shape C, built), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
     access would need a new design), the first real sync of company GitLab and Confluence, and the
     cost tag plus the first month of real cost. Later: images and architecture diagrams (a research
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was

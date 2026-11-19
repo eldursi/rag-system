@@ -98,17 +98,15 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   });
 
   // Verifies the evidence spine is present: corpus bucket, exact table, source-freshness/pause
-  // control table, export Lambda + DLQ. The control table remains evidence-owned so the sync
+  // control table, export Lambda. The control table remains evidence-owned so the sync
   // workflow can write verified watermarks without reversing the stack dependency.
   it('IngestionStack owns the evidence spine', () => {
     template.resourceCountIs('AWS::DynamoDB::Table', 2);
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    // At least the two text-export DLQs. A lower bound, not an exact count: the sync schedule
-    // (EventBridge Scheduler) needs its own dead-letter queue, and an exact assertion here would make
-    // adding required failure-handling a test failure rather than an improvement.
-    expect(Object.keys(template.findResources('AWS::SQS::Queue')).length).toBeGreaterThanOrEqual(2);
+    // The exporters have no dead-letter queue (D-135): the machines invoke them synchronously.
+    template.resourceCountIs('AWS::SQS::Queue', 0);
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'confluence_export.handler.lambda_handler',
     });
@@ -175,8 +173,8 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
   // Verifies sync ownership (design 69 v5.3, slice 69e, D-133): with no exporter configured there
   // is NO state machine; with exporters configured 2 Standard machines own the sync - ExportAll
-  // (exports, then starts IngestAll) and IngestAll (1 ingestion job at a time, commit). Exporter
-  // Lambdas run with TRIGGER_INGESTION=false: only IngestAll starts a job.
+  // (exports, then starts IngestAll) and IngestAll (1 ingestion job at a time, commit). Only IngestAll
+  // starts a job.
   it('ExportAll and IngestAll are the only sync owners when exporters are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
@@ -186,12 +184,6 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
     }
     expect(Object.keys(syncDefinitions()).sort()).toEqual(['ExportAll', 'IngestAll']);
-    for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
-      t.hasResourceProperties('AWS::Lambda::Function', {
-        Handler: handler,
-        Environment: Match.objectLike({ Variables: Match.objectLike({ TRIGGER_INGESTION: 'false' }) }),
-      });
-    }
   });
 
   // F3: a COMPLETE ingestion job with zero document failures proves Bedrock indexed what was in

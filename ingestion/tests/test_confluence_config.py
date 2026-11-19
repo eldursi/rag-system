@@ -12,8 +12,6 @@ from confluence_export.config import Config
 
 _FULL_ENV = {
     "S3_BUCKET": "bucket",
-    "KNOWLEDGE_BASE_ID": "kb-1",
-    "DATA_SOURCE_ID": "ds-1",
     "CONFLUENCE_BASE_URL": "https://x.atlassian.net",
     "CONFLUENCE_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:1:secret:x",
 }
@@ -39,8 +37,6 @@ class TestConfluenceConfigRequired(_BundleCase):
     def test_full_env_loads(self):
         cfg = self.load(_FULL_ENV)
         self.assertEqual(cfg.s3_bucket, "bucket")
-        self.assertEqual(cfg.knowledge_base_id, "kb-1")
-        self.assertEqual(cfg.data_source_id, "ds-1")
         self.assertEqual(cfg.confluence_base_url, "https://x.atlassian.net")
         self.assertEqual(cfg.confluence_secret_arn, _FULL_ENV["CONFLUENCE_SECRET_ARN"])
 
@@ -48,18 +44,6 @@ class TestConfluenceConfigRequired(_BundleCase):
         env = dict(_FULL_ENV)
         del env["S3_BUCKET"]
         with self.assertRaisesRegex(RuntimeError, "missing required env var: S3_BUCKET"):
-            self.load(env)
-
-    def test_missing_knowledge_base_id_fails_fast(self):
-        env = dict(_FULL_ENV)
-        del env["KNOWLEDGE_BASE_ID"]
-        with self.assertRaisesRegex(RuntimeError, "missing required env var: KNOWLEDGE_BASE_ID"):
-            self.load(env)
-
-    def test_missing_data_source_id_fails_fast(self):
-        env = dict(_FULL_ENV)
-        del env["DATA_SOURCE_ID"]
-        with self.assertRaisesRegex(RuntimeError, "missing required env var: DATA_SOURCE_ID"):
             self.load(env)
 
     def test_missing_confluence_base_url_fails_fast(self):

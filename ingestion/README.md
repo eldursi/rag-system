@@ -55,22 +55,21 @@ cd ingestion && python3 -m unittest discover -s tests -t .
 ```
 
 ## Required env (live)
-- GitLab: `S3_BUCKET`, `EXACT_TABLE_NAME`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`,
+- GitLab: `S3_BUCKET`, `EXACT_TABLE_NAME`,
   `GITLAB_TOKEN_SECRET_ARN`,
   `ALLOWED_PATH_PREFIXES` (CSV, optional), `GITLAB_BASE_URL` (default gitlab.com).
-- Confluence: `S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `CONFLUENCE_BASE_URL`,
+- Confluence: `S3_BUCKET`, `CONFLUENCE_BASE_URL`,
   `CONFLUENCE_SECRET_ARN`.
 - The allowlists are **files, not env vars** (D-121; Lambda env vars are capped at 4 KB in total):
   `allowed-projects.json` (GitLab) and `allowed-spaces.json` (Confluence), each a JSON array of strings in
   the package root, written at synth time from the CDK context `gitlabProjects` and `confluenceSpaces`.
   `common/allowlist.py` `load_allowlist` reads one; a missing, empty or malformed file raises at cold
   start (ADR-0010: closed by default).
-- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LEASE_SECONDS`, `TRIGGER_INGESTION`,
+- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LEASE_SECONDS`,
   `AWS_REGION` (default eu-west-1, AGENTS.md rule 1).
 
 ## Remaining live checks
 - Run the export against the selected real GitLab projects and Confluence spaces.
-- Keep `StartIngestionJob` permissions verified in the target account when changing IAM or KB wiring.
 - The S3 connector's typed metadata sidecar form is live-proven for the seed corpus; re-check it if
   the connector configuration changes.
 - Each S3 data source's `inclusionPrefixes` must stay scoped to its source prefix (`gitlab/`,

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from common import engine
 from common.engine import SyncState, content_sha
+from common.protocol import batch_result, summarise
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import in_scope
 from gitlab_export.models import GitLabFile, Identifier, ProjectHead, SourceDoc
@@ -46,15 +47,6 @@ class FakeExactIndex:
     def delete_identifier(self, identifier: Identifier) -> None:
         self.rows.pop(identifier.key, None)
         self.delete_calls.append(identifier.key)
-
-
-class FakeKbSync:
-    def __init__(self) -> None:
-        self.ingest_count = 0
-
-    def start_ingest(self) -> bool:
-        self.ingest_count += 1
-        return True
 
 
 class FakeGitLab:
@@ -104,9 +96,20 @@ def _blob(doc: SourceDoc) -> str:
     return content_sha(repr((doc.content, doc.title, doc.identifiers)))
 
 
-def sync_gitlab(source, store, exact, kb, last_sync: str = "") -> engine.SyncResult:
-    """One engine run with the GitLab adapter: what the Lambda handler runs."""
-    return engine.run_sync(GitLabAdapter(source), store, exact, kb, last_sync=last_sync)
+def export_all(adapter, store, exact, last_sync: str = "") -> engine.SyncResult:
+    """Every scope of ``adapter`` as 1 batch, with no lock check: the shared engine step."""
+    return engine.export_batch(adapter, store, exact, adapter.scopes, lambda: None, last_sync=last_sync)
+
+
+def export_summary(result: engine.SyncResult) -> dict:
+    """The ``export`` a commit receives for a run of 1 batch (``summarise`` over its result)."""
+    batch = batch_result(0, result.export_complete, result.quarantined, result.stale)
+    return summarise("2026-11-18T03:00:00Z", [batch])["export"]
+
+
+def sync_gitlab(source, store, exact, last_sync: str = "") -> engine.SyncResult:
+    """One engine run with the GitLab adapter."""
+    return export_all(GitLabAdapter(source), store, exact, last_sync=last_sync)
 
 
 @dataclass(frozen=True)

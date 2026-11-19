@@ -1,7 +1,6 @@
-"""Confluence through ``engine.run_sync`` with in-memory fakes, zero AWS/network calls.
+"""Confluence through ``engine.export_batch`` with in-memory fakes, zero AWS/network calls.
 Pins AGENTS.md rule 7 for Confluence: I1 (unchanged pages never rewritten) and F1 Tombstones for
-removed pages (D-50), plus fail-closed listing, the stored HTML document (D-126) and the KB trigger
-on every run."""
+removed pages (D-50), plus fail-closed listing and the stored HTML document (D-126)."""
 from __future__ import annotations
 
 import unittest
@@ -10,11 +9,12 @@ from common import engine
 from confluence_export import content
 from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.models import ConfluencePage, PageSummary, SpaceUnreadable
+from tests.fakes import export_all
 
 
-def run_sync(*, source, store, kb):
+def export_pages(*, source, store):
     """One engine run with the Confluence adapter; Confluence has no exact index."""
-    return engine.run_sync(ConfluenceAdapter(source), store, None, kb)
+    return export_all(ConfluenceAdapter(source), store, None)
 
 
 def page(page_id="1", title="Runbook", body="<p>Restart the pod.</p>", version=1, space="ENG"):
@@ -67,64 +67,50 @@ class FakeStore:
         self.delete_calls.append(key)
 
 
-class FakeKb:
-    def __init__(self):
-        self.calls = 0
-
-    def start_ingest(self):
-        self.calls += 1
-        return True
-
-
 class TestConfluenceSync(unittest.TestCase):
     def test_first_run_writes_page_and_sidecar(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        result = run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        result = export_pages(source=source, store=store)
         self.assertEqual(result.written, 1)
-        self.assertEqual(result.sidecars_written, 1)
         self.assertIn("confluence/ENG/1.html", store.objects)
         self.assertIn("confluence/ENG/1.html.metadata.json", store.objects)
-        self.assertTrue(result.ingest_triggered)
-        self.assertEqual(kb.calls, 1)
 
-    def test_second_identical_run_writes_nothing_but_still_triggers_ingest(self):
+    def test_second_identical_run_writes_nothing(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=source, store=store)
         store.put_calls.clear()
-        result = run_sync(source=source, store=store, kb=kb)
-        self.assertEqual(result.written, 0)
-        self.assertEqual(result.unchanged, 0)  # not even fetched: the version is unchanged (D-77)
+        result = export_pages(source=source, store=store)
+        self.assertEqual(result.written, 0)  # not even fetched: the version is unchanged (D-77)
         self.assertEqual(store.put_calls, [])  # I1: no rewrite, not even the manifest
-        self.assertEqual(kb.calls, 2)  # the trigger is called every run
 
     def test_changed_page_body_rewrites_only_that_page(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=source, store=store)
         source.pages = [page(body="<p>Restart the pod TWICE.</p>", version=2)]
-        result = run_sync(source=source, store=store, kb=kb)
+        result = export_pages(source=source, store=store)
         self.assertEqual(result.written, 1)
         self.assertIn(b"TWICE", store.objects["confluence/ENG/1.html"])
 
     def test_removed_page_tombstones_page_and_sidecar(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=source, store=store)
         source.pages = []
-        result = run_sync(source=source, store=store, kb=kb)
+        result = export_pages(source=source, store=store)
         self.assertEqual(result.tombstoned, 1)  # the page (+ its sidecar)
         self.assertNotIn("confluence/ENG/1.html", store.objects)
         self.assertNotIn("confluence/ENG/1.html.metadata.json", store.objects)
 
     def test_listing_failure_aborts_before_tombstoning(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=source, store=store)
         source.fail_listing = True
         with self.assertRaises(RuntimeError):
-            run_sync(source=source, store=store, kb=kb)
+            export_pages(source=source, store=store)
         self.assertIn("confluence/ENG/1.html", store.objects)  # nothing deleted (fail closed)
         self.assertEqual(store.delete_calls, [])
 
@@ -145,14 +131,14 @@ class TestConfluenceSync(unittest.TestCase):
     def test_an_old_markdown_key_is_tombstoned_when_the_page_is_written_as_html(self):
         # Keys written before D-126 end in .md; the first run after the switch replaces each one.
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
+        store = FakeStore()
         old = "confluence/ENG/1.md"
         prior = engine.SyncState(entries={old: engine.StateEntry(key=old, body_sha="x", sidecar_sha="y", version="1",
                                                                   label="Runbook")})
         store.objects[old] = b"# Runbook"
         store.objects[old + ".metadata.json"] = b"{}"
         store.objects[content.MANIFEST_KEY] = ConfluenceAdapter(None).encode_state(prior)
-        result = run_sync(source=source, store=store, kb=kb)
+        result = export_pages(source=source, store=store)
         self.assertEqual((result.written, result.tombstoned), (1, 1))
         self.assertNotIn(old, store.objects)
         self.assertNotIn(old + ".metadata.json", store.objects)
@@ -162,19 +148,19 @@ class TestConfluenceSync(unittest.TestCase):
         # Fail closed (D-50): a corrupt manifest treated as empty would forget every
         # tracked object - removed pages would linger and keep being cited. Must fail closed.
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=source, store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=source, store=store)
         store.objects[content.MANIFEST_KEY] = b"{not json"
         with self.assertRaises(RuntimeError):
-            run_sync(source=source, store=store, kb=kb)
+            export_pages(source=source, store=store)
         self.assertEqual(store.delete_calls, [])
 
     def test_wrong_shaped_manifest_aborts_run(self):
         source = FakeSource(pages=[page()])
-        store, kb = FakeStore(), FakeKb()
+        store = FakeStore()
         store.objects[content.MANIFEST_KEY] = b'{"pages": "not-a-dict"}'
         with self.assertRaises(RuntimeError):
-            run_sync(source=source, store=store, kb=kb)
+            export_pages(source=source, store=store)
 
     def test_page_text_is_deterministic(self):
         # I1: identical input gives identical bytes, so the SHA gate skips the rewrite.
@@ -197,19 +183,18 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
         )
 
     def test_deprecation_by_label_refreshes_sidecar_without_rewriting_body(self):
-        store, kb = FakeStore(), FakeKb()
-        run_sync(source=FakeSource(pages=[self._page(False)]), store=store, kb=kb)
+        store = FakeStore()
+        export_pages(source=FakeSource(pages=[self._page(False)]), store=store)
         store.put_calls.clear()
         # Same body, now deprecated (label added, no body edit). Since D-77 a page is fetched only
         # when its version, parent or title changes, so the label is read with the next version.
-        result = run_sync(source=FakeSource(pages=[self._page(True, version=2)]), store=store, kb=kb)
+        result = export_pages(source=FakeSource(pages=[self._page(True, version=2)]), store=store)
         body_key = "confluence/ENG/1.html"
         sidecar_key = body_key + ".metadata.json"
         self.assertNotIn(body_key, store.put_calls)  # body unchanged → not rewritten (no re-embed)
         self.assertIn(sidecar_key, store.put_calls)  # sidecar refreshed
         self.assertIn(b'"booleanValue":true', store.objects[sidecar_key])
         self.assertEqual(result.written, 0)
-        self.assertEqual(result.sidecars_written, 1)
 
 
 class TestPageFreshnessSidecar(unittest.TestCase):

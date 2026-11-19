@@ -12,9 +12,8 @@ Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operat
 
 Engine owns. SHA-gated writes of bodies and sidecars (unchanged bytes are never rewritten -
 invariant I1), exact-index rows (an identifier is indexed only when exactly one current document
-claims it), Tombstones, completeness, saving the sync state, calling the KB trigger on every run
-(the workflow-owned deploy wires a no-op, so the summary reports what the trigger did), and the
-run summary returned to Step Functions. The source record (lease and Source Watermark, D-70) is
+claims it), Tombstones, completeness and saving the sync state. It starts no KB job: the IngestAll
+machine does (D-133). The source record (lease and Source Watermark, D-70) is
 written only by ``common.lease``; the ``acquire`` action takes the lock before ``exportBatch`` runs.
 
 Failure policy (D-61, D-74). Transient HTTP errors are retried inside the source clients by
@@ -30,7 +29,7 @@ filter drops it, and deletes its exact rows; the next readable version is writte
 Nothing is ever Tombstoned because it could not be read. When one GitLab project or Confluence
 space cannot be listed, the adapter reports it in ``Changes.stale_scopes`` and puts its stored
 keys in ``seen_keys``; the engine records it in ``SyncState.stale`` with its last good sync, logs
-one ``RAG_INGEST_PROJECT_STALE`` line, and still reports the run complete (``export_summary``
+one ``RAG_INGEST_PROJECT_STALE`` line, and still reports the run complete (the batch result
 reports ``stale``, so the commit records ``partial = true``). When every scope is stale the
 adapter raises ``SourceUnavailable`` (``fail_closed_when_every_scope_is_stale``).
 
@@ -285,13 +284,6 @@ class ExactIndex(Protocol):
     def delete_identifier(self, identifier: Identifier) -> None: ...
 
 
-class KbSync(Protocol):
-    def start_ingest(self) -> bool:
-        """Start the KB's incremental sync. True only when this call started a job: False for
-        the no-op the workflow-owned deploy wires, and for a job already running."""
-        ...
-
-
 class StateCorruptError(RuntimeError):
     """Stored sync state that cannot safely drive Tombstones or exact-row ownership: the run
     stops before it asks the source anything (fail closed)."""
@@ -472,66 +464,11 @@ class SyncResult:
     """The one result type for every source."""
 
     written: int = 0  # document bodies (re)written
-    sidecars_written: int = 0
     tombstoned: int = 0
-    unchanged: int = 0  # I1: documents skipped because both body and sidecar were identical
-    identifiers_written: int = 0
-    identifiers_removed: int = 0
-    conflicts: int = 0
-    ingest_triggered: bool = False
     export_complete: bool = True
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
     quarantined: int = 0  # documents in quarantine after this run
     stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
-
-
-def run_sync(
-    adapter: SourceAdapter,
-    store: ObjectStore,
-    exact: ExactIndex | None,
-    kb: KbSync,
-    last_sync: str = "",
-) -> SyncResult:
-    """List, then per scope fetch, plan, write and save state; trigger ingestion. Mutations happen
-    before each state save, so a mid-run failure leaves state behind reality and the next run
-    re-applies the same idempotent puts and deletes. ``exact`` may be None only for a source with no
-    identifiers: identifier work without an exact index raises before any write. ``last_sync`` is
-    the last committed snapshot time, recorded for a scope that goes stale."""
-    # Validate stored state before asking the source anything: corrupt state must leave every
-    # external system alone, because it decides Tombstones and exact-row ownership.
-    raw_state = store.get(adapter.state_key)
-    prior = adapter.decode_state(raw_state)
-    changes = adapter.list_changes(prior)
-    stale = {
-        scope: _stale(adapter.name, scope, reason, prior.stale[scope].last_good_sync if scope in prior.stale else last_sync)
-        for scope, reason in changes.stale_scopes.items()
-    }
-
-    run = _Run(adapter, store, exact, changes, prior, raw_state, stale)
-    groups = _scope_groups(changes)
-    for _prefix, keys in groups:
-        run.fetch(keys)
-        run.checkpoint(keys)
-    if not groups:
-        run.checkpoint(())  # Tombstones and cursors of scopes with nothing to fetch
-
-    triggered = kb.start_ingest()
-
-    t = run.totals
-    return SyncResult(
-        written=t["written"],
-        sidecars_written=t["sidecars"],
-        tombstoned=t["tombstoned"],
-        unchanged=t["unchanged"],
-        identifiers_written=t["puts"],
-        identifiers_removed=t["deletes"],
-        conflicts=t["conflicts"],
-        ingest_triggered=triggered,
-        export_complete=not run.unread,
-        incomplete=len(run.unread),
-        quarantined=len(run.state.quarantined),
-        stale=len(stale),
-    )
 
 
 def export_batch(
@@ -774,26 +711,3 @@ def utc_iso(moment: datetime) -> str:
 def snapshot_captured_at(now: datetime | None = None) -> str:
     """UTC source-listing start marker retained until the matching KB job verifies it."""
     return utc_iso(now or datetime.now(timezone.utc))
-
-
-def export_summary(result: SyncResult, captured_at: str) -> dict:
-    """The run summary returned to Step Functions. ``exportComplete`` gates the commit (F3) and
-    ``sourceLocked`` the conflict branch; the snapshot marker is reported even when incomplete,
-    because the gate, not a missing field, withholds the watermark."""
-    return {
-        "written": result.written,
-        "sidecars_written": result.sidecars_written,
-        "tombstoned": result.tombstoned,
-        "unchanged": result.unchanged,
-        "identifiers_written": result.identifiers_written,
-        "identifiers_removed": result.identifiers_removed,
-        "conflicts": result.conflicts,
-        "ingest_triggered": result.ingest_triggered,
-        "sourceLocked": False,
-        "exportComplete": result.export_complete,
-        "incomplete": result.incomplete,
-        "quarantined": result.quarantined,
-        "stale": result.stale,
-        "incompleteReason": "" if result.export_complete else "unread documents",
-        "snapshotCapturedAt": captured_at,
-    }

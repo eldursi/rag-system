@@ -1,4 +1,4 @@
-"""Ticket 07 (D-74): per-project isolation, driven through ``run_sync`` on the shared engine.
+"""Ticket 07 (D-74): per-project isolation, driven through ``export_batch`` on the shared engine.
 
 A GitLab project or Confluence space that cannot be listed after retries keeps all its documents
 (no Tombstones), is recorded ``stale`` in the sync state with its last good sync, and writes one
@@ -28,7 +28,8 @@ from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
 from common.engine import SourceUnavailable
 from gitlab_export.gitlab_client import GitLabHttpSource
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all, export_summary
+from tests.test_engine import Exact, Store
 from tests.test_source_record import FakeControlTable
 
 OK, BROKEN = "team/ok", "team/broken"
@@ -93,7 +94,7 @@ def gitlab_run(api, store, last_sync=LAST_SNAPSHOT):
         retry=RetryPolicy(sleep=lambda s: None, jitter=lambda: 0.0),
     )
     with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", api.urlopen):
-        return engine.run_sync(GitLabAdapter(source), store, Exact(), Kb(), last_sync=last_sync)
+        return export_all(GitLabAdapter(source), store, Exact(), last_sync=last_sync)
 
 
 def stored_manifest(store):
@@ -200,7 +201,7 @@ class TestOneFailingSpace(unittest.TestCase):
             retry=RetryPolicy(sleep=lambda s: None, jitter=lambda: 0.0),
         )
         with mock.patch("confluence_export.confluence_client.urllib.request.urlopen", self._api(failing)):
-            return engine.run_sync(ConfluenceAdapter(source), store, None, Kb(), last_sync=LAST_SNAPSHOT)
+            return export_all(ConfluenceAdapter(source), store, None, last_sync=LAST_SNAPSHOT)
 
     def test_a_space_that_cannot_be_read_keeps_its_pages_and_is_stale(self):
         store = Store()
@@ -222,7 +223,7 @@ class TestPartialWatermark(unittest.TestCase):
     def _commit(self, table, result, job):
         lease = DynamoSourceLease(table, lease_seconds=60)
         lease.acquire("gitlab", owner=job)
-        return lease.commit("gitlab", job, engine.export_summary(result, "2026-11-18T03:00:00Z"), job)
+        return lease.commit("gitlab", job, export_summary(result), job)
 
     def test_partial_is_true_with_a_stale_project_and_cleared_after_repair(self):
         table = FakeControlTable()

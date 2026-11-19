@@ -120,8 +120,8 @@ What is still missing:
 
 ## Sync resilience
 
-The sync runs twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 1 Step Functions state
-machine owns it; the shared engine (`ingestion/common/engine.py`) takes a lease per source. These
+The sync runs twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
+machines own it (ExportAll, then IngestAll; D-133); each takes its own hold on the source's lock, the 1 item per source. These
 properties keep it going when something fails:
 
 1. **Only changes are fetched.** GitLab compares the stored commit with the new HEAD; Confluence
@@ -141,7 +141,7 @@ properties keep it going when something fails:
    (D-98). The GitLab failure path is proven live; the Confluence hand-on is proven by a fitness test
    only, because dev has no Confluence space.
 7. **The source record is committed once.** Only after a complete job does the engine write the
-   watermark and `partial` and release the lease, in 1 DynamoDB transaction (D-70, proven live).
+   watermark and `partial` and remove the lock, in 1 DynamoDB transaction (D-70, proven live).
 8. **Withdrawn content stops being cited.** A label-only deprecation, a confirmed deletion and a
    quarantined newer version are handled (D-101). A project the token can no longer list stays an
    operator step (`docs/RUNBOOK.md`, "Withdrawn content").

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// The sync of design 69 v5 (TARGET design, being built), redrawn in the deck style: white
+// The sync of design 69 Shape C (built in slice 69e, D-133; not deployed yet), redrawn in the deck style: white
 // background, thin grey boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
 // path, a red dashed arrow for the failure path.
 // Source: .scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (sections 3 to 6)
 // and docs/diagrams/sync-design-69-v5-2026-11-19.svg. Owner wording of 2026-11-19: "Add DynamoDB
-// lock", "Remove DynamoDB lock", "up to 6 batches per run", "publish to SNS OpsAlerts (email)",
+// lock", "Remove DynamoDB lock", "publish to SNS OpsAlerts (email)",
 // "Record the watermark in DynamoDB".
 // part = 'export': ExportAll, 2 branches at the same time. part = 'ingest': IngestAll, 1 source
 // at a time, and the data it reads.
@@ -27,13 +27,13 @@ const RED = '#D13212'
 // ExportAll: 1 branch per source. Row y offsets: GitLab 76, Confluence 426.
 function branch(y: number): Box[] {
   return [
-    { x: 260, y: y + 56, w: 260, h: 160, kind: 'task', icon: 'dynamodb', part: 'lock', lines: [{ t: 'Add DynamoDB lock', b: true }, { t: 'expires after 6 h' }] },
-    { x: 545, y: y + 56, w: 230, h: 160, kind: 'task', icon: 'lambda', part: 'lock', lines: [{ t: 'Plan batches', b: true }, { t: 'up to 6 per run' }] },
+    { x: 260, y: y + 56, w: 260, h: 160, kind: 'task', icon: 'dynamodb', part: 'lock', lines: [{ t: 'Add DynamoDB lock', b: true }, { t: '24 h 30 min expiry' }] },
+    { x: 545, y: y + 56, w: 230, h: 160, kind: 'task', icon: 'lambda', part: 'lock', lines: [{ t: 'Plan batches', b: true }, { t: 'sized by API calls' }] },
     { x: 1245, y: y + 56, w: 235, h: 160, kind: 'task', icon: 'lambda', part: 'end', lines: [{ t: 'Summarise', b: true }, { t: 'ok or incomplete' }] },
   ]
 }
 const exportGroups: Group[] = [
-  { x: 215, y: 14, w: 1612, h: 790, label: 'ExportAll: Step Functions workflow 1, timeout 120 min', icon: 'stepfunctions' },
+  { x: 215, y: 14, w: 1612, h: 790, label: 'ExportAll: Step Functions workflow 1, timeout 24 h', icon: 'stepfunctions' },
   { x: 240, y: 76, w: 1260, h: 336, label: 'GitLab branch: gitlab.com, 80 calls a minute', dashed: true },
   { x: 240, y: 432, w: 1260, h: 336, label: 'Confluence branch: Confluence Cloud, 300 calls a minute', dashed: true },
 ]
@@ -41,7 +41,7 @@ const exportBoxes: Box[] = [
   ...branch(76),
   ...branch(432),
   { x: 1528, y: 309, w: 288, h: 156, kind: 'choice', part: 'end', lines: [{ t: 'Any source', b: true }, { t: 'usable?', b: true }] },
-  { x: 1540, y: 150, w: 270, h: 92, kind: 'red', part: 'end', lines: [{ t: 'no: remove the', b: false }, { t: 'DynamoDB locks', b: false }] },
+  { x: 1540, y: 150, w: 270, h: 92, kind: 'red', part: 'end', lines: [{ t: 'no: end without', b: false }, { t: 'IngestAll', b: false }] },
   { x: 1540, y: 560, w: 270, h: 96, kind: 'task', part: 'end', lines: [{ t: 'Start IngestAll', b: true }, { t: 'does not wait' }] },
 ]
 const maps = [76, 432]
@@ -62,16 +62,17 @@ const exportEdges: Edge[] = [
 
 // IngestAll and the data column.
 const ingestGroups: Group[] = [
-  { x: 14, y: 14, w: 1426, h: 792, label: 'IngestAll: Step Functions workflow 2, timeout 210 min', icon: 'stepfunctions' },
+  { x: 14, y: 14, w: 1426, h: 792, label: 'IngestAll: Step Functions workflow 2, timeout 24 h', icon: 'stepfunctions' },
   { x: 1468, y: 14, w: 358, h: 792, label: 'Data, in eu-west-1', dashed: true },
 ]
 const ingestBoxes: Box[] = [
   { x: 50, y: 140, w: 380, h: 160, kind: 'task', icon: 'kb', part: 'start', lines: [{ t: 'Start ingestion job', b: true }, { t: 'waits while the KB is busy' }] },
-  { x: 480, y: 140, w: 380, h: 160, kind: 'wait', part: 'start', lines: [{ t: 'Poll the job', b: true }, { t: 'every 60 s, up to 60' }, { t: 'checks, then stop it' }] },
+  { x: 480, y: 140, w: 380, h: 160, kind: 'wait', part: 'start', lines: [{ t: 'Poll the job', b: true }, { t: 'every 60 s' }, { t: 'until it ends' }] },
   { x: 960, y: 140, w: 300, h: 160, kind: 'choice', part: 'result', lines: [{ t: 'Job result?', b: true }] },
-  { x: 50, y: 420, w: 420, h: 186, kind: 'green', part: 'result', lines: [{ t: 'job complete, export ok', i: true, c: '#545B64' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
-  { x: 500, y: 420, w: 420, h: 186, kind: 'task', part: 'result', lines: [{ t: 'job complete, export incomplete', i: true, c: '#545B64' }, { t: 'Keep the old watermark', b: true }, { t: 'remove the DynamoDB lock' }] },
-  { x: 950, y: 420, w: 420, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: 'job failed, or 60 checks', i: true, c: '#545B64' }, { t: 'Publish to SNS OpsAlerts', b: true }, { t: '(email); remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: 'job complete, export ok', i: true, c: '#545B64' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
+  { x: 400, y: 420, w: 320, h: 186, kind: 'task', part: 'result', lines: [{ t: 'export incomplete', i: true, c: '#545B64' }, { t: 'Keep the old watermark', b: true }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 750, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: 'job failed or stopped', i: true, c: '#545B64' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 1100, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: 'job outcome unknown', i: true, c: '#545B64' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'keep the lock until' }, { t: 'it expires' }] },
   { x: 480, y: 686, w: 460, h: 100, kind: 'wait', part: 'result', lines: [{ t: 'Next source, even after a failure', b: true }, { t: 'at the end: fail if any failed' }] },
 ]
 const dataNodes = [
@@ -82,11 +83,13 @@ const dataNodes = [
 const ingestEdges: Edge[] = [
   { d: 'M430,220 L476,220', part: 'start', kind: 'flow' },
   { d: 'M860,220 L956,220', part: 'start', kind: 'flow' },
-  { d: 'M1110,300 L1110,350 L260,350 L260,416', part: 'result', kind: 'flow' },
-  { d: 'M710,350 L710,416', part: 'result', kind: 'flow' },
-  { d: 'M1110,350 L1160,350 L1160,416', part: 'result', kind: 'flow' },
-  { d: 'M260,606 L260,646 L1160,646 L1160,606', part: 'result', kind: 'flow', head: false },
-  { d: 'M710,606 L710,682', part: 'result', kind: 'flow' },
+  { d: 'M1110,300 L1110,350 L210,350 L210,416', part: 'result', kind: 'flow' },
+  { d: 'M560,350 L560,416', part: 'result', kind: 'flow' },
+  { d: 'M910,350 L910,416', part: 'result', kind: 'flow' },
+  { d: 'M1110,350 L1260,350 L1260,416', part: 'result', kind: 'flow' },
+  { d: 'M210,646 L1260,646', part: 'result', kind: 'flow', head: false },
+  ...[210, 560, 910, 1260].map((x): Edge => ({ d: `M${x},606 L${x},646`, part: 'result', kind: 'flow', head: false })),
+  { d: 'M710,646 L710,682', part: 'result', kind: 'flow' },
   { d: 'M1647,300 L1647,372', part: 'data', kind: 'data' },
   { d: 'M1647,568 L1647,624', part: 'data', kind: 'data' },
 ]
@@ -94,7 +97,7 @@ const ingestEdges: Edge[] = [
 const say: Record<string, string[]> = {
   export: [
     'Twice a day, ExportAll runs both sources at the same time',
-    'Add DynamoDB lock, then plan up to 6 batches per run',
+    'Add DynamoDB lock, then plan batches sized by API calls',
     '1 batch at a time; each batch saves a checkpoint every 200 documents',
     'Any usable source starts IngestAll; ExportAll does not wait',
     'Every limit is a timeout or a count; no clock checks',
@@ -102,9 +105,9 @@ const say: Record<string, string[]> = {
   ingest: [
     'IngestAll indexes 1 source at a time',
     'Start the ingestion job, then poll it every 60 seconds',
-    'Only a complete job and a complete export record the watermark',
+    'Only a complete job and export record the watermark; an unknown outcome holds the lock',
     'Confluence pages are stored as rendered HTML; Bedrock parses them',
-    'The DynamoDB lock lasts 6 h: 120 min + 210 min + a 30 min margin',
+    'The DynamoDB lock lasts 24 h 30 min: the 24 h timeout plus a 30 min margin',
   ],
 }
 const focusOf: Record<string, (string | null)[]> = {
@@ -150,7 +153,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
 
 <template>
   <div class="sv-wrap">
-    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans up to 6 batches per run, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A failed batch stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds, then record the watermark, keep the old watermark, or publish to SNS OpsAlerts; each path removes the DynamoDB lock. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans batches sized by API calls, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A failed batch stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds until it ends, then record the watermark, keep the old watermark, or publish to SNS OpsAlerts. Each path removes the DynamoDB lock, except an unknown job outcome, which alerts and keeps the lock until it expires. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1840" :height="VH" fill="#ffffff" />
 
       <!-- groups: the workflow (solid, Step Functions icon) and the branches or the data (dashed) -->
@@ -172,7 +175,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
           <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#879196'" stroke-width="2.5" stroke-dasharray="9 6" />
           <image href="/icons/lambda.svg" x="814" :y="y + 66" width="36" height="36" />
           <text x="862" :y="y + 93" style="font-size: 25px" font-weight="700" fill="#16191F">1 batch at a time</text>
-          <g v-for="(t, k) in ['batch 1', 'batch 2', 'up to 6']" :key="k">
+          <g v-for="(t, k) in ['batch 1', 'batch 2', 'batch n']" :key="k">
             <rect :x="818 + k * 132" :y="y + 110" width="118" height="54" rx="6" fill="#F4F0FB" stroke="#8C4FFF" stroke-width="2" />
             <text :x="877 + k * 132" :y="y + 145" text-anchor="middle" style="font-size: 24px" fill="#16191F">{{ t }}</text>
           </g>

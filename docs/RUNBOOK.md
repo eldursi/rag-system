@@ -720,12 +720,10 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
 ## Known limits (not yet seen live)
 
-- **A first GitLab sync of about 960 projects never finishes** (ticket 69). `run_sync` calls
-  `adapter.list_changes(prior)` over every allowlisted project before the first time check, and that
-  listing saves nothing. At company scale it takes longer than the 15-minute Lambda, so every run
-  times out with no `RAG_INGEST_BUDGET_STOP` line and the next run starts again. Confluence keeps
-  syncing (D-98). Until design 69 v4 is built, the owner decides whether the first sync uses a shorter
-  list (`owner-checklist.md`, row 7.1). Failure mode: `docs/system/failure-modes.md` D3.10.
+- **A first GitLab sync of about 960 projects is slow** (ticket 69, closed by D-133). ExportAll
+  exports 1 batch of projects per exporter call and saves its state every 200 documents. A first
+  import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
+  Confluence keeps syncing (D-98). Failure mode: `docs/system/failure-modes.md` D3.10.
 - **A follow-up after Bedrock forgets the session can fail with 502** (D-122). Deploy 11 (2026-11-19): a made-up session id restarted the conversation, so the pattern matches. Bedrock's exact text is not in the audit after a successful retry.
   The query Lambda asks once more without the session id only when Bedrock's error message contains
   "session" (`SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`). If Bedrock's

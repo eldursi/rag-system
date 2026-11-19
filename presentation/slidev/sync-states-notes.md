@@ -1,5 +1,7 @@
 # Sync state machine: state table and speaker script
 
+> **History only (2026-11-19).** This page describes the old single sync machine (4 h timeout, 4 h lease, `SyncWorkflow`). Design 69 Shape C replaced it with 2 machines: ExportAll and IngestAll (D-133). Their timeouts are 24 h and the lock lasts 24 h 30 min. The current states are in `infra/constructs/export-all-construct.ts` and `infra/constructs/ingest-all-construct.ts`, and the current slides are 15 and 16 (`components/SyncV5.vue`).
+
 Picture: `public/sync-state-machine.svg`, the AWS-style redraw of 2026-11-18. It is saved from
 `components/StateMachine.vue` (slides 12 to 14), so the file and the slides show the same drawing.
 The first version, a console-style graph, is kept as `public/sync-state-machine.v1.svg` and `.v1.png`.

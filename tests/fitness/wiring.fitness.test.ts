@@ -40,15 +40,14 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
     configured.ingestion.resourceCountIs('Custom::CDKBucketDeployment', 0);
   });
 
-  it('wires the text exporters with DLQs', () => {
+  it('wires the text exporters without a DLQ', () => {
     for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
       dev.ingestion.hasResourceProperties('AWS::Lambda::Function', {
         Runtime: 'python3.14',
         Handler: handler,
-        DeadLetterConfig: Match.anyValue(),
       });
     }
-    dev.ingestion.hasResourceProperties('AWS::SQS::Queue', Match.anyValue()); // the DLQs
+    dev.ingestion.resourceCountIs('AWS::SQS::Queue', 0);
   });
 
   // Design 69 slice 69e (D-133): 1 EventBridge Scheduler schedule starts ExportAll; no rule starts a sync.

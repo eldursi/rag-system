@@ -19,15 +19,11 @@ import {
 
 export interface ConfluenceIngestionConstructProps {
   readonly corpusBucket: IBucket;
-  readonly knowledgeBaseId: string;
-  readonly dataSourceId: string;
   readonly confluenceSecret: ISecret; // JSON {"email": "...", "token": "..."} - Cloud Basic auth
   readonly confluenceBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved spaces. The list ships as `allowed-spaces.json` in the
   // deployment package (D-121). Empty = Lambda refuses at cold start.
   readonly allowedSpaces: readonly string[];
-  // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false).
-  readonly triggerIngestion?: boolean;
   // Ops-alerts topic (D-76): the export `Errors`, quarantine and stale-space alarms publish here.
   readonly opsTopic?: ITopic;
   // The control table holding the source-ownership lease (D-28). The exporter takes the lease as
@@ -45,21 +41,16 @@ export class ConfluenceIngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: ConfluenceIngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + Errors and Duration alarms +
-    // StartIngestionJob grant) - construct IDs ('ConfluenceDlq', 'ExportFn') match this
-    // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
-    // move.
+    // Shared bundle (Lambda-from-asset + opsLogGroup + Errors and Duration alarms) - the construct ID
+    // ('ExportFn') matches this construct's pre-refactor ID exactly so logical IDs (and the stateful
+    // log group) don't move.
     const { fn } = addPythonExportLambda(this, {
-      dlqId: 'ConfluenceDlq',
       fnId: 'ExportFn',
       handler: 'confluence_export.handler.lambda_handler',
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
-        KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
-        DATA_SOURCE_ID: props.dataSourceId,
         CONFLUENCE_BASE_URL: props.confluenceBaseUrl,
         CONFLUENCE_SECRET_ARN: props.confluenceSecret.secretArn,
-        ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         SOURCE_NAME: 'confluence',
         ...(props.controlTable
           ? {
@@ -70,7 +61,6 @@ export class ConfluenceIngestionConstruct extends Construct {
       },
       // D-121: the space list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
       bundledFiles: { 'allowed-spaces.json': allowlistJson(props.allowedSpaces) },
-      knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
       alarmDescription: 'Confluence export failed',
     });

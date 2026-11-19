@@ -6,9 +6,8 @@ Building clients here has no network side effects except reading the token secre
 from __future__ import annotations
 
 import json
-import os
 
-from common.aws_adapters import S3ObjectStore, kb_sync
+from common.aws_adapters import S3ObjectStore
 from common.handler import Wiring, run_export
 
 from .adapter import GitLabAdapter
@@ -45,7 +44,6 @@ def _build(session, retry=None) -> Wiring:
         adapter=GitLabAdapter(source),
         store=S3ObjectStore(session.client("s3"), cfg.s3_bucket),
         exact=DynamoExactIndex(session.resource("dynamodb").Table(cfg.exact_table)),
-        kb=kb_sync(session, os.environ, cfg.knowledge_base_id, cfg.data_source_id),
     )
 
 

@@ -1,4 +1,4 @@
-"""Ticket 06 (D-61): the ingestion error policy, driven through ``run_sync`` on the shared engine.
+"""Ticket 06 (D-61): the ingestion error policy, driven through ``export_batch`` on the shared engine.
 
 Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried by ``common.retry``; a
 document that still fails is unread (its object stays, the run is incomplete, its stored version
@@ -24,7 +24,8 @@ from confluence_export.models import ConfluencePage, PageSummary
 from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all
+from tests.test_engine import Exact, Store
 
 PROJECT = "team/repo"
 GOOD, BAD = "good.md", "bad.md"
@@ -108,7 +109,7 @@ def gitlab_run(api, store, sleep=None):
         retry=RetryPolicy(sleep=sleep or SleepRecorder(), jitter=lambda: 1.0),
     )
     with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", api.urlopen):
-        return engine.run_sync(GitLabAdapter(source), store, Exact(), Kb())
+        return export_all(GitLabAdapter(source), store, Exact())
 
 
 def stored_manifest(store):
@@ -196,13 +197,12 @@ class TestSidecarOverCap(unittest.TestCase):
         line = next(m for m in logs.output if "RAG_INGEST_QUARANTINE" in m)
         payload = json.loads(line.split("RAG_INGEST_QUARANTINE", 1)[1])
         self.assertEqual(payload, {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "sidecar-over-cap"})
-        self.assertTrue(engine.export_summary(result, "t")["quarantined"])  # the commit sets partial
 
     def test_a_new_document_over_the_cap_writes_nothing(self):
         store = Store()
         long_title = b"---\ntitle: " + b"t" * 1100 + b"\n---\nbody\n"
         result = gitlab_run(FakeGitLabApi({BAD: ("b1", long_title)}), store)
-        self.assertEqual((result.quarantined, result.written, result.sidecars_written), (1, 0, 0))
+        self.assertEqual((result.quarantined, result.written), (1, 0))
         self.assertNotIn(BAD_KEY, store.objects)
         self.assertNotIn(engine.sidecar_key(BAD_KEY), store.objects)
 
@@ -210,7 +210,7 @@ class TestSidecarOverCap(unittest.TestCase):
         store = Store()
         title = b"Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook"
         result = gitlab_run(FakeGitLabApi({GOOD: ("g1", b"---\ntitle: " + title + b"\n---\nbody\n")}), store)
-        self.assertEqual((result.quarantined, result.sidecars_written), (0, 1))
+        self.assertEqual((result.quarantined, result.written), (0, 1))
         self.assertIn(engine.sidecar_key(GOOD_KEY), store.objects)
 
     def test_the_budget_keeps_a_margin_under_the_kb_cap(self):
@@ -341,20 +341,13 @@ class FetchCounter(ConfluenceAdapter):
 class TestConfluenceQuarantine(unittest.TestCase):
     def test_a_page_over_1_mb_is_quarantined_until_its_version_changes(self):
         store, big = Store(), "<p>" + "x" * engine.MAX_DOCUMENT_BYTES + "</p>"
-        first = engine.run_sync(FetchCounter(Pages([page(3, big)])), store, None, Kb())
+        first = export_all(FetchCounter(Pages([page(3, big)])), store, None)
         self.assertEqual((first.quarantined, first.written), (1, 0))
 
         same = FetchCounter(Pages([page(3, big)]))
-        engine.run_sync(same, store, None, Kb())
+        export_all(same, store, None)
         self.assertEqual(same.fetched, 0)  # unchanged version: not fetched again
 
         fixed = FetchCounter(Pages([page(4, "<p>small</p>")]))
-        result = engine.run_sync(fixed, store, None, Kb())
+        result = export_all(fixed, store, None)
         self.assertEqual((fixed.fetched, result.written, result.quarantined), (1, 1, 0))
-
-
-class TestSummary(unittest.TestCase):
-    def test_the_summary_reports_quarantined_documents(self):
-        summary = engine.export_summary(engine.SyncResult(quarantined=2), "2026-11-18T03:00:00Z")
-        self.assertEqual(summary["quarantined"], 2)
-

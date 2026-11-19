@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
   A 28-minute talk for engineers who may not know RAG yet: 25 minutes of slides, then questions.
-  Facts as of 2026-11-18, with the changes of 2026-11-19 (the opening reworked around our docs problem). The sync slides show the target design (design 69 v5).
+  Facts as of 2026-11-18, with the changes of 2026-11-19 (the opening reworked around our docs problem). The sync slides show the built design (design 69 Shape C, D-133; built, not deployed yet).
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -330,7 +330,7 @@ clicks: 3
 [min 10.5] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
-Click 1, step A: at 03:00 and 15:00 UTC, Step Functions adds a DynamoDB lock for each source.
+Click 1, step A: at 03:00 and 15:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
 The lock expires, and only 1 run writes a source at a time.
 Click 2, step B: the exporter asks only for what changed since the last complete sync.
 GitLab compares commits. Confluence compares page versions.
@@ -338,7 +338,7 @@ Click 3, step C: it writes only the changed pages to S3, each with a small metad
 A listing error stops the run before anything is marked deleted. A GitLab outage cannot empty the index.
 
 Sources:
-Schedule: 2 EventBridge rules (SYNC_SCHEDULE_HOURS_UTC = [3, 15]; design 69 v5, D9). Lock: FR-15. Change-only: D-77. Listing error: D-74.
+Schedule: 1 EventBridge Scheduler schedule (SYNC_SCHEDULE_HOURS_UTC = [3, 15]; design 69, D9, D-133). Lock: FR-15. Change-only: D-77. Listing error: D-74.
 -->
 
 ---
@@ -411,27 +411,27 @@ clicks: 4
 
 # ExportAll copies the pages in batches
 
-<span class="target">Target design, being built</span>
+<span class="target">Built, not deployed yet</span>
 
 <SyncV5 part="export" :step="$clicks" />
 
 <!--
 [min 13.75] 4 clicks.
 Say:
-This is the target design of the sync. We are building it now.
-2 Step Functions workflows replace today's 1. The first is ExportAll.
-Twice a day, EventBridge starts it. GitLab and Confluence run at the same time, in 2 branches.
-Click 1: each branch adds a DynamoDB lock. Then it plans up to 6 batches per run, sized by the expected API calls.
+This is the design of the sync. It is built, and not deployed yet.
+2 Step Functions workflows do the sync. The first is ExportAll.
+Twice a day, EventBridge Scheduler starts it. GitLab and Confluence run at the same time, in 2 branches.
+Click 1: each branch adds a DynamoDB lock. Then it plans batches, sized by the expected API calls.
 Click 2: the batches run 1 at a time. Each batch saves a checkpoint every 200 documents.
 If a batch fails or times out, that source stops for this run.
 We remove the DynamoDB lock and publish to SNS OpsAlerts, which sends an email.
-The next run continues from the last checkpoint.
+The next run continues from the last checkpoint. A first import that runs out of time also resumes there.
 Click 3: if any source is usable, ExportAll starts IngestAll and does not wait.
 Click 4: there are no clock checks. Every limit is a timeout or a count.
 
 Sources:
-.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (draft v5, 2026-11-19, not built), sections 3 to 6; docs/diagrams/sync-design-69-v5-2026-11-19.svg.
-ExportAll timeout 120 min. Lock 6 h (D8). K = 6 batches (D6). Checkpoint every N = 200 documents (D7). A failed batch stops its source (section 6). No clock checks (D5).
+.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 6; D-133 (built, not deployed); infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts.
+ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK). Batch size from the plan in contracts/sync-protocol.contract.json. Checkpoint every 200 documents. A failed batch stops its source. No clock checks (D5).
 Pacer: GitLab 80 calls a minute, Confluence 300. First import: GitLab about 8 runs (4 days), Confluence about 5 runs; then 1 run each (section 4.3).
 -->
 
@@ -441,7 +441,7 @@ clicks: 4
 
 # IngestAll indexes 1 source at a time
 
-<span class="target">Target design, being built</span>
+<span class="target">Built, not deployed yet</span>
 
 <SyncV5 part="ingest" :step="$clicks" />
 
@@ -450,18 +450,19 @@ clicks: 4
 Say:
 The second workflow is IngestAll. It indexes 1 source at a time: GitLab first, then Confluence.
 Click 1: it starts the ingestion job of the Knowledge Base, and polls it every 60 seconds.
-After 60 checks it stops the job.
-Click 2: there are 3 results.
+It has no limit on the checks. The 24 hour workflow timeout is the only bound.
+Click 2: there are 4 results.
 A complete job and a complete export record the watermark in DynamoDB.
 A complete job after an incomplete export keeps the old watermark.
 A failed job publishes to SNS OpsAlerts.
-Each path removes the DynamoDB lock. Then the next source runs, even after a failure.
+If we cannot tell what the job did, it also publishes to SNS OpsAlerts, and keeps the lock until it expires (D-134).
+Every other path removes the DynamoDB lock. Then the next source runs, even after a failure.
 Click 3: the data. GitLab pages are Markdown. Confluence pages are rendered HTML, which Bedrock parses.
-Click 4: the DynamoDB lock lasts 6 hours, longer than both workflows together.
+Click 4: the DynamoDB lock lasts 24 hours 30 minutes, longer than either workflow's 24 hour timeout.
 
 Sources:
-Design 69 v5, section 3.3: IngestAll timeout 210 min; KB_BUSY_RETRY 6 retries; PollBudgetLeft? after 60 polls. Failure table: section 6. A failed source does not stop the next one (D-98).
-Lock: 120 min + 210 min + 30 min margin = 6 h (section 3.4). Rendered HTML: D12.
+Design 69 v5, section 3.3 and D-134: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18); unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
+Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12.
 -->
 
 ---
@@ -700,7 +701,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 # Next steps
 
 <div class="road">
-  <div class="ritem"><span class="n">1</span><span>Build the target sync, design 69 v5</span><span class="tag">being built</span></div>
+  <div class="ritem"><span class="n">1</span><span>Deploy the new sync, design 69 Shape C</span><span class="tag">built, not deployed</span></div>
   <div class="ritem"><span class="n">2</span><span>Secure the endpoint</span><span class="tag">built, off</span></div>
   <div class="ritem"><span class="n">3</span><span>Measure answer quality on a golden set</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">4</span><span>Service accounts for GitLab and Confluence</span><span class="tag">platform team</span></div>
@@ -710,7 +711,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 <!--
 [min 23.5]
 Say:
-1: we are building the target sync that you saw on slides 15 and 16.
+1: we built the new sync that you saw on slides 15 and 16. It is not deployed yet.
 2: secure the endpoint. Today anyone with the URL can ask.
 A shared-secret mode is built: the Backstage backend adds a secret, and the API refuses any other caller.
 The company deploy turns it on. Real per-user sign-in needs a new design.
@@ -721,7 +722,7 @@ With the platform team: service accounts, so no token belongs to a person, and a
 Then the first sync of real company pages.
 
 Sources:
-Sync: design 69 v5, build slices 69a to 69g. Secret header: ADR-0020, apiProtection in deployment/production.json (default none, infra/api-protection.ts). Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
+Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret header: ADR-0020, apiProtection in deployment/production.json (default none, infra/api-protection.ts). Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
 -->
 
 ---

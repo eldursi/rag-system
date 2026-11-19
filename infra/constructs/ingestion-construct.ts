@@ -22,8 +22,6 @@ import {
 export interface IngestionConstructProps {
   readonly corpusBucket: IBucket;
   readonly exactTable: ITable;
-  readonly knowledgeBaseId: string;
-  readonly dataSourceId: string;
   readonly gitlabTokenSecret: ISecret;
   readonly gitlabBaseUrl: string;
   // ADR-0010: the employee-readable, org-wide-approved projects. Empty projects is rejected
@@ -39,9 +37,6 @@ export interface IngestionConstructProps {
   // validates an EXACT context-key list (`assertExactKeys` in deployment-config.ts) that does not
   // include it, so narrowing by path means editing this stack, not passing --context.
   readonly allowedPathPrefixes?: readonly string[];
-  // false → the Step Functions sync workflow owns StartIngestionJob (TRIGGER_INGESTION=false);
-  // the Lambda only writes evidence. Default true (self-triggering, the pre-workflow behavior).
-  readonly triggerIngestion?: boolean;
   // Ops-alerts topic (D-76). When provided, the export `Errors`, quarantine and stale-project
   // alarms publish here. Without it, no alarm is created.
   readonly opsTopic?: ITopic;
@@ -60,23 +55,18 @@ export class IngestionConstruct extends Construct {
   constructor(scope: Construct, id: string, props: IngestionConstructProps) {
     super(scope, id);
 
-    // Shared bundle (DLQ + Lambda-from-asset + opsLogGroup + Errors and Duration alarms +
-    // StartIngestionJob grant) - construct IDs ('IngestionDlq', 'ExportFn') match this
-    // construct's pre-refactor IDs exactly so logical IDs (and the stateful DLQ/log group) don't
-    // move.
+    // Shared bundle (Lambda-from-asset + opsLogGroup + Errors and Duration alarms) - the construct ID
+    // ('ExportFn') matches this construct's pre-refactor ID exactly so logical IDs (and the stateful
+    // log group) don't move.
     const { fn } = addPythonExportLambda(this, {
-      dlqId: 'IngestionDlq',
       fnId: 'ExportFn',
       handler: 'gitlab_export.handler.lambda_handler',
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         EXACT_TABLE_NAME: props.exactTable.tableName,
-        KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
-        DATA_SOURCE_ID: props.dataSourceId,
         GITLAB_BASE_URL: props.gitlabBaseUrl,
         GITLAB_TOKEN_SECRET_ARN: props.gitlabTokenSecret.secretArn,
         ALLOWED_PATH_PREFIXES: (props.allowedPathPrefixes ?? []).join(','),
-        ...(props.triggerIngestion === false ? { TRIGGER_INGESTION: 'false' } : {}),
         SOURCE_NAME: 'gitlab',
         ...(props.controlTable
           ? {
@@ -88,7 +78,6 @@ export class IngestionConstruct extends Construct {
       },
       // D-121: the project list is a bundled file, not an env var (Lambda env vars: 4 KB in total).
       bundledFiles: { 'allowed-projects.json': allowlistJson(props.allowedProjects) },
-      knowledgeBaseId: props.knowledgeBaseId,
       opsTopic: props.opsTopic,
       alarmDescription: 'GitLab export failed',
     });

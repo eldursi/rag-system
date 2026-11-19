@@ -1,18 +1,17 @@
 // PythonExportLambda: the shared bundle behind the two Python export constructs
 // (ingestion-construct.ts, confluence-ingestion-construct.ts; two since D-71 deleted the third):
-// a 14-day SQS DLQ, a PYTHON_3_14 Lambda from the `ingestion/` asset with reserved concurrency 1
-// (design 69 D20), a bounded-retention log group, the `bedrock:StartIngestionJob` grant, and 2 ops
-// alarms: the Lambda's `Errors` metric (not DLQ depth: the sync machines invoke the exporter
-// synchronously, so no message reaches the DLQ, D-87) and its `Duration` at 80 % of the timeout (D23).
+// a PYTHON_3_14 Lambda from the `ingestion/` asset with reserved concurrency 1
+// (design 69 D20), a bounded-retention log group, and 2 ops alarms: the Lambda's `Errors` metric
+// (the sync machines invoke the exporter synchronously, D-87) and its `Duration` at 80 % of the
+// timeout (D23). The exporter starts no KB job (IngestAll does) and has no dead-letter queue (D-135).
 // Slice 69e (D-133) removed the exporter's own schedule rule (`NightlySchedule`) and the D-96
 // budget-stop alarm.
 // Must not become an L3 Construct: a child construct adds a construct-path segment, which changes
-// every nested logical ID and replaces the stateful DLQ and log group. Callers pass their own
+// every nested logical ID and replaces the stateful log group. Callers pass their own
 // `this` as `scope` and their pre-refactor construct IDs.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime, Code, Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
-import { Queue } from 'aws-cdk-lib/aws-sqs';
-import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -36,7 +35,6 @@ const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.
 
 export interface PythonExportLambdaProps {
   // Construct IDs - MUST match each caller's pre-refactor IDs exactly so logical IDs don't move.
-  readonly dlqId: string;
   readonly fnId: string;
   readonly handler: string;
   readonly environment: Record<string, string>;
@@ -44,8 +42,6 @@ export interface PythonExportLambdaProps {
   // Lambda env vars are capped at 4 KB in total, so a long allowlist ships here, not in `environment`.
   // The file content is part of the asset hash: a changed list changes the code and redeploys.
   readonly bundledFiles?: Readonly<Record<string, string>>;
-  // Bedrock StartIngestionJob grant target (the KB this exporter's data source belongs to).
-  readonly knowledgeBaseId: string;
   // Ops-alerts topic (D-76). When provided, an invocation-Errors alarm publishes here.
   readonly opsTopic?: ITopic;
   // What stopped working, e.g. "GitLab export failed". The helper appends how the alarm fires.
@@ -87,10 +83,6 @@ export function allowlistJson(entries: readonly string[]): string {
 export function addPythonExportLambda(scope: Construct, props: PythonExportLambdaProps): PythonExportLambdaResult {
   const stack = Stack.of(scope);
 
-  // DLQ for failed async invocations. Nothing invokes an exporter asynchronously since slice 69e
-  // removed its own schedule; the queue is kept (a stateful resource; see D-133).
-  const dlq = new Queue(scope, props.dlqId, { retentionPeriod: Duration.days(14) });
-
   // CDK copies the asset into the cloud assembly inside the Function constructor below (AssetStaging
   // hashes and copies synchronously), so the temp folder is dead right after it (M2, D-123). With
   // staging disabled CDK uses the source path itself, so the folder must stay for that run.
@@ -110,7 +102,6 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
       // D20: a 2nd call while 1 runs is refused (Lambda.TooManyRequestsException) and never runs, so
       // the machines can retry it safely and a release waits for a running batch (design 69 section 3.4).
       reservedConcurrentExecutions: 1,
-      deadLetterQueue: dlq,
       logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
       environment: props.environment,
     });
@@ -118,18 +109,8 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
     if (!stagingDisabled) rmSync(stagedDir, { recursive: true, force: true });
   }
 
-  fn.addToRolePolicy(
-    new PolicyStatement({
-      effect: Effect.ALLOW,
-      actions: ['bedrock:StartIngestionJob'],
-      resources: [
-        stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
-      ],
-    }),
-  );
-
   // A failed export call = the corpus/index stopped updating. `Errors` counts every failed
-  // invocation of the synchronous Step Functions `LambdaInvoke`; DLQ depth never moves (file header).
+  // invocation of the synchronous Step Functions `LambdaInvoke`.
   // `Duration` Maximum at 80 % of the timeout is the only warning before a batch times out (D23).
   if (props.opsTopic) {
     opsAlarm(scope, 'ExportErrorsAlarm', {

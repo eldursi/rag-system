@@ -215,7 +215,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
 10. **`boto3==1.43.34` is a pin that nothing deploys.** `ingestion/requirements.txt` pins boto3 for
     local parity only; the deployed Python Lambdas use whatever boto3 the `PYTHON_3_12` runtime ships.
     Local tests and production therefore run against different SDK versions by design — fine while the
-    only call is the long-stable `StartIngestionJob`, a trap the moment a newer API is used.
+    only calls are long-stable S3, DynamoDB and Secrets Manager operations, a trap the moment a newer API is used.
 11. **Vendored mermaid has no dependency tracking.** A 3.4 MB minified bundle committed to
     `docs/javascripts/` is invisible to `pnpm audit` and to Dependabot-style tooling; refreshing it is a
     manual re-vendor. Same for the vendored woff2 fonts. Acceptable for an internal docs site, but it

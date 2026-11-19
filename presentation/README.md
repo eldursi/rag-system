@@ -19,7 +19,7 @@ Every fact on a slide comes from a dated page in `docs/`, and each speaker note 
 | 2 | The problem: our docs are spread across Backstage TechDocs, GitLab and Confluence; each tool has its own search, and links between them are added by hand | minute 1.5 |
 | 3-8 | What retrieval-augmented generation (RAG) is, for a newcomer: a model on its own and with RAG, how RAG works (index, then answer), embeddings as points on a map, 1 question end to end, why not fine-tuning or a long prompt, answers that link to their pages | minute 6.5 |
 | 9-13 | Our design: the full architecture diagram, then the question path and the sync path on it | minute 11.5 |
-| 14-16 | The sync, target design (design 69 v5, being built): the exporters, ExportAll, IngestAll | minute 14.75 |
+| 14-16 | The sync (design 69 Shape C, built, not deployed yet): the exporters, ExportAll, IngestAll | minute 14.75 |
 | 17-18 | What a guardrail is, and our 2 guardrails | minute 16.75 |
 | 19-22 | Considerations 1 to 4: knowledge base and loading, vector store and search, call and model, cost | minute 21 |
 | 23 | What we proved in a dev account on 2026-11-18, and the honest line on answer quality | minute 22.25 |
@@ -51,7 +51,7 @@ Changes of 2026-11-19 (owner brief: a mixed audience, an easy RAG introduction w
 Changes of 2026-11-19, final pass (owner decisions; Claude review `.claude/reports/slide-review-2026-11-19-claude.md`):
 - The sync slides show the target design, design 69 v5
   (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`,
-  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`), labelled "Target design, being built".
+  `docs/diagrams/sync-design-69-v5-2026-11-19.svg`), labelled "Target design, being built" at that time. On 2026-11-19 (document pass) the label became "Built, not deployed yet" and the numbers follow D-133 and D-134: timeouts 24 h, lock 24 h 30 min, an unknown job outcome alerts and holds.
   2 new slides (ExportAll, IngestAll) replace the 3 slides of today's state machine.
   Confluence pages are stored as rendered HTML (v5 decision D12).
 - The guardrail slides show the D-125 settings as the live settings (owner decision).
@@ -77,7 +77,7 @@ Changes of 2026-11-19, opening rework (owner feedback on the titles; research
 `docs/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
 `docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-125) and
 `docs/diagrams/aws-architecture-2026-11-18.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
-`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (15, 16) draw design 69 v5, a draft that is being built. The next-phase slide quotes the draft design 57 v3
+`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (15, 16) draw design 69 Shape C (D-133), built and not deployed yet. The next-phase slide quotes the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`). It is a proposal,
 not a built feature, and the slide says so. The guardrail slides use
 `infra/constructs/query-api-construct.ts`; the connection slides use `ingestion/gitlab_export/` and

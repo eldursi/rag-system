@@ -71,7 +71,7 @@ Ticket 71 is `.scratch/architecture-review-2026-11/issues/71-feedback-notificati
 
 ## 7. Design 69 v4 questions (sync at company scale)
 
-Source: `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 23. Not built.
+Source: `.scratch/architecture-review-2026-11/design-69-sync-shape-c-v4.md`, section 23. Design v5.3 replaced v4 and slice 69e built it (D-133, 2026-11-19). Rows 7.5, 7.7 and 7.8 are superseded: the machine timeouts are 24 h, the lock expires after 24 h 30 min, and the old schedule rules are gone.
 
 | # | Decision or action | Recommendation | Decided on | Decision |
 |---|---|---|---|---|

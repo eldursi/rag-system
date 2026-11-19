@@ -133,17 +133,15 @@ a mocking library.
 Three packages: one shared engine and 2 source adapters (D-50). Read the docstring at the top of
 `ingestion/common/engine.py` first; it is the seam.
 
-- `common/` — what every source shares. `engine.py` (`export_batch`: 1 batch of scopes; `run_sync`,
-  the whole source in 1 call, reached only from tests since design 69 slice 69e; the
-  `SourceAdapter`, `ObjectStore`, `ExactIndex` and `KbSync` Protocols, SHA gate `content_sha`,
-  Tombstones, sync state, run summary); `protocol.py` (the 5 actions the sync machines send:
+- `common/` — what every source shares. `engine.py` (`export_batch`: 1 batch of scopes; the
+  `SourceAdapter`, `ObjectStore` and `ExactIndex` Protocols, SHA gate `content_sha`,
+  Tombstones, sync state); `protocol.py` (the 5 actions the sync machines send:
   `acquire` with the batch plan, `exportBatch`, `summarise`, `release`, `commit`; shapes in
   `contracts/sync-protocol.contract.json`, D-131); `handler.py` (`run_export`: runs 1 action and
   refuses an event without one, [D-133](../decision-log.md#d-133)); `lease.py` (the only writer of
   the source record, D-70); `retry.py` (transient-error retries and the request pacer, D-61);
   `http.py` (the one urllib JSON GET); `config.py` (env readers); `metadata.py`
-  (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py` (`S3ObjectStore`,
-  `BedrockKbSync`, `NoopKbSync`). `export_batch` saves the sync state every 200 documents and
+  (`typed_attributes`, `serialize_sidecar`, `parse_epoch`); `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
   re-reads the source lock before each save. No clock decides anything: slice 69e removed the D-96
   time budget (design 69 D5).
 - `gitlab_export/` — GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
@@ -251,8 +249,8 @@ of stage 8 is application-owned throughout. This repository owns everything on e
 
 ### Stage 1 — Ingestion (ours, Python)
 
-Every source runs on one shared engine (`ingestion/common/engine.py` `run_sync(adapter, store,
-exact, kb)`, [D-50](../decision-log.md#d-50)): **list changes → fetch → plan → execute → save sync
+Every source runs on one shared engine (`ingestion/common/engine.py` `export_batch(adapter, store,
+exact, scopes, ...)`, [D-50](../decision-log.md#d-50)): **list changes → fetch → plan → execute → save sync
 state → trigger sync**. Each source is an adapter with two operations, `list_changes(state)` and
 `fetch(ref)` (`ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py`).
 Four invariants are encoded in the engine:
@@ -275,8 +273,8 @@ Four invariants are encoded in the engine:
   fetches only changed versions, parents or titles (`ingestion/confluence_export/adapter.py`).
 - **Unconditional sync trigger.** IngestAll starts an ingestion job for every source whose export
   was usable (`ok` or `incomplete`) on every run, even with no source change, so a failed job
-  self-heals on the next run ([D-101](../decision-log.md#d-101)). The exporters get
-  `TRIGGER_INGESTION=false` (`infra/ingestion-stack.ts`), so they never start a job themselves.
+  self-heals on the next run ([D-101](../decision-log.md#d-101)). The exporters never start a job
+  themselves.
 
 Alongside the document body, each exporter writes a **metadata sidecar** at
 `<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
@@ -488,7 +486,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
-| **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a 14-day SQS DLQ and bounded-retention log group | `infra/constructs/python-export-lambda.ts` |
+| **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a bounded-retention log group and no DLQ (D-135) | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
 | **EventBridge Scheduler** | 1 schedule, `cron(0 3,15 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
@@ -606,8 +604,7 @@ The lock expires after 24 h 30 min (`SOURCE_LOCK`), longer than each machine's 2
 exporter call, and redrive is denied (it would reset the timeout). Each exporter runs with reserved
 concurrency 1, so a 2nd call while 1 runs is refused and never runs; the machines retry it until the
 running call has ended. When any exporter is configured, IngestAll owns `StartIngestionJob`: the
-exporters get `TRIGGER_INGESTION=false`, which swaps `BedrockKbSync` for `NoopKbSync`
-(`infra/ingestion-stack.ts`, `ingestion/common/aws_adapters.py` `kb_sync`). The lock is written only
+exporters start no job. The lock is written only
 by the exporter, through the actions in `ingestion/common/protocol.py`.
 
 ## 6. Key architectural decisions and rationale
@@ -681,8 +678,7 @@ in `src/adapters/bedrock/` and one new branch here — nothing in `modules/` or 
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
 one-file change plus one line in the composition root: `ExactLookupPort`, `CostGuardPort`,
-`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. The
-Python side ships one production *null* implementation, `NoopKbSync`. `NoopFeedback` was removed
+`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. `NoopFeedback` was removed
 (D-127): every stack has a feedback table.
 
 **Feature flags, all env-driven and all read in one place (`src/compose.ts`).**

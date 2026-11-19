@@ -13,7 +13,7 @@ import os
 from dataclasses import dataclass
 from typing import Callable
 
-from .engine import ExactIndex, KbSync, ObjectStore, SourceAdapter
+from .engine import ExactIndex, ObjectStore, SourceAdapter
 from .protocol import run_action
 
 log = logging.getLogger()
@@ -27,7 +27,6 @@ class Wiring:
     adapter: SourceAdapter
     store: ObjectStore
     exact: ExactIndex | None
-    kb: KbSync
 
 
 def run_export(event, context, build: Callable[..., Wiring]) -> dict:  # noqa: ANN001 - Lambda shapes

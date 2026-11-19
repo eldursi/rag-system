@@ -213,7 +213,7 @@ graph TD
         SCH["EventBridge Scheduler - 03:00 and 15:00 UTC"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
-        DLQ["3 SQS dead letter queues - 2 exporters, 1 schedule"]
+        DLQ["1 SQS dead letter queue - the schedule"]
         OPS["SNS OpsAlerts"]
     end
 

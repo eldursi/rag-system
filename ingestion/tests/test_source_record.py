@@ -26,7 +26,8 @@ from common.lease import (
     LeaseLost,
     watermark_item,
 )
-from tests.test_engine import Exact, FakeAdapter, Kb, Store
+from tests.fakes import export_all, export_summary
+from tests.test_engine import Exact, FakeAdapter, Store
 from tests.test_source_lease import FakeTable
 
 CONTRACT = json.loads(
@@ -123,8 +124,8 @@ class QuarantiningAdapter(FakeAdapter):
 
 
 def _export(adapter, store) -> dict:
-    result = engine.run_sync(adapter, store, Exact(), Kb())
-    return engine.export_summary(result, "2026-11-18T03:00:00Z")
+    result = export_all(adapter, store, Exact())
+    return export_summary(result)
 
 
 def _leased(table, owner="exec-1"):
@@ -155,7 +156,7 @@ class TestContract(unittest.TestCase):
 
 
 class TestCommitThroughTheEngine(unittest.TestCase):
-    """Watermark rules, driven from a real ``run_sync`` summary with in-memory fakes."""
+    """Watermark rules, driven from a real ``export_batch`` summary with in-memory fakes."""
 
     def test_a_quarantine_sets_partial_and_the_next_clean_commit_clears_it(self):
         table, store = FakeControlTable(), Store()

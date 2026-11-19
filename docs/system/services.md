@@ -120,7 +120,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 
 The 2 Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
-construct, deliberately — so logical IDs of the stateful DLQ/log groups never move).
+construct, deliberately — so logical IDs of the stateful log groups never move).
 
 ### 9. Amazon API Gateway (REST)
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
@@ -176,10 +176,8 @@ failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridg
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 13. Amazon SQS
-Dead-letter queues, 14-day retention, one per Python exporter, wired as the Lambda DLQ
-(`infra/constructs/python-export-lambda.ts`): `IngestionDlq`, `ConfluenceDlq`. The sync machines invoke
-the exporters synchronously, and nothing invokes them asynchronously, so nothing writes to them (D-87).
-The sync schedule has its own DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlqAlarm`
+The sync machines invoke the exporters synchronously, so the exporters have no DLQ (D-87, D-135).
+The sync schedule has a DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlqAlarm`
 (`infra/constructs/export-all-construct.ts`).
 
 ### 14. Amazon EventBridge Scheduler
@@ -351,13 +349,12 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
 
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)
-`S3_BUCKET`, `EXACT_TABLE_NAME`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `GITLAB_BASE_URL`,
-`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PATH_PREFIXES`, `TRIGGER_INGESTION`, `AWS_REGION`.
+`S3_BUCKET`, `EXACT_TABLE_NAME`, `GITLAB_BASE_URL`,
+`GITLAB_TOKEN_SECRET_ARN`, `ALLOWED_PATH_PREFIXES`, `AWS_REGION`.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (D-121; Lambda env vars hold 4 KB in total).
 
 **Confluence export Lambda** (`ingestion/confluence_export/config.py`)
-`S3_BUCKET`, `KNOWLEDGE_BASE_ID`, `DATA_SOURCE_ID`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`,
-`TRIGGER_INGESTION`, `AWS_REGION`.
+`S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `AWS_REGION`.
 The space allowlist is the bundled file `allowed-spaces.json` (D-121).
 
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to

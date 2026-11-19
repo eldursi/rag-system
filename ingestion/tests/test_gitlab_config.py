@@ -12,8 +12,6 @@ from gitlab_export.config import Config
 _ENV = {
     "S3_BUCKET": "bucket",
     "EXACT_TABLE_NAME": "exact",
-    "KNOWLEDGE_BASE_ID": "kb-1",
-    "DATA_SOURCE_ID": "ds-1",
     "GITLAB_TOKEN_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:1:secret:x",
 }
 

@@ -1,4 +1,4 @@
-"""Ticket 18 (D-77): change-only scheduled sync, driven through ``run_sync`` on the shared engine.
+"""Ticket 18 (D-77): change-only scheduled sync, driven through ``export_batch`` on the shared engine.
 
 GitLab: the project's default branch and HEAD SHA are compared with the sync state. An unchanged
 project costs 2 API calls. A moved HEAD is diffed with ``repository/compare?straight=true``; a
@@ -29,7 +29,8 @@ from gitlab_export import content
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource, in_scope
 from gitlab_export.models import Diff, GitLabFile, ProjectHead, SourceDoc
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all
+from tests.test_engine import Exact, Store
 from tests.test_error_policy import _http_error, _resp
 
 P = "team/docs"
@@ -111,7 +112,7 @@ class FakeGitLab:
 
 
 def sync(source, store):
-    return engine.run_sync(GitLabAdapter(source), store, Exact(), Kb())
+    return export_all(GitLabAdapter(source), store, Exact())
 
 
 def state(store):
@@ -135,11 +136,9 @@ class TestGitLabChangeOnly(unittest.TestCase):
 
     def test_an_unchanged_project_reads_only_its_head(self):
         self.store.puts.clear()
-        kb = Kb()
-        result = engine.run_sync(GitLabAdapter(self.gitlab), self.store, Exact(), kb)
+        result = export_all(GitLabAdapter(self.gitlab), self.store, Exact())
         self.assertEqual(self.gitlab.calls, ["head"])  # no compare, no tree, no download
         self.assertEqual((self.store.puts, self.store.deletes), ([], []))  # not even the state
-        self.assertEqual(kb.calls, 1)  # StartIngestionJob still runs every night
         self.assertTrue(result.export_complete)
 
     def test_a_push_that_edits_deletes_and_renames_fetches_2_files_and_tombstones_2(self):
@@ -314,7 +313,7 @@ def http_sync(api, store):
     source = GitLabHttpSource("https://gitlab.example.com", "tok", (P,), (),
                               retry=RetryPolicy(sleep=lambda s: None, jitter=lambda: 0.0))
     with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", api.urlopen):
-        return engine.run_sync(GitLabAdapter(source), store, Exact(), Kb())
+        return export_all(GitLabAdapter(source), store, Exact())
 
 
 class TestGitLabClient(unittest.TestCase):
@@ -394,7 +393,7 @@ def page_key(space, page_id):
 
 
 def confluence_sync(source, store):
-    return engine.run_sync(ConfluenceAdapter(source), store, None, Kb())
+    return export_all(ConfluenceAdapter(source), store, None)
 
 
 class TestConfluenceChangeOnly(unittest.TestCase):
@@ -413,10 +412,8 @@ class TestConfluenceChangeOnly(unittest.TestCase):
 
     def test_an_unchanged_space_fetches_nothing_and_rewrites_nothing(self):
         self.store.puts.clear()
-        kb = Kb()
-        engine.run_sync(ConfluenceAdapter(self.source), self.store, None, kb)
+        export_all(ConfluenceAdapter(self.source), self.store, None)
         self.assertEqual((self.source.reads, self.store.puts), ([], []))
-        self.assertEqual(kb.calls, 1)
 
     def test_a_page_moved_between_configured_spaces_ends_up_under_its_new_key_only(self):
         self.source.pages = {"ENG": [summary(i) for i in "1234"], "OPS": [summary("5", space="OPS")]}
@@ -486,7 +483,7 @@ class TestConfluenceClient(unittest.TestCase):
                                       retry=RetryPolicy(sleep=lambda s: None, jitter=lambda: 0.0))
         store = Store()
         with mock.patch("confluence_export.confluence_client.urllib.request.urlopen", api.urlopen):
-            engine.run_sync(ConfluenceAdapter(source), store, None, Kb())
+            export_all(ConfluenceAdapter(source), store, None)
         return api.urls, store
 
     def test_both_base_url_forms_build_correct_request_urls(self):

@@ -92,7 +92,7 @@ def _is_ownership_cancellation(exc: Exception) -> bool:
 def watermark_item(source: str, export: dict, job_id: str, indexed_at: str) -> dict:
     """The Source Watermark for one verified run (contracts/source-record.contract.json).
 
-    ``export`` is the summary the export returned (``engine.export_summary``). Only a complete
+    ``export`` is the summary the ``summarise`` action returned (``common.protocol``). Only a complete
     export may be recorded (F3). ``partial`` is true while documents could not be updated
     (quarantined, or in a stale project or space - ticket 07); the next commit with neither
     clears it, because the Put replaces the item."""

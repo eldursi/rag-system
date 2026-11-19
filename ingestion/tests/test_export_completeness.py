@@ -5,7 +5,7 @@ never Tombstoned). The run must also say it is incomplete: otherwise Bedrock ind
 old object with zero document failures and the workflow advances the Source Watermark.
 
 The contract asserted here: incompleteness travels from the source client (an unread file) through
-``engine.run_sync`` (``SyncResult.export_complete``) into the returned summary (``exportComplete``),
+``engine.export_batch`` (``SyncResult.export_complete``) into the batch result (``complete``),
 which the state machine gates the watermark write on. Preservation and ownership are unaffected.
 """
 from __future__ import annotations
@@ -16,11 +16,10 @@ import json
 import unittest
 from unittest import mock
 
-from common.engine import export_summary
 from gitlab_export import content, manifest
 from gitlab_export.gitlab_client import GitLabHttpSource
 from gitlab_export.models import SourceDoc
-from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, read_listing, sync_gitlab
+from tests.fakes import FakeExactIndex, FakeGitLab, FakeStore, read_listing, sync_gitlab
 
 
 def _resp(body, headers=None):
@@ -106,9 +105,9 @@ class TestSourceReportsIncompleteness(unittest.TestCase):
 
 class TestSyncPropagatesIncompleteness(unittest.TestCase):
     def test_incomplete_listing_marks_the_result_incomplete_without_tombstoning(self):
-        store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
+        store, exact = FakeStore(), FakeExactIndex()
         # First run: both docs readable, both indexed.
-        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
+        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact)
         a_key, b_key = content.s3_key_for("r", "a.md"), content.s3_key_for("r", "b.md")
         self.assertIn(b_key, store.objects)
 
@@ -116,7 +115,7 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
         # the run must declare itself incomplete.
         store.delete_calls.clear()
         result = sync_gitlab(
-            FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
+            FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact
         )
 
         self.assertFalse(result.export_complete)
@@ -127,49 +126,24 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
         self.assertIn(a_key, store.objects)  # the readable doc is unaffected
 
     def test_a_complete_run_reports_complete(self):
-        result = sync_gitlab(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
+        result = sync_gitlab(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex())
         self.assertTrue(result.export_complete)
         self.assertEqual(result.incomplete, 0)
 
     def test_repeated_failure_never_advances_beyond_incomplete(self):
         # The heart of F3: the same file failing night after night must keep reporting incomplete,
         # so the watermark gate never lets the retained old body look freshly verified.
-        store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
-        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
+        store, exact = FakeStore(), FakeExactIndex()
+        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact)
         b_key = content.s3_key_for("r", "b.md")
 
         for _ in range(3):
             result = sync_gitlab(
-                FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
+                FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact
             )
             self.assertFalse(result.export_complete)
             self.assertIn(b_key, store.objects)
             self.assertIn(manifest.MANIFEST_KEY, store.objects)
-
-
-class TestExporterSummaryContract(unittest.TestCase):
-    """``exportComplete`` is the field the Step Functions branch gates the engine commit on."""
-
-    def test_summary_reports_incompleteness_alongside_the_snapshot(self):
-        store, exact, kb = FakeStore(), FakeExactIndex(), FakeKbSync()
-        sync_gitlab(FakeGitLab([doc("a.md"), doc("b.md")]), store, exact, kb)
-        b_key = content.s3_key_for("r", "b.md")
-        result = sync_gitlab(
-            FakeGitLab([doc("a.md")], extra_seen=(b_key,), incomplete=(b_key,)), store, exact, kb
-        )
-
-        summary = export_summary(result, "2026-09-23T03:00:00Z")
-        self.assertIs(summary["exportComplete"], False)
-        self.assertEqual(summary["incomplete"], 1)
-        # The snapshot marker is still reported for diagnosis; the gate - not its absence - is what
-        # withholds the watermark.
-        self.assertEqual(summary["snapshotCapturedAt"], "2026-09-23T03:00:00Z")
-
-    def test_complete_run_summary_is_gate_passing(self):
-        result = sync_gitlab(FakeGitLab([doc("a.md")]), FakeStore(), FakeExactIndex(), FakeKbSync())
-        summary = export_summary(result, "2026-09-23T03:00:00Z")
-        self.assertIs(summary["exportComplete"], True)
-        self.assertEqual(summary["incomplete"], 0)
 
 
 if __name__ == "__main__":

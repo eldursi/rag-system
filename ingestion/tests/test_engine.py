@@ -13,6 +13,7 @@ import unittest
 
 from common import engine
 from common.engine import Changes, Document, Identifier, StateEntry, SyncState
+from tests.fakes import export_all
 
 STATE_KEY = "ingestion-state/fake.json"
 
@@ -22,6 +23,7 @@ class FakeAdapter:
 
     name = "fake"
     state_key = STATE_KEY
+    scopes = ("x",)
 
     def __init__(self, docs: dict[str, str], unreadable=(), fail_listing=False, ids=None):
         self.docs = docs
@@ -47,7 +49,10 @@ class FakeAdapter:
             for k, e in state.entries.items()
         }).encode()
 
-    def list_changes(self, state: SyncState) -> Changes:
+    def scope_prefix(self, scope: str) -> str:
+        return scope + "/"
+
+    def list_changes(self, state: SyncState, scopes=None) -> Changes:
         self.seen_state = state
         if self.fail_listing:
             raise RuntimeError("listing failed")
@@ -92,98 +97,71 @@ class Exact:
         self.rows.pop(identifier.key, None)
 
 
-class Kb:
-    def __init__(self):
-        self.calls = 0
-
-    def start_ingest(self):
-        self.calls += 1
-        return True
-
-
-def run(adapter, store=None, exact=None, kb=None):
-    store, exact, kb = store or Store(), exact or Exact(), kb or Kb()
-    return engine.run_sync(adapter, store, exact, kb), store, exact, kb
+def run(adapter, store=None, exact=None):
+    store, exact = store or Store(), exact or Exact()
+    return export_all(adapter, store, exact), store, exact
 
 
 class TestEngine(unittest.TestCase):
-    def test_writes_body_sidecar_and_state_then_triggers_ingest(self):
-        result, store, _e, kb = run(FakeAdapter({"x/a.md": "A"}))
+    def test_writes_body_sidecar_and_state(self):
+        result, store, _e = run(FakeAdapter({"x/a.md": "A"}))
         self.assertEqual(store.objects["x/a.md"], b"A")
         self.assertIn("x/a.md.metadata.json", store.objects)
         self.assertIn(STATE_KEY, store.objects)
-        self.assertEqual((result.written, result.sidecars_written, kb.calls), (1, 1, 1))
+        self.assertEqual(result.written, 1)
         self.assertTrue(result.export_complete)
 
     def test_unchanged_bytes_are_not_rewritten_and_state_is_handed_to_the_adapter(self):
-        _r, store, exact, kb = run(FakeAdapter({"x/a.md": "A"}))
+        _r, store, exact = run(FakeAdapter({"x/a.md": "A"}))
         store.puts.clear()
         adapter = FakeAdapter({"x/a.md": "A"})
-        result, *_ = run(adapter, store, exact, kb)
+        result, *_ = run(adapter, store, exact)
         self.assertEqual(store.puts, [])
-        self.assertEqual(result.unchanged, 1)
+        self.assertEqual(result.written, 0)
         self.assertIn("x/a.md", adapter.seen_state.entries)
-        self.assertEqual(kb.calls, 2)  # the trigger stays unconditional
 
     def test_a_key_missing_from_seen_keys_is_tombstoned(self):
-        _r, store, exact, kb = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
-        result, *_ = run(FakeAdapter({"x/a.md": "A"}), store, exact, kb)
+        _r, store, exact = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
+        result, *_ = run(FakeAdapter({"x/a.md": "A"}), store, exact)
         self.assertEqual(result.tombstoned, 1)
         self.assertNotIn("x/b.md", store.objects)
         self.assertNotIn("x/b.md.metadata.json", store.objects)
 
     def test_an_unreadable_document_is_kept_and_the_run_is_incomplete(self):
-        _r, store, exact, kb = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
-        result, *_ = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B2"}, unreadable={"x/b.md"}), store, exact, kb)
+        _r, store, exact = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
+        result, *_ = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B2"}, unreadable={"x/b.md"}), store, exact)
         self.assertFalse(result.export_complete)
         self.assertEqual((result.incomplete, result.tombstoned), (1, 0))
         self.assertEqual(store.objects["x/b.md"], b"B")
 
     def test_listing_failure_writes_and_deletes_nothing(self):
-        _r, store, exact, kb = run(FakeAdapter({"x/a.md": "A"}))
+        _r, store, exact = run(FakeAdapter({"x/a.md": "A"}))
         store.puts.clear()
         with self.assertRaises(RuntimeError):
-            run(FakeAdapter({}, fail_listing=True), store, exact, kb)
-        self.assertEqual((store.puts, store.deletes, kb.calls), ([], [], 1))
+            run(FakeAdapter({}, fail_listing=True), store, exact)
+        self.assertEqual((store.puts, store.deletes), ([], []))
 
     def test_exact_rows_come_from_the_adapter_and_follow_the_document(self):
         ident = Identifier("route", "/x")
-        _r, store, exact, kb = run(FakeAdapter({"x/a.md": "A"}, ids={"x/a.md": (ident,)}))
+        _r, store, exact = run(FakeAdapter({"x/a.md": "A"}, ids={"x/a.md": (ident,)}))
         self.assertEqual(exact.rows, {"route#/x": "x/a.md"})
-        run(FakeAdapter({}), store, exact, kb)
+        run(FakeAdapter({}), store, exact)
         self.assertEqual(exact.rows, {})
-
-    def test_ingest_triggered_reports_what_the_kb_port_did(self):
-        # With the sync workflow on, infra wires a no-op trigger: the summary must not claim a job.
-        class NoTrigger:
-            def start_ingest(self):
-                return False
-
-        result, *_ = run(FakeAdapter({"x/a.md": "A"}), kb=NoTrigger())
-        self.assertIs(result.ingest_triggered, False)
-        self.assertIs(engine.export_summary(result, "2026-11-18T03:00:00Z")["ingest_triggered"], False)
 
     def test_identifier_work_without_an_exact_index_fails_before_any_write(self):
         store = Store()
         adapter = FakeAdapter({"x/a.md": "A"}, ids={"x/a.md": (Identifier("route", "/x"),)})
         with self.assertRaises(ValueError):
-            engine.run_sync(adapter, store, None, Kb())
+            export_all(adapter, store, None)
         self.assertEqual(store.puts, [])
-
-    def test_summary_is_one_contract_for_every_source(self):
-        result, *_ = run(FakeAdapter({"x/a.md": "A"}))
-        summary = engine.export_summary(result, "2026-11-18T03:00:00Z")
-        for field in ("sourceLocked", "exportComplete", "incomplete", "snapshotCapturedAt", "written"):
-            self.assertIn(field, summary)
-        self.assertIs(summary["sourceLocked"], False)
 
 
 class TestOneEngine(unittest.TestCase):
     def test_both_sources_return_the_engine_result_type(self):
         from confluence_export.adapter import ConfluenceAdapter
-        from tests.fakes import FakeExactIndex, FakeGitLab, FakeKbSync, FakeStore, sync_gitlab
+        from tests.fakes import FakeExactIndex, FakeGitLab, FakeStore, sync_gitlab
 
-        gitlab = sync_gitlab(FakeGitLab([]), FakeStore(), FakeExactIndex(), FakeKbSync())
+        gitlab = sync_gitlab(FakeGitLab([]), FakeStore(), FakeExactIndex())
 
         class NoPages:
             spaces = ("ENG",)
@@ -194,11 +172,11 @@ class TestOneEngine(unittest.TestCase):
             def list_space(self, space, space_id):
                 return []
 
-        confluence = engine.run_sync(ConfluenceAdapter(NoPages()), Store(), None, Kb())
+        confluence = export_all(ConfluenceAdapter(NoPages()), Store(), None)
         self.assertIsInstance(gitlab, engine.SyncResult)
         self.assertIsInstance(confluence, engine.SyncResult)
 
-    def test_one_snapshot_and_summary_helper(self):
+    def test_one_snapshot_helper(self):
         # No source package defines its own: both exporters use the engine's through run_export.
         defined = {
             node.name
@@ -207,7 +185,7 @@ class TestOneEngine(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(node, ast.FunctionDef)
         }
-        self.assertEqual(defined & {"snapshot_captured_at", "export_summary", "run_sync"}, set())
+        self.assertEqual(defined & {"snapshot_captured_at"}, set())
 
 
 class TestSharedHandler(unittest.TestCase):
@@ -261,34 +239,6 @@ class TestSharedHandler(unittest.TestCase):
 
     def test_region_is_overridable(self):
         self.assertEqual(self._session_region({"AWS_REGION": "eu-central-1"}), "eu-central-1")
-
-
-class TestKbTrigger(unittest.TestCase):
-    """``start_ingest`` reports whether this run started a KB job (the summary's ``ingest_triggered``)."""
-
-    def test_the_workflow_owned_trigger_starts_nothing(self):
-        from common.aws_adapters import kb_sync
-
-        self.assertIs(kb_sync(None, {"TRIGGER_INGESTION": "false"}, "kb", "ds").start_ingest(), False)
-
-    def test_the_bedrock_trigger_reports_a_started_job_and_a_running_one(self):
-        from common.aws_adapters import BedrockKbSync
-
-        class Conflict(Exception):
-            pass
-
-        class Client:
-            exceptions = type("E", (), {"ConflictException": Conflict})
-
-            def __init__(self, conflict):
-                self.conflict = conflict
-
-            def start_ingestion_job(self, **_kw):
-                if self.conflict:
-                    raise Conflict()
-
-        self.assertIs(BedrockKbSync(Client(False), "kb", "ds").start_ingest(), True)
-        self.assertIs(BedrockKbSync(Client(True), "kb", "ds").start_ingest(), False)
 
 
 class TestContentType(unittest.TestCase):

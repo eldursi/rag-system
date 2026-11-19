@@ -25,8 +25,6 @@ ALLOWED_SPACES_FILE = "allowed-spaces.json"
 @dataclass(frozen=True)
 class Config:
     s3_bucket: str
-    knowledge_base_id: str
-    data_source_id: str
     confluence_base_url: str
     confluence_secret_arn: str
     # ADR-0010: ONLY these employee-readable, approved spaces are exported.
@@ -37,8 +35,6 @@ class Config:
         env = dict(os.environ if env is None else env)
         return Config(
             s3_bucket=required("S3_BUCKET", env),
-            knowledge_base_id=required("KNOWLEDGE_BASE_ID", env),
-            data_source_id=required("DATA_SOURCE_ID", env),
             confluence_base_url=required("CONFLUENCE_BASE_URL", env),
             confluence_secret_arn=required("CONFLUENCE_SECRET_ARN", env),
             spaces=load_allowlist(ALLOWED_SPACES_FILE, base_dir=bundle_dir),

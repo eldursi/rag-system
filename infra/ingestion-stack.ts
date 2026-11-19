@@ -133,8 +133,8 @@ export class IngestionStack extends Stack {
     });
 
     // Sync ownership (D-13, design 69 D17): when ANY exporter is configured, the 2 sync machines are
-    // the ONE sync owner - ExportAll runs the exporters, IngestAll starts the ingestion jobs - so the
-    // exporters' in-Lambda trigger is disabled. Nothing else invokes an exporter.
+    // the ONE sync owner - ExportAll runs the exporters, IngestAll starts the ingestion jobs. The
+    // exporters start no job. Nothing else invokes an exporter.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
@@ -145,12 +145,9 @@ export class IngestionStack extends Stack {
     const gitlabIngestion = new IngestionConstruct(this, 'Ingestion', {
       corpusBucket,
       exactTable: this.exactTable,
-      knowledgeBaseId: kb.knowledgeBaseId,
-      dataSourceId: this.gitlabDataSourceId,
       gitlabTokenSecret: gitlabToken,
       gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
       allowedProjects,
-      triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
       // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
       controlTable: this.freshnessTable,
@@ -164,12 +161,9 @@ export class IngestionStack extends Stack {
     });
     const confluenceIngestion = new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
       corpusBucket,
-      knowledgeBaseId: kb.knowledgeBaseId,
-      dataSourceId: this.confluenceDataSourceId,
       confluenceSecret,
       confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
       allowedSpaces,
-      triggerIngestion: !workflowActive,
       opsTopic: this.opsTopic,
       // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
       controlTable: this.freshnessTable,

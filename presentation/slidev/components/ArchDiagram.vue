@@ -83,7 +83,7 @@ const scenes: Record<string, Step[]> = {
   ],
   sync1: [
     { nodes: ['sfn', 'export', 'sources', 'corpus'], edges: ['sA', 'sB', 'sC'], path: 's', say: 'Steps A to C: at 03:00 and 15:00 UTC, copy the pages that changed' },
-    { nodes: ['sfn', 'export'], edges: ['sA'], n: 'A', path: 's', say: 'Step Functions adds a DynamoDB lock for each source and starts its exporter' },
+    { nodes: ['sfn', 'export'], edges: ['sA'], n: 'A', path: 's', say: 'ExportAll adds a DynamoDB lock for each source and starts its exporter' },
     { nodes: ['sources', 'export'], edges: ['sB'], n: 'B', path: 's', say: 'The exporter asks GitLab or Confluence only for what changed' },
     { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are marked deleted' },
   ],

@@ -22,7 +22,8 @@ from confluence_export import content as confluence_content
 from gitlab_export.adapter import COMPARE_MAX_PATHS, GitLabAdapter
 from gitlab_export.models import Diff, GitLabFile, ProjectHead
 from tests.sync_support import confluence, confluence_page, invoke, wiring
-from tests.test_engine import Exact, Kb, Store
+from tests.fakes import export_all
+from tests.test_engine import Exact, Store
 from tests.test_source_record import FakeControlTable
 
 OWNER = "export#run-1"
@@ -96,7 +97,7 @@ class TestBatchScopeFilter(unittest.TestCase):
     def setUp(self):
         self.store = Store()
         everything, _ = confluence({"ENG": pages("ENG", 2), "OPS": pages("OPS", 2), "OLD": pages("OLD", 1)})
-        engine.run_sync(everything, self.store, None, Kb())  # a full sync of 3 spaces
+        export_all(everything, self.store, None)  # a full sync of 3 spaces
 
     def test_only_the_batch_scopes_are_listed_and_the_others_are_kept(self):
         # OLD left the allowlist; OPS changed but is in another batch.
