@@ -2,7 +2,7 @@
 // The architecture diagram of the talk, drawn in the AWS blog style: white background, flat
 // official icons with the service name under each icon, thin lines, open arrowheads, black
 // numbered circles on the arrows, left-to-right flow, an AWS Cloud group and a dashed Region group.
-// Slides 8 to 12 render this component, so the picture never moves between them.
+// Slides 9 to 13 render this component, so the picture never moves between them.
 //
 // Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline; every
 // other node and arrow drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom.

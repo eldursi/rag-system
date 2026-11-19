@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Slide 2: the same question asked 2 ways. Left, "closed book": the model alone guesses.
-// Right, "open book": the system first finds our pages, then the model answers from them and
-// cites them. The analogy and the "wrong answer first" order come from
-// docs/research/rag-intro-explainers-2026-11-19.md, section 3, points 1 and 2.
+// Slide 3, "What RAG is": the same question asked 2 ways. Left: a chat model on its own guesses.
+// Right: with RAG, the system first searches our docs, then the model answers from them and
+// links to the page. No analogy (owner, 2026-11-19). The "wrong answer first" order comes from
+// docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 2; the link-to-the-page
+// ending from docs/research/rag-internal-docs-talks-2026-11-19.md.
 // Style: the AWS style of ArchDiagram and MiniFlow (white background, thin grey boxes, open
 // arrowheads, black numbered circles, blue outline on the part in focus, the rest at 40%).
 // Steps: 0 = both panels, 1 = left in focus, 2 = right in focus, 3 = both again (the PDF shows
@@ -26,13 +27,13 @@ function head(x: number, y: number, dx: number, dy: number) {
 </script>
 
 <template>
-  <svg class="rc" viewBox="0 0 1800 700" role="img" aria-label="Left: a question goes straight to the language model, which guesses an owner without a source. Right: the question first finds our pages, then the model answers from them and cites the runbook." font-family="Inter, Helvetica, Arial, sans-serif">
+  <svg class="rc" viewBox="0 0 1800 700" role="img" aria-label="Left: a question goes straight to the language model, which guesses an owner without a source. Right: with RAG, the question first searches our docs, then the model answers from them and links to the runbook." font-family="Inter, Helvetica, Arial, sans-serif">
     <rect x="0" y="0" width="1800" height="700" fill="#ffffff" />
 
-    <!-- left panel: closed book -->
+    <!-- left panel: the model on its own -->
     <g :opacity="op('left')" class="fade">
       <rect x="20" y="16" width="860" height="668" rx="10" fill="#ffffff" :stroke="frame('left')" stroke-width="2.5" />
-      <text x="450" y="70" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Closed book: the model alone</text>
+      <text x="450" y="70" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">A chat model on its own</text>
 
       <rect x="150" y="110" width="600" height="80" rx="40" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
       <text x="450" y="161" text-anchor="middle" style="font-size: 30px" fill="#16191F">"Who owns incident response?"</text>
@@ -51,13 +52,13 @@ function head(x: number, y: number, dx: number, dy: number) {
       <text x="450" y="512" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">"The DevOps team owns it."</text>
       <text x="450" y="556" text-anchor="middle" style="font-size: 28px" fill="#D13212">sounds right, no source, a guess</text>
 
-      <text x="450" y="642" text-anchor="middle" style="font-size: 28px" fill="#414D5C">It has never read our pages</text>
+      <text x="450" y="642" text-anchor="middle" style="font-size: 28px" fill="#414D5C">It has never read our docs</text>
     </g>
 
-    <!-- right panel: open book -->
+    <!-- right panel: with RAG -->
     <g :opacity="op('right')" class="fade">
       <rect x="920" y="16" width="860" height="668" rx="10" fill="#ffffff" :stroke="frame('right')" stroke-width="2.5" />
-      <text x="1350" y="70" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Open book: it reads our pages first</text>
+      <text x="1350" y="70" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">With RAG, it searches our docs first</text>
 
       <rect x="1050" y="110" width="600" height="80" rx="40" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
       <text x="1350" y="161" text-anchor="middle" style="font-size: 30px" fill="#16191F">"Who owns incident response?"</text>
@@ -73,7 +74,7 @@ function head(x: number, y: number, dx: number, dy: number) {
         <rect :x="984 + (k - 1) * 26" :y="290 + (k - 1) * 10" width="52" height="66" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
         <line v-for="j in 3" :key="j" :x1="994 + (k - 1) * 26" :x2="1026 + (k - 1) * 26" :y1="300 + (k - 1) * 10 + j * 12" :y2="300 + (k - 1) * 10 + j * 12" stroke="#545B64" stroke-width="3" />
       </g>
-      <text x="1196" y="320" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">Our pages</text>
+      <text x="1196" y="320" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">Our docs</text>
       <text x="1196" y="358" text-anchor="middle" style="font-size: 28px" fill="#414D5C">find the closest</text>
 
       <!-- 2: the passages and the question go to the model -->
@@ -94,9 +95,9 @@ function head(x: number, y: number, dx: number, dy: number) {
 
       <rect x="1050" y="460" width="600" height="120" rx="8" fill="#ffffff" stroke="#1D8102" stroke-width="3" />
       <text x="1350" y="512" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">"The SRE team owns it. [1]"</text>
-      <text x="1350" y="556" text-anchor="middle" style="font-size: 28px" fill="#1D8102">[1] Incident Response Runbook</text>
+      <text x="1350" y="556" text-anchor="middle" style="font-size: 28px" fill="#1D8102" text-decoration="underline">[1] Incident Response Runbook</text>
 
-      <text x="1350" y="642" text-anchor="middle" style="font-size: 28px" fill="#414D5C">Nothing is trained; it reads the pages per question</text>
+      <text x="1350" y="642" text-anchor="middle" style="font-size: 28px" fill="#414D5C">The answer links to the page it used</text>
     </g>
   </svg>
 </template>

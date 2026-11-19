@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 4: chunks, embeddings and similarity search as points on a map.
+// Slide 5: chunks, embeddings and similarity search as points on a map.
 // Left: 1 seed page (sample-corpus/runbooks/incident-response.md) cut into chunks.
 // Right: every chunk is a point; similar meaning sits close together. The question becomes a
 // point too, and the nearest points are the passages the model gets.
@@ -27,7 +27,7 @@ const pts: Pt[] = [
 ]
 const Q = { x: 1245, y: 340 }
 const say = computed(() => [
-  'Each chunk of every page becomes a point; similar meaning sits close together',
+  'Chunks from GitLab and Confluence share 1 map; similar meaning sits close together',
   'Your question becomes a point on the same map',
   'The nearest points are the passages the model gets (we take 12)',
 ][Math.min(props.step, 2)])

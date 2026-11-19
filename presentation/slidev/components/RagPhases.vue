@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 3: RAG in 2 phases, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
+// Slide 4: how RAG works, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
 // sync path; row 2 (ask, per question) uses the blue of the question path. The architecture
 // diagram (ArchDiagram) uses the same colours. Its letters and numbers count other steps, so the
 // arrows here carry no labels (Claude review 2026-11-19, finding 2).
@@ -19,21 +19,21 @@ const X0 = 60
 const x = (i: number) => X0 + i * (W + GAP)
 const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
   {
-    y: 84, colour: '#1D8102', title: 'Index: ahead of time, and after each sync',
+    y: 84, colour: '#1D8102', title: 'Index the docs, ahead of time and after each sync',
     boxes: [
-      { name: 'Pages', sub: 'GitLab, Confluence', glyph: 'doc', ext: true },
+      { name: 'Our docs', sub: 'GitLab, Confluence', glyph: 'doc', ext: true },
       { name: 'Chunks', sub: 'short passages', glyph: 'chunks' },
       { name: 'Embedding model', sub: 'meaning as numbers', glyph: 'numbers' },
-      { name: 'Vector store', sub: 'S3 Vectors', glyph: 'icon', icon: 's3vectors' },
+      { name: 'Vector store', sub: '1 index for both', glyph: 'icon', icon: 's3vectors' },
     ],
   },
   {
-    y: 474, colour: '#0972D3', title: 'Ask: per question, in seconds',
+    y: 474, colour: '#0972D3', title: 'Answer a question, in seconds',
     boxes: [
       { name: 'Question', sub: 'from an employee', glyph: 'user', ext: true },
       { name: 'Closest chunks', sub: 'the 12 nearest', glyph: 'search' },
       { name: 'Language model', sub: 'question + chunks', glyph: 'icon', icon: 'model' },
-      { name: 'Answer', sub: 'with citations', glyph: 'answer' },
+      { name: 'Answer', sub: 'with links', glyph: 'answer' },
     ],
   },
 ]
@@ -51,7 +51,7 @@ function head(xt: number, yt: number, dx: number, dy: number) {
 </script>
 
 <template>
-  <svg class="rp" viewBox="0 0 1800 700" role="img" aria-label="Row 1, index: pages are cut into chunks, an embedding model turns each chunk into numbers, and the vectors go into the vector store. Row 2, ask: a question finds the 12 closest chunks in the same store, the language model reads the question and the chunks, and the answer comes back with citations." font-family="Inter, Helvetica, Arial, sans-serif">
+  <svg class="rp" viewBox="0 0 1800 700" role="img" aria-label="Row 1, index: GitLab and Confluence pages are cut into chunks, an embedding model turns each chunk into numbers, and the vectors go into 1 vector store for both tools. Row 2, ask: a question finds the 12 closest chunks in the same store, the language model reads the question and the chunks, and the answer comes back with links to the pages." font-family="Inter, Helvetica, Arial, sans-serif">
     <rect x="0" y="0" width="1800" height="700" fill="#ffffff" />
 
     <!-- the ask row reads the same vector store that the index row fills -->

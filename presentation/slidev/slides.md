@@ -3,8 +3,8 @@ theme: seriph
 title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
-  A 28-minute talk for engineers who may not know RAG yet: 24.5 minutes of slides, then questions.
-  Facts as of 2026-11-18, with the changes of 2026-11-19. The sync slides show the target design (design 69 v5).
+  A 28-minute talk for engineers who may not know RAG yet: 25 minutes of slides, then questions.
+  Facts as of 2026-11-18, with the changes of 2026-11-19 (the opening reworked around our docs problem). The sync slides show the target design (design 69 v5).
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -23,9 +23,10 @@ layout: cover
 
 # Ask the docs
 
-Cited answers from our GitLab and Confluence pages, on Amazon Bedrock
+1 question in Backstage, an answer with links to our GitLab and Confluence pages
 
 <div class="chips">
+  <span class="chip">Our docs today</span>
   <span class="chip">What RAG is</span>
   <span class="chip">What we built</span>
   <span class="chip">What we considered</span>
@@ -35,13 +36,45 @@ Cited answers from our GitLab and Confluence pages, on Amazon Bedrock
 <!--
 [min 0.5]
 Say:
-Good morning. This talk is about a small service that answers questions from our own documentation.
-Each answer shows where it came from.
-It has 4 parts: what RAG is, what we built, what we considered, and what comes next.
-If you know RAG already, the design starts in 6 minutes. Interrupt me at any time.
+Good morning. We have a lot of internal docs, and they are hard to find.
+This talk is about a small service that answers questions from those docs.
+Each answer links to the pages it used.
+It has 5 parts: our docs today, what RAG is, what we built, what we considered, and what comes next.
+If you know RAG already, the design starts in 7 minutes. Interrupt me at any time.
 
 Sources:
 The service runs in the AWS Region eu-west-1 (docs/system/architecture.md, section 5).
+The problem statement is the owner's (2026-11-19).
+-->
+
+---
+clicks: 3
+---
+
+# Our docs are spread across Backstage, GitLab and Confluence
+
+<DocsToday :step="$clicks" />
+
+<!--
+[min 1.5] 3 clicks.
+Say:
+This is the problem we started from.
+Our docs live in 3 tools: Backstage TechDocs, GitLab and Confluence.
+Our lists alone hold 960 GitLab projects and 127 Confluence spaces.
+TechDocs pages are built from Markdown files in GitLab repos. That is the dotted line.
+Click 1: say you need to know who owns incident response.
+Each tool has its own search. You search all 3, and you must know where to look.
+Click 2: the tools do not link to each other.
+A GitLab runbook links to a Confluence page only if someone added that link by hand.
+Click 3: so the goal is simple.
+You ask 1 question in Backstage. The answer links to the pages it used, in whichever tool they live.
+RAG is how we get there.
+
+Sources:
+The problem: the owner, 2026-11-19. 960 projects and 127 spaces: the company lists (D-121). The company Backstage has TechDocs and the GitLab integration installed (.scratch/architecture-review-2026-11/backstage-host-brief.md).
+TechDocs is "docs like code": Markdown next to the code, built with MkDocs (backstage.io/docs/features/techdocs).
+What we index: .md files of listed GitLab projects (D-11, ingestion/gitlab_export/gitlab_client.py) and pages of listed Confluence spaces. Backstage itself is not a source. TechDocs Markdown is indexed only as GitLab files of a listed project; the citation opens the file in GitLab, not the TechDocs page.
+The opening shape: docs/research/rag-internal-docs-talks-2026-11-19.md.
 -->
 
 ---
@@ -52,51 +85,49 @@ clicks: 3
 
 <RagCompare :step="$clicks" />
 
-<p class="def">Like an exam: closed book on the left, open book on the right.</p>
+<p class="def">RAG searches our docs first. Then the model answers from what it found.</p>
 
 <!--
-[min 1.5] 3 clicks.
+[min 2.25] 3 clicks.
 Say:
+RAG stands for retrieval-augmented generation.
 A large language model is the kind of model behind a chat assistant.
-It learned from public text up to a fixed date. It has never read our runbooks.
-Click 1, closed book. We ask "Who owns incident response?" The model answers from memory.
+It learned from public text up to a fixed date. It has never read our docs.
+Click 1: we ask it "Who owns incident response?" It answers from memory.
 The answer sounds right, but it is a guess with no source.
-Click 2, open book. This is retrieval-augmented generation, RAG for short.
-First the system finds the closest passages in our pages.
-Then the model answers from those passages and names the page.
-Click 3. The only change is the search before the model.
-The model learns nothing. It reads our pages again for each question.
+Click 2: with RAG, the system first searches our docs and finds the closest passages.
+Then the model answers from those passages, and links to the page.
+Click 3: the only change is the search before the model. The model learns nothing.
 
 Sources:
 The left answer is an illustration, not a real output. AWS names the risk "Presenting false information when it does not have the answer" (AWS, "What is RAG?"; docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md, section 1.1).
 The right answer is the real one from the seed pages: the SRE team (sample-corpus/runbooks/incident-response.md).
-The exam analogy: IBM Research, 2023, and MongoDB (docs/research/rag-intro-explainers-2026-11-19.md, sections 1.1 and 1.7).
 -->
 
 ---
 clicks: 3
 ---
 
-# RAG in 2 phases: index, then ask
+# How RAG works
 
 <RagPhases :step="$clicks" />
 
 <!--
-[min 2.5] 3 clicks.
+[min 3.25] 3 clicks.
 Say:
-Newcomers often mix up these 2 phases, so I draw them as 2 rows.
+RAG has 2 phases, so I draw them as 2 rows.
 Click 1, the green row: index. This runs ahead of time, and again after each sync.
-We cut each page into chunks, short passages of about 512 tokens. A token is a short piece of a word.
+We cut each GitLab and Confluence page into chunks, short passages of about 512 tokens.
+A token is a short piece of a word.
 An embedding model turns each chunk into a list of numbers that stands for its meaning.
-We store those numbers in a vector store.
-Click 2, the blue row: ask. This runs for each question, in seconds.
+The numbers of both tools go into 1 vector store.
+Click 2, the blue row: answer. This runs for each question, in seconds.
 The question becomes numbers too, and we find the 12 closest chunks.
-The model reads the question and those chunks, and writes an answer with citations.
-Click 3: the ask row searches the store that the index row fills.
-Keep the colours: green is the sync, blue is the question.
+The model reads the question and those chunks, and writes an answer with links.
+Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
 
 Sources:
-Chunks: 512 tokens with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors. Top 12 (D-106).
+Chunks: 512 tokens with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
 The letters and numbers on the architecture slide count other steps; only the colours carry over (Claude review 2026-11-19, finding 2).
 The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 -->
@@ -105,21 +136,21 @@ The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research
 clicks: 2
 ---
 
-# Embeddings: meaning as points on a map
+# Embeddings put similar passages close together
 
 <EmbeddingMap :step="$clicks" />
 
 <!--
-[min 3.5] 2 clicks.
+[min 4.25] 2 clicks.
 Say:
 This is the part that people find hardest, so here is a picture.
 On the left is 1 page, the Incident Response Runbook, cut into chunks.
-Each chunk becomes a point on a map. The map holds the chunks of every page.
-Chunks about incidents sit together. Chunks about onboarding or deploys sit far away.
+Each chunk becomes a point on a map. Chunks from GitLab and Confluence share the same map.
+Chunks about incidents sit together, even when nobody linked their pages.
 Click 1: your question becomes a point on the same map. It lands among the incident chunks.
 Click 2: the nearest points are the passages the model gets. We take the 12 nearest.
 This is semantic search: search by meaning, not by the same words.
-For the experts: meaning is not spelling. An exact error code can miss. Consideration 2 comes back to that.
+For the experts: an exact error code can miss. Consideration 2 comes back to that.
 
 Sources:
 The positions are drawn by hand to teach the idea. A real vector has 1024 numbers, not 2 (D-106). Distance: cosine (D-106).
@@ -131,21 +162,22 @@ The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-expl
 clicks: 5
 ---
 
-# 1 question from start to finish
+# A real question, step by step
 
 <WorkedExample :step="$clicks" />
 
 <!--
-[min 4.75] 5 clicks.
+[min 5.5] 5 clicks.
 Say:
 This is 1 real question, asked live on 18 November.
-Click 1: the question as an employee typed it: "What is the incident response process and who owns it?"
+Click 1: the question, as an employee typed it.
+"What is the incident response process and who owns it?"
 Click 2: the closest chunks. 2 come from the current runbook: the escalation path and the owner.
 A third chunk is close too: an old runbook that names a different team.
 That page is marked deprecated, which means withdrawn. The search filter drops it, so we do not give a wrong owner.
 Click 3: the model gets the question, the numbered passages, and a rule: use only these passages and cite them.
 The model is Claude Haiku 4.5, a small and fast model from Anthropic.
-Click 4: the live answer. The SRE team owns the process. It cites 1 page, the runbook.
+Click 4: the live answer. The SRE team owns the process. It links to 1 page, the runbook.
 Click 5: all of this is 1 call to Amazon Bedrock. Bedrock is the AWS service that runs the model.
 
 Sources:
@@ -156,7 +188,7 @@ The rule is Bedrock's default knowledge-base prompt (consideration 3). The call 
 
 ---
 
-# Why retrieval, not fine-tuning
+# Why we retrieve instead of fine-tuning
 
 <div class="opts">
   <div class="opt lose decided"><b>Fine-tune the model</b><span>Retrain for each change; no page to cite</span><em>Rejected</em></div>
@@ -165,7 +197,7 @@ The rule is Bedrock's default knowledge-base prompt (consideration 3). The call 
 </div>
 
 <!--
-[min 5.25]
+[min 6]
 Say:
 1 line each, for those who know RAG already.
 Fine-tuning trains the model on our pages. Every change needs a new training run, and a trained fact has no page to cite.
@@ -180,7 +212,7 @@ Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9)
 
 ---
 
-# Citations, refusals and follow-ups
+# Every answer links to its pages
 
 <div class="cite">
   <img src="/ui-answer.png" alt="The chat UI with 2 turns: a question and its answer with 1 citation link, then a follow-up question, and a New conversation button" />
@@ -192,16 +224,16 @@ Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9)
 </div>
 
 <!--
-[min 6]
+[min 6.5]
 Say:
-2 more ideas complete RAG.
-Citations: every answer links to the pages it used, so you can open a page and check.
-Refusal: sometimes no passage supports an answer. Then the service says "I couldn't find a grounded answer in the docs."
-An engineer can trust a cited answer only because the service is also willing to say no.
+This is the part that solves the linking problem.
+Every answer links to the pages it used, so you can open a page and check.
+Sometimes no passage supports an answer. Then the service says "I couldn't find a grounded answer in the docs."
+You can trust a linked answer only because the service is also willing to say no.
 And you can ask a follow-up. "New conversation" starts again.
 
 Sources:
-Citations are per answer, not per statement (answer-policy.ts). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only the title link and the index age (D-119).
+Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only the title link and the index age (D-119).
 Follow-ups (D-120, ticket 70): a Bedrock session; the browser sends the session id back in x-rag-session-id. The thread lives in the browser tab, so a reload ends it.
 Deploy 11 (2026-11-19, dev, mode none) showed follow-ups and the stale-session restart work (docs/owner-checklist.md rows 8.2, 8.3). Not measured: how long Bedrock keeps a session (re:Post says 24 hours; the API reference is silent). Not run live: the secret-header session binding (row 8.5). A short follow-up may be refused more often, because the grounding check sees it as typed.
 The screenshot is the real chat component against a stub API, made on 2026-11-19. It is not a live answer.
@@ -216,7 +248,7 @@ transition: fade
 <ArchDiagram scene="full" />
 
 <!--
-[min 7]
+[min 7.5]
 Say:
 Here is the whole system on 1 picture. The next 4 slides walk through it.
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
@@ -237,12 +269,12 @@ transition: fade
 clicks: 3
 ---
 
-# The question path: pause switch and cap
+# The question path first checks the pause switch and the cap
 
 <ArchDiagram scene="ask1" :step="$clicks" />
 
 <!--
-[min 8] 3 clicks.
+[min 8.5] 3 clicks.
 Say:
 The same diagram. The outlined part is what I talk about.
 Click 1: an employee asks in Backstage. The Backstage backend sends the question to our API.
@@ -263,14 +295,14 @@ transition: fade
 clicks: 4
 ---
 
-# The question path: answer and guardrails
+# Then Bedrock answers and the guardrails check it
 
 <ArchDiagram scene="ask2" :step="$clicks" />
 
 <!--
-[min 9.25] 4 clicks.
+[min 9.75] 4 clicks.
 Say:
-Only now does the request cost money. This is the blue row of slide 3, on real services.
+Only now does the request cost money. This is the blue row of slide 4, on real services.
 Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It searches and writes in 1 managed call.
 A guardrail is a set of safety checks that Bedrock runs. The first one checks the question inside this call.
 Click 2, step 5: Bedrock finds the 12 closest chunks in S3 Vectors, drops deprecated pages, and Haiku writes a draft.
@@ -290,14 +322,14 @@ transition: fade
 clicks: 3
 ---
 
-# The sync path: copy the changed pages
+# The sync path copies only the changed pages
 
 <ArchDiagram scene="sync1" :step="$clicks" />
 
 <!--
-[min 10] 3 clicks.
+[min 10.5] 3 clicks.
 Say:
-Now the green path, the sync. This is the green row of slide 3.
+Now the green path, the sync. This is the green row of slide 4.
 Click 1, step A: at 03:00 and 15:00 UTC, Step Functions adds a DynamoDB lock for each source.
 The lock expires, and only 1 run writes a source at a time.
 Click 2, step B: the exporter asks only for what changed since the last complete sync.
@@ -314,12 +346,12 @@ transition: fade
 clicks: 4
 ---
 
-# The sync path: index the changed pages
+# Then the sync path indexes those pages
 
 <ArchDiagram scene="sync2" :step="$clicks" />
 
 <!--
-[min 11] 4 clicks.
+[min 11.5] 4 clicks.
 Say:
 Click 1, step D: an ingestion job of the Knowledge Base cuts each new page into chunks and embeds them.
 These 2 settings are one-way doors. To change them, we must rebuild the index.
@@ -336,7 +368,7 @@ Only a complete export with a finished KB job records the watermark; a source ca
 
 ---
 
-# How the exporters reach the sources
+# How the exporters read GitLab and Confluence
 
 <span class="target">Target design, being built</span>
 
@@ -354,7 +386,7 @@ Only a complete export with a finished KB job records the watermark; a source ca
 </div>
 
 <!--
-[min 12]
+[min 12.5]
 Say:
 2 rows, 1 for each source. Both exporters are Python Lambdas on 1 shared engine.
 Top row, GitLab: a token that can only read. It reads only the projects we list, and only Markdown files.
@@ -377,14 +409,14 @@ Today the GitLab token belongs to a person, and no Confluence space or token is 
 clicks: 4
 ---
 
-# The sync, part 1: ExportAll copies the pages
+# ExportAll copies the pages in batches
 
 <span class="target">Target design, being built</span>
 
 <SyncV5 part="export" :step="$clicks" />
 
 <!--
-[min 13.25] 4 clicks.
+[min 13.75] 4 clicks.
 Say:
 This is the target design of the sync. We are building it now.
 2 Step Functions workflows replace today's 1. The first is ExportAll.
@@ -407,14 +439,14 @@ Pacer: GitLab 80 calls a minute, Confluence 300. First import: GitLab about 8 ru
 clicks: 4
 ---
 
-# The sync, part 2: IngestAll indexes the pages
+# IngestAll indexes 1 source at a time
 
 <span class="target">Target design, being built</span>
 
 <SyncV5 part="ingest" :step="$clicks" />
 
 <!--
-[min 14.25] 4 clicks.
+[min 14.75] 4 clicks.
 Say:
 The second workflow is IngestAll. It indexes 1 source at a time: GitLab first, then Confluence.
 Click 1: it starts the ingestion job of the Knowledge Base, and polls it every 60 seconds.
@@ -448,7 +480,7 @@ Lock: 120 min + 210 min + 30 min margin = 6 h (section 3.4). Rendered HTML: D12.
 <p class="refusal">We run 3 of these checks, in 2 guardrails.</p>
 
 <!--
-[min 15]
+[min 15.5]
 Say:
 Bedrock Guardrails is a managed set of safety checks that you configure.
 It checks the question first. If a check stops the question, the model is never called, so there is no model charge.
@@ -481,7 +513,7 @@ clicks: 4
 <p class="small center">Email, phone and username are not masked. 3 content filters run at MEDIUM.</p>
 
 <!--
-[min 16.25] 4 clicks.
+[min 16.75] 4 clicks.
 Say:
 This is the question path again, with the 2 guardrails in place.
 Click 1: guardrail 1 checks the question. It blocks prompt attacks, and 5 types of harmful content.
@@ -517,7 +549,7 @@ clicks: 4
 </div>
 
 <!--
-[min 17.5] 4 clicks.
+[min 18] 4 clicks.
 Say:
 A knowledge base, in Bedrock, is the managed part that indexes and searches for you.
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
@@ -551,7 +583,7 @@ clicks: 4
 </div>
 
 <!--
-[min 18.5] 4 clicks.
+[min 19] 4 clicks.
 Say:
 Hybrid search runs a keyword search and a semantic search together. It helps with exact strings, such as an error code.
 Click 1: S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month at our size. It is semantic only.
@@ -581,7 +613,7 @@ clicks: 3
 </div>
 
 <!--
-[min 19.5] 3 clicks.
+[min 20] 3 clicks.
 Say:
 Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
 In production we send no prompt of our own. Bedrock's built-in prompt tells the model to answer from the search results.
@@ -613,7 +645,7 @@ clicks: 4
 </div>
 
 <!--
-[min 20.5] 4 clicks.
+[min 21] 4 clicks.
 Say:
 2 numbers. Today the cap allows 10 questions a day for the whole company. That costs about 3 USD a month.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
@@ -630,7 +662,7 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 
 ---
 
-# What was proven on 2026-11-18, in a dev account
+# What we proved in a dev account
 
 <div class="stats compact">
   <div class="stat"><strong>835</strong><span>tests passed</span><small>verification, check 10a</small></div>
@@ -647,9 +679,9 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 <p class="quality">Answer quality: not measured yet. The golden set needs approved answers.</p>
 
 <!--
-[min 21.75]
+[min 22.25]
 Say:
-4 numbers, each with its source.
+4 numbers from 18 November, each with its source.
 835 tests passed. 111 failure modes are documented, each with a probe.
 Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run. All 11 seed pages were indexed.
 This is a dev account. The corpus is 11 seed pages. The API has no authentication yet, which the owner accepted.
@@ -676,9 +708,9 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 </div>
 
 <!--
-[min 23]
+[min 23.5]
 Say:
-1: we are building the target sync that you saw on slides 14 and 15.
+1: we are building the target sync that you saw on slides 15 and 16.
 2: secure the endpoint. Today anyone with the URL can ask.
 A shared-secret mode is built: the Backstage backend adds a secret, and the API refuses any other caller.
 The company deploy turns it on. Real per-user sign-in needs a new design.
@@ -704,7 +736,7 @@ Sync: design 69 v5, build slices 69a to 69g. Secret header: ADR-0020, apiProtect
 </div>
 
 <!--
-[min 24.5]
+[min 25]
 Say:
 Later, in the owner's order.
 1: more sources. Each new source is 1 adapter on the shared engine. Lucid and SharePoint are not researched yet.
