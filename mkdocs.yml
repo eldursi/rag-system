@@ -172,6 +172,7 @@ nav:
       - Long exports in serverless workflows, what AWS recommends (2026-11-19): research/long-export-patterns-aws-2026-11-19.md
       - Confluence rendered HTML versus our Markdown converter (2026-11-19): research/confluence-rendered-html-vs-markdown-2026-11-19.md
       - Generative AI Lens review of the branch and the 2026-11-19 decisions: research/genai-lens-review-2026-11-19.md
+      - Serverless best-practices review of the sync design and the built stack (2026-11-19): research/serverless-best-practices-review-2026-11-19.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
