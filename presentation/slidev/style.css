@@ -124,3 +124,16 @@ html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
 
 /* Last slide: centred */
 .slidev-layout.center h1, .slidev-layout.center p { text-align: center; }
+
+/* Slide 13: 2 flows stacked, 1 per source */
+.flows { display: grid; gap: 0.7rem; margin-top: 0.6rem; }
+
+/* Slide 19: the "from the next deploy" line */
+.small.center { text-align: center; margin-top: 0.6rem; }
+
+/* Slide 25: evidence and current setup on 1 slide */
+.stats.compact { margin-top: 1rem; }
+.stats.compact .stat strong { font-size: 48px; }
+.now.compact { margin-top: 1.2rem; }
+.now.compact .col { padding: 0.7rem 1.4rem; }
+.now.compact p { margin: 0.3rem 0; }

@@ -1,0 +1,107 @@
+<script setup lang="ts">
+// Slide 3: RAG in 2 phases, drawn as 2 rows. Row 1 (index, ahead of time) uses the green and
+// the letters A to C of the sync path; row 2 (ask, per question) uses the blue and the numbers
+// 1 to 3 of the question path. The architecture diagram (ArchDiagram) uses the same colours and
+// labels, so the newcomer meets them here first.
+// Why 2 rows: LangChain and the Bedrock User Guide draw indexing and answering as 2 separate
+// pictures (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
+// Steps: 0 = whole, 1 = the index row in focus, 2 = the ask row in focus, 3 = whole again
+// (so the PDF, which shows the last step, shows both rows).
+// Sizes: viewBox 1800 wide shown at 900 px; 28-unit text projects at about 27 px at 1920 px.
+import { computed } from 'vue'
+
+const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
+
+type Box = { name: string, sub: string, glyph: 'doc' | 'chunks' | 'numbers' | 'icon' | 'search' | 'answer', icon?: string, ext?: boolean }
+const W = 330
+const GAP = 120
+const X0 = 60
+const x = (i: number) => X0 + i * (W + GAP)
+const rows: { y: number, colour: string, labels: string[], title: string, boxes: Box[] }[] = [
+  {
+    y: 84, colour: '#1D8102', labels: ['A', 'B', 'C'], title: 'Index (A to C): ahead of time, and after each sync',
+    boxes: [
+      { name: 'Pages', sub: 'GitLab, Confluence', glyph: 'doc', ext: true },
+      { name: 'Chunks', sub: 'about 512 tokens', glyph: 'chunks' },
+      { name: 'Embedding model', sub: 'meaning as numbers', glyph: 'numbers' },
+      { name: 'Vector store', sub: 'S3 Vectors', glyph: 'icon', icon: 's3vectors' },
+    ],
+  },
+  {
+    y: 474, colour: '#0972D3', labels: ['1', '2', '3'], title: 'Ask (1 to 3): per question, in seconds',
+    boxes: [
+      { name: 'Question', sub: 'from Backstage', glyph: 'icon', icon: 'backstage', ext: true },
+      { name: 'Closest chunks', sub: 'the 12 nearest', glyph: 'search' },
+      { name: 'Language model', sub: 'question + chunks', glyph: 'icon', icon: 'kb' },
+      { name: 'Answer', sub: 'with citations', glyph: 'answer' },
+    ],
+  },
+]
+const BH = 180
+const op = (r: number) => (props.step === 0 || props.step >= 3 || props.step === r + 1 ? 1 : 0.4)
+const stroke = (r: number, b: Box) => (props.step === r + 1 ? rows[r].colour : '#879196')
+
+function head(xt: number, yt: number, dx: number, dy: number) {
+  const L = 16
+  const w = 10
+  const bx = xt - L * dx
+  const by = yt - L * dy
+  return `${bx + w * dy},${by - w * dx} ${xt},${yt} ${bx - w * dy},${by + w * dx}`
+}
+</script>
+
+<template>
+  <svg class="rp" viewBox="0 0 1800 700" role="img" aria-label="Row 1, index: pages are cut into chunks, an embedding model turns each chunk into numbers, and the vectors go into the vector store. Row 2, ask: a question finds the 12 closest chunks in the same store, the language model reads the question and the chunks, and the answer comes back with citations." font-family="Inter, Helvetica, Arial, sans-serif">
+    <rect x="0" y="0" width="1800" height="700" fill="#ffffff" />
+
+    <!-- the ask row reads the same vector store that the index row fills -->
+    <g :opacity="Math.min(op(0), op(1)) === 1 ? 1 : 0.4" class="fade">
+      <path :d="`M${x(3) + W / 2},${84 + BH + 6} L${x(3) + W / 2},${84 + BH + 70} L${x(1) + W / 2 + 70},${84 + BH + 70} L${x(1) + W / 2 + 70},${474 - 6}`" fill="none" stroke="#414D5C" stroke-width="3" stroke-dasharray="10 8" stroke-linejoin="round" />
+      <polyline :points="head(x(1) + W / 2 + 70, 474 - 6, 0, 1)" fill="none" stroke="#414D5C" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+      <text :x="(x(1) + x(3)) / 2 + W / 2" :y="84 + BH + 58" text-anchor="middle" style="font-size: 26px" fill="#414D5C">search the same store</text>
+    </g>
+
+    <g v-for="(row, r) in rows" :key="r" :opacity="op(r)" class="fade">
+      <text :x="X0" :y="row.y - 22" style="font-size: 30px" font-weight="700" :fill="row.colour">{{ row.title }}</text>
+
+      <g v-for="(b, i) in row.boxes" :key="i">
+        <rect :x="x(i)" :y="row.y" :width="W" :height="BH" rx="8" fill="#ffffff" :stroke="stroke(r, b)" stroke-width="2.5" :stroke-dasharray="b.ext ? '9 6' : undefined" />
+        <!-- glyphs: icon area is 64 high, centred, above the name -->
+        <image v-if="b.glyph === 'icon'" :href="`/icons/${b.icon}.svg`" :x="x(i) + W / 2 - 32" :y="row.y + 16" width="64" height="64" />
+        <g v-else-if="b.glyph === 'doc' || b.glyph === 'answer'">
+          <rect :x="x(i) + W / 2 - 26" :y="row.y + 14" width="52" height="66" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
+          <line v-for="j in 3" :key="j" :x1="x(i) + W / 2 - 16" :x2="x(i) + W / 2 + 16" :y1="row.y + 24 + j * 12" :y2="row.y + 24 + j * 12" stroke="#545B64" stroke-width="3" />
+          <g v-if="b.glyph === 'answer'">
+            <circle :cx="x(i) + W / 2 + 28" :cy="row.y + 70" r="16" fill="#1D8102" />
+            <text :x="x(i) + W / 2 + 28" :y="row.y + 79" text-anchor="middle" style="font-size: 24px" font-weight="700" fill="#ffffff">1</text>
+          </g>
+        </g>
+        <g v-else-if="b.glyph === 'chunks'">
+          <rect v-for="j in 3" :key="j" :x="x(i) + W / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" height="50" rx="3" fill="#ffffff" stroke="#545B64" stroke-width="3" />
+        </g>
+        <g v-else-if="b.glyph === 'numbers'">
+          <text :x="x(i) + W / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 26px" font-family="Menlo, monospace" fill="#545B64">[0.12, -0.40, …]</text>
+        </g>
+        <g v-else-if="b.glyph === 'search'">
+          <circle :cx="x(i) + W / 2 - 6" :cy="row.y + 42" r="20" fill="none" stroke="#545B64" stroke-width="4" />
+          <line :x1="x(i) + W / 2 + 8" :y1="row.y + 56" :x2="x(i) + W / 2 + 26" :y2="row.y + 74" stroke="#545B64" stroke-width="5" stroke-linecap="round" />
+        </g>
+        <text :x="x(i) + W / 2" :y="row.y + 122" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">{{ b.name }}</text>
+        <text :x="x(i) + W / 2" :y="row.y + 160" text-anchor="middle" style="font-size: 28px" fill="#414D5C">{{ b.sub }}</text>
+      </g>
+
+      <g v-for="i in 3" :key="`a${i}`">
+        <line :x1="x(i - 1) + W + 8" :x2="x(i) - 8" :y1="row.y + BH / 2" :y2="row.y + BH / 2" :stroke="row.colour" stroke-width="3" />
+        <polyline :points="head(x(i) - 8, row.y + BH / 2, 1, 0)" fill="none" :stroke="row.colour" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+        <circle :cx="x(i) - GAP / 2" :cy="row.y + BH / 2 - 36" r="22" fill="#232F3E" />
+        <text :x="x(i) - GAP / 2" :y="row.y + BH / 2 - 26" text-anchor="middle" style="font-size: 28px" font-weight="700" fill="#ffffff">{{ row.labels[i - 1] }}</text>
+      </g>
+    </g>
+  </svg>
+</template>
+
+<style scoped>
+.rp { display: block; width: 900px; height: auto; margin: 0 auto; max-width: 100%; }
+.fade { transition: opacity .3s ease; }
+@media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
+</style>

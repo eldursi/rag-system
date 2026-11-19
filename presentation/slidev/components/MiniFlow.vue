@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A small left-to-right flow in the same AWS style as ArchDiagram: thin grey boxes, an optional
 // official icon on top, the name under it, open arrowheads and black numbered circles on the
-// arrows. Used for "what RAG is", the GitLab and Confluence connections and the guardrails.
+// arrows. Used for the GitLab and Confluence connections (2 rows on 1 slide) and the guardrails.
 // `focus` (0-based box index list) outlines those boxes and drops the rest to 40% opacity.
 // Sizes: 1 box is 300 units wide; with 5 boxes the viewBox is about 1940 wide and is shown at
 // 900 px, so 28-unit text projects at about 25 px on a 1920 px screen (floor: 24 px).
