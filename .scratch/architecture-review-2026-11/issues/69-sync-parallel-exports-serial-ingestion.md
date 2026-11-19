@@ -1,6 +1,7 @@
 # 69 — Sync redesign: exports in parallel, then one ingestion job per usable source
 
 Status: ready-for-agent (owner design decision 2026-11-18; build after the deployer's first real sync unless the owner says now)
+Design of record: `../design-69-sync-shape-c-v5.md` (v5, 2026-11-19)
 Blocked by: none
 Plan row: owner question 2026-11-18 ("why one humongous state machine; why can the Confluence export only start after GitLab?")
 Spec: ../spec.md (Sync)
@@ -65,6 +66,18 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
   3. Live proof: gate G1 (ticket 69d, dev scale proof) before 69c-B reaches production, and gate G2
      (ticket 69h) before the Shape C cutover reaches production. Production also needs the
      `policyStageA` record (deploy A plus the `get-policy` check) before 69c-B.
+- 2026-11-19 (later): **the design of record is now v5**, `../design-69-sync-shape-c-v5.md`.
+  It applies the owner decisions of 2026-11-19 (`.claude/wiki/owner-decisions.md`): straight to
+  Shape C with no interim machine; generated Parallel branches; IAM identity policies only (no
+  aliases, no resource policies, `NightlySchedule` removed); no deploy gate, no G1 or G2, no load
+  test; no clock checks (the export and ingest deadlines and the D-96 in-Lambda time budget are
+  removed); a weight-based batch plan with at most 6 batches per source per run; a checkpoint
+  every 200 documents inside a scope; lock 6 h (ExportAll 120 min + IngestAll 210 min + 30 min).
+  The v4.1 gates and the 69a-69h plan above no longer apply. Build slices: v5 section 8 (69a-69e,
+  plus 69f if the owner says yes to v5 question 1, plus 69g: Confluence as rendered HTML,
+  independent of Shape C), about 11.25 days. Diagram:
+  `docs/diagrams/sync-design-69-v5-2026-11-19.svg` (and `.png`). Still open before the build:
+  the owner approves the v5 diagram and answers v5 section 10 (2 questions); Codex reviews v5.
 
 ## Build handoff (2026-11-18, for a fresh agent)
 
