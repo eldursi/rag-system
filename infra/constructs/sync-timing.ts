@@ -1,0 +1,128 @@
+// Sync timing: every timeout, retrier and lock number of the Shape C sync machines (design 69 v5.3,
+// sections 6.1 to 6.4, slice 69a). No state and no Lambda reads a clock (D5): these numbers are
+// fixed timeouts and retry waits, and the bounds below prove they fit together.
+// Tests: tests/sync-timing.test.ts. The machines that use them come in slices 69c to 69e; today's
+// machine (sync-workflow-construct.ts) still uses its own 4 h timeout and lease.
+import { Duration } from 'aws-cdk-lib';
+import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
+
+export const SYNC_TIMING = {
+  /** The Lambda maximum. `addPythonExportLambda` sets it on both exporters. */
+  exporterLambdaTimeout: Duration.minutes(15),
+  /** Above the Lambda timeout, so a Task timeout never leaves an exporter call running. */
+  exportBatchTaskTimeout: Duration.seconds(960),
+  /** `acquire`, `summarise`, `release`, `commit`: each reads or writes 1 or 2 items. */
+  shortTaskTimeout: Duration.seconds(30),
+  /** Backstops only: no healthy run reaches them (section 6.1). */
+  exportAllTimeout: Duration.hours(24),
+  ingestAllTimeout: Duration.hours(24),
+  /** At least 1 exporter call (15 min) plus a margin: a call can outlive its machine's timeout. */
+  lockMargin: Duration.minutes(30),
+  pollInterval: Duration.seconds(60),
+} as const;
+
+/**
+ * The lock expiry (section 6.2). A hold starts and ends inside 1 execution, and after a machine
+ * timeout 1 exporter call can run 900 s more, so an expired lock proves its holder has stopped.
+ */
+export const SOURCE_LOCK = Duration.seconds(
+  Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestAllTimeout.toSeconds()) +
+    SYNC_TIMING.lockMargin.toSeconds(),
+);
+
+/** A steady-state run is under 1 h. The freshness alarm window derives from this (section 6.3). */
+export const HEALTHY_RUN_HOURS = 4;
+
+// The 6 retriers (section 6.1). `maxAttempts` counts retries, as in ASL.
+/** A refused call never ran. No jitter: the total wait must stay above 1 exporter call (section 3.4). */
+export const EXPORTER_BUSY_RETRY: RetryProps = {
+  errors: ['Lambda.TooManyRequestsException'],
+  maxAttempts: 6, interval: Duration.seconds(30), backoffRate: 2, maxDelay: Duration.seconds(300),
+  jitterStrategy: JitterType.NONE,
+};
+export const LAMBDA_SERVICE_RETRY: RetryProps = {
+  errors: ['Lambda.ServiceException', 'Lambda.AWSLambdaException', 'Lambda.SdkClientException'],
+  maxAttempts: 3, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+export const SNS_RETRY: RetryProps = {
+  errors: ['States.TaskFailed'],
+  maxAttempts: 3, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+export const START_JOB_THROTTLE_RETRY: RetryProps = {
+  errors: ['BedrockAgent.ThrottlingException'],
+  maxAttempts: 3, interval: Duration.seconds(10), backoffRate: 2, jitterStrategy: JitterType.NONE,
+};
+export const KB_BUSY_RETRY: RetryProps = {
+  errors: ['BedrockAgent.ConflictException', 'BedrockAgent.ServiceQuotaExceededException'],
+  maxAttempts: 6, interval: Duration.seconds(30), backoffRate: 2, maxDelay: Duration.seconds(300),
+  jitterStrategy: JitterType.FULL,
+};
+export const METRIC_RETRY: RetryProps = {
+  errors: ['States.ALL'],
+  maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+export const RETRIERS = [
+  EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY,
+] as const;
+
+/** The longest total wait of a retrier: every retry at its full, capped backoff (no jitter). */
+export function retryWaitSeconds(r: RetryProps): number {
+  let total = 0;
+  for (let i = 0; i < (r.maxAttempts ?? 3); i++) {
+    const wait = (r.interval ?? Duration.seconds(1)).toSeconds() * (r.backoffRate ?? 2) ** i;
+    total += Math.min(wait, r.maxDelay?.toSeconds() ?? Infinity);
+  }
+  return total;
+}
+
+// The first-import batch size per source (section 7.2): the batch budget is half the Lambda
+// timeout of calls at the pacer rate, divided by the weight of a new scope. Assumed numbers: the
+// owner has no corpus numbers. Slice 69b builds the plan itself in Python.
+const FIRST_IMPORT = {
+  gitlab: { callsPerMinute: 80, newScopeCalls: 30 },
+  confluence: { callsPerMinute: 300, newScopeCalls: 450 },
+} as const;
+export type SyncSource = keyof typeof FIRST_IMPORT;
+
+function scopesPerNewBatch(source: SyncSource): number {
+  const budgetCalls = (SYNC_TIMING.exporterLambdaTimeout.toSeconds() / 2 / 60) * FIRST_IMPORT[source].callsPerMinute;
+  return Math.floor(budgetCalls / FIRST_IMPORT[source].newScopeCalls);
+}
+
+/** The worst case of 1 short exporter Task: every attempt times out, every retry waits in full. */
+function shortTaskBoundSeconds(): number {
+  const attempts = 1 + (LAMBDA_SERVICE_RETRY.maxAttempts ?? 3) + (EXPORTER_BUSY_RETRY.maxAttempts ?? 3);
+  return attempts * SYNC_TIMING.shortTaskTimeout.toSeconds() +
+    retryWaitSeconds(LAMBDA_SERVICE_RETRY) + retryWaitSeconds(EXPORTER_BUSY_RETRY);
+}
+const SHORT_TASKS_PER_BRANCH = 3; // AddLock, Summarise, RemoveLock
+
+/**
+ * The longest successful ExportAll run for these allowlist sizes (section 6.1.1): the first import,
+ * every batch just under the Lambda timeout, every short Task at its worst. The sources run in
+ * parallel, so the slowest source decides.
+ */
+export function exportBoundSeconds(scopes: Readonly<Record<SyncSource, number>>): number {
+  return Math.max(...(Object.keys(FIRST_IMPORT) as SyncSource[]).map((source) =>
+    Math.ceil(scopes[source] / scopesPerNewBatch(source)) * SYNC_TIMING.exporterLambdaTimeout.toSeconds() +
+      SHORT_TASKS_PER_BRANCH * shortTaskBoundSeconds()));
+}
+
+// Execution history events (section 6.4). [VERIFY] the per-batch and per-poll counts with
+// GetExecutionHistory in dev (slice 69e).
+const EVENTS_PER_BATCH = 7;
+const EVENTS_PER_POLL = 9;
+const EXPORT_ALL_FIXED_EVENTS = 150;
+const INGEST_ALL_FIXED_EVENTS = 200;
+
+/**
+ * The most history events per execution. ExportAll: the worst plan, 1 batch per scope.
+ * IngestAll: 60 s polls for the whole 24 h timeout. AWS caps a history at 25,000 events.
+ */
+export function historyBound(scopes: number): { exportAll: number; ingestAll: number } {
+  const polls = SYNC_TIMING.ingestAllTimeout.toSeconds() / SYNC_TIMING.pollInterval.toSeconds();
+  return {
+    exportAll: scopes * EVENTS_PER_BATCH + EXPORT_ALL_FIXED_EVENTS,
+    ingestAll: polls * EVENTS_PER_POLL + INGEST_ALL_FIXED_EVENTS,
+  };
+}

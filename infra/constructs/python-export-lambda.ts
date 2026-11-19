@@ -19,6 +19,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { SYNC_TIMING } from './sync-timing.js';
 import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,7 +59,8 @@ const EXPORT_MEMORY_MB = 512;
 // left (BUDGET_RESERVE_MS in ingestion/common/engine.py) and saves the state after each scope, so
 // a corpus too large for 1 run resumes on the next run. SOURCE_LEASE_SECONDS (4 hours) stays at
 // least 10 times this (tests/fitness/stack-ownership.fitness.test.ts).
-const EXPORT_TIMEOUT = Duration.minutes(15);
+// The value lives in SYNC_TIMING (sync-timing.ts), the one place for the sync numbers (design 69 v5.3).
+const EXPORT_TIMEOUT = SYNC_TIMING.exporterLambdaTimeout;
 
 // Copies `ingestion/` to a fresh temp folder and writes the bundled files beside `common/`, so the
 // Lambda finds them at /var/task. The temp folder is the asset source; the same ASSET_EXCLUDE

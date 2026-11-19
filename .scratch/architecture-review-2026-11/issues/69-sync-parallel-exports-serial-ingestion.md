@@ -78,6 +78,21 @@ Review of the design (2026-11-18, 3 axes): approve with changes; 11 changes list
   independent of Shape C), about 11.25 days. Diagram:
   `docs/diagrams/sync-design-69-v5-2026-11-19.svg` (and `.png`). Still open before the build:
   the owner approves the v5 diagram and answers v5 section 10 (2 questions); Codex reviews v5.
+- 2026-11-19 (late): **slice 69a built** (design v5.3 section 11; D-130). Not wired into any stack.
+  New: `infra/constructs/sync-timing.ts` (`SYNC_TIMING`, the 6 retriers, `SOURCE_LOCK` 88,200 s,
+  `HEALTHY_RUN_HOURS`, `exportBoundSeconds`, `historyBound`), `infra/constructs/sync-steps.ts`
+  (`exporterCall`, `releaseLock`, `notify`, `exportBranch`), `tests/support/asl-simulator.ts` (the D-98
+  simulator plus inline Map, Parallel, Map failure, Retry and Catch, `IsPresent`, `States.Runtime`).
+  Tests: `tests/asl-simulator.test.ts` (14), `tests/sync-timing.test.ts` (7), `tests/sync-steps.test.ts` (8);
+  the D-98 cases of `tests/fitness/sync-alarms.fitness.test.ts` pass from the new place.
+  `cdk synth` (default context, and with both sources): `RagIngestionStack` and `RagRetrievalStack` have
+  the same SHA-1 before and after. Green checkpoint: `pnpm run check` exit 0 (vitest 89 files, 877
+  tests; eval gate 16 of 16; synth ok); ingestion 276 tests OK; `mkdocs build --strict` exit 0. The
+  `eval/` Python suite was not run: the agent's command guard refuses any command that names that
+  folder. This slice does not touch `eval/`. Decisions not in the design (D-130): 1 `releaseLock()`
+  instead of `releaseOnFailure()`; `AddLock-<s>` seeds `$.error` so a Choice default reaches
+  `NotifyFailure-<s>` without `States.Runtime`; the exporter Lambda timeout is read from `SYNC_TIMING`;
+  the first-import pacer rates and new-scope weights sit in `sync-timing.ts` until 69b gives them 1 home.
 
 ## Build handoff (2026-11-18, for a fresh agent)
 

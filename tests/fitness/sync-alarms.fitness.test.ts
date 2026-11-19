@@ -34,6 +34,7 @@ import { describe, it, expect } from 'vitest';
 import { FRESHNESS_ALARM_WINDOW_HOURS } from '../../infra/constructs/sync-workflow-construct.js';
 import { App } from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
+import { definitions, simulate, TaskFailure, type AslDefinition, type Run } from '../support/asl-simulator.js';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 
 // Both exporters configured => the sync workflow exists and has two branches.
@@ -60,96 +61,29 @@ function alarms(t: Template): AlarmProps[] {
   return Object.values(t.findResources('AWS::CloudWatch::Alarm')).map((r) => r.Properties as AlarmProps);
 }
 
-// The ASL definition is an Fn::Join of literal chunks and CloudFormation tokens. Substituting each
-// token with a placeholder STRING yields valid JSON, so the state graph can be asserted structurally
-// (which state flows to which) instead of by substring - a substring match would pass even if the
-// metric publish were wired onto the incomplete-export path.
-function stateMachineDefinition(t: Template): { StartAt?: unknown; States: Record<string, Record<string, unknown>> } {
-  const machines = Object.values(t.findResources('AWS::StepFunctions::StateMachine'));
+// The state graph is asserted structurally (which state flows to which) instead of by substring - a
+// substring match would pass even if the metric publish were wired onto the incomplete-export path.
+function stateMachineDefinition(t: Template): AslDefinition {
+  const machines = Object.values(definitions(t));
   expect(machines.length, 'expected exactly one sync state machine').toBe(1);
-  const def = (machines[0].Properties as { DefinitionString: unknown }).DefinitionString;
-  const parts = (def as { 'Fn::Join': [string, unknown[]] })['Fn::Join'][1];
-  const json = parts.map((p) => (typeof p === 'string' ? p : 'TOKEN')).join('');
-  return JSON.parse(json) as { States: Record<string, Record<string, unknown>> };
+  return machines[0]!;
 }
 
-// D-98: a small interpreter for the synthesized ASL. It follows Next, Choice and Catch with mocked
-// task results, so the test asserts the path an execution takes, not only which states exist.
-// Every task succeeds with a green result unless it is `failTask`, which raises and takes Catch[0].
-type Asl = Record<string, unknown> & {
-  Type: string; Next?: string; End?: boolean; Default?: string; ResultPath?: string | null;
-  Result?: unknown; Catch?: { Next: string; ResultPath?: string | null }[]; Choices?: Rule[];
-};
-type Rule = Record<string, unknown> & { Next?: string; Variable?: string; And?: Rule[]; Or?: Rule[] };
-
-function readPath(data: unknown, path: string): unknown {
-  let cur = data;
-  for (const key of path.replace(/^\$\.?/, '').split('.').filter(Boolean)) {
-    if (cur === null || typeof cur !== 'object' || !(key in cur)) return undefined;
-    cur = (cur as Record<string, unknown>)[key];
-  }
-  return cur;
-}
-
-function writePath(data: Record<string, unknown>, path: string | null | undefined, value: unknown): Record<string, unknown> {
-  if (path === null) return data;
-  if (path === undefined || path === '$') return value as Record<string, unknown>;
-  const keys = path.replace(/^\$\./, '').split('.');
-  const out = structuredClone(data);
-  let cur = out;
-  for (const k of keys.slice(0, -1)) cur = (cur[k] ??= {}) as Record<string, unknown>;
-  cur[keys[keys.length - 1]!] = value;
-  return out;
-}
-
-function matches(rule: Rule, data: unknown): boolean {
-  if (rule.And) return rule.And.every((r) => matches(r, data));
-  if (rule.Or) return rule.Or.some((r) => matches(r, data));
-  const v = readPath(data, rule.Variable!);
-  if ('IsPresent' in rule) return (v !== undefined) === rule.IsPresent;
-  // Step Functions raises States.Runtime on a comparison against a missing path; so does this.
-  if (v === undefined) throw new Error(`Choice reads missing path ${rule.Variable}`);
-  if ('BooleanEquals' in rule) return v === rule.BooleanEquals;
-  if ('StringEquals' in rule) return v === rule.StringEquals;
-  if ('NumericEquals' in rule) return v === rule.NumericEquals;
-  throw new Error(`unsupported Choice rule ${JSON.stringify(rule)}`);
-}
-
+// D-98: the shared ASL simulator (tests/support/asl-simulator.ts) follows Next, Choice, Retry and
+// Catch with mocked task results, so the test asserts the path an execution takes, not only which
+// states exist. Every task succeeds with a green result unless it is `failTask`, which raises.
 function greenResult(state: string): unknown {
   if (state.startsWith('Export-')) return { exportComplete: true, sourceLocked: false };
-  if (state.startsWith('StartIngestionJob-')) return { JobId: 'job-1' };
-  if (state.startsWith('GetIngestionJob-')) return { Job: { Status: 'COMPLETE', Statistics: { NumberOfDocumentsFailed: 0 } } };
+  if (state.startsWith('StartIngestionJob-')) return { IngestionJob: { IngestionJobId: 'job-1' } };
+  if (state.startsWith('GetIngestionJob-')) return { IngestionJob: { Status: 'COMPLETE', Statistics: { NumberOfDocumentsFailed: 0 } } };
   return {};
 }
 
-function walk(
-  def: { States: Record<string, Record<string, unknown>>; StartAt?: unknown },
-  opts: { failTask?: string },
-): { visited: string[]; end: { state: string; type: string } } {
-  const states = def.States as Record<string, Asl>;
-  let name = def.StartAt as string;
-  let data: Record<string, unknown> = {};
-  const visited: string[] = [];
-  for (let step = 0; step < 200; step++) {
-    visited.push(name);
-    const s = states[name]!;
-    if (s.Type === 'Succeed' || s.Type === 'Fail') return { visited, end: { state: name, type: s.Type } };
-    if (s.Type === 'Choice') {
-      name = s.Choices!.find((r) => matches(r, data))?.Next ?? s.Default!;
-      continue;
-    }
-    if (s.Type === 'Task' && name === opts.failTask) {
-      const c = s.Catch![0]!;
-      data = writePath(data, c.ResultPath, { Error: 'Lambda.Unknown' });
-      name = c.Next;
-      continue;
-    }
-    if (s.Type === 'Task') data = writePath(data, s.ResultPath, greenResult(name));
-    if (s.Type === 'Pass') data = writePath(data, s.ResultPath, s.Result ?? data);
-    if (s.End) throw new Error(`${name} ends the execution without a Succeed or Fail state`);
-    name = s.Next!;
-  }
-  throw new Error(`no terminal state after 200 steps: ${visited.slice(-5).join(' -> ')}`);
+function walk(def: AslDefinition, opts: { failTask?: string }): Run {
+  return simulate(def, ({ state }) => {
+    if (state === opts.failTask) throw new TaskFailure('Lambda.Unknown');
+    return greenResult(state);
+  });
 }
 
 describe('fitness: ingestion sync alarms are the only ops signal for a stale index', () => {

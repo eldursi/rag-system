@@ -1,0 +1,214 @@
+// Unit tests for the ASL simulator (tests/support/asl-simulator.ts), 1 group per operator
+// (design 69 v5.3, slice 69a). The simulator is the evidence for every sync machine path, so each
+// rule it applies is pinned here against a hand-written definition, not a synthesized one.
+import { describe, it, expect } from 'vitest';
+import { simulate, TaskFailure, type AslDefinition, type TaskCall } from './support/asl-simulator.js';
+
+const ok = (): unknown => ({});
+
+describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
+  const def: AslDefinition = {
+    StartAt: 'Call',
+    States: {
+      Call: {
+        Type: 'Task',
+        Resource: 'arn:aws:lambda:eu-west-1:1:function:f',
+        Parameters: {
+          action: 'acquire',
+          'owner.$': "States.Format('export#{}', $$.Execution.Name)",
+          'first.$': '$.list[0]',
+          nested: { 'started.$': '$$.Execution.StartTime' },
+        },
+        ResultSelector: { 'id.$': '$.Job.Id', fixed: 1 },
+        ResultPath: '$.result',
+        End: true,
+      },
+    },
+  };
+
+  it('evaluates Parameters with $, $$, an array index and States.Format', () => {
+    const calls: TaskCall[] = [];
+    simulate(def, (c) => { calls.push(c); return { Job: { Id: 'j-1' } }; }, { input: { list: ['a', 'b'] } });
+    expect(calls[0]!.input).toEqual({
+      action: 'acquire', owner: 'export#exec-1', first: 'a', nested: { started: '2026-11-19T03:00:04.123Z' },
+    });
+  });
+
+  it('applies ResultSelector to the raw result, then ResultPath onto the state input', () => {
+    const run = simulate(def, () => ({ Job: { Id: 'j-1' } }), { input: { list: ['a'] } });
+    expect(run.status).toBe('SUCCEEDED');
+    expect(run.output).toEqual({ list: ['a'], result: { id: 'j-1', fixed: 1 } });
+  });
+
+  it('fails with States.Runtime when a Parameters path is missing, past every Catch', () => {
+    const withCatch: AslDefinition = structuredClone(def);
+    withCatch.States.Call!.Catch = [{ ErrorEquals: ['States.ALL'], Next: 'Caught' }];
+    withCatch.States.Caught = { Type: 'Succeed' };
+    const run = simulate(withCatch, ok, { input: {} });
+    expect(run).toMatchObject({ status: 'FAILED', error: 'States.Runtime' });
+    expect(run.visited).not.toContain('Caught');
+  });
+});
+
+describe('asl-simulator: Choice', () => {
+  const def: AslDefinition = {
+    StartAt: 'Pick',
+    States: {
+      Pick: {
+        Type: 'Choice',
+        Choices: [
+          { And: [{ Variable: '$.items[0]', IsPresent: true }, { Variable: '$.items[0].ok', BooleanEquals: true }], Next: 'Yes' },
+          { Or: [{ Variable: '$.kind', StringEquals: 'a' }, { Variable: '$.n', NumericEquals: 0 }], Next: 'Maybe' },
+        ],
+        Default: 'No',
+      },
+      Yes: { Type: 'Succeed' }, Maybe: { Type: 'Succeed' }, No: { Type: 'Fail', Error: 'NoMatch' },
+    },
+  };
+
+  it('follows the first matching rule; IsPresent guards an indexed path', () => {
+    expect(simulate(def, ok, { input: { items: [{ ok: true }] } }).end.state).toBe('Yes');
+    expect(simulate(def, ok, { input: { items: [], kind: 'a' } }).end.state).toBe('Maybe');
+  });
+
+  it('takes Default when no rule matches, and a Fail state ends the run with its Error', () => {
+    const run = simulate(def, ok, { input: { items: [], kind: 'b', n: 1 } });
+    expect(run).toMatchObject({ status: 'FAILED', error: 'NoMatch', end: { state: 'No', type: 'Fail' } });
+  });
+
+  it('fails with States.Runtime when a comparison reads a missing path (no IsPresent guard)', () => {
+    const run = simulate(def, ok, { input: { items: [] } });
+    expect(run).toMatchObject({ status: 'FAILED', error: 'States.Runtime' });
+  });
+});
+
+describe('asl-simulator: Retry and Catch (throttle errors)', () => {
+  const def: AslDefinition = {
+    StartAt: 'Call',
+    States: {
+      Call: {
+        Type: 'Task',
+        Resource: 'arn:aws:lambda:eu-west-1:1:function:f',
+        Retry: [
+          { ErrorEquals: ['Lambda.TooManyRequestsException'], MaxAttempts: 6 },
+          { ErrorEquals: ['States.TaskFailed'], MaxAttempts: 2 },
+        ],
+        Catch: [
+          { ErrorEquals: ['Lambda.TooManyRequestsException'], Next: 'Skipped', ResultPath: null },
+          { ErrorEquals: ['States.ALL'], Next: 'Failed', ResultPath: '$.error' },
+        ],
+        End: true,
+      },
+      Skipped: { Type: 'Pass', Result: 'skipped', End: true },
+      Failed: { Type: 'Pass', End: true },
+    },
+  };
+  const failing = (error: string, times = Infinity) => ({ attempt }: TaskCall) => {
+    if (attempt < times) throw new TaskFailure(error);
+    return 'done';
+  };
+
+  it('retries a throttle up to MaxAttempts, then takes the first matching Catch', () => {
+    const run = simulate(def, failing('Lambda.TooManyRequestsException'));
+    expect(run.calls.length).toBe(7); // 1 call plus 6 retries
+    expect(run.end.state).toBe('Skipped');
+  });
+
+  it('succeeds when the error clears inside the retrier', () => {
+    const run = simulate(def, failing('Lambda.TooManyRequestsException', 3));
+    expect(run.calls.length).toBe(4);
+    expect(run.output).toBe('done');
+  });
+
+  it('States.TaskFailed matches any error but States.Timeout; States.ALL matches both', () => {
+    const other = simulate(def, failing('Lambda.Unknown'));
+    expect(other.calls.length).toBe(3);
+    expect(other.output).toEqual({ error: { Error: 'Lambda.Unknown', Cause: 'simulated' } });
+    const timeout = simulate(def, failing('States.Timeout'));
+    expect(timeout.calls.length).toBe(1);
+    expect(timeout.end.state).toBe('Failed');
+  });
+
+  it('an uncaught error fails the run with that error', () => {
+    const bare: AslDefinition = { StartAt: 'T', States: { T: { Type: 'Task', Resource: 'x', End: true } } };
+    expect(simulate(bare, failing('Boom'))).toMatchObject({ status: 'FAILED', error: 'Boom' });
+  });
+});
+
+describe('asl-simulator: inline Map', () => {
+  const def: AslDefinition = {
+    StartAt: 'Each',
+    States: {
+      Each: {
+        Type: 'Map',
+        ItemsPath: '$.batches',
+        MaxConcurrency: 1,
+        ItemSelector: { 'owner.$': '$.owner', 'index.$': '$$.Map.Item.Index', 'scopes.$': '$$.Map.Item.Value.scopes' },
+        ItemProcessor: {
+          ProcessorConfig: { Mode: 'INLINE' },
+          StartAt: 'One',
+          States: { One: { Type: 'Task', Resource: 'x', End: true } },
+        },
+        ResultPath: '$.batches',
+        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Release', ResultPath: '$.error' }],
+        Next: 'Done',
+      },
+      Done: { Type: 'Succeed' },
+      Release: { Type: 'Pass', End: true },
+    },
+  };
+  const input = { owner: 'o', batches: [1, 2, 3, 4, 5].map((n) => ({ scopes: [`s${n}`] })) };
+
+  it('runs the items in order with ItemSelector, and replaces ResultPath with the results', () => {
+    const run = simulate(def, ({ input: i }) => ({ done: (i as { index: number }).index }), { input });
+    expect(run.calls.map((c) => c.input)).toEqual(
+      input.batches.map((b, index) => ({ owner: 'o', index, scopes: b.scopes })),
+    );
+    expect(run.output).toEqual({ owner: 'o', batches: [0, 1, 2, 3, 4].map((done) => ({ done })) });
+  });
+
+  it('a failed item fails the Map: no later item starts and the Map Catch runs', () => {
+    const run = simulate(def, ({ input: i }) => {
+      if ((i as { index: number }).index === 2) throw new TaskFailure('States.Timeout');
+      return {};
+    }, { input });
+    expect(run.calls.length).toBe(3);
+    expect(run.end.state).toBe('Release');
+    expect((run.output as { error: { Error: string } }).error.Error).toBe('States.Timeout');
+  });
+});
+
+describe('asl-simulator: Parallel', () => {
+  const branch = (n: string): AslDefinition => ({
+    StartAt: `Work-${n}`,
+    States: { [`Work-${n}`]: { Type: 'Task', Resource: 'x', Next: `Done-${n}` }, [`Done-${n}`]: { Type: 'Pass', Parameters: { source: n }, End: true } },
+  });
+  const def: AslDefinition = {
+    StartAt: 'Both',
+    States: {
+      Both: {
+        Type: 'Parallel',
+        Branches: [branch('a'), branch('b')],
+        ResultPath: '$.outcomes',
+        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Aborted', ResultPath: '$.error' }],
+        Next: 'End',
+      },
+      End: { Type: 'Succeed' },
+      Aborted: { Type: 'Fail', Error: 'Aborted' },
+    },
+  };
+
+  it('runs every branch and collects the outputs in branch order', () => {
+    const run = simulate(def, ok);
+    expect(run.visited).toEqual(['Both', 'Work-a', 'Done-a', 'Work-b', 'Done-b', 'End']);
+    expect(run.output).toEqual({ outcomes: [{ source: 'a' }, { source: 'b' }] });
+  });
+
+  it('an uncaught branch error fails the Parallel and takes its Catch', () => {
+    const run = simulate(def, ({ state }) => {
+      if (state === 'Work-a') throw new TaskFailure('Lambda.Unknown');
+      return {};
+    });
+    expect(run).toMatchObject({ status: 'FAILED', error: 'Aborted', end: { state: 'Aborted' } });
+  });
+});

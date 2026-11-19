@@ -7,6 +7,9 @@ Rules: see the root AGENTS.md.
 - `*.test.ts` - repo guards: CDK synth checks, deploy scripts, documentation drift, toolchain, contracts.
 - `support/live-docs.ts` - `LIVE_DOCS`, the set of Markdown files that describe the system now.
   Dated records (decision log, ADRs, `../docs/archive/`) are excluded by path in `HISTORICAL`.
+- `support/asl-simulator.ts` - `simulate` runs a synthesized Step Functions definition with mocked Task
+  results (Choice, Retry, Catch, inline Map, Parallel); `definitions` reads it from a template (D-98, D-130).
+  Its own tests: `asl-simulator.test.ts`. An unsupported ASL field throws: extend the simulator and its test.
 - Unit tests do not live here: they sit next to their code in `../src/` (`../vitest.config.ts` includes both).
   The ingestion tests are in `../ingestion/tests/`; the frontend tests are in `../frontend/packages/*/test/`.
 
