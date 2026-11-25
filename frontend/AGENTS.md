@@ -19,7 +19,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 
 ## Entry points
 - `packages/rag-chat-core/src/client.ts` `RagClient` - calls `/query` and `/feedback`; it never rejects.
-- `packages/rag-chat-core/src/answer-view.ts` `toAnswerView`, `toErrorView` - every display decision (D-60).
+- `packages/rag-chat-core/src/answer-view.ts` `toAnswerView`, `toErrorView` - every display decision (D-60). A refusal whose answer equals `GUARDRAIL_BLOCK_TEXT` (contract `guardrailBlockText`) is titled "Outside what I can answer"; every other refusal keeps "Couldn't find a grounded answer" (D-155).
   A new display field goes here, not in a surface.
 - `packages/rag-chat-core/src/react.ts` `useRagQuery` - timeout, cancel and request state.
   `useRagConversation` builds the thread on it: turns, the session id sent as `x-rag-session-id`, and

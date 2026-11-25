@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   FEEDBACK_CATEGORIES,
+  GUARDRAIL_BLOCK_TEXT,
   RAG_BACKEND_ERROR_KINDS,
   RAG_INDEX_FIELDS,
   RAG_LANES,
@@ -30,6 +31,7 @@ const contract = JSON.parse(
   relatedLinkFields: string[];
   indexFields: string[];
   feedbackCategories: string[];
+  guardrailBlockText: string;
 };
 
 // Ticket 74 (D-154): the optional category on a thumbs-down. The wire carries the key; the UI shows the label.
@@ -45,6 +47,13 @@ describe('/feedback category contract (client side)', () => {
       'Missing source',
       'Other',
     ]);
+  });
+});
+
+// D-155: a guardrail block is a refusal whose answer is this exact text; the view-model keys its title on it.
+describe('guardrail block text contract (client side)', () => {
+  it('GUARDRAIL_BLOCK_TEXT is exactly the contract text', () => {
+    expect(GUARDRAIL_BLOCK_TEXT).toBe(contract.guardrailBlockText);
   });
 });
 

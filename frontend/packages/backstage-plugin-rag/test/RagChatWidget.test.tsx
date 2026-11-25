@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/query-response.json';
 import { DISCOVERY_ORIGIN, json, renderInTheme, setUpBackstage, type FetchCall } from './backstage-fakes.js';
+import { GUARDRAIL_BLOCK_TEXT } from '@rag/chat-core';
 import { RagChatWidget } from '../src/components/RagChatWidget/index.js';
 
 vi.mock('@backstage/core-plugin-api', async (importOriginal) => {
@@ -99,6 +100,17 @@ describe('RagChatWidget: answers', () => {
     expect(within(panel).getByText("Couldn't find a grounded answer")).toBeTruthy();
     expect(panel.querySelector('.rag-chat__refusal')).not.toBeNull();
     expect(panel.querySelector('.rag-chat__answer')).toBeNull();
+  });
+
+  it('shows a guardrail block under its own title, in the refusal surface', async () => {
+    const { panel } = await ask(() =>
+      json(200, { ...fixture, refused: true, answer: GUARDRAIL_BLOCK_TEXT, citations: [] })
+    );
+
+    expect(within(panel).getByText('Outside what I can answer')).toBeTruthy();
+    expect(within(panel).getByText(GUARDRAIL_BLOCK_TEXT)).toBeTruthy();
+    expect(within(panel).queryByText("Couldn't find a grounded answer")).toBeNull();
+    expect(panel.querySelector('.rag-chat__refusal')).not.toBeNull();
   });
 
   it('warns when the index is stale or partial', async () => {

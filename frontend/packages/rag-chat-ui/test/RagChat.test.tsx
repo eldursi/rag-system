@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RagClient, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
+import { GUARDRAIL_BLOCK_TEXT, RagClient, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
 import type { RagAnswer } from '@rag/chat-core';
 import { RagChat } from '../src/index.js';
 
@@ -98,6 +98,22 @@ describe('<RagChat>', () => {
       'href',
       'https://docs.example.com/sky'
     );
+  });
+
+  it('shows the title "Outside what I can answer" for a guardrail block, in the refusal surface', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query')
+        ? jsonResponse(200, { ...refusalAnswer, answer: GUARDRAIL_BLOCK_TEXT })
+        : jsonResponse(404, {})
+    );
+
+    render(<RagChat client={client} />);
+    await askQuestion('what is my colleague paid');
+
+    expect(await screen.findByText('Outside what I can answer')).toBeInTheDocument();
+    expect(screen.getByText(GUARDRAIL_BLOCK_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t find a grounded answer/i)).not.toBeInTheDocument();
+    expect(document.querySelector('.rag-chat__refusal')).toBeInTheDocument();
   });
 
   it('renders a visually distinct refusal surface instead of a normal answer bubble', async () => {

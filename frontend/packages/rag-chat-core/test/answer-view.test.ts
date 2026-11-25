@@ -2,6 +2,7 @@
 // cap or pause reads) is made here; both render surfaces only draw the result.
 import { describe, it, expect } from 'vitest';
 import { toAnswerView, toErrorView } from '../src/answer-view.js';
+import { GUARDRAIL_BLOCK_TEXT } from '../src/types.js';
 import type { RagAnswer, RagError } from '../src/types.js';
 
 const answer = (over: Partial<RagAnswer> = {}): RagAnswer => ({
@@ -65,6 +66,26 @@ describe('toAnswerView: Refusal', () => {
       kind: 'refusal',
       body: 'This question could not be answered from the indexed corpus.',
     });
+  });
+});
+
+describe('toAnswerView: guardrail block (D-155)', () => {
+  it('gives a blocked question its own title and keeps the body and the tone of a refusal', () => {
+    const view = toAnswerView(answer({ refused: true, answer: GUARDRAIL_BLOCK_TEXT }));
+    expect(view).toEqual({
+      kind: 'refusal',
+      title: 'Outside what I can answer',
+      body: GUARDRAIL_BLOCK_TEXT,
+      traceId: 'trace-1',
+    });
+  });
+
+  it('keeps the old title for the normal refusal text and for other text', () => {
+    for (const text of ["I couldn't find a grounded answer in the docs.", `${GUARDRAIL_BLOCK_TEXT} Extra.`]) {
+      expect(toAnswerView(answer({ refused: true, answer: text }))).toMatchObject({
+        title: "Couldn't find a grounded answer",
+      });
+    }
   });
 });
 

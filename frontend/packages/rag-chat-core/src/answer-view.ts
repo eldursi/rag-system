@@ -11,7 +11,7 @@
  */
 import { isHttpUrl } from './citation-view.js';
 import { ragErrorMessage } from './errors.js';
-import { errorTitle, errorTone } from './types.js';
+import { GUARDRAIL_BLOCK_TEXT, errorTitle, errorTone } from './types.js';
 import type { RagAnswer, RagCitation, RagError, RagErrorTone, RagIndexStatus } from './types.js';
 
 /** One numbered source card: a number and a title that links out. `href` is set only for an http(s) URL (D-119). */
@@ -105,7 +105,8 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
   if (answer.refused) {
     return {
       kind: 'refusal',
-      title: "Couldn't find a grounded answer",
+      // D-155: a guardrail block has no wire flag; its fixed text is the signal (contract `guardrailBlockText`).
+      title: answer.answer === GUARDRAIL_BLOCK_TEXT ? 'Outside what I can answer' : "Couldn't find a grounded answer",
       body: answer.answer || 'This question could not be answered from the indexed corpus.',
       ...indexField(answer.index, now),
       traceId: answer.traceId,

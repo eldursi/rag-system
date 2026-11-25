@@ -15,6 +15,7 @@
     "`lanes` is the DECLARED union (the backend's `Tier`, mirrored by the client's `RagLane`) - not what /query can actually emit. `reachableLanes` is what /query emits: since D-53 src/modules/router/classifier.ts returns only 'agentic' (every question is generated, grounded and capped), and the Router passes that tier through unchanged, so 'simple', 'exact' and 'live' are declared-but-unreachable. A consumer switching on `lane` - `laneLabel()` in the frontend is exactly that - should treat those arms as forward compatibility, not as cases production traffic exercises. Wiring a lane must update `reachableLanes` in the same change; tests/lane-reachability.test.ts enforces it.",
     "`relatedLinkFields` is the shape of each entry in an answer's `related` list (D-53): a document the exact lookup found that the answer does not cite, returned as a link (title + URL), never as a citation.",
     "`feedbackCategories` is the wire keys of the optional `category` on POST /feedback (ticket 74, D-154). It is allowed only with verdict `down`; the API answers 400 for any other value, or for a category on verdict `up`. The UI maps each key to its label: \"Not factually correct\", \"Outdated\", \"Missing source\", \"Other\".",
+    "`guardrailBlockText` is the exact `answer` text of a refusal that a guardrail block produced (D-155; `GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts). The response has no \"blocked\" field, so the client shows the title \"Outside what I can answer\" when the answer equals this text, and the normal refusal title otherwise. Both sides pin it: tests/guardrail-block-text-contract.test.ts and frontend/packages/rag-chat-core/test/contract.test.ts.",
     "`indexFields` is the shape of `index` (D-75), carried on every answer and Refusal, and on an error body whenever the freshness gate read the index: `updatedAt` is the oldest Source Watermark capture time (ISO 8601) or null when a source has never synced; `stale` is true when updatedAt is null or older than `indexWarnAfterHours` (default 48); `partial` is true when any source recorded content it could not update. A stale index answers; only the operator pause blocks (`freshness/paused`, 503)."
   ],
   "lanes": [
@@ -41,6 +42,7 @@
     "missing-source",
     "other"
   ],
+  "guardrailBlockText": "I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.",
   "errorKinds": [
     "retrieval/backend-unavailable",
     "retrieval/timeout",

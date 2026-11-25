@@ -27,6 +27,7 @@ export {
 export type { RagClientErrorKind } from './errors.js';
 export {
   FEEDBACK_CATEGORIES,
+  GUARDRAIL_BLOCK_TEXT,
   RAG_BACKEND_ERROR_KINDS,
   RAG_INDEX_FIELDS,
   RAG_LANES,
