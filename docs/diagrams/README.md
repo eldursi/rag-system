@@ -68,3 +68,7 @@ positions can differ by a few pixels.
    Keep labels at 16 px or larger.
 4. Render the PNG and SVG files again (see above). Look at each PNG for overlaps before you commit.
 5. Save the files under a new date in the name, and change the date and commit in the title.
+
+## Export status (2026-11-25)
+
+All exports were rendered again on 2026-11-25 with headless Chrome: `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --window-size=2400,1650 --screenshot=out.png "file://$PWD/aws-architecture-2026-11-19.html"` (add `?theme=dark` for the dark PNG). `sync-design-69-v5-2026-11-19.png` comes from the SVG shown in an HTML page with `<img style="width:3840px">`, window size 3840,2540.

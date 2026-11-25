@@ -55,7 +55,7 @@ graph TD
     end
 
     subgraph bs["Backstage host"]
-        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id"]
+        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500 - D-139, D-141"]
     end
 
     EMP -->|"question, gets a cited answer or a Refusal, plus index age"| BSB
@@ -213,6 +213,8 @@ graph TD
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         DLQ["1 SQS dead letter queue - the schedule"]
         OPS["SNS OpsAlerts"]
+        GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
+        CFT["Secrets Manager ConfluenceToken - email and token JSON, filled by hand"]
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
@@ -229,7 +231,10 @@ graph TD
         AUD["CloudWatch Logs /rag/audit-retrieval"]
         OBS["ObservabilityConstruct - metric filters, dashboard, 5 alarms incl. CapReached, PermanentRetrievalErrors"]
         BRK["Lambda circuit breaker - BreakerUnrecognised alarm"]
-        BUDG["AWS Budgets monthly - 100 percent trips the breaker, tag-scoped"]
+        BUDG["AWS Budgets monthly - 100 percent trips the breaker, tag-scoped - also 50, 80 and forecast 100 percent to OpsAlerts"]
+        BSNS["SNS BudgetAlarmTopic - budget breaker topic"]
+        ILC["InvocationLoggingConstruct - opt-in, context invocationLogging=on, D-153 - KMS key, log group /rag/bedrock-invocations, 1 AwsCustomResource"]
+        EVS["EvaluationScheduleConstruct - opt-in, context evalSchedule, D-83 - scheduled run through /query"]
     end
 
     subgraph central["eu-central-1"]
@@ -279,7 +284,11 @@ graph TD
     OBS -.->|"5 alarms"| OPS
     QFN -.->|"API 5xx, errors, throttles, p95 duration"| OPS
     COST -.->|"kill switch engaged"| OPS
-    BUDG --> BRK
+    BUDG --> BSNS --> BRK
+    ILC -.->|"logs Bedrock model calls in the account and Region"| MOD
+    EVS -.->|"scheduled POST /query"| APIGW
+    LGL -.->|"read token"| GLT
+    LCF -.->|"read token"| CFT
     BRK -->|"engage kill switch item"| COST
     BRK -.->|"unrecognised message, breaker errors"| OPS
 
@@ -360,7 +369,11 @@ sequenceDiagram
         EA->>EX: ReleaseLockOnFailure-n - release
         EA->>SNS: NotifyFailure-n - source, error, execution
     end
-    EA->>IA: StartIngestAll - same execution name, 1 outcome per source
+    alt at least 1 source is ok or incomplete - AnyExportUsable
+        EA->>IA: StartIngestAll - same execution name, 1 outcome per source
+    else no source is usable
+        Note over EA,IA: StartIngestAll does not run - ExportAll ends at AnyExportFailed
+    end
     IA->>EX: AddLock-n - acquire, owner ingest#run
     alt lock held, or Knowledge Base busy after retries
         IA->>IA: Skipped-n - no email
@@ -434,6 +447,12 @@ sequenceDiagram
     alt missing or wrong proxy secret
         L->>A: auditRejected - best effort
         L-->>U: 403 request/forbidden
+    else browser origin not allowed
+        L->>A: auditRejected - best effort
+        L-->>U: 403 request/disallowed-origin
+    else content type is not application/json
+        L->>A: auditRejected - best effort
+        L-->>U: 415 request/unsupported-media-type
     else invalid request
         L->>A: auditRejected - best effort
         L-->>U: 400

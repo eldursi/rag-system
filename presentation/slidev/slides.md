@@ -251,7 +251,8 @@ transition: fade
 <!--
 [min 7.5]
 Say:
-Here is the whole system on 1 picture. The next 4 slides walk through it.
+Here is the whole system on 1 picture.
+New on it: EventBridge Scheduler (03:00 and 12:00 UTC) starts ExportAll, ExportAll starts IngestAll, Secrets Manager holds the GitLab and Confluence tokens, and CloudWatch Logs holds the audit log. The answerability judge, a direct model call from the Query Lambda, is not drawn (no room). The next 4 slides walk through it.
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
 Below it: GitLab and Confluence, where the pages live.
 Inside AWS, everything is in 1 Region, eu-west-1, in 2 CDK stacks.
@@ -289,7 +290,7 @@ The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 
 Sources:
 POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
-1 Lambda (D-53). Cap (D-138): 1 strongly consistent GetItem on the pause switch, then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
+1 Lambda (D-53). Pause: DynamoFreshnessGate reads the pause item with a consistent BatchGet before the cost guard (src/adapters/dynamo/dynamo-freshness-gate.ts:57-60); paused gives 503 freshness/paused. Cap (D-138): 1 strongly consistent GetItem on the kill-switch item (dynamo-cost-guard.ts:5-8; engaged gives 429 cost/kill-switch), then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
 Limits (D-139, D-141; the stage throttle and the cost guard are live-checked in dev on 2026-11-25; the Backstage limits need a Backstage host): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call, but its Lambda keeps running, so it keeps its place in the total of 18. Stage throttle 3 requests a second, burst 10 (D-141). Live check: a burst of 40 parallel requests still gets past the stage burst, and the Lambda throttles (500); the Backstage backend retries that 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
 
@@ -313,6 +314,7 @@ On a follow-up, Bedrock first reads the earlier turns.
 Click 3, step 6: the Lambda sends the passages, the question and the draft to the second guardrail.
 It scores how well the passages support the answer. Below 0.7, the user gets the refusal.
 Click 4, step 7: the answer goes back with its citations and the age of the index.
+Not drawn, no room: the Query Lambda also calls a Bedrock model directly, as the answerability judge. It is on unless ANSWERABILITY_CHECK is off (src/compose.ts:218-223), and it turns a grounded non-answer into a refusal. The audit record goes to the CloudWatch log group /rag/audit-retrieval.
 We write 1 audit record first. If that write fails, the user gets an error, not the answer.
 
 Sources:
@@ -509,7 +511,7 @@ clicks: 4
   { name: 'Guardrail 2', icon: 'guardrails', lines: ['grounding check', 'score 0.7 or more'] },
 ]" />
 
-<p class="refusal">Stopped? The user sees <b>"I couldn't find a grounded answer in the docs."</b> and no citations.</p>
+<p class="refusal">Grounding stops it? <b>"I couldn't find a grounded answer in the docs."</b><br>Guardrail 1 blocks the question? <b>"I can't help with this request."</b></p>
 
 <p class="small center">Email, phone and username are not masked. 3 content filters run at MEDIUM.</p>
 
@@ -523,12 +525,14 @@ At HIGH, normal ops words such as "kill the process" can be blocked.
 Click 2: the same guardrail checks the answer. It masks 6 types of data, such as passwords and AWS keys.
 It does not mask email, phone or names. People ask the docs who to contact.
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
-Click 4: if either one stops an answer, the user sees the same refusal.
+Click 4: the user sees 1 of 2 texts, and no citations.
+A grounding stop gives "I couldn't find a grounded answer in the docs."
+A block by guardrail 1 gives "I can't help with this request." The chat window titles it "Outside what I can answer".
 Open point: we have not calibrated 0.7 yet. That needs the golden set.
 
 Sources:
 infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
-Guardrail 1: rag-input-output-guardrail, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns "This request cannot be processed."; AnswerPolicy turns it into the refusal; trace guardrail-intervened/input (D-108).
+Guardrail 1: rag-input-output-guardrail, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
 Guardrail 2: rag-grounding-guardrail, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
 Both READY in the live check (deploy 9 addendum, check 3). Calibration: ADR-0008.
 -->

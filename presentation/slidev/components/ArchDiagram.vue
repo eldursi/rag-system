@@ -15,19 +15,22 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ scene: string, step?: number }>(), { step: 0 })
 
-type Node = { id: string, x: number, y: number, name: string, sub: string, icon?: string, w: number, ext?: boolean }
+type Node = { id: string, x: number, y: number, name: string, sub: string, icon?: string, w: number, ext?: boolean, small?: boolean, lock?: boolean }
 const nodes: Node[] = [
   { id: 'backstage', x: 100, y: 200, name: 'Backstage', sub: 'employee asks', icon: 'backstage', w: 200, ext: true },
   { id: 'apigw', x: 360, y: 200, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 200 },
   { id: 'lambda', x: 600, y: 200, name: 'Query Lambda', sub: 'checks, audit log', icon: 'lambda', w: 240 },
   { id: 'bedrock', x: 1100, y: 200, name: 'Bedrock Knowledge Base', sub: 'Claude Haiku 4.5', icon: 'kb', w: 360 },
   { id: 'vectors', x: 1420, y: 200, name: 'S3 Vectors', sub: 'vector index', icon: 's3vectors', w: 190 },
-  { id: 'dynamo', x: 600, y: 405, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 240 },
-  { id: 'guard', x: 860, y: 405, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 190 },
+  { id: 'dynamo', x: 710, y: 405, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 240 },
+  { id: 'guard', x: 905, y: 405, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 190 },
   { id: 'sfn', x: 360, y: 405, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 220 },
   { id: 'ingest', x: 1360, y: 440, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', w: 220 },
   { id: 'sources', x: 100, y: 640, name: 'GitLab,', sub: 'Confluence', w: 190, ext: true },
   { id: 'export', x: 360, y: 640, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 240 },
+  { id: 'sched', x: 520, y: 405, name: 'Scheduler', sub: '03:00, 12:00', icon: 'eventbridge', w: 130, small: true },
+  { id: 'cw', x: 800, y: 262, name: 'CloudWatch', sub: 'audit log', icon: 'logs', w: 160, small: true },
+  { id: 'secrets', x: 620, y: 694, name: 'Secrets Manager', sub: '', w: 200, small: true, lock: true },
   { id: 'corpus', x: 1100, y: 640, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 230 },
 ]
 
@@ -38,18 +41,22 @@ type Edge = { id: string, d: string, path: 'q' | 's', n: string, at?: [number, n
 const edges: Edge[] = [
   { id: 'q1', path: 'q', n: '1', d: 'M152,200 L306,200', at: [186, 200] },
   { id: 'q2', path: 'q', n: '2', d: 'M412,200 L546,200', at: [478, 200] },
-  { id: 'q3', path: 'q', n: '3', d: 'M600,312 L600,357', at: [634, 334] },
+  { id: 'q3', path: 'q', n: '3', d: 'M690,312 L690,357', at: [656, 334] },
   { id: 'q4', path: 'q', n: '4', d: 'M652,188 L1046,188', at: [900, 188] },
   { id: 'q5', path: 'q', n: '5', d: 'M1152,180 L1366,180', at: [1230, 180] },
-  { id: 'q6', path: 'q', n: '6', d: 'M652,216 L860,216 L860,357', at: [860, 290] },
+  { id: 'q6', path: 'q', n: '6', d: 'M652,216 L905,216 L905,357', at: [905, 345] },
   { id: 'q7', path: 'q', n: '7', d: 'M600,156 L600,134 L100,134 L100,152', at: [540, 134] },
+  { id: 'qA', path: 'q', n: '', d: 'M724,262 L764,262' },
   { id: 'sA', path: 's', n: 'A', d: 'M360,517 L360,592', at: [394, 555] },
   { id: 'sB', path: 's', n: 'B', d: 'M152,640 L306,640', at: [186, 640] },
   { id: 'sC', path: 's', n: 'C', d: 'M412,652 L1046,652', at: [760, 652] },
   { id: 'sD', path: 's', n: 'D', d: 'M1324,440 L1160,440 L1160,318', at: [1240, 440] },
   { id: 'sDjob', path: 's', n: 'D', d: 'M1100,592 L1100,318' },
   { id: 'sE', path: 's', n: 'E', d: 'M1152,222 L1366,222', at: [1300, 222] },
-  { id: 'sF', path: 's', n: 'F', d: 'M412,616 L600,616 L600,521', at: [520, 616] },
+  { id: 'sS', path: 's', n: 'A', d: 'M486,405 L440,405' },
+  { id: 'sSec', path: 's', n: 'B', d: 'M580,694 L486,694' },
+  { id: 'sStart', path: 's', n: 'D', d: 'M440,522 L440,560 L1520,560 L1520,440 L1478,440' },
+  { id: 'sF', path: 's', n: 'F', d: 'M412,616 L710,616 L710,521', at: [520, 616] },
 ]
 
 // Open arrowhead (the AWS preset arrow) at the end of the last segment.
@@ -78,21 +85,21 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['dynamo'], edges: ['q3'], n: '3', path: 'q', say: 'Is the service paused? Is the daily cap reached? If so, stop here' },
   ],
   ask2: [
-    { nodes: ['lambda', 'bedrock', 'vectors', 'guard', 'backstage'], edges: ['q4', 'q5', 'q6', 'q7'], path: 'q', say: 'Steps 4 to 7: find the passages, write the answer, check it, reply' },
+    { nodes: ['lambda', 'bedrock', 'vectors', 'guard', 'backstage', 'cw'], edges: ['q4', 'q5', 'q6', 'q7', 'qA'], path: 'q', say: 'Steps 4 to 7: find the passages, write the answer, check it, reply' },
     { nodes: ['bedrock', 'guard'], edges: ['q4'], n: '4', path: 'q', say: 'One Bedrock call, RetrieveAndGenerate; a guardrail screens the question' },
     { nodes: ['vectors'], edges: ['q5'], n: '5', path: 'q', say: 'Bedrock finds the 12 closest passages in S3 Vectors and writes a draft' },
     { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'The grounding check: a score below 0.7 means a refusal' },
-    { nodes: ['backstage'], edges: ['q7'], n: '7', path: 'q', say: 'The answer goes back with its citations and the age of the index' },
+    { nodes: ['backstage', 'cw'], edges: ['q7', 'qA'], n: '7', path: 'q', say: 'The answer goes back with its citations; the audit goes to CloudWatch' },
   ],
   sync1: [
-    { nodes: ['sfn', 'export', 'sources', 'corpus'], edges: ['sA', 'sB', 'sC'], path: 's', say: 'Steps A to C: at 03:00 and 12:00 UTC, copy the pages that changed' },
-    { nodes: ['sfn', 'export'], edges: ['sA'], n: 'A', path: 's', say: 'ExportAll adds a DynamoDB lock for each source and starts its exporter' },
-    { nodes: ['sources', 'export'], edges: ['sB'], n: 'B', path: 's', say: 'The exporter asks GitLab or Confluence only for what changed' },
+    { nodes: ['sched', 'sfn', 'export', 'sources', 'secrets', 'corpus'], edges: ['sS', 'sA', 'sB', 'sSec', 'sC'], path: 's', say: 'Steps A to C: at 03:00 and 12:00 UTC, copy the pages that changed' },
+    { nodes: ['sched', 'sfn', 'export'], edges: ['sS', 'sA'], n: 'A', path: 's', say: 'Scheduler starts ExportAll, which adds a DynamoDB lock and starts each exporter' },
+    { nodes: ['sources', 'export', 'secrets'], edges: ['sB', 'sSec'], n: 'B', path: 's', say: 'The exporter reads its token in Secrets Manager, then asks only for what changed' },
     { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are marked deleted' },
   ],
   sync2: [
-    { nodes: ['ingest', 'corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sD', 'sDjob', 'sE', 'sF'], path: 's', say: 'Steps D to F: ExportAll starts IngestAll, which indexes the pages and records the progress' },
-    { nodes: ['ingest', 'corpus', 'bedrock'], edges: ['sD', 'sDjob'], n: 'D', path: 's', say: 'IngestAll starts 1 ingestion job per source; the Knowledge Base chunks and embeds the pages' },
+    { nodes: ['sfn', 'ingest', 'corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sStart', 'sD', 'sDjob', 'sE', 'sF'], path: 's', say: 'Steps D to F: ExportAll starts IngestAll, which indexes the pages and records the progress' },
+    { nodes: ['sfn', 'ingest', 'corpus', 'bedrock'], edges: ['sStart', 'sD', 'sDjob'], n: 'D', path: 's', say: 'ExportAll starts IngestAll, which starts 1 ingestion job per source' },
     { nodes: ['vectors'], edges: ['sE'], n: 'E', path: 's', say: 'The vectors are stored in the S3 Vectors index' },
     { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock' },
     { all: true, say: 'Both paths meet in 2 places: DynamoDB and the Knowledge Base' },
@@ -128,7 +135,7 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
       </g>
 
       <!-- nodes: icon, then the name and 1 short line under it -->
-      <g v-for="n in nodes" :key="n.id" class="node" :class="nodeClass(n.id)">
+      <g v-for="n in nodes.filter(x => !x.small)" :key="n.id" class="node" :class="nodeClass(n.id)">
         <rect :x="n.x - n.w / 2" :y="n.y - 52" :width="n.w" height="168" rx="8" fill="#ffffff" fill-opacity="0" />
         <image v-if="n.icon" :href="`/icons/${n.icon}.svg`" :x="n.x - 36" :y="n.y - 36" width="72" height="72" />
         <g v-else>
@@ -139,9 +146,21 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
         <text :x="n.x" :y="n.y + 102" text-anchor="middle" style="font-size: 26px" :font-weight="n.id === 'sources' ? 600 : 400" :fill="n.id === 'sources' ? '#16191F' : '#414D5C'">{{ n.sub }}</text>
       </g>
 
+      <!-- small nodes: icon 56, name and 1 line at 24 units -->
+      <g v-for="n in nodes.filter(x => x.small)" :key="n.id" class="node" :class="nodeClass(n.id)">
+        <image v-if="n.icon" :href="`/icons/${n.icon}.svg`" :x="n.x - 28" :y="n.y - 28" width="56" height="56" />
+        <g v-if="n.lock" stroke="#DD344C" stroke-width="4" fill="none" stroke-linecap="round">
+          <rect :x="n.x - 20" :y="n.y - 6" width="40" height="32" rx="4" fill="#ffffff" />
+          <path :d="`M${n.x - 12},${n.y - 6} L${n.x - 12},${n.y - 16} A12,12 0 0 1 ${n.x + 12},${n.y - 16} L${n.x + 12},${n.y - 6}`" />
+          <circle :cx="n.x" :cy="n.y + 10" r="3" fill="#DD344C" />
+        </g>
+        <text :x="n.x" :y="n.y + 54" text-anchor="middle" style="font-size: 24px" font-weight="600" fill="#16191F">{{ n.name }}</text>
+        <text v-if="n.sub" :x="n.x" :y="n.y + 82" text-anchor="middle" style="font-size: 24px" fill="#414D5C">{{ n.sub }}</text>
+      </g>
+
       <!-- focus outline: 1 thin coloured rectangle per focused node -->
       <template v-for="n in nodes" :key="`f-${n.id}`">
-        <rect v-if="focusNodes.has(n.id)" :x="n.x - n.w / 2" :y="n.y - 52" :width="n.w" height="168" rx="8" fill="none" :stroke="focusColour" stroke-width="2.5" />
+        <rect v-if="focusNodes.has(n.id)" :x="n.x - n.w / 2" :y="n.y - (n.small ? 40 : 52)" :width="n.w" :height="n.small ? (n.sub ? 134 : 104) : 168" rx="8" fill="none" :stroke="focusColour" stroke-width="2.5" />
       </template>
 
       <!-- numbered circles: black with a bold white label (AWS toolkit rule) -->

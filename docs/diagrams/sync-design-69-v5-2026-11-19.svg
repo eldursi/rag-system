@@ -66,8 +66,8 @@
 </svg>
 
 <text x="505.0" y="225.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Plan batches</text>
-<text x="505.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >sized by API calls,</text>
-<text x="505.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no cap</text>
+<text x="505.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >same acquire call,</text>
+<text x="505.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(plan true), no cap</text>
 <rect x="625" y="173" width="385" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2" stroke-dasharray="8 5"/>
 
 <svg x="635" y="180" width="26" height="26"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -168,8 +168,8 @@
 </svg>
 
 <text x="505.0" y="470.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Plan batches</text>
-<text x="505.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >sized by API calls,</text>
-<text x="505.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no cap</text>
+<text x="505.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >same acquire call,</text>
+<text x="505.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(plan true), no cap</text>
 <rect x="625" y="418" width="385" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2" stroke-dasharray="8 5"/>
 
 <svg x="635" y="425" width="26" height="26"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -244,8 +244,8 @@
 <text x="1485" y="356" font-size="16" font-weight="700" fill="#16191F" text-anchor="middle" >Any source</text>
 <text x="1485" y="376" font-size="16" font-weight="700" fill="#16191F" text-anchor="middle" >usable?</text>
 <rect x="1410" y="150" width="140" height="64" rx="8" fill="#FDECEA" stroke="#D13212" stroke-width="2.2"/>
-<text x="1480.0" y="177.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no: end without</text>
-<text x="1480.0" y="197.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >IngestAll</text>
+<text x="1480.0" y="177.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no: go to</text>
+<text x="1480.0" y="197.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >AnyExportFailed?</text>
 <path d="M1485,311 L1485,216" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <text x="1493" y="270" font-size="15" font-weight="normal" fill="#414D5C" text-anchor="start" >no</text>
 <rect x="1410" y="480" width="140" height="70" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
@@ -327,7 +327,7 @@
 <text x="560.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >DynamoDB lock</text>
 <path d="M920,870 L920,903" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <rect x="760" y="905" width="320" height="145" rx="8" fill="#FDECEA" stroke="#D13212" stroke-width="2.2"/>
-<text x="920.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">job failed or stopped</text>
+<text x="920.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">failed, stopped or failed documents</text>
 <text x="920.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Publish to SNS OpsAlerts</text>
 <text x="920.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(email); remove the</text>
 <text x="920.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >DynamoDB lock</text>

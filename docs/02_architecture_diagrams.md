@@ -178,10 +178,14 @@ flowchart TB
     EXACT[Exact lookup - only with identifiers]
     FAULT[Lookup fault - no related links,<br/>lookupFault in the audit record - D-98]
     GP{generationPath}
-    RAG[RetrieveAndGenerate - default<br/>input-output guardrail in-call - D-99]
+    RAG[RetrieveAndGenerate - default<br/>input-output guardrail in-call - D-99<br/>optional QUERY_DECOMPOSITION, default off]
     CNV[Converse path - D-100<br/>Retrieve, optional Rerank eu-central-1, Converse]
-    GEN[Draft - text, Evidence, retrieval trace]
-    AP[Answer policy - the single grounding check, ApplyGuardrail<br/>+ optional answerability judge]
+    GEN{Generation result}
+    GERR[Generation error - typed error, no Answer policy]
+    EMPTY{Empty draft or no citation resolves?}
+    REF[Refusal - before ApplyGuardrail, ADR-0008]
+    AP[ApplyGuardrail - the single grounding check]
+    JDG[Answerability judge - calls the model through Converse<br/>on unless ANSWERABILITY_CHECK is off]
     REL[Uncited exact hits become related links]
     OUT[One QueryOutcome<br/>tier · result · index · related · retrievalTrace · lookupFault]
 
@@ -194,7 +198,11 @@ flowchart TB
     EXACT -->|fault - fails soft| FAULT --> GP
     GP -->|retrieve-and-generate| RAG --> GEN
     GP -->|converse| CNV --> GEN
-    GEN --> AP --> REL --> OUT
+    GEN -->|Draft| EMPTY
+    GEN -->|error| GERR --> OUT
+    EMPTY -->|yes| REF --> REL
+    EMPTY -->|no| AP --> JDG --> REL
+    REL --> OUT
     PAUSE --> OUT
     CAP --> OUT
 ```
@@ -212,6 +220,14 @@ question passes the grounding check and uses the daily cap.
   usernames (D-125, deployed to dev 2026-11-25). The grounding check runs once, after
   generation, in the Answer policy (D-49).
 - **Converse (D-100).** An experiment, off by default. It has no input-output guardrail.
+- **Generation error.** `Router.run` (`src/modules/router/router.ts`, after `generation.generate`)
+  returns the typed error as the outcome result. The Answer policy does not run.
+- **Refusal before the guardrail.** `AnswerPolicy.finalise` refuses an empty draft, no passages or
+  no resolved citation before `ApplyGuardrail` (`src/modules/answering/answer-policy.ts:70-75`).
+- **Query decomposition.** Context `queryDecomposition` adds `QUERY_DECOMPOSITION` to the
+  RetrieveAndGenerate call (`src/adapters/bedrock/s3-vectors-retrieval.ts`). It is off by default.
+- **Answerability judge.** It runs a Converse call on the model. It is on unless
+  `ANSWERABILITY_CHECK=off` (`src/compose.ts`), and it fails open.
 
 ---
 
@@ -224,7 +240,7 @@ one view-model for both frontends (D-60, D-78).
 flowchart LR
     U[Employee]
     UI[Backstage plugin - or chat SPA in dev]
-    BE[plugin-rag-backend<br/>sign-in · hashed x-rag-user · optional proxy secret · x-rag-session-id]
+    BE[plugin-rag-backend<br/>sign-in · hashed x-rag-user · optional proxy secret · x-rag-session-id<br/>limits: 1 in flight per user · 10 per minute, burst 5 ·<br/>18 in flight in total · 1 retry of a gateway 500 - D-139, D-141]
     API[API Gateway REST /query<br/>public · apiProtection none or secret-header]
     L[QueryFn - handleQuery]
     PIPE[Query pipeline]
@@ -292,6 +308,11 @@ adapters on the ingestion side.
 ```mermaid
 flowchart LR
     API[API Gateway REST API]
+    subgraph Edge["Edge - src/adapters/serving"]
+        ENTRY[entry.ts - Lambda handler]
+        LH[lambda-handler.ts - proxy secret, origin, validate, auditRejected]
+    end
+    CMP[compose.ts - composition root, the only place that names adapters]
     subgraph Core["Application core - no AWS SDK types"]
         ROUTER[Router - Query pipeline]
         ANS[Answer policy]
@@ -314,6 +335,7 @@ flowchart LR
         A5[guardrails-grounding - ApplyGuardrail]
         A6[bedrock-answerability - optional judge]
         A7[cloudwatch audit log]
+        ASEC[secrets/extension-secret.ts - secret-header mode only]
         FAKE[fakes for tests]
     end
     subgraph Py["ingestion/ - Python"]
@@ -323,7 +345,9 @@ flowchart LR
         LEASE[common/lease.py - source record]
     end
 
-    API --> SRV --> ROUTER
+    API --> ENTRY --> LH --> SRV --> ROUTER
+    ENTRY --> CMP
+    CMP -.wires.-> A2 & A0 & A3 & A5 & A6 & A7 & ASEC
     ROUTER --> FP & CP & EP & GP
     ROUTER --> ANS --> GRP
     ANS --> ABP
@@ -357,13 +381,16 @@ built by `exportBranch` in `infra/constructs/sync-steps.ts`) and IngestAll
 after the other. Every Lambda state invokes the same exporter Lambda; only the engine writes the
 source record (D-70).
 
+ExportAll, with the states of 1 source `n` and the abort and not-started paths:
+
 ```mermaid
 flowchart TD
-    subgraph EA["ExportAll - 1 Parallel branch per source"]
+    subgraph EA["Exports - 1 Parallel branch per source"]
         ADD[AddLock-n<br/>acquire export hold, batch plan]
         ACQ{Acquired?-n}
         SKIP1[Skipped-n - no email]
         MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
+        BTO[BatchTimedOut-n<br/>batch result complete false - D-136]
         SUM[Summarise-n]
         OUT{SourceOutcome?-n}
         RM[RemoveLock-n - release]
@@ -372,13 +399,54 @@ flowchart TD
         NF1[NotifyFailure-n]
         FAIL1[Failed-n]
     end
+    subgraph AB["Abort path - Catch on the Exports state"]
+        ROA[ReleaseOnAbort-n<br/>1 per source, in turn]
+        NEA[NotifyExportsAborted]
+        EAFAIL[ExportAllFailed]
+    end
     USABLE{AnyExportUsable?<br/>any source ok or incomplete}
     START([StartIngestAll<br/>same execution name])
+    NNS[NotifyIngestNotStarted]
+    INS[IngestAllNotStarted]
     EAF{AnyExportFailed?<br/>ExportAll fails or succeeds}
+
+    ADD --> ACQ
+    ADD -.refused call, TooManyRequests.-> SKIP1
+    ADD -.other error.-> RLF1
+    ACQ -->|held| SKIP1
+    ACQ -->|mine| MAP --> SUM --> OUT
+    ACQ -->|otherwise| RLF1
+    OUT -->|ok or incomplete| RM --> DONE1
+    OUT -->|failed or otherwise| RLF1
+    MAP -.batch timeout.-> BTO -.next batch runs.-> MAP
+    MAP -.other batch error.-> RLF1
+    SUM -.error.-> RLF1
+    RLF1 --> NF1 --> FAIL1
+    DONE1 --> USABLE
+    SKIP1 --> USABLE
+    FAIL1 --> USABLE
+    EA -.error no branch catch can take.-> ROA --> NEA --> EAFAIL
+    USABLE -->|yes| START
+    USABLE -->|no| EAF
+    START --> EAF
+    START -.ExecutionAlreadyExists.-> EAF
+    START -.other error after retries.-> NNS --> INS
+```
+
+IngestAll, with the states of 1 source `n`, run 1 source after the other:
+
+```mermaid
+flowchart TD
+    VALID{InputValid?<br/>version 2, 1 entry per source}
+    NIR[NotifyInputRejected]
+    IREJ[InputRejected]
     subgraph IA["IngestAll - 1 source at a time"]
         USE{Usable?-n}
+        NOTING[NotIngested-n<br/>otherwise: failed or skipped export]
         ADD2[AddLock-n<br/>acquire ingest hold]
+        ACQ2{Acquired?-n}
         SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
+        JS{JobStarted?-n<br/>JobId present}
         WAIT[WaitIngestion-n - 60 s]
         GET[GetIngestionJob-n]
         DONE{IngestionDone?-n}
@@ -386,37 +454,41 @@ flowchart TD
         COMMIT[CommitSource-n<br/>watermark + lock delete]
         PUB[PublishWatermark-n - heartbeat]
         REL[ReleaseLock-n]
+        JF[JobFailed-n]
+        UNEXP[UnexpectedResult-n]
         NF2[NotifyFailure-n]
         RLF2[ReleaseLockOnFailure-n]
         RLKB[ReleaseLockKbBusy-n]
         SKIP2[Skipped-n - no email]
         HOLD[NotifyHold-n - 1 email,<br/>lock held until it expires - D-134]
     end
+    ANYF{AnyFailed?<br/>after the last source}
 
-    ADD --> ACQ
-    ACQ -->|held| SKIP1
-    ACQ -->|mine| MAP --> SUM --> OUT
-    OUT -->|ok or incomplete| RM --> DONE1
-    OUT -->|failed| RLF1
-    MAP -.batch fails, not a timeout.-> RLF1 --> NF1 --> FAIL1
-    DONE1 --> USABLE
-    SKIP1 --> USABLE
-    FAIL1 --> USABLE
-    USABLE -->|yes| START
-    USABLE -->|no| EAF
-    START --> EAF
-    START -.starts.-> USE
+    VALID -->|no| NIR --> IREJ
+    VALID -->|yes| USE
     USE -->|ok or incomplete| ADD2
-    ADD2 -->|held| SKIP2
-    ADD2 -->|mine| SJ --> WAIT --> GET --> DONE
+    USE -->|otherwise| NOTING
+    ADD2 --> ACQ2
+    ADD2 -.refused call.-> SKIP2
+    ADD2 -.other error.-> NF2
+    ACQ2 -->|held| SKIP2
+    ACQ2 -->|mine| SJ --> JS
+    ACQ2 -->|default| UNEXP
+    JS -->|yes| WAIT --> GET --> DONE
+    JS -->|no| UNEXP
+    UNEXP --> NF2
     SJ -.KB busy.-> RLKB --> SKIP2
     SJ -.timeout or server error.-> HOLD
     GET -.timeout or server error after 4 retries.-> HOLD
     DONE -->|in progress| WAIT
     DONE -->|COMPLETE, zero failed documents| EC
-    DONE -->|FAILED, STOPPED or failed documents| NF2 --> RLF2
+    DONE -->|FAILED, STOPPED, failed documents or no status| JF --> NF2 --> RLF2
     EC -->|yes| COMMIT --> PUB
     EC -->|no| REL
+    PUB --> ANYF
+    REL --> ANYF
+    ANYF -->|a source failed| IFAIL[IngestAllFailed]
+    ANYF -->|none| ISUCC[IngestAllSucceeded]
 ```
 
 **Justification.** The watermark heartbeat feeds `SourceFreshnessAlarm-n`, which fires on its
@@ -427,7 +499,9 @@ runs only when at least 1 export is usable; a held lock or a busy Knowledge Base
 failure (design 69 D27). ExportAll does not wait for IngestAll. A timeout or a server error on
 StartIngestionJob or GetIngestionJob does not prove that the job stopped. So IngestAll sends 1 email
 and keeps the lock until it expires (D-134). GetIngestionJob has a 30 s timeout and retries 4 times first.
-A batch that times out is caught: the later batches run and the source ends incomplete, with no watermark (D-136).
+A batch that times out goes to `BatchTimedOut-n`: the later batches run and the source ends incomplete, with no watermark (D-136).
+In ExportAll, an error that no branch catch can take goes to `ReleaseOnAbort-n`, then `NotifyExportsAborted`, then `ExportAllFailed`. A failed start of IngestAll sends `NotifyIngestNotStarted` and ends in `IngestAllNotStarted`. An `ExecutionAlreadyExists` error on that start goes straight to `AnyExportFailed?`.
+In IngestAll, `InputValid?` rejects a bad input with `NotifyInputRejected` and `InputRejected`.
 
 ---
 
@@ -478,9 +552,10 @@ flowchart TB
     GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
     GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
     PROF[application inference profile<br/>CDK copy of modelArn, tagged project=rag-system] -.model spend.-> BUD
-    BUD[Budgets monthly - 100 percent - user:project rag-system filter] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    BUD[Budgets monthly - user:project rag-system filter<br/>100 percent trips the breaker] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    BUD -.50 percent, 80 percent, forecast 100 percent.-> OPS
     DAY[Budgets daily and anomaly monitor - alert only] -.-> OPS
-    CB -.BreakerUnrecognised alarm.-> OPS
+    CB -.BreakerUnrecognised and CircuitBreakerErrorsAlarm.-> OPS
     CB -.sets engaged=true.-> KS
     KS -.KillSwitchEngaged alarm.-> OPS[OpsAlerts]
     BLOCK -.CapReached alarm when over cap.-> OPS
@@ -492,14 +567,20 @@ cap stays exact; the gap between the read and the update is 1 round trip (ADR-00
 because each model is called through an application inference profile that CDK creates,
 tagged `project=rag-system` (D-56, D-107, ADR-0018). The monthly budget trips the kill switch; the daily budget
 and the anomaly monitor only alert (D-84). `CapReachedAlarm` pages on the first over-cap
-question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a message it cannot read (D-97).
+question (D-94); `BreakerUnrecognisedAlarm` pages when the breaker gets a message it cannot read (D-97);
+`CircuitBreakerErrorsAlarm` pages when the breaker Lambda itself errors. The monthly budget also notifies
+OpsAlerts at 50 % and 80 % of actual spend and at 100 % of forecast spend
+(`infra/constructs/cost-control-construct.ts`). Only the 100 % actual notice trips the kill switch.
 
 ---
 
 ## 11. Current - provisioning and deploy-time checks
 
-What CDK builds natively (no custom resource is left, D-109), and where the
-EU residency rule is checked (D-45, D-56, D-67).
+What CDK builds natively, and where the EU residency rule is checked (D-45, D-56, D-67).
+The KB and the other resources are native. The 1 exception is opt-in: context `invocationLogging=on`
+adds 1 `AwsCustomResource` that sets Bedrock model invocation logging, because CloudFormation has no
+resource type for it (`infra/constructs/invocation-logging-construct.ts`, D-153). The legacy custom
+resources are gone (D-109).
 
 ```mermaid
 flowchart TD
@@ -530,16 +611,25 @@ Not built. Each box names the diagram it will change.
 
 ```mermaid
 flowchart TB
-    T21[21 - query rewriting and reranking decision<br/>live A/B of the 2 paths - diagram 9]
+    T21[21 - retrieval accuracy: query rewriting and reranking on evidence<br/>live A/B of the 2 paths - diagram 9]
     T13[13 - golden set and bars]
     T00F[00f - verified dev deploy in a new account]
     T34[34 - production go-live]
     T02[02 - verify tagged model spend]
     T14[14 - model choice by measurement]
     T39[39 - exact-ID metadata filter]
-    T42[42 - answerability judge on evidence]
+    T42[42 - answerability judge on evidence - diagram 4]
     T56[56 - review medium and low backlog]
+    T68[68 - tighten the query role and the output filters - diagram 4]
+    T73[73 - AgentCore Evaluations, step 3 calibration]
+    T75[75 - cost of each request in the audit record - diagram 5]
+    T76[76 - own MCP server, later - diagram 6]
+    T77[77 - Backstage to API auth with Entra ID, research - diagram 5]
+    OWN[owner details of the Backstage auth setup]
+    T13 --> T14
     T13 --> T21 --> T00F
+    T13 --> T42
+    T13 --> T73
     T14 --> T00F
     T39 --> T00F
     T42 --> T00F
@@ -547,9 +637,12 @@ flowchart TB
     T02 --> T34
     T13 --> T34
     T14 --> T34
+    OWN --> T77
 ```
 
-**Justification.** Blockers come from each ticket's `Blocked by` line.
+**Justification.** Blockers come from each ticket's `Blocked by` line in
+`.scratch/architecture-review-2026-11/issues/` (read 2026-11-25). Tickets 68, 75 and 76 have no blocker.
+Ticket 77 waits for the owner's details, not for a ticket. Ticket 73 waits for ticket 13 in its step 3 only.
 
 ---
 

@@ -150,7 +150,7 @@ Severity:
 
 | # | Failure | Blast radius | Detection | Probe | Gap |
 |---|---|---|---|---|---|
-| Q5.1 | The daily counter reaches the cap. The counter `UpdateItem` condition fails (`dynamo-cost-guard.ts` `countOne`). The default cap is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) and `deployment/production.json` sets 10 (`dailyCap`). The dev account runs with `dailyCap=40`, so live tests could continue after the 429 proof. The day is the UTC day (`DynamoCostGuard` `today`). | Every user gets 429 `cost/over-cap` ("The daily query allowance ... resets tomorrow") until 00:00 UTC. LIVE: 429 at 10. | `CapReachedAlarm`: 1 audit record with `errorKind = cost/over-cap` in 5 min pages OpsAlerts (`observability-construct.ts`, D-94). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | design: the cap value is an owner decision (ADR-0007, ticket 34). Ticket 55. |
+| Q5.1 | The daily counter reaches the cap. The counter `UpdateItem` condition fails (`dynamo-cost-guard.ts` `countOne`). The default cap is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) and `deployment/production.json` sets 125 (`dailyCap`, D-147). The dev account runs with `dailyCap=40`, so live tests could continue after the 429 proof. The day is the UTC day (`DynamoCostGuard` `today`). | Every user gets 429 `cost/over-cap` ("The daily query allowance ... resets tomorrow") until 00:00 UTC. LIVE (2026-11-18, dev then at the default 10): 429 at 10. | `CapReachedAlarm`: 1 audit record with `errorKind = cost/over-cap` in 5 min pages OpsAlerts (`observability-construct.ts`, D-94). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | design: the cap value is an owner decision (ADR-0007, ticket 34). Ticket 55. |
 | Q5.2 | The kill-switch item is engaged: the strongly consistent `GetItem` reads `engaged` not exactly `false` (`dynamo-cost-guard.ts` `readKillSwitch`). The counter is not touched. | Every user gets 429 `cost/kill-switch` ("paused by an operator"). | `KillSwitchEngagedAlarm` when the breaker engaged it (C2); none for a manual engage. | R3. | none |
 | Q5.3 | The cost table call fails for any other reason. The kill-switch read fails after 3 SDK attempts (`aws-client-config.ts` `MAX_ATTEMPTS_FOR_DYNAMO_READS`). The counter update makes 1 SDK attempt; the code retries only a throttle, at most 2 times with full jitter. A 500 or a timeout on the update may have written, so it is not retried (`dynamo-cost-guard.ts` `countOne`, D-138). | 502 `cost/backend-unavailable`. | `Api5xxAlarm` at 5 per 5 min. | No safe trigger. | none (deliberate, ADR-0007) |
 | Q5.4 | A replayed idempotency key is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts` `makeApiGatewayHandler`, `dynamo-cost-guard.ts` `authorizeAgenticCall`). | A user retry after a 502 or 504 costs 1 more of the 10. | Tests: `dynamo-cost-guard.test.ts`. | R9 (idempotency replay). | none (deliberate, ADR-0007) |
@@ -260,9 +260,9 @@ Severity:
 
 ## Top 10 most likely real-world failures
 
-The order is an inference from today's live facts, the cap of 10, and the public URL.
+The order is an inference from today's live facts, the daily cap (default 10, dev 40, production 125), and the public URL.
 
-1. **The daily allowance runs out.** Any caller, or 3 failed retries, uses the org-wide cap of 10; everyone then gets 429 `cost/over-cap` until 00:00 UTC; `CapReachedAlarm` pages (D-94) (Q5.1, Q5.5, S2). Mitigated by secret-header mode, D-95, when enabled (anonymous callers then get 403 before the cost guard). Probe: R2 or R1.
+1. **The daily allowance runs out.** Any caller, or 3 failed retries, uses up the org-wide daily cap; everyone then gets 429 `cost/over-cap` until 00:00 UTC; `CapReachedAlarm` pages (D-94) (Q5.1, Q5.5, S2). Mitigated by secret-header mode, D-95, when enabled (anonymous callers then get 403 before the cost guard). Probe: R2 or R1.
 2. **Alerts reach nobody.** If the ops email subscription is pending, every alarm on this page is silent (O1). The dev subscription was confirmed on 2026-11-18; a new account starts pending. Probe: R12.
 3. **The GitLab token is wrong, expired or has the wrong scope.** The GitLab branch fails and the execution ends FAILED; Confluence still refreshes (D-98). GitLab answers go stale after 48 h (D3.1, P6). Probe: R4.
 4. **The model goes Legacy or loses access.** Every question gets 502 `retrieval/permanent`; `PermanentRetrievalErrorsAlarm` pages on the first one (D-94) (Q7.1, O3). Probe: `./scripts/deploy-dev.sh --preflight`, and R13 after 1 failed question.
@@ -311,7 +311,7 @@ seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${A
   -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
 ```
 
-Expected: at most 10 `200`, then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
+Expected: `200` until the day's count reaches the deployed `dailyCap` (40 in dev, 125 in production), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
 
 **R2. DynamoDB conditional failure on a seeded counter.**
 

@@ -66,7 +66,7 @@ const ingestGroups: Group[] = [
   { x: 1468, y: 14, w: 358, h: 792, label: 'Data, in eu-west-1', dashed: true },
 ]
 const ingestBoxes: Box[] = [
-  { x: 50, y: 140, w: 380, h: 160, kind: 'task', icon: 'kb', part: 'start', lines: [{ t: 'Start ingestion job', b: true }, { t: 'waits while the KB is busy' }] },
+  { x: 50, y: 140, w: 380, h: 160, kind: 'task', icon: 'kb', part: 'start', lines: [{ t: 'Start ingestion job', b: true }, { t: 'busy: retry 6 times, skip source' }] },
   { x: 480, y: 140, w: 380, h: 160, kind: 'wait', part: 'start', lines: [{ t: 'Poll the job', b: true }, { t: 'every 60 s' }, { t: 'until it ends' }] },
   { x: 960, y: 140, w: 300, h: 160, kind: 'choice', part: 'result', lines: [{ t: 'Job result?', b: true }] },
   { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: 'job complete, export ok', i: true, c: '#545B64' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
