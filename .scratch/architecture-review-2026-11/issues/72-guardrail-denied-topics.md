@@ -128,3 +128,14 @@ If it does, an output-enabled topic can block on corpus text, so keep output blo
 - 2026-11-25: draft of topics, examples, pass cases, limits and price added under "Draft for the owner (2026-11-25)"; Status stays needs-info.
 - 2026-11-25: filed after a review of the Generative AI Lens scenario (owner asked "anything useful to take from here?").
 - 2026-11-25: built by the builder (D-155, owner accepted the draft). `DENIED_TOPICS` and `topicPolicyConfig` on `InputOutputGuardrail` (Legal Advice input and output; the other 2 input only; tier follows `guardrailTier`), topics in the version fingerprint (`deniedTopicPolicyItems`). The adapter reads an output block by its exact text; both blocks set `Evidence.guardrailBlocked`, and `AnswerPolicy.finalise` shows `GUARDRAIL_BLOCK_TEXT` (still `refused: true`). Tests: `tests/guardrail-denied-topics.test.ts`, plus new cases in `s3-vectors-retrieval.test.ts`, `answer-policy.test.ts`, `handler.test.ts`. Open: `tests/fitness/guardrail-version.fitness.test.ts` "fingerprints the synthesized PII list and filter strengths together" fails because it rebuilds the description from the PII list and filters only (needs an ADR-approved edit); the golden-set cases (ticket 13) and the dev-deploy `[VERIFY]` items (exact blocked-output text; whether the input check sees retrieved passages) are not done.
+- 2026-11-25 (night, D-155): deployed to dev (guardrail `rzgnr9f21sy2` version 4) and checked live at 19:28 UTC
+  through `POST /query`. Must block: 6/6 blocked (per topic 1 configured example and 1 new paraphrase).
+  Must pass: 5/7 not blocked; 2 were blocked (false positives): "Who do I contact in the legal team to review a
+  contract?" (Legal Advice) and "How does the promotion process work for engineers?" (Personnel Decisions). Golden
+  case r2 "what was Meridian's Q3 revenue in dollars?" (a past figure, not a forecast) was blocked too (Financial
+  Projections). The 3 audit records show `guardrail-intervened/input` and `retrievalTrace: []`. `ApplyGuardrail`
+  with `source: INPUT` on the 2 must-pass questions alone (no passages) also returned `GUARDRAIL_INTERVENED` with
+  the same topic `detected: true`, and `NONE` for "What is the leave policy?". So the question text alone triggers
+  the topics: the wording over-blocks. Whether the input check also reads retrieved passages stays `[VERIFY]`. The
+  exact output-block text was not exercised (no question in the sample corpus produced a legal-opinion answer):
+  still `[VERIFY]`. Next: the owner decides how to fix the wording.

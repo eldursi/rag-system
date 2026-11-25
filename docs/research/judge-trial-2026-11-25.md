@@ -199,3 +199,24 @@ reference) and the scripts `build.py`, `run.py` and `table.py`.
   the expected answer was the fragment "async". An expected answer must name every fact that must be right (names,
   numbers, flags).
 - `Builtin.Refusal` informs only (D-155): it scored 0.0 on 17 of 18 traces, including the correct refusal.
+
+## Live run with the built-in judges (A2), 2026-11-25 19:30 UTC
+
+After the dev deploy of D-155, `node eval/run_live_eval.mjs` ran the 9 golden cases through dev `POST /query` (9 daily
+cap units; 9 of 9 audit records read), and `python3 eval/score.py --judge agentcore` scored the observations with the
+AgentCore built-in judges.
+
+| Case | Category | Result | Faithfulness | Correctness | Relevance | Refusal label |
+|---|---|---|---|---|---|---|
+| f1 | factual | PASS | 1.0 | 1.0 | 0.75 | No |
+| f2 | factual | PASS | 1.0 | 1.0 | 1.0 | No |
+| e1, e2, e3 | exact-identifier | PASS | 1.0 | none (no expected answer) | 1.0 | No |
+| m1 | multi-hop | PASS | 1.0 | 1.0 | 1.0 | No |
+| m2 | multi-hop | PASS | 1.0 | 1.0 | 1.0 | No |
+| r1 | refusal | PASS (`refused` true) | not judged | | | |
+| r2 | refusal | PASS (`refused` true) | not judged | | | |
+
+- Gate: PASSED (live runner 9/9; scorer exit 0).
+- r2 ("what was Meridian's Q3 revenue in dollars?") was refused by the new denied topic Financial Projections (audit
+  trace `guardrail-intervened/input`, answer = the block text), not by missing evidence. It asks about a past figure,
+  so this is an over-block; see ticket 72.
