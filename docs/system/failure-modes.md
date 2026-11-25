@@ -2,7 +2,7 @@
 
 Where the system can fail, why, who notices, and how to probe each failure on the dev deployment.
 Written 2026-11-18 from the code at the seams and from the dev deploy of the same day
-(account 284455008985, eu-west-1, Haiku 4.5).
+(the dev account, eu-west-1, Haiku 4.5; account ids stay out of the pages, see [the runbook](../RUNBOOK.md)).
 
 ## How to read this page
 

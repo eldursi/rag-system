@@ -129,7 +129,7 @@ function stroke(b: Box) {
   return b.kind === 'red' ? RED : b.kind === 'green' ? GREEN : b.kind === 'choice' ? '#B7791F' : '#879196'
 }
 function fill(b: Box) {
-  return b.kind === 'red' ? '#FDECEA' : b.kind === 'green' ? '#EEF7EC' : b.kind === 'wait' ? '#F2F3F3' : b.kind === 'choice' ? '#FDF3E1' : '#FFFFFF'
+  return b.kind === 'red' ? '#FDECEA' : b.kind === 'green' ? '#EEF7EC' : b.kind === 'wait' ? '#FFFFFF' : b.kind === 'choice' ? '#FDF3E1' : '#FFFFFF'
 }
 // Text baselines: under the icon when there is one, otherwise centred in the box.
 function textY(b: Box, k: number) {

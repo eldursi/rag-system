@@ -5,7 +5,7 @@
   --deck-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --deck-text: #1b2430;
   --deck-muted: #4a5563;
-  --deck-card: #f4f6f9;
+  --deck-card: #ffffff;
   --deck-line: #d5dbe2;
   --deck-accent: #1d4ed8;
   --deck-good: #047857;
@@ -47,7 +47,7 @@ html.dark {
 
 /* Slide 2: the problem, 3 numbered lines */
 .problem { display: grid; gap: 1rem; margin-top: 2.6rem; }
-.pr { display: flex; align-items: center; gap: 1rem; font-size: 24px; font-weight: 600; background: var(--deck-card); border-radius: 10px; padding: 0.9rem 1.2rem; }
+.pr { display: flex; align-items: center; gap: 1rem; font-size: 24px; font-weight: 600; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.9rem 1.2rem; }
 .pi { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 999px; background: #232F3E; color: #fff; font-size: 19px; font-weight: 700; flex: none; }
 
 /* Slide 3: 1 definition under the flow */
@@ -83,7 +83,7 @@ html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
 /* Considerations: option | 1-line verdict | 1 value */
 .opts { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
 .opt { display: grid; grid-template-columns: 15rem 1fr 8.5rem; align-items: center; gap: 1rem;
-  background: var(--deck-card); border: 1px solid transparent; border-radius: 10px; padding: 0.75rem 1rem;
+  background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.75rem 1rem;
   transition: opacity .35s ease, border-color .35s ease; }
 .opt b { font-size: 20px; display: flex; align-items: center; gap: 0.6rem; }
 .opt b img { width: 40px; height: 40px; }
@@ -114,7 +114,7 @@ html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
 /* What comes next: 1 line per item, with its state as a tag */
 .tag { display: inline-block; border: 1px solid var(--deck-amber); color: var(--deck-amber); border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
 .road { display: grid; gap: 0.75rem; margin-top: 1.8rem; }
-.ritem { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.9rem; background: var(--deck-card); border-radius: 10px; padding: 0.6rem 1rem; font-size: 21px; }
+.ritem { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.9rem; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.6rem 1rem; font-size: 21px; }
 .ritem .n { width: 2.1rem; height: 2.1rem; border-radius: 999px; background: #232F3E; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
 html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
 

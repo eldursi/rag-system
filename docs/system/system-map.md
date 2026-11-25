@@ -11,6 +11,25 @@ To find a document rather than code, use the [documentation map](../documentatio
 **Where it runs.** Dev account: both stacks deployed on 2026-11-25. IngestAll has not run yet, so the
 dev corpus is empty. The dev daily cap is 40 questions. Production: not deployed; CI has not run.
 
+## Planes, paths and stages
+
+The docs use 3 models of the same system. This table maps them. A plane is a part of the design (glossary: "Four planes").
+A path is a part of this page. A stage is a step of the RAG pipeline in [architecture.md](architecture.md) section 4.
+
+| Plane (glossary name) | Path on this page | Stages in architecture.md section 4 |
+|---|---|---|
+| 1. Source sync | Path 2: Sync (scheduler, ExportAll, exporters, engine) | Stage 1 Ingestion |
+| 2. Document processing and indexing | Path 2: Sync (IngestAll, Knowledge Base) | Stage 2 Chunking, stage 3 Embedding, stage 4 Vector store |
+| 3. Query pipeline | Path 1: Query (router, freshness gate, cost guard, exact lookup, generation, answer policy) | Stage 5 Retrieval, stage 6 Reranking, stage 7 Generation, stage 8 Answer policy |
+| 4. Serving and interaction | Path 1: Query (Backstage plugins, API Gateway, query Lambda, audit, feedback) | None. This plane wraps stages 5 to 8. |
+| Cross-cutting controls | Path 3: Ops (alarms, budgets, kill switch) | None |
+
+Where the other views fit:
+
+- The 6 views in [system diagrams](diagrams.md) draw all 4 planes: context, components, deployment, ingestion sequence, query sequence and data flow.
+- The 3 journeys in [user journeys](journeys.md) follow people, not parts. The employee uses plane 4 and plane 3. The content owner feeds planes 1 and 2. The deployer and the owner set all planes.
+- The 3 lanes of the [AWS picture](../aws-architecture.html) are data sources, `RagIngestionStack` (planes 1 and 2) and `RagRetrievalStack` (planes 3 and 4).
+
 ## Stacks
 
 The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west-1.
@@ -156,13 +175,4 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 ## Where to start
 
-| Goal | Open |
-|---|---|
-| Find the right document | [documentation-map.md](../documentation-map.md) |
-| Learn the system fast | [code-tour.md](code-tour.md), then [architecture.md](architecture.md) |
-| Find a word's meaning | `CONTEXT.md` |
-| Pick the next piece of work | `.scratch/architecture-review-2026-11/issues/` |
-| Deploy or configure | `DEPLOYER.md` |
-| Respond to an alarm | [RUNBOOK.md](../RUNBOOK.md) |
-| Check why something was decided | [decision-log.md](../decision-log.md) |
-| Read the rules | `AGENTS.md` |
+Use the "Who are you?" table on the [home page](../index.md). To find a document, use the [documentation map](../documentation-map.md).

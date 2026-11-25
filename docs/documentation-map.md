@@ -19,49 +19,10 @@ Research pages, verification and live-proof pages, plans and the archive record 
 updates them after that date. The current truth is the system docs, the [decision log](decision-log.md)
 and the code. When a dated record and a current reference disagree, the current reference wins.
 
-## Start here by role
+## Start here
 
-**Owner** (decides scope, cost and risk):
-
-1. `README.md`, the project summary.
-2. [Owner checklist](owner-checklist.md), the open decisions only you can take.
-3. [Decision log](decision-log.md), the recent choices at the top.
-4. [Open suggestions of 2026-11-25](research/scalability-review-2026-11-25.md).
-5. [Alternatives and cost](system/alternatives-and-cost.md).
-
-**Builder** (a coding agent that implements tickets):
-
-1. `AGENTS.md`, the rules and where to look.
-2. [System map](system/system-map.md), each part and its code entry point.
-3. `CONTEXT.md`, the glossary.
-4. [Code tour](system/code-tour.md), 1 question through the code.
-5. `.scratch/architecture-review-2026-11/issues/`, the tickets (not tracked by this map).
-6. `tests/AGENTS.md`, the tests and fitness rules.
-
-**Deployer** (configures and deploys only):
-
-1. `DEPLOYER.md`, the 1-page deploy guide.
-2. `deployment/README.md`, the production settings.
-3. [GitLab CI pipeline](ci-pipeline.md), the jobs, gates and variables.
-4. [Secrets and tokens](17_secrets_and_tokens.md).
-5. [Connecting data sources](13_connecting_data_sources.md).
-6. `frontend/packages/backstage-plugin-rag/README.md`, the Backstage install.
-
-**Operator** (on call):
-
-1. [Operations runbook](RUNBOOK.md), each alarm and its first action.
-2. [Failure modes](system/failure-modes.md), what can fail and what catches it.
-3. [System map](system/system-map.md), path 3 (ops).
-4. `scripts/README-try-it.md`, a guided live check of dev.
-5. `bruno/README.md`, calling the API by hand.
-
-**Talk audience** (engineers who see the presentation):
-
-1. `presentation/README.md`, the talk and how to run it.
-2. [Home page](index.md), what the system does.
-3. [AWS architecture diagram](diagrams/README.md).
-4. [System diagrams](system/diagrams.md).
-5. `presentation/qa-prep.md`, the likely questions with answers.
+Use the "Who are you?" table on the [home page](index.md). It gives a reading path for the owner, a new team member, the operator, the builder and the deployer.
+The talk audience starts at `presentation/README.md` (not on this site).
 
 ## Orientation
 
@@ -72,7 +33,7 @@ and the code. When a dated record and a current reference disagree, the current 
 | `AGENTS.md` | What rules apply, and where is each thing? | current reference |
 | `CLAUDE.md` and the 6 folder `CLAUDE.md` files | How does Claude Code load the rules? Each file imports the `AGENTS.md` next to it. | current reference |
 | `CONTEXT.md` | What does each project term mean, and which words must I avoid? | current reference |
-| [CONTEXT.md](CONTEXT.md) (in `docs/`) | Where is the glossary? It points to the root `CONTEXT.md`. | current reference |
+| [Glossary page](CONTEXT.md) (in `docs/`) | Where is the glossary on this site? It includes the root `CONTEXT.md`. | current reference |
 | [Documentation map](documentation-map.md) | Which document answers my question? (this page) | current reference |
 | [System map](system/system-map.md) | Which part does what, and where is its code? | current reference |
 | [Code tour](system/code-tour.md) | Which file and symbol handle each step of 1 question? | current reference |
@@ -85,6 +46,7 @@ and the code. When a dated record and a current reference disagree, the current 
 | [Core architecture](01_architecture.md) | What are the 4 planes and how do they work together? | current reference |
 | [Diagrams and data flows](02_architecture_diagrams.md) | What do the stacks and data flows look like as diagrams? | current reference |
 | [System diagrams](system/diagrams.md) | What are the 6 views of the system, drawn from the code? | current reference |
+| [User journeys](system/journeys.md) | What does an employee, a content owner and a deployer do, step by step, and what do they see? | current reference |
 | [AWS architecture page](aws-architecture.html) | Which AWS services run, shown as 1 HTML page? | current reference |
 | [Domain model](04_domain_model.md) | Who owns each concept, and which rules do the tests check? | current reference |
 | [Services](system/services.md) | Which AWS services and models are used, and which file declares each? | current reference |
@@ -112,7 +74,7 @@ and the sync design picture ([PNG](diagrams/sync-design-69-v5-2026-11-19.png),
 
 | Document | What it answers | Kind |
 |---|---|---|
-| [Decision log](decision-log.md) | Why was each choice made? Entries D-01 to D-141. | decision |
+| [Decision log](decision-log.md) | Why was each choice made? Entries D-01 to D-157. | decision |
 | `docs/adr/` (17 ADRs, listed below) | Which hard-to-reverse decisions hold? ADRs override prose. | decision |
 | [Owner checklist](owner-checklist.md) | Which decisions and actions wait for the owner? | plan |
 

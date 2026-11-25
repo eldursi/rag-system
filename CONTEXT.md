@@ -1,6 +1,6 @@
 # RAG System
 
-This system answers employees' questions from internal documents in GitLab and Confluence. It finds the relevant passages first, and then it writes an answer from them. This method is called retrieval-augmented generation (RAG). The system is internal, it serves the whole organisation, and it aims for high accuracy. It is built on an Amazon Bedrock Knowledge Base that stores its data in S3 Vectors. This page is the glossary of the project: it fixes the meaning of each term. It records no decisions. Decisions live in [`docs/adr/`](docs/adr/). The domain model, with owners and invariants, lives in [`docs/04_domain_model.md`](docs/04_domain_model.md).
+This system answers employees' questions from internal documents in GitLab and Confluence. It finds the relevant passages first, and then it writes an answer from them. This method is called retrieval-augmented generation (RAG). The system is internal, it serves the whole organisation, and it aims for high accuracy. It is built on an Amazon Bedrock Knowledge Base that stores its data in S3 Vectors. This page is the glossary of the project: it fixes the meaning of each term. It records no decisions. Decisions live in [`docs/adr/`][adr-folder]. The domain model, with owners and invariants, lives in [`docs/04_domain_model.md`][domain-model].
 
 ## Language
 
@@ -11,8 +11,8 @@ This system answers employees' questions from internal documents in GitLab and C
 _Avoid_: proposed target, challenger
 
 **Four planes**:
-The main architecture model. It has 4 parts: source sync, document processing and indexing, retrieval strategy, and serving and interaction.
-_Avoid_: layers, arms, lanes
+The main architecture model. It has 4 parts: source sync, document processing and indexing, query pipeline, and serving and interaction.
+_Avoid_: layers, arms, lanes, retrieval strategy (the old name of the query pipeline plane)
 
 **S3 evidence spine**:
 The S3 record of raw source files, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. A sidecar is a small JSON file stored next to each document that holds its metadata.
@@ -157,3 +157,6 @@ _Avoid_: eval (bare), test suite
 **Launch Gate**:
 The accuracy bar that must pass before launch.
 _Avoid_: go-live check, acceptance
+
+[adr-folder]: docs/adr/
+[domain-model]: docs/04_domain_model.md

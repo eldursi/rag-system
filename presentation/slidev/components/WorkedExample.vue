@@ -57,14 +57,14 @@ function head(xt: number, yt: number) {
       <g :opacity="op(1)" class="fade">
         <rect :x="x(1)" :y="Y" :width="W" :height="H" rx="8" fill="#ffffff" :stroke="stroke(1, '#879196')" stroke-width="2.5" />
         <g>
-          <rect :x="x(1) + 20" :y="Y + 22" :width="W - 40" height="160" rx="6" fill="#F2F3F3" stroke="#879196" stroke-width="2" />
+          <rect :x="x(1) + 20" :y="Y + 22" :width="W - 40" height="160" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2" />
           <text :x="x(1) + 38" :y="Y + 62" style="font-size: 26px" font-weight="700" fill="#16191F">Escalation path</text>
           <text :x="x(1) + 38" :y="Y + 98" style="font-size: 26px" fill="#16191F">On-call engineer, team</text>
           <text :x="x(1) + 38" :y="Y + 132" style="font-size: 26px" fill="#16191F">lead, incident commander</text>
           <text :x="x(1) + 38" :y="Y + 166" style="font-size: 24px" fill="#414D5C">current runbook</text>
         </g>
         <g>
-          <rect :x="x(1) + 20" :y="Y + 200" :width="W - 40" height="160" rx="6" fill="#F2F3F3" stroke="#879196" stroke-width="2" />
+          <rect :x="x(1) + 20" :y="Y + 200" :width="W - 40" height="160" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2" />
           <text :x="x(1) + 38" :y="Y + 240" style="font-size: 26px" font-weight="700" fill="#16191F">Owner: SRE</text>
           <text :x="x(1) + 38" :y="Y + 276" style="font-size: 26px" fill="#16191F">Severity levels</text>
           <text :x="x(1) + 38" :y="Y + 310" style="font-size: 26px" fill="#16191F">SEV1 to SEV3</text>

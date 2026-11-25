@@ -23,24 +23,19 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
 </div>
 
-## Start here
+## Who are you?
 
-| I want to… | Go to |
+Pick your row. Each row gives a reading path. Open the steps in order.
+
+| You are | Your reading path |
 |---|---|
-| **Find where each part lives (UI, knowledge base, ingestion)** | [System map](system/system-map.md) - start here |
-| **See the open suggestions, by part and priority** | [Scalability and stack review 2026-11-25](research/scalability-review-2026-11-25.md) |
-| **Deploy to the company account** | `DEPLOYER.md` (repo root). It is the only page the deployer reads. |
-| **Deploy to a dev account from a laptop** | [Deploy to a dev account from a laptop](deploy-dev-from-a-laptop.md) → [Secrets & tokens](17_secrets_and_tokens.md). Never for the company account. |
-| **Read the launch gate and stop conditions** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |
-| **See what the first dev deploy proved** | [Live proof 2026-11-18](live-proof-2026-11-18.md) (dated record) |
-| **Operate it: alarms and first actions** | [Operations runbook](RUNBOOK.md) · [Failure modes](system/failure-modes.md) |
-| **Install it in Backstage** | `frontend/packages/backstage-plugin-rag/README.md` (in the repo, both plugins) |
-| **Call the API by hand** | The Bruno collection, `bruno/README.md` (in the repo) |
-| **Understand the architecture** | [Core architecture](01_architecture.md) · [AWS architecture diagram](aws-architecture.html) |
-| **See how it maps to AWS best practices** | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) (live evidence, 5 next improvements) |
-| **Learn the domain language** | [Glossary](CONTEXT.md) |
-| **Know why each decision was made** | [Decision log](decision-log.md) · [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) |
-| **Check what's built vs. still open** | [Owner checklist](owner-checklist.md) · [status tables below](#live-today-vs-target-architecture) |
+| **Owner** (decides scope, cost and risk) | 1. [Requirements](requirements.md) → 2. [User journeys](system/journeys.md) → 3. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
+| **New team member** | 1. [User journeys](system/journeys.md) → 2. [The system on AWS, 1 picture](aws-architecture.html) → 3. [System map](system/system-map.md)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
+| **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
+| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: `AGENTS.md` (repo root, not on this site) |
+| **Deployer** (configures and deploys) | 1. `DEPLOYER.md` (repo root, not on this site) → 2. [Secrets and tokens](17_secrets_and_tokens.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
+
+Need a page that is not in a path? Use the [documentation map](documentation-map.md). It lists every document.
 
 ## Live (dev) endpoints
 
@@ -48,30 +43,31 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
 
 ## How it works, in one picture
 
-```
-  GitLab / Confluence
-            │  (Python ingestion: SHA-gated, .md-only for GitLab,
-            │   custom Confluence→S3 export)
-            ▼
-   ┌──────────────────────┐        RagIngestionStack
-   │  Corpus S3 (evidence)│  ───►  • embeddings (default Titan V2)
-   │  + metadata sidecars │        • S3 Vectors Knowledge Base
-   │  + exact-lookup table│        • Standard Step Functions sync
-   └──────────────────────┘
-            │  exported KB / table IDs (one-way dependency)
-            ▼
-   ┌──────────────────────┐        RagRetrievalStack
-   │  API Gateway REST     │  ───►  • Query Lambda (ports/adapters)
-   │  /query  /feedback    │        • RetrieveAndGenerate + eu. Claude
-   │  public, or secret hdr│        • input-output guardrail in-call
-                                   • AnswerPolicy grounding + refusal
-   └──────────────────────┘        • Cost guard · audit · trace IDs
-            │
-            ▼
-   Backstage widget → backend plugin → /query → grounded answer + citations
+Three groups of people use the system. They meet at the corpus, the API and the deployment. Terms are in the [glossary](CONTEXT.md).
+
+```mermaid
+flowchart LR
+  EMP["Employees<br/>ask questions in Backstage"]
+  CO["Content owners<br/>write pages in GitLab or Confluence"]
+  DEP["Owner and deployer<br/>approve sources, set limits, deploy"]
+
+  subgraph SYS["The system in eu-west-1"]
+    API["The API<br/>answers with citations, or refuses"]
+    CORPUS["The corpus<br/>copies of the approved pages"]
+    SYNC["The sync<br/>copies changed pages, twice a day"]
+    DEPLOY["The deployment<br/>2 CDK stacks and the approved-source list"]
+  end
+
+  EMP -->|"ask, read the answer, give feedback"| API
+  API -->|"finds passages"| CORPUS
+  CO -->|"publish, change, remove"| SYNC
+  SYNC -->|"writes changed pages only"| CORPUS
+  DEP -->|"settings and deploy"| DEPLOY
+  DEPLOY -.->|"sets which sources the sync may read"| SYNC
+  DEPLOY -.->|"sets the cap, the model and the protection mode"| API
 ```
 
-See the [AWS architecture diagram](aws-architecture.html) for the full icon-level view and [core architecture](01_architecture.md) for the ports/adapters detail.
+See the [user journeys](system/journeys.md) for each person step by step, the [AWS picture](aws-architecture.html) for the services, and [core architecture](01_architecture.md) for the 4 planes.
 
 ## Status at a glance
 
@@ -81,19 +77,9 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 - ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), tagged spend in Cost Explorer (the `project` cost tag is active since 2026-11-25), and the changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits: [owner checklist](owner-checklist.md) section 8).
 - ⏳ **Deployed to dev, never run on a real source** - the 2 sync machines ExportAll and IngestAll (ticket 69, D-133). They run at 03:00 and 12:00 UTC. They export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run.
 
----
+## Status model
 
-## Live today vs target architecture
-
-*"Live today" = what runs in the dev account after the 2026-11-25 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync and the golden set and its bars (ticket 13). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md).*
-
-| Area | Live today (dev account, 2026-11-25) | Target architecture (ADR-0017) |
-|---|---|---|
-| CDK shape | `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` is not deployed. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
-| Sources | The seed sample corpus only. The GitLab exporter runs, but with no token it fails with HTTP 401. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |
-| Processing | The seed corpus is indexed in the S3 Vectors KB (11/11 documents). | Text-first normalization, metadata sidecars, exact index. No attachments (D-71). |
-| Retrieval | The target engine: `RetrieveAndGenerate` with Haiku 4.5 through a tagged application inference profile, the input-output guardrail, and exact lookup for `related` links. | Classic `VECTOR` KB on **S3 Vectors**, embedding model from `embeddingModelArn` (default Titan V2, D-104), `RetrieveAndGenerate` + `eu.` Claude with an in-call input-output guardrail (D-99). A Converse path is an experiment, off by default (D-100). |
-| Serving | API Gateway REST in mode `none`, Query Lambda, cost guard, audit, feedback. | The same, plus mode `secret-header` behind the Backstage backend plugin where the target account needs it (ADR-0020). Every response carries a trace ID, a refusal when grounding fails, and the index age. |
+The [documentation map](documentation-map.md) and the [decision log](decision-log.md) hold the current status. The dev account runs the chosen architecture (ADR-0017).
 
 Use this status model while reading the rest of the docs:
 
@@ -107,44 +93,6 @@ Use this status model while reading the rest of the docs:
 ## The one hinge decision
 
 The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
-
-## Document map
-
-This is the full list of current pages.
-
-**Start and status**
-
-- [Requirements](requirements.md) - what the system must do, and how we know it does.
-- [Owner checklist](owner-checklist.md): the decisions only the owner can make, tracked with dates.
-- [Decision log](decision-log.md) - every numbered decision. Current status lives here and in the ticket `Status:` lines under `.scratch/`.
-- [ADRs](adr/0017-owner-selects-s3-vectors-two-stack-target.md) - the architecture decision records. An ADR wins when it conflicts with other prose.
-- [RAG quality roadmap](14_rag_quality_roadmap.md) - the planned answer-quality improvements.
-- [Feature plans](plans/README.md) - proposals that are not built yet.
-
-**Architecture**
-
-- [Core architecture](01_architecture.md) - the 4 planes, the ports and the query pipeline.
-- [System architecture (code-grounded)](system/architecture.md) - the reference that cites files by symbol.
-- [Diagrams and data flows](02_architecture_diagrams.md) · [System diagrams](system/diagrams.md) · [AWS architecture diagram](aws-architecture.html)
-- [Glossary](CONTEXT.md) - the meaning of each term. [Domain model](04_domain_model.md) - who owns each concept, and the rules the tests check.
-- [Services](system/services.md) · [Dependencies](system/dependencies.md) · [Failure modes](system/failure-modes.md) · [Data-flow inventory](system/data-flow-inventory.md)
-- [Code tour](system/code-tour.md) - one question through the code, and where to change what. [Languages and dependencies](system/languages-and-dependencies.md). [Alternatives and cost](system/alternatives-and-cost.md) - the AWS options compared, the cost model, the cost brakes.
-
-**Deploy and operate**
-
-- `DEPLOYER.md` (repo root) - the start page for the company account. The deploy steps for production are there.
-- [Deploy to a dev account from a laptop](deploy-dev-from-a-laptop.md) - the laptop deploy to a dev account, step by step, then every flag. Never for the company account.
-- [Production path and launch gate](manual-cdk-deployment.md) - the launch gate, `env=prod`, first sync and the proof needed before trial traffic.
-- [Secrets and tokens](17_secrets_and_tokens.md) · [Connecting data sources](13_connecting_data_sources.md)
-- [GitLab CI pipeline](ci-pipeline.md) · [Operations runbook](RUNBOOK.md)
-- [Live proof 2026-11-18](live-proof-2026-11-18.md) · [Verification of deploy 8](verification-2026-11-18.md) - dated evidence from the dev account.
-
-**In the repository, not on this site**
-
-- `AGENTS.md` - the rules for agents and the map of the code. `CLAUDE.md` only imports it.
-- `DEPLOYER.md` - the 1-page handbook for the person who deploys to the company account.
-- `contracts/query-lambda-env.contract.json` - every query Lambda environment variable (D-104).
-- `frontend/packages/backstage-plugin-rag/README.md` (Backstage install) and `bruno/README.md` (call the API by hand).
 
 ## Still to prove in the target account
 

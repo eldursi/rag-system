@@ -429,9 +429,18 @@ body {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
   padding: 1rem;
-  /* Material themes the diagram through --md-mermaid-* per scheme, so follow the page surface. */
-  background: var(--rag-surface);
-  box-shadow: var(--rag-shadow);
+  /* No grey: the diagram sits on the page background, not on a card. Material renders
+     Mermaid in a shadow DOM, but custom properties inherit into it from this host element.
+     Material fills subgraph (cluster) boxes with --md-default-fg-color--lightest (a grey
+     overlay), so it is set to transparent here, for the diagram only; the cluster keeps its
+     visible border (--md-default-fg-color--lighter). Edge labels, sequence notes and actors use
+     --md-mermaid-label-bg-color, which Material sets to the page background (darker than the
+     text panel: the black boxes seen in dark mode). It is set to the panel colour so a label
+     box is invisible. */
+  background: transparent;
+  box-shadow: none;
+  --md-default-fg-color--lightest: transparent;
+  --md-mermaid-label-bg-color: var(--rag-surface);
 }
 
 .md-footer {

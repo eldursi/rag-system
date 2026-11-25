@@ -2,6 +2,13 @@
 
 > **Start page for the company account: `DEPLOYER.md` (repo root).** This page is for the operator: each alarm, what it means, the first action, and teardown. It does not deploy the company account.
 
+> **Alarm fired? Start here.**
+>
+> 1. Find the alarm name in the table under [Alarms & audit](#alarms-audit). Do the first action in its row.
+> 2. Spend is out of control? Use the [kill switch](#emergency-stop-kill-switch-blocks-all-query-spend).
+> 3. A source page must disappear now? Use the [urgent withdrawal pause](#urgent-withdrawal-pause-blocks-every-answer).
+> 4. A source token was rejected (HTTP 401)? Replace it: `DEPLOYER.md` section 4, step 9 (repo root). The export errors row in the alarm table names it.
+
 This page explains how to run the deployed system. It covers deploying, checking, handling
 incidents and tearing down. It is written for a development deployment in the AWS Region
 eu-west-1 (Ireland). The page does not record account ids or URLs, so read them from the outputs of

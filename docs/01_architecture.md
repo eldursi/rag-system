@@ -162,7 +162,8 @@ plane is expanded in [02_architecture_diagrams.md](02_architecture_diagrams.md) 
 data flows), and the detail for each plane is in the prose above.
 
 ```mermaid
-flowchart LR
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
     subgraph P1["1 · Source sync"]
         SRC[GitLab · Confluence<br/>changed documents only]
     end
@@ -182,7 +183,7 @@ flowchart LR
 
     SRC --> SPINE --> KB --> ROUTER
     API -->|query| ROUTER
-    ROUTER -->|one QueryOutcome - answer or Refusal + index| API
+    ROUTER -->|one QueryOutcome -<br/>answer or Refusal +<br/>index| API
     CTRL[Cross-cutting · CDK · eval · alarms · budgets · access] -.governs.-> P1
     CTRL -.governs.-> P2
     CTRL -.governs.-> P3

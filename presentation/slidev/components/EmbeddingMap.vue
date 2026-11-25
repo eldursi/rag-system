@@ -44,7 +44,7 @@ const bands = ['Severity levels', 'Escalation path', 'Declaring an incident']
       <rect x="50" y="90" width="380" height="560" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="3" />
       <text x="240" y="134" text-anchor="middle" style="font-size: 26px" font-weight="700" fill="#16191F">Incident Response Runbook</text>
       <g v-for="(b, k) in bands" :key="k">
-        <rect x="74" :y="160 + k * 160" width="332" height="136" rx="4" fill="#F2F3F3" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
+        <rect x="74" :y="160 + k * 160" width="332" height="136" rx="4" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
         <text x="240" :y="222 + k * 160" text-anchor="middle" style="font-size: 26px" font-weight="600" fill="#16191F">{{ b }}</text>
         <text x="240" :y="258 + k * 160" text-anchor="middle" style="font-size: 26px" fill="#414D5C">chunk {{ k + 1 }}</text>
       </g>

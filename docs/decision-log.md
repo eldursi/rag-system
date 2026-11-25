@@ -16,6 +16,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-161"></a>
+### D-161 🟢 Docs site: 1 reading path, user journeys, readable diagrams, no grey backgrounds *(2026-11-25 late, owner; structure review fixes 1-4, 6, 11-13 built, 5, 7-10, 14 open)*
+- **Owner answers.** Apply structure fixes 1-14, no file renames; plane 3 is named "Query pipeline" everywhere (glossary `CONTEXT.md`; "retrieval strategy" moves to its _Avoid_ list); show the real glossary on the site; diagrams "Redraw to fit"; "Make sure there is no grey background".
+- **Built.** New page `docs/system/journeys.md` (employee, content owner, deployer and owner; each step cites its code). Home page: a "Who are you?" table per reader and a plain-words diagram; the duplicate page list and the old target table removed. Nav: 8 sections (Understand it, How it works, Reference, Deploy, Operate, Decide, Plans, Dated records); ADRs labelled by title. Glossary: `docs/CONTEXT.md` includes the root file with `pymdownx.snippets` (pymdown-extensions was already installed). System map: a "Planes, paths and stages" table. RUNBOOK: an "Alarm fired? Start here" box. Stale facts: decision-log range, the dev account id in `failure-modes.md`.
+- **Diagrams.** 26 Mermaid blocks became 89 parts (no node, edge or label text changed); the smallest render scale went from 0.09 to 0.72 at a 1400 px window. Grey removed site-wide in `docs/stylesheets/extra.css`: the card background, the subgraph fill (Material's `--md-default-fg-color--lightest`) and the dark edge-label boxes (`--md-mermaid-label-bg-color`). Slides: 5 grey fills became white with a border; the chat screenshot on slide 8 still shows the UI's own grey answer panel.
+- **Open (part B).** Plane names in `01` and `02`; a diagram reading order on `system/diagrams.md`; `01` overview first; remove duplicate diagrams and term definitions; cut `02` to its unique parts; 1 citation rule for `journeys.md`.
+- **Checks.** 97 of 97 docs Mermaid blocks parse with the vendored Mermaid 11.16.0; `mkdocs build --strict` 0 warnings; screenshots viewed in light and dark.
+
 <a id="d-160"></a>
 ### D-160 🟢 The chat shows the related links *(2026-11-25 late, owner: "Show them"; closes the open item of [D-53](#d-53))*
 - **Change.** `toRagAnswer` (`frontend/packages/rag-chat-core/src/client.ts`) keeps `related` entries with a string `title` and `url` and drops malformed ones. `toAnswerView` returns `related: {label, href}[]`, with `href` only for an http(s) URL. `AnswerView` (`rag-chat-ui`) shows a plain "Related pages" list of links after the citations, only when it is not empty, on grounded answers only. Both UIs use `AnswerView`; the Backstage plugin vendors it at install.

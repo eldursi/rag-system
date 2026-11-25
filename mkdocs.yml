@@ -42,6 +42,9 @@ markdown_extensions:
   - tables
   - toc:
       permalink: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
@@ -62,102 +65,107 @@ extra_javascript:
 
 nav:
   - Home: index.md
-  - Start Here:
-      - System Map: system/system-map.md
-      - Documentation Map: documentation-map.md
-      - Code Tour: system/code-tour.md
-      - Open Suggestions (2026-11-25): research/scalability-review-2026-11-25.md
-  - Requirements: requirements.md
-  - Owner checklist: owner-checklist.md
-  - Architecture:
-      - Core Architecture: 01_architecture.md
-      - System Architecture (code-grounded): system/architecture.md
-      - System Diagrams: system/diagrams.md
-      - AWS Architecture Diagram: aws-architecture.html
-      - Diagrams And Data Flows: 02_architecture_diagrams.md
-  - System Reference:
-      - Languages and Dependencies: system/languages-and-dependencies.md
-      - Alternatives and Cost: system/alternatives-and-cost.md
-      - Functional Requirements: system/functional-requirements.md
-      - Non-Functional Requirements: system/non-functional-requirements.md
-      - Dependencies: system/dependencies.md
-      - Services: system/services.md
-      - Failure Modes: system/failure-modes.md
-      - Data-Flow Inventory (draft): system/data-flow-inventory.md
-  - Planning & Status:
-      - Decision Log: decision-log.md
-      - RAG Quality Roadmap: 14_rag_quality_roadmap.md
-      - Feature Plans: plans/README.md
-      - Architecture Review 2026-11 (open rows): plans/architecture-review-2026-11-plan.md
-  - Domain:
+  - Understand it:
+      - User journeys (start here): system/journeys.md
+      - The system on AWS, 1 picture: aws-architecture.html
+      - Parts and where their code is: system/system-map.md
       - Glossary: CONTEXT.md
-      - Domain Model: 04_domain_model.md
-  - Operations:
-      - Deploy to a Dev Account from a Laptop: deploy-dev-from-a-laptop.md
-      - Live Proof 2026-11-18: live-proof-2026-11-18.md
-      - Live verification of deploy 8 (2026-11-18): verification-2026-11-18.md
-      - Production Path & Launch Gate: manual-cdk-deployment.md
-      - GitLab CI Pipeline: ci-pipeline.md
-      - Secrets &amp; Tokens (fresh-account): 17_secrets_and_tokens.md
-      - Connecting Data Sources: 13_connecting_data_sources.md
-      - Operations Runbook: RUNBOOK.md
-      - AWS Best Practices Check (2026-11-18): aws-best-practices-2026-11-18.md
-  - ADRs:
-      - ADR 0001: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
-      - ADR 0002: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
-      - ADR 0005: adr/0005-org-wide-cost-cap-only-no-per-team-breakdown.md
-      - ADR 0007: adr/0007-cost-control-mechanism-query-count-cap.md
-      - ADR 0008: adr/0008-grounding-graceful-refusal-provisional-threshold.md
-      - ADR 0010: adr/0010-index-only-employee-readable-corpus.md
-      - ADR 0011: adr/0011-aws-claims-require-implementation-verification.md
-      - ADR 0012: adr/0012-split-adapter-rule-boundary-vs-real-seam.md
-      - ADR 0013: adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
-      - ADR 0014: adr/0014-library-strategy-handroll-only-the-tiny-result-core.md
-      - ADR 0015: adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
-      - ADR 0016: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
-      - ADR 0017: adr/0017-owner-selects-s3-vectors-two-stack-target.md
-      - ADR 0018: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
-      - ADR 0019: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
-      - ADR 0020: adr/0020-api-protection-modes-none-and-secret-header.md
-      - ADR 0021: adr/0021-semantic-chunking-on-both-kb-data-sources.md
-  - Archive:
-      - Final Improvements: archive/plans/final-improvements-plan.md
-      - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
-  - Research:
-      - GitLab discovery API facts (2026-11-18): research/gitlab-discovery-api-2026-11-18.md
-      - Bedrock guardrail tiers, Rerank IAM, S3 Vectors index mode (2026-11-18): research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
-      - Confluence labels and the cost allocation tag (2026-11-18): research/confluence-labels-and-cost-tag-2026-11-18.md
-      - Managed-services review (2026-11-18): research/managed-services-review-2026-11-18.md
-      - Presentation diagram with AWS icons (2026-11-18): diagrams/README.md
-      - Presenting an architecture, best practices (2026-11-18): research/architecture-presentation-practices-2026-11-18.md
-      - How AWS explains RAG and draws diagrams (2026-11-18): research/rag-talks-and-aws-diagram-style-2026-11-18.md
-      - Knowledge Base ingestion concurrency and orchestration (2026-11-18): research/kb-ingestion-orchestration-2026-11-18.md
-      - Our RAG against AWS best practice (2026-11-18): research/rag-best-practices-check-2026-11-18.md
-      - Bedrock RetrieveAndGenerate sessions, for follow-up questions (2026-11-18): research/bedrock-rag-sessions-2026-11-18.md
-      - Conversation context handling, verdict against the AWS guides (2026-11-19): research/bedrock-conversation-context-verdict-2026-11-19.md
-      - How well-known explainers introduce RAG to newcomers (2026-11-19): research/rag-intro-explainers-2026-11-19.md
-      - How teams present internal-docs RAG assistants (2026-11-19): research/rag-internal-docs-talks-2026-11-19.md
-      - Long exports in serverless workflows, what AWS recommends (2026-11-19): research/long-export-patterns-aws-2026-11-19.md
-      - Confluence rendered HTML versus our Markdown converter (2026-11-19): research/confluence-rendered-html-vs-markdown-2026-11-19.md
-      - Generative AI Lens review of the branch and the 2026-11-19 decisions: research/genai-lens-review-2026-11-19.md
-      - Knowledge Base chunking, hierarchical or semantic (2026-11-19): research/kb-chunking-hierarchical-semantic-2026-11-19.md
-      - Serverless best-practices review of the sync design and the built stack (2026-11-19): research/serverless-best-practices-review-2026-11-19.md
-      - A modern frontend stack for the chat UI, Backstage UI or shadcn (2026-11-25): research/frontend-modern-stack-2026-11-25.md
-      - AWS blogs sweep (2026-11-25): research/aws-blogs-sweep-2026-11-25.md
-      - AgentCore fit (2026-11-25): research/agentcore-fit-2026-11-25.md
-      - Why not native AWS? AgentCore, Gateway, Managed KB (2026-11-25): research/why-not-native-aws-2026-11-25.md
-      - Why not X? Frameworks, AgentCore Gateway, AWS services, aws-samples (2026-11-25): research/why-not-x-and-aws-samples-2026-11-25.md
-      - Generative AI Lens, knowledge worker co-pilot (2026-11-25): research/genai-lens-knowledge-worker-copilot-2026-11-25.md
-      - Sync failure isolation and per-user throttling (2026-11-25): research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
-      - Cost guard concurrency and retries (2026-11-25): research/cost-guard-concurrency-and-retries-2026-11-25.md
-      - AgentCore Evaluations, the input it needs (2026-11-25): research/agentcore-evaluations-input-2026-11-25.md
-      - The cost of 1 request, where the model tokens come from (2026-11-25): research/cost-per-request-2026-11-25.md
-      - Backstage to the API, Entra ID authentication (2026-11-25): research/backstage-entra-m2m-auth-2026-11-25.md
-      - Proposal with diagrams, checked against Well-Architected (2026-11-25): research/well-architected-proposal-2026-11-25.md
-      - Judge trial, Bedrock RAG evaluation and AgentCore Evaluations (2026-11-25): research/judge-trial-2026-11-25.md
-      - Logging only our app's Bedrock prompts, what is possible (2026-11-25): research/scoped-bedrock-logging-2026-11-25.md
-      - Company Backstage host, how sign-in works (2026-11-25): research/backstage-host-auth-2026-11-25.md
-      - Denied topics trial, why the 3 topics were removed (2026-11-25): research/denied-topics-trial-2026-11-25.md
+      - Requirements, short list: requirements.md
+  - How it works:
+      - Architecture overview, the 4 planes: 01_architecture.md
+      - Diagrams, 6 views from the code: system/diagrams.md
+      - Diagrams per plane, sync, cost, deploy: 02_architecture_diagrams.md
+      - Architecture reference, file by file: system/architecture.md
+      - Code tour, 1 question through the code: system/code-tour.md
+      - Domain model and invariants: 04_domain_model.md
+  - Reference:
+      - Functional requirements: system/functional-requirements.md
+      - Non-functional requirements: system/non-functional-requirements.md
+      - AWS services used: system/services.md
+      - Packages and why: system/dependencies.md
+      - Languages: system/languages-and-dependencies.md
+      - Alternatives and cost: system/alternatives-and-cost.md
+      - Personal data and retention: system/data-flow-inventory.md
+      - Documentation map: documentation-map.md
+  - Deploy:
+      - Dev account from a laptop: deploy-dev-from-a-laptop.md
+      - Secrets and tokens: 17_secrets_and_tokens.md
+      - Connect GitLab and Confluence: 13_connecting_data_sources.md
+      - Production path and launch gate: manual-cdk-deployment.md
+      - GitLab CI pipeline: ci-pipeline.md
+  - Operate:
+      - Runbook, each alarm and first action: RUNBOOK.md
+      - Failure modes: system/failure-modes.md
+  - Decide:
+      - Owner checklist: owner-checklist.md
+      - Decision log: decision-log.md
+      - ADRs:
+          - 0001 Early evaluation is the risk control: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
+          - 0002 Defer the Eval Harness, keep a smoke test: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
+          - 0005 Org-wide cost cap only: adr/0005-org-wide-cost-cap-only-no-per-team-breakdown.md
+          - 0007 Cost control is a query-count cap: adr/0007-cost-control-mechanism-query-count-cap.md
+          - 0008 Grounding with a graceful refusal: adr/0008-grounding-graceful-refusal-provisional-threshold.md
+          - 0010 Index only employee-readable content: adr/0010-index-only-employee-readable-corpus.md
+          - 0011 AWS claims need a check: adr/0011-aws-claims-require-implementation-verification.md
+          - 0012 Boundary ports and real seams: adr/0012-split-adapter-rule-boundary-vs-real-seam.md
+          - 0013 AWS-free skeleton first: adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
+          - 0014 Libraries, hand-write only Result: adr/0014-library-strategy-handroll-only-the-tiny-result-core.md
+          - 0015 S3 Vectors design measured (superseded): adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
+          - 0016 Split into 2 stacks: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
+          - 0017 S3 Vectors, 2-stack target: adr/0017-owner-selects-s3-vectors-two-stack-target.md
+          - 0018 Budget scoped to the cost tag: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
+          - 0019 Public API, no IP allowlist: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
+          - 0020 API protection modes: adr/0020-api-protection-modes-none-and-secret-header.md
+          - 0021 Semantic chunking: adr/0021-semantic-chunking-on-both-kb-data-sources.md
+  - Plans:
+      - Open suggestions 2026-11-25: research/scalability-review-2026-11-25.md
+      - Architecture review 2026-11, open rows: plans/architecture-review-2026-11-plan.md
+      - RAG quality roadmap: 14_rag_quality_roadmap.md
+      - How to write a feature plan: plans/README.md
+  - Dated records:
+      - Live proof 2026-11-18: live-proof-2026-11-18.md
+      - Deploy 8 verification 2026-11-18: verification-2026-11-18.md
+      - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
+      - AWS diagram files for slides: diagrams/README.md
+      - Research 2026-11-25:
+          - Modern frontend stack: research/frontend-modern-stack-2026-11-25.md
+          - AWS blogs sweep: research/aws-blogs-sweep-2026-11-25.md
+          - AgentCore fit: research/agentcore-fit-2026-11-25.md
+          - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
+          - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
+          - GenAI Lens, co-pilot: research/genai-lens-knowledge-worker-copilot-2026-11-25.md
+          - Sync failure isolation, throttling: research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
+          - Cost guard concurrency: research/cost-guard-concurrency-and-retries-2026-11-25.md
+          - AgentCore Evaluations input: research/agentcore-evaluations-input-2026-11-25.md
+          - Cost of 1 request: research/cost-per-request-2026-11-25.md
+          - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
+          - Proposal vs Well-Architected: research/well-architected-proposal-2026-11-25.md
+          - Judge trial: research/judge-trial-2026-11-25.md
+          - Scoped Bedrock logging: research/scoped-bedrock-logging-2026-11-25.md
+          - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
+          - Denied topics trial: research/denied-topics-trial-2026-11-25.md
+      - Research 2026-11-19:
+          - Conversation context verdict: research/bedrock-conversation-context-verdict-2026-11-19.md
+          - RAG intro explainers: research/rag-intro-explainers-2026-11-19.md
+          - Internal-docs RAG talks: research/rag-internal-docs-talks-2026-11-19.md
+          - Long exports in serverless: research/long-export-patterns-aws-2026-11-19.md
+          - Confluence HTML or Markdown: research/confluence-rendered-html-vs-markdown-2026-11-19.md
+          - GenAI Lens review: research/genai-lens-review-2026-11-19.md
+          - KB chunking: research/kb-chunking-hierarchical-semantic-2026-11-19.md
+          - Serverless best-practices review: research/serverless-best-practices-review-2026-11-19.md
+      - Research 2026-11-18:
+          - GitLab discovery API: research/gitlab-discovery-api-2026-11-18.md
+          - Guardrail tiers, Rerank, S3 Vectors: research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
+          - Confluence labels and cost tag: research/confluence-labels-and-cost-tag-2026-11-18.md
+          - Managed-services review: research/managed-services-review-2026-11-18.md
+          - Presenting an architecture: research/architecture-presentation-practices-2026-11-18.md
+          - How AWS explains RAG: research/rag-talks-and-aws-diagram-style-2026-11-18.md
+          - KB ingestion orchestration: research/kb-ingestion-orchestration-2026-11-18.md
+          - RAG best practices check: research/rag-best-practices-check-2026-11-18.md
+          - Bedrock sessions: research/bedrock-rag-sessions-2026-11-18.md
+      - Archive:
+          - Final Improvements: archive/plans/final-improvements-plan.md
+          - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
