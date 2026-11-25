@@ -10,8 +10,9 @@
 // at a time, and the data it reads.
 // Focus rule (owner, 2026-11-18): the part in focus gets a thin green outline, the rest drops to
 // 40% opacity. Step 0 and the last step show the whole drawing (the PDF shows the last step).
-// Sizes: viewBox 1840 wide shown at 900 px; 24-unit text projects at about 23 px at 1920 px,
-// 25-unit text at about 24 px.
+// Sizes: viewBox 1840 wide shown at 900 px; 24-unit text projects at about 17 pt at 1920 px, under
+// the 24 pt floor. These 2 slides are backup slides (2026-11-25), shown only on request.
+// Failure boxes carry a cross and the success box a tick, so red and green never carry the meaning alone.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ part: 'export' | 'ingest', step?: number }>(), { step: 0 })
@@ -41,7 +42,7 @@ const exportBoxes: Box[] = [
   ...branch(76),
   ...branch(432),
   { x: 1528, y: 309, w: 288, h: 156, kind: 'choice', part: 'end', lines: [{ t: 'Any source', b: true }, { t: 'usable?', b: true }] },
-  { x: 1540, y: 150, w: 270, h: 92, kind: 'red', part: 'end', lines: [{ t: 'no: end without', b: false }, { t: 'IngestAll', b: false }] },
+  { x: 1540, y: 150, w: 270, h: 92, kind: 'red', part: 'end', lines: [{ t: '✕ no: end without', b: false }, { t: 'IngestAll', b: false }] },
   { x: 1540, y: 560, w: 270, h: 96, kind: 'task', part: 'end', lines: [{ t: 'Start IngestAll', b: true }, { t: 'does not wait' }] },
 ]
 const maps = [76, 432]
@@ -69,10 +70,10 @@ const ingestBoxes: Box[] = [
   { x: 50, y: 140, w: 380, h: 160, kind: 'task', icon: 'kb', part: 'start', lines: [{ t: 'Start ingestion job', b: true }, { t: 'busy: retry 6 times, skip source' }] },
   { x: 480, y: 140, w: 380, h: 160, kind: 'wait', part: 'start', lines: [{ t: 'Poll the job', b: true }, { t: 'every 60 s' }, { t: 'until it ends' }] },
   { x: 960, y: 140, w: 300, h: 160, kind: 'choice', part: 'result', lines: [{ t: 'Job result?', b: true }] },
-  { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: 'job complete, export ok', i: true, c: '#545B64' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
-  { x: 400, y: 420, w: 320, h: 186, kind: 'task', part: 'result', lines: [{ t: 'export incomplete', i: true, c: '#545B64' }, { t: 'Keep the old watermark', b: true }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
-  { x: 750, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: 'job failed or stopped', i: true, c: '#545B64' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
-  { x: 1100, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: 'job outcome unknown', i: true, c: '#545B64' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'keep the lock until' }, { t: 'it expires' }] },
+  { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: '✓ job complete, export ok', i: true, c: '#1E3A5F' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
+  { x: 400, y: 420, w: 320, h: 186, kind: 'task', part: 'result', lines: [{ t: 'export incomplete', i: true, c: '#1E3A5F' }, { t: 'Keep the old watermark', b: true }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 750, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: '✕ job failed or stopped', i: true, c: '#1E3A5F' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 1100, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: '✕ job outcome unknown', i: true, c: '#1E3A5F' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'keep the lock until' }, { t: 'it expires' }] },
   { x: 480, y: 686, w: 460, h: 100, kind: 'wait', part: 'result', lines: [{ t: 'Next source, even after a failure', b: true }, { t: 'at the end: fail if any failed' }] },
 ]
 const dataNodes = [
@@ -160,7 +161,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
       <g v-for="(g, i) in groups" :key="`g${i}`" :opacity="g.dashed && part === 'ingest' ? op('data') : 1" class="fade">
         <rect :x="g.x" :y="g.y" :width="g.w" :height="g.h" rx="8" fill="none" :stroke="g.dashed ? '#879196' : '#232F3E'" stroke-width="2" :stroke-dasharray="g.dashed ? '10 7' : undefined" />
         <image v-if="g.icon" :href="`/icons/${g.icon}.svg`" :x="g.x + 12" :y="g.y + 12" width="40" height="40" />
-        <text :x="g.x + (g.icon ? 64 : 20)" :y="g.y + 42" style="font-size: 26px" font-weight="700" :fill="g.dashed ? '#414D5C' : '#232F3E'">{{ g.label }}</text>
+        <text :x="g.x + (g.icon ? 64 : 20)" :y="g.y + 42" style="font-size: 26px" font-weight="700" :fill="g.dashed ? '#1E3A5F' : '#232F3E'">{{ g.label }}</text>
       </g>
 
       <!-- ExportAll: the EventBridge schedule and the batch map of each branch -->
@@ -168,8 +169,8 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
         <g :opacity="op('lock')" class="fade">
           <image href="/icons/eventbridge.svg" x="54" y="332" width="72" height="72" />
           <text x="90" y="440" text-anchor="middle" style="font-size: 25px" font-weight="700" fill="#16191F">EventBridge</text>
-          <text x="90" y="472" text-anchor="middle" style="font-size: 24px" fill="#414D5C">03:00 and</text>
-          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#414D5C">12:00 UTC</text>
+          <text x="90" y="472" text-anchor="middle" style="font-size: 24px" fill="#1E3A5F">03:00 and</text>
+          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#1E3A5F">12:00 UTC</text>
         </g>
         <g v-for="y in maps" :key="`m${y}`" :opacity="op('batch')" class="fade">
           <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#879196'" stroke-width="2.5" stroke-dasharray="9 6" />
@@ -179,21 +180,21 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
             <rect :x="818 + k * 132" :y="y + 110" width="118" height="54" rx="6" fill="#F4F0FB" stroke="#8C4FFF" stroke-width="2" />
             <text :x="877 + k * 132" :y="y + 145" text-anchor="middle" style="font-size: 24px" fill="#16191F">{{ t }}</text>
           </g>
-          <text x="1010" :y="y + 198" text-anchor="middle" style="font-size: 24px" fill="#414D5C">checkpoint every 200 documents</text>
+          <text x="1010" :y="y + 198" text-anchor="middle" style="font-size: 24px" fill="#1E3A5F">checkpoint every 200 documents</text>
           <!-- the failure path of this branch -->
           <rect x="260" :y="y + 246" width="1220" height="76" rx="8" fill="#FDECEA" :stroke="RED" stroke-width="2.5" />
           <image href="/icons/sns.svg" x="276" :y="y + 262" width="44" height="44" />
           <text x="336" :y="y + 276" style="font-size: 24px" font-weight="700" fill="#16191F">A batch times out: it counts as incomplete, the later batches run</text>
-          <text x="336" :y="y + 308" style="font-size: 24px" fill="#414D5C">Any other error stops the source: remove the lock, email via SNS OpsAlerts</text>
+          <text x="336" :y="y + 308" style="font-size: 24px" fill="#1E3A5F">✕ Any other error stops the source: remove the lock, email via SNS OpsAlerts</text>
         </g>
       </template>
 
       <!-- IngestAll: the data column -->
       <template v-else>
-        <text x="50" y="108" style="font-size: 25px" fill="#414D5C">1 source at a time: GitLab first, then Confluence. Each source runs the same steps.</text>
+        <text x="50" y="108" style="font-size: 25px" fill="#1E3A5F">1 source at a time: GitLab first, then Confluence. Each source runs the same steps.</text>
         <g v-for="(n, i) in dataNodes" :key="`d${i}`" :opacity="op('data')" class="fade">
           <image :href="`/icons/${n.icon}.svg`" :x="n.x - 36" :y="n.y" width="72" height="72" />
-          <text v-for="(l, k) in n.lines" :key="k" :x="n.x" :y="n.y + 106 + k * 32" text-anchor="middle" :style="{ fontSize: l.b ? '26px' : '24px' }" :font-weight="l.b ? 700 : 400" :fill="l.b ? '#16191F' : '#414D5C'">{{ l.t }}</text>
+          <text v-for="(l, k) in n.lines" :key="k" :x="n.x" :y="n.y + 106 + k * 32" text-anchor="middle" :style="{ fontSize: l.b ? '26px' : '24px' }" :font-weight="l.b ? 700 : 400" :fill="l.b ? '#16191F' : '#1E3A5F'">{{ l.t }}</text>
         </g>
       </template>
 
@@ -209,7 +210,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
         <polygon v-if="b.kind === 'choice'" :points="diamond(b)" :fill="fill(b)" :stroke="stroke(b)" stroke-width="2.5" />
         <rect v-else :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="8" :fill="fill(b)" :stroke="stroke(b)" stroke-width="2.5" />
         <image v-if="b.icon" :href="`/icons/${b.icon}.svg`" :x="b.x + b.w / 2 - 28" :y="b.y + 12" width="56" height="56" />
-        <text v-for="(l, k) in b.lines" :key="k" :x="b.x + b.w / 2" :y="textY(b, k)" text-anchor="middle" :style="{ fontSize: l.b ? '25px' : '24px' }" :font-weight="l.b ? 700 : 400" :font-style="l.i ? 'italic' : 'normal'" :fill="l.c ?? (l.b ? '#16191F' : '#414D5C')">{{ l.t }}</text>
+        <text v-for="(l, k) in b.lines" :key="k" :x="b.x + b.w / 2" :y="textY(b, k)" text-anchor="middle" :style="{ fontSize: l.b ? '25px' : '24px' }" :font-weight="l.b ? 700 : 400" :font-style="l.i ? 'italic' : 'normal'" :fill="l.c ?? (l.b ? '#16191F' : '#1E3A5F')">{{ l.t }}</text>
       </g>
     </svg>
     <p class="sv-cap">{{ caption }}</p>

@@ -2,7 +2,7 @@
 <!-- A generic language-model glyph for the deck (not an AWS icon): 1 icon for "the model",
      so the Bedrock Knowledge Base icon (kb.svg) stands only for the Knowledge Base. -->
 <svg width="72" height="72" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="64" height="64" rx="4" fill="#545B64"/>
+  <rect x="0" y="0" width="64" height="64" rx="4" fill="#6B40C4"/>
   <g stroke="#FFFFFF" stroke-width="2.4" fill="none" stroke-linecap="round">
     <line x1="18" y1="20" x2="32" y2="32"/><line x1="18" y1="44" x2="32" y2="32"/>
     <line x1="18" y1="20" x2="32" y2="18"/><line x1="18" y1="44" x2="32" y2="46"/>

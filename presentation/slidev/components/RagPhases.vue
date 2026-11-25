@@ -7,15 +7,15 @@
 // pictures (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 // Steps: 0 = whole, 1 = the index row in focus, 2 = the ask row in focus, 3 = whole again
 // (so the PDF, which shows the last step, shows both rows).
-// Sizes: viewBox 1800 wide shown at 900 px; 28-unit text projects at about 27 px at 1920 px.
+// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
 
 type Box = { name: string, sub: string, glyph: 'doc' | 'chunks' | 'numbers' | 'icon' | 'search' | 'answer' | 'user', icon?: string, ext?: boolean }
-const W = 330
-const GAP = 120
-const X0 = 60
+const W = 372
+const GAP = 92
+const X0 = 20
 const x = (i: number) => X0 + i * (W + GAP)
 const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
   {
@@ -37,7 +37,7 @@ const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
     ],
   },
 ]
-const BH = 180
+const BH = 190
 const op = (r: number) => (props.step === 0 || props.step >= 3 || props.step === r + 1 ? 1 : 0.4)
 const stroke = (r: number, b: Box) => (props.step === r + 1 ? rows[r].colour : '#879196')
 
@@ -56,13 +56,13 @@ function head(xt: number, yt: number, dx: number, dy: number) {
 
     <!-- the ask row reads the same vector store that the index row fills -->
     <g :opacity="Math.min(op(0), op(1)) === 1 ? 1 : 0.4" class="fade">
-      <path :d="`M${x(3) + W / 2},${84 + BH + 6} L${x(3) + W / 2},${84 + BH + 70} L${x(1) + W / 2 + 70},${84 + BH + 70} L${x(1) + W / 2 + 70},${474 - 6}`" fill="none" stroke="#414D5C" stroke-width="3" stroke-dasharray="10 8" stroke-linejoin="round" />
-      <polyline :points="head(x(1) + W / 2 + 70, 474 - 6, 0, 1)" fill="none" stroke="#414D5C" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-      <text :x="(x(1) + x(3)) / 2 + W / 2" :y="84 + BH + 58" text-anchor="middle" style="font-size: 26px" fill="#414D5C">search the same store</text>
+      <path :d="`M${x(3) + W / 2},${84 + BH + 6} L${x(3) + W / 2},${84 + BH + 70} L${x(1) + W / 2 + 70},${84 + BH + 70} L${x(1) + W / 2 + 70},${474 - 6}`" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-dasharray="10 8" stroke-linejoin="round" />
+      <polyline :points="head(x(1) + W / 2 + 70, 474 - 6, 0, 1)" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+      <text :x="(x(1) + x(3)) / 2 + W / 2" :y="84 + BH + 60" text-anchor="middle" style="font-size: 33px" fill="#1E3A5F">search the same store</text>
     </g>
 
     <g v-for="(row, r) in rows" :key="r" :opacity="op(r)" class="fade">
-      <text :x="X0" :y="row.y - 22" style="font-size: 30px" font-weight="700" :fill="row.colour">{{ row.title }}</text>
+      <text :x="X0" :y="row.y - 20" style="font-size: 34px" font-weight="700" :fill="row.colour">{{ row.title }}</text>
 
       <g v-for="(b, i) in row.boxes" :key="i">
         <rect :x="x(i)" :y="row.y" :width="W" :height="BH" rx="8" fill="#ffffff" :stroke="stroke(r, b)" stroke-width="2.5" :stroke-dasharray="b.ext ? '9 6' : undefined" />
@@ -81,7 +81,7 @@ function head(xt: number, yt: number, dx: number, dy: number) {
           <rect v-for="j in 3" :key="j" :x="x(i) + W / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" :height="[50, 34, 42][j - 1]" rx="3" fill="#ffffff" stroke="#545B64" stroke-width="3" />
         </g>
         <g v-else-if="b.glyph === 'numbers'">
-          <text :x="x(i) + W / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 26px" font-family="Menlo, monospace" fill="#545B64">[0.12, -0.40, …]</text>
+          <text :x="x(i) + W / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F">[0.12, -0.40 …]</text>
         </g>
         <g v-else-if="b.glyph === 'user'">
           <circle :cx="x(i) + W / 2" :cy="row.y + 34" r="14" fill="none" stroke="#545B64" stroke-width="3" />
@@ -91,8 +91,8 @@ function head(xt: number, yt: number, dx: number, dy: number) {
           <circle :cx="x(i) + W / 2 - 6" :cy="row.y + 42" r="20" fill="none" stroke="#545B64" stroke-width="4" />
           <line :x1="x(i) + W / 2 + 8" :y1="row.y + 56" :x2="x(i) + W / 2 + 26" :y2="row.y + 74" stroke="#545B64" stroke-width="5" stroke-linecap="round" />
         </g>
-        <text :x="x(i) + W / 2" :y="row.y + 122" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">{{ b.name }}</text>
-        <text :x="x(i) + W / 2" :y="row.y + 160" text-anchor="middle" style="font-size: 28px" fill="#414D5C">{{ b.sub }}</text>
+        <text :x="x(i) + W / 2" :y="row.y + 128" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">{{ b.name }}</text>
+        <text :x="x(i) + W / 2" :y="row.y + 170" text-anchor="middle" style="font-size: 33px" fill="#1E3A5F">{{ b.sub }}</text>
       </g>
 
       <g v-for="i in 3" :key="`a${i}`">

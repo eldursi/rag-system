@@ -4,7 +4,8 @@
 :root {
   --deck-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --deck-text: #1b2430;
-  --deck-muted: #4a5563;
+  /* Secondary text is navy, not grey (owner, 2026-11-25: no grey). 11:1 on white. */
+  --deck-muted: #1e3a5f;
   --deck-card: #ffffff;
   --deck-line: #d5dbe2;
   --deck-accent: #1d4ed8;
@@ -13,7 +14,7 @@
 }
 html.dark {
   --deck-text: #e6edf3;
-  --deck-muted: #b6c1cc;
+  --deck-muted: #a9c7ec;
   --deck-card: #18212c;
   --deck-line: #34404d;
   --deck-accent: #7aa7ff;
@@ -70,11 +71,12 @@ html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
 
 /* Slide 16: the 6 guardrail policy types, the ones we run outlined */
 .policies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin-top: 2rem; }
-.pol { border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.8rem 1rem; display: grid; gap: 0.3rem; opacity: 0.6; }
+/* Unused types: dashed border and an amber "not used" label, not dimmed (contrast 4.5:1 or more). */
+.pol { border: 1px dashed var(--deck-amber); border-radius: 10px; padding: 0.8rem 1rem; display: grid; gap: 0.3rem; }
 .pol b { font-size: 20px; }
 .pol span { font-size: 18px; color: var(--deck-muted); }
-.pol em { font-style: normal; font-size: 17px; font-weight: 700; color: var(--deck-muted); }
-.pol.on { opacity: 1; border-color: var(--deck-accent); }
+.pol em { font-style: normal; font-size: 17px; font-weight: 700; color: var(--deck-amber); }
+.pol.on { border: 2px solid var(--deck-accent); }
 .pol.on em { color: var(--deck-accent); }
 
 /* Slide 17: the refusal line */
@@ -91,7 +93,10 @@ html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
 .opt em { font-style: normal; font-size: 24px; font-weight: 800; text-align: right; color: var(--deck-muted); }
 .opt.win.decided { border-color: var(--deck-good); }
 .opt.win.decided em { color: var(--deck-good); }
-.opt.lose.decided { opacity: 0.45; }
+/* Rejected rows: dashed amber border and an amber label with a cross, not dimmed (contrast 4.5:1 or more). */
+.opt.lose.decided { border-style: dashed; border-color: var(--deck-amber); }
+.opt.lose.decided em { color: var(--deck-amber); }
+.opt.lose.decided em::before { content: "\2715  "; }
 .opts.tight { margin-top: 1.4rem; }
 .opts.four { gap: 0.6rem; }
 .opts.four .opt { padding: 0.55rem 1rem; }
@@ -152,3 +157,35 @@ html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
 /* Evidence: the answer-quality line */
 .quality { text-align: center; font-size: 19px; font-weight: 600; color: var(--deck-amber); margin: 0.9rem 0 0; }
 .gap-top { height: 2.2rem; }
+
+/* Live demo: the questions to ask, 1 per line */
+.demo { display: grid; gap: 0.8rem; margin-top: 1.6rem; }
+.demo p { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 0.9rem; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.7rem 1rem; }
+.demo p .tag { margin-left: auto; }
+
+/* Fallback screenshots: 3 tiles side by side */
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.2rem; align-items: start; }
+.shot h3 { font-size: 20px; font-weight: 700; margin: 0 0 0.5rem; }
+.shot img { width: 100%; border: 1px solid var(--deck-line); border-radius: 8px; }
+.shot .ph { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; height: 250px; border: 2px dashed var(--deck-amber); border-radius: 8px; padding: 0.9rem; font-size: 18px; }
+.shot .ph b { color: var(--deck-amber); }
+
+/* Summary: 3 points and 1 ask */
+.sum { display: grid; gap: 0.8rem; margin-top: 1.6rem; }
+.sum p { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 0.9rem; }
+.ask { margin-top: 1.6rem; border: 2px solid var(--deck-accent); border-radius: 10px; padding: 0.8rem 1.2rem; font-size: 22px; font-weight: 600; }
+.ask b { color: var(--deck-accent); }
+
+/* Worked example: the Bedrock line sits close under the caption */
+.def.tight { margin-top: 0.2rem; }
+
+/* Architecture overview: 2 definition lines under the diagram */
+.def.arch-def { margin: 0.35rem 0 0; }
+
+/* Proven slide: the AgentCore line under the quality line */
+.def.agentcore { font-size: 19px; margin: 0.4rem 0 0; }
+
+/* Search limits: 3 kinds of search in 1 row */
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; margin-top: 1.1rem; }
+.modes p { margin: 0; font-size: 19px; border: 1px solid var(--deck-accent); border-radius: 10px; padding: 0.5rem 0.8rem; }
+.modes b { display: block; color: var(--deck-accent); }

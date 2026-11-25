@@ -25,7 +25,8 @@ pnpm run dev
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
 projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
-`slides.md`). The last content slide ends at minute 25; questions fill the rest. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
+`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 3 backup slides follow
+it; show them only when someone asks. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
 The deck opens in the theme of your operating system. Use the light theme on stage: press `d` to
@@ -71,20 +72,22 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   icons with the name under each icon, open arrowheads, black numbered circles on the arrows,
   left-to-right flow. The rules and their sources are in
   `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`.
-- `components/ArchDiagram.vue` is the architecture diagram, used by slides 9 to 13. Each slide
-  passes a scene name and its click count. The table `scenes` in that file says, per click, which
+- `components/ArchDiagram.vue` is the architecture diagram, used by slides 9, 10, 11, 14 and 15. Each slide
+  passes a scene name and its click count. Slide 9 (scene `full`) shows the question path first and adds the
+  sync path on its 1 click; its 2 definition lines go into the component's slot. The table `scenes` in that file says, per click, which
   boxes and arrows are in focus and which caption appears under the diagram.
 - Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline, and
   everything else drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom. The first
-  time a diagram appears (slide 9, slide 15) it is shown whole, with nothing dimmed. The opening and RAG
+  time a diagram appears (slide 9, backup slide 27) it is shown whole, with nothing dimmed. The opening and RAG
   diagrams (slides 2, 3, 4 and 6) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
-- `components/SyncV5.vue` draws the sync of design 69 Shape C (slides 15 and 16, updated 2026-11-19 to
+- `components/SyncV5.vue` draws the sync of design 69 Shape C (backup slides 27 and 28, updated 2026-11-19 to
   the numbers of D-133 and D-134, and 2026-11-25 to D-136 and D-137): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
   the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
   "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
   OpsAlerts (email)", "Record the watermark in DynamoDB".
-- `components/MiniFlow.vue` draws the small left-to-right flows (slides 14 and 18). `colour` sets
+- `components/MiniFlow.vue` draws the small left-to-right flows (slides 13 and 16). At 900 px it takes at
+  most 4 boxes; with 5 the labels fall under 24 pt. `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
 - The opening and the RAG introduction have 5 components in the same style (white background, thin grey boxes,
   open arrowheads, black numbered circles, the blue focus outline, 40% dimming):
@@ -93,51 +96,88 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   `RagCompare.vue` (slide 3, a chat model on its own and with RAG), `RagPhases.vue` (slide 4, index then answer;
   the green and blue of the architecture diagram, with no step labels, because its letters count other steps),
   `EmbeddingMap.vue` (slide 5, chunks as points on a map) and `WorkedExample.vue` (slide 6, the
-  live question of 2026-11-18). Why each one: `docs/research/rag-intro-explainers-2026-11-19.md`,
+  live question of 2026-11-18 in 7 steps: question, 1024 numbers, 12 closest chunks, what the model gets,
+  draft, grounding check, answer). Why each one: `docs/research/rag-intro-explainers-2026-11-19.md`,
   section 3.
 - 1 icon per concept. `public/icons/model.svg` is a plain glyph for the language model (not an AWS
-  icon); `kb.svg` stands only for the Bedrock Knowledge Base.
+  icon), on a purple tile, not grey; `kb.svg` stands only for the Bedrock Knowledge Base.
 - The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-19.svg`
   (AWS Architecture Icons, package 07312026).
 - Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
-  the 980 px canvas, and below 24 px for diagram labels projected at 1920 px.
+  the 980 px canvas, and below 24 pt for diagram labels projected at 1920 px. The rule: pt at 1920 =
+  SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1800 wide shown at 900 px needs
+  33 units; ArchDiagram (1600 at 900 px) needs 30. The backup sync slides (SyncV5) stay at about 17 pt.
+- No grey (owner, 2026-11-25): no grey fills, icon tiles or text. Secondary text is navy (`#1E3A5F` in
+  the SVGs, `--deck-muted` in `style.css`). Rejected options and unused guardrail types have a dashed
+  amber border and an amber label, not a dimmed row. Where red and green mark good and bad, a cross or
+  a tick goes with them.
 
 ## The slides
 
 | # | Slide | Ends at |
 |---|---|---|
 | 1 | Ask the docs (cover) | min 0.5 |
-| 2 | Our docs are spread across Backstage, GitLab and Confluence | min 1.5 |
-| 3 | What RAG is | min 2.25 |
-| 4 | How RAG works | min 3.25 |
-| 5 | Embeddings put similar passages close together | min 4.25 |
-| 6 | A real question, step by step | min 5.5 |
-| 7 | Why we retrieve instead of fine-tuning | min 6 |
-| 8 | Every answer links to its pages | min 6.5 |
-| 9 | What we built on AWS | min 7.5 |
-| 10 | The question path first checks the pause switch and the cap | min 8.5 |
-| 11 | Then Bedrock answers and the guardrails check it | min 9.75 |
-| 12 | The sync path copies only the changed pages | min 10.5 |
-| 13 | Then the sync path indexes those pages | min 11.5 |
-| 14 | How the exporters read GitLab and Confluence | min 12.5 |
-| 15 | ExportAll copies the pages in batches (design 69) | min 13.75 |
-| 16 | IngestAll indexes 1 source at a time (design 69) | min 14.75 |
-| 17-18 | What a guardrail is; Our 2 guardrails | min 16.75 |
-| 19-22 | Consideration 1 to 4: knowledge base and loading, vector store and search, call and model, cost | min 21 |
-| 23 | What we proved in a dev account | min 22.25 |
-| 24-25 | Next steps; Later | min 25 |
-| 26 | Questions | min 28 (30 at the latest) |
+| 2 | Our docs live in 3 tools, with 3 search boxes | min 1.75 |
+| 3 | The model has never read our docs (3 assistants) | min 2.75 |
+| 4 | 2 phases: index ahead of time, answer in seconds | min 4 |
+| 5 | Embeddings put similar passages close together | min 5 |
+| 6 | Who owns incident response? 1 real question (8 clicks) | min 7.25 |
+| 7 | Why not fine-tune? | min 7.75 |
+| 8 | Every answer links to its pages | min 8.25 |
+| 9 | 2 paths, no servers | min 9.25 |
+| 10 | No paid call until the cap says yes | min 10.25 |
+| 11 | Now it costs money: 1 Bedrock call answers, 2 checks follow | min 11.5 |
+| 12-13 | Bedrock offers 6 checks; we run 3. Our 2 guardrails | min 13.25 |
+| 14 | Copy only what changed | min 14.25 |
+| 15 | Index, then record the watermark | min 15.5 |
+| 16 | Read-only tokens, listed sources only | min 16.25 |
+| 17-20 | Our own Knowledge Base, our own exporters. We gave up keyword search. Sonnet 4.5 was Legacy, so Haiku 4.5. At most about 10 USD a month today | min 20.75 |
+| 21 | Live: 3 questions to dev | min 22.25 |
+| 22 | The same 3 questions, as screenshots (only if the demo fails) | min 22.25 |
+| 23 | Proven in dev, and not yet | min 23.25 |
+| 24 | Next: a real sync on real pages | min 24.25 |
+| 25 | 3 points, 1 ask (questions on this slide) | min 28 (30 at the latest) |
+| 26 | Backup (divider) | backup |
+| 27-29 | ExportAll copies the pages in batches. IngestAll indexes 1 source at a time. Later | backup |
+
+## The live demo and its screenshots
+
+Slide 21 is the live demo; slide 22 holds the same 3 questions as screenshots, 1 click away. On
+2026-11-25 dev has 0 indexed pages, so only `public/ui-answer.png` exists (the real chat component
+against a stub API, 2026-11-19). Tiles 2 and 3 are labelled placeholders. Retake all 3 after the next
+dev ingest:
+
+1. Get the API endpoint: `aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text`.
+2. Start the chat page: `cd frontend/apps/standalone && VITE_RAG_API_BASE_URL=<endpoint> pnpm run dev`.
+3. Use a browser window 1400 px wide, in the light theme.
+4. In a new conversation each, ask: "What is the incident response process and who owns it?",
+   "What does PAY-5009 mean for finance/ledger-service?" and "What is the capital of France?". Wait for each whole answer.
+5. Screenshot only the question and its answer card, at 2x (Chrome DevTools: select the card, then
+   "Capture node screenshot").
+6. Save them as `public/ui-answer.png`, `public/ui-related.png` and `public/ui-refusal.png`.
+7. In `slides.md`, slide 22: replace each `<div class="ph">` with an `<img>` of its file and alt text
+   that names the question and what the answer shows. Change the line under picture 1 to
+   "Dev, live answer, <date>".
+
+Question 2 shows "Related pages" only if the exact-lookup table holds the seed identifier
+finance/ledger-service and the answer does not cite that page: related links list only uncited
+identifier pages (`src/modules/router/router.ts`, `relatedLinks`) `[VERIFY after the ingest]`.
+The numbers on slides 5 and 6 are illustrative; replace them with real Titan V2 values after
+`aws login`.
 
 ## Design rules this deck follows
 
 From `docs/research/architecture-presentation-practices-2026-11-18.md` and the owner:
 
 - At most 25 words of body text per slide; the rest is in the notes.
-- Plain titles, no slogans, on 1 line (owner, 2026-11-19). A title is a short statement a presenter
-  says out loud, such as "What RAG is". No "X: Y" titles and no analogies; only the consideration
-  titles keep "Consideration n: topic" (owner, 2026-11-18).
+- Titles (owner, 2026-11-25): option (a) of `.claude/reports/slide-phrasing-review-2026-11-25.md`,
+  option (b) where a number in (a) did not hold. A mix of short labels and claims, 1 line each; no
+  repeated "What X is" or "Consideration N:" frames. Style rules for new on-screen text:
+  `docs/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears
+  (`<p class="def">`): RAG (slide 3), Amazon Bedrock (slide 6), Knowledge Base and guardrail (slide 9).
+  No glossary slide.
 - 1 architecture diagram for the whole talk. Each click outlines the next step in the order the
   request or the page travels and shows its caption under the diagram. The note uses the same
-  numbers (1 to 7) and letters (A to F).
+  numbers (1 to 7) and letters (A to F). The legend sits inside the diagram; the sync path is dashed.
 - Every effect lasts under 0.5 s and runs once. With "reduce motion" on in the operating system,
   the effects are off.
