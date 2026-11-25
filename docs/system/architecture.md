@@ -232,8 +232,11 @@ and logged-out integration proof.
   `infra/lambdas/eval-runner` via `EvaluationScheduleConstruct`, opt-in with `--context evalSchedule`.
 - `score.py` / `scoring.py` (`score_run`) — the offline gate over a run's observations document,
   AWS-free; the CI `eval-gate` job runs it.
-- `judge.py` (`judge_answer`, `bedrock_judge_model`) — the LLM judge for faithfulness and
-  relevance, on a configured `eu.` inference profile.
+- `builtin_judges.py` (`agentcore_judge`, `bedrock_agentcore_judge`) with the span builder
+  `aws_judges.py` — the opt-in judge (`score.py --judge agentcore`, D-155): the 4 AgentCore Evaluations
+  built-in judges per answered case. A Faithfulness score of 0.75 or lower fails the case; Correctness
+  and relevance are reported; the Refusal label is information only. boto3 is imported only when the
+  judge runs.
 
 ## 4. The RAG pipeline, stage by stage
 

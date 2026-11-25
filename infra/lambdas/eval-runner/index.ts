@@ -1,8 +1,8 @@
 // Scheduled evaluation runner (D-83): EventBridge invokes this on `evalSchedule`. It runs the golden
 // set through the deployed /query API with the same runner module as the CLI
 // (`eval/live-runner.mjs`), reads each audit record by traceId, and logs one `eval-run` line holding
-// the exit code and the observations document. Score that document offline, with the LLM judge,
-// using `python3 eval/score.py --observations <file>`.
+// the exit code and the observations document. Score that document offline, optionally with the AgentCore judges (D-155),
+// using `python3 eval/score.py --observations <file> [--judge agentcore]`.
 //
 // The golden set and bars are copied next to this bundle at synth time, so a change to either ships
 // with the next deploy and is never compiled into code.

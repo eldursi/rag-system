@@ -58,7 +58,7 @@ ingestion:
     - cd ingestion
     - python -m unittest discover -s tests -t .
 
-# The evaluation harness's own tests (offline scorer and LLM-judge scorer, with fakes). `pnpm run
+# The evaluation harness's own tests (offline scorer and AgentCore judge client, with fakes). `pnpm run
 # check` runs only the general-use-gate suite under eval/, and the `ingestion` job covers only
 # ingestion/, so without this job the scorer could break and the pipeline would stay green.
 eval-harness:

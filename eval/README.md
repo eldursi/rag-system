@@ -3,17 +3,20 @@
 The starter runners here are **not** an endorsed-general-use release gate. They score sample-corpus
 retrieval/refusal behavior and preserve useful regression mechanics, but their cases and bars are
 not calibrated real-query evidence. ADR-0002 allows an experimental trial before P8b; promotion
-from that trial requires a calibrated LLM judge, human-label evidence, approved category bars,
+from that trial requires a calibrated judge, human-label evidence, approved category bars,
 harvested regressions and an explicit owner decision.
 
 ## What it scores (D-83: only through `/query`)
 Every case goes through the deployed `/query` API, so the scores describe what users get.
 - **Citation recall** - does the answer cite the expected source document?
 - **Refusal correctness (R1)** - does an out-of-corpus query refuse (our `refused` flag) rather than answer?
-- **LLM judge** (optional, needs an `eu.` judge model) - faithfulness (do the cited sources support
-  the answer's claims?) and relevance (does it answer the question?), 0-1, as per-category means.
-  They gate only where `bars.json` has a `judge` bar, for example
-  `"judge": {"faithfulness": 0.8, "relevance": 0.8}`. None is set: bars are owner inputs (ticket 13).
+- **AgentCore judges** (optional, `--judge agentcore`, D-155) - the 4 built-in judges of AgentCore Evaluations,
+  per answered case. **Faithfulness** (do the cited sources support the answer?) gates the case: 0.75 or lower
+  fails it, 1.0 passes (fault test: every wrong answer scored 0.75 or lower, every correct answer 1.0).
+  **Correctness** (against the expected answer) and **ResponseRelevance**, 0-1, are reported per case and as
+  per-category means. They gate only where `bars.json` has a `judge` bar, for example
+  `"judge": {"correctness": 0.8, "relevance": 0.8}`. None is set: bars are owner inputs (ticket 13).
+  **Refusal** is printed for information only; the exact `refused` check stays the refusal gate.
 
 The runner reads each request's audit record by `traceId` from CloudWatch Logs, with IAM credentials.
 The record carries the retrieval trace (keys, scores where available, cited flags; D-76), which the
@@ -28,11 +31,12 @@ have that*", so the refusal score is a lower bound.
   report, observations document. Used by `run_live_eval.mjs` (CLI) and the scheduled runner Lambda
   (`infra/lambdas/eval-runner`, `--context evalSchedule=rate(7 days)`, off by default).
 - `score.py` / `scoring.py` - the offline scorer and gate over an observations document (zero AWS
-  without a judge). Exit 0 at bar, 1 below bar, 2 inconclusive.
-- `judge.py` - the LLM-as-judge scorer; Bedrock Converse on the configured `eu.` profile.
+  without `--judge`). Exit 0 at bar, 1 below bar, 2 inconclusive.
+- `builtin_judges.py` / `aws_judges.py` - the opt-in judge: AgentCore `Evaluate` with the 4 built-in judges, on 3
+  spans built from the question, the cited passages and the answer.
 - `fixtures/` - a small golden set, bars and two observations documents (at bar, below bar) for the
   scorer's tests and the CI `eval-gate` job. Not owner inputs.
-- `tests/` - scorer and judge unit tests (stdlib unittest, fake model, zero AWS).
+- `tests/` - scorer and judge unit tests (stdlib unittest, fake client, zero AWS).
 - `general-use-gate.mjs` - small fail-closed validator for the P8b evidence record. It validates
   references and retention declarations; it does **not** claim the referenced judge or human work
   happened.
@@ -49,8 +53,9 @@ cd eval && python3 -m unittest discover -s tests -t .
 RAG_BASE_URL=".../prod/" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval \
   EVAL_OBSERVATIONS_OUT=run.json pnpm run eval:live
 
-# offline gate over that run, with the LLM judge (needs boto3 and bedrock:InvokeModel)
-python3 eval/score.py --observations run.json --judge-model-arn <eu. inference profile ARN>
+# offline gate over that run, with the AgentCore judges (needs boto3 and bedrock-agentcore:Evaluate;
+# 4 Evaluate calls per answered case; the question, answer and passages go to AgentCore in eu-west-1)
+python3 eval/score.py --observations run.json --judge agentcore
 
 # P8b only: this test protects the fail-closed evidence-record contract.
 pnpm run eval:gate:test
@@ -88,7 +93,7 @@ The placeholder file stays rejected and is not a gate configuration.
 
 - A source-owner-approved harvested real-query regression set over the trial corpus (not an
   invented starter set), retained under the explicit P8b policy.
-- Calibrated numeric bars and a human-reviewed LLM-judge protocol.
+- Calibrated numeric bars and a human-reviewed judge protocol.
 - Controlled evidence records that satisfy `general-use-gate.mjs` and an actual GitLab CI run that
   invokes the approved regression check. The local validator test alone is not that run.
 

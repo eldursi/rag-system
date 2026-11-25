@@ -4,8 +4,8 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from judge import JudgeError, JudgeScore  # noqa: E402
-from scoring import CaseResult, Observation, aggregate, citation_hit, score_case, score_run  # noqa: E402
+from builtin_judges import JudgeError, JudgeScore  # noqa: E402
+from scoring import FAITHFULNESS_FAILS_AT, CaseResult, Observation, aggregate, citation_hit, score_case, score_run  # noqa: E402
 
 GOLDEN = {
     "cases": [
@@ -29,11 +29,11 @@ REFUSED = {"httpStatus": 200, "traceId": "t-2", "refused": True, "answer": "", "
 
 
 class FakeJudge:
-    def __init__(self, score=JudgeScore(0.9, 1.0, "ok"), error=None):
+    def __init__(self, score=JudgeScore(1.0, 1.0, 1.0, "No", "ok"), error=None):
         self.score, self.error, self.calls = score, error, []
 
-    def __call__(self, question, answer, sources):
-        self.calls.append((question, answer, tuple(sources)))
+    def __call__(self, case, observation):
+        self.calls.append((case["query"], observation["answer"], [c["snippet"] for c in observation["citations"]]))
         if self.error:
             raise self.error
         return self.score
@@ -72,6 +72,41 @@ class TestScoreCase(unittest.TestCase):
         self.assertFalse(score_case(case, Observation(refused=False)).passed)
 
 
+class TestFaithfulnessGate(unittest.TestCase):
+    CASE = {"id": "f1", "category": "factual", "expectSource": "a.md"}
+    OBS = Observation(cited_uris=("s3://b/a.md",), refused=False)
+
+    def _score(self, faithfulness, refusal="No"):
+        return score_case(self.CASE, self.OBS, JudgeScore(faithfulness, 1.0, 1.0, refusal, ""))
+
+    def test_faithfulness_075_fails_a_case_that_cites_its_source(self):
+        # Fault test A1: every wrong answer scored 0.75 or lower, every correct answer 1.0 (D-155).
+        self.assertEqual(FAITHFULNESS_FAILS_AT, 0.75)
+        result = self._score(0.75)
+        self.assertFalse(result.passed)
+        self.assertIn("faithfulness=0.75", result.detail)
+
+    def test_faithfulness_below_075_fails(self):
+        self.assertFalse(self._score(0.5).passed)
+        self.assertFalse(self._score(0.0).passed)
+
+    def test_faithfulness_1_passes(self):
+        self.assertTrue(self._score(1.0).passed)
+
+    def test_a_missing_expected_source_still_fails_at_faithfulness_1(self):
+        case = {"id": "f1", "category": "factual", "expectSource": "other.md"}
+        self.assertFalse(score_case(case, self.OBS, JudgeScore(1.0, 1.0, 1.0, "No", "")).passed)
+
+    def test_the_refusal_label_never_changes_the_gate(self):
+        for label in ("Yes", "No", "something new"):
+            self.assertTrue(self._score(1.0, label).passed, label)
+            self.assertFalse(self._score(0.75, label).passed, label)
+
+    def test_correctness_and_relevance_do_not_gate_a_case(self):
+        verdict = JudgeScore(1.0, 0.0, 0.0, "No", "")
+        self.assertTrue(score_case(self.CASE, self.OBS, verdict).passed)
+
+
 class TestAggregate(unittest.TestCase):
     def _r(self, cat, passed, judge=None):
         return CaseResult("x", cat, passed, "", judge)
@@ -92,14 +127,21 @@ class TestAggregate(unittest.TestCase):
         self.assertIsNone(rep["categories"]["misc"]["bar"])
 
     def test_judge_means_are_reported_per_category_and_gate_only_with_a_judge_bar(self):
-        results = [self._r("factual", True, JudgeScore(0.5, 1.0, "")), self._r("factual", True, JudgeScore(1.0, 0.5, ""))]
+        results = [self._r("factual", True, JudgeScore(0.5, 1.0, 0.0, "No", "")),
+                   self._r("factual", True, JudgeScore(1.0, 0.5, 1.0, "No", ""))]
         unbarred = aggregate(results, {"factual": 0.8})
-        self.assertEqual(unbarred["categories"]["factual"]["faithfulness"], 0.75)
-        self.assertEqual(unbarred["categories"]["factual"]["relevance"], 0.75)
+        cat = unbarred["categories"]["factual"]
+        self.assertEqual((cat["faithfulness"], cat["correctness"], cat["relevance"]), (0.75, 0.75, 0.5))
         self.assertTrue(unbarred["passed"])
-        barred = aggregate(results, {"factual": 0.8, "judge": {"faithfulness": 0.8}})
-        self.assertFalse(barred["passed"])
-        self.assertFalse(barred["categories"]["factual"]["ok"])
+        for metric in ("faithfulness", "correctness", "relevance"):
+            barred = aggregate(results, {"factual": 0.8, "judge": {metric: 0.8}})
+            self.assertFalse(barred["passed"], metric)
+            self.assertFalse(barred["categories"]["factual"]["ok"], metric)
+
+    def test_a_case_without_a_correctness_score_is_left_out_of_that_mean(self):
+        results = [self._r("factual", True, JudgeScore(1.0, None, 1.0, "No", "")),
+                   self._r("factual", True, JudgeScore(1.0, 0.5, 1.0, "No", ""))]
+        self.assertEqual(aggregate(results, {})["categories"]["factual"]["correctness"], 0.5)
 
     def test_a_judge_bar_does_not_gate_a_category_the_judge_never_scored(self):
         rep = aggregate([self._r("refusal", True)], {"refusal": 1.0, "judge": {"faithfulness": 0.8}})
@@ -128,10 +170,24 @@ class TestScoreRun(unittest.TestCase):
         judge = FakeJudge()
         rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN, {}, judge=judge)
         self.assertEqual(len(judge.calls), 1)
-        question, answer, sources = judge.calls[0]
-        self.assertEqual((question, answer), ("how long are logs kept?", "90 days."))
-        self.assertEqual(sources, ("snippet of s3://corpus/gitlab/security/data-classification.md",))
-        self.assertEqual(rep["categories"]["factual"]["faithfulness"], 0.9)
+        self.assertEqual(judge.calls[0], ("how long are logs kept?", "90 days.",
+                                          ["snippet of s3://corpus/gitlab/security/data-classification.md"]))
+        self.assertEqual(rep["categories"]["factual"]["faithfulness"], 1.0)
+
+    def test_a_faithfulness_of_075_fails_the_case_and_the_run(self):
+        judge = FakeJudge(JudgeScore(0.75, 1.0, 1.0, "No", "wrong number"))
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN,
+                        {"factual": 1.0, "refusal": 1.0}, judge=judge)
+        self.assertEqual([r.passed for r in rep["results"]], [False, True])
+        self.assertFalse(rep["passed"])
+
+    def test_a_refusal_label_does_not_change_the_refusal_gate(self):
+        judge = FakeJudge()
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **{**REFUSED, "refused": False}}]},
+                        GOLDEN, {"factual": 1.0, "refusal": 1.0}, judge=judge)
+        # r1 is a shouldRefuse case: the judge is not called and the exact `refused` check fails it.
+        self.assertEqual(len(judge.calls), 1)
+        self.assertFalse(rep["results"][1].passed)
 
     def test_a_judge_failure_makes_the_case_inconclusive(self):
         judge = FakeJudge(error=JudgeError("no verdict"))

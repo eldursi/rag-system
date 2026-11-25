@@ -15,7 +15,6 @@ import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { InvocationLoggingConstruct } from './constructs/invocation-logging-construct.js';
-import { EvaluationTrialConstruct } from './constructs/evaluation-trial-construct.js';
 import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE, unitPrices, priceKeyOf } from './config.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
@@ -164,12 +163,6 @@ export class RetrievalStack extends Stack {
     // Bedrock model invocation logging (D-153), opt-in: 1 setting per account and Region.
     if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {
       new InvocationLoggingConstruct(this, 'InvocationLogging', { removalPolicy });
-    }
-
-    // The side-by-side trial of the 2 AWS judges (D-153, ticket 73), opt-in; dev only.
-    if (parseOnOff(this.node.tryGetContext('evalTrial'), 'evalTrial')) {
-      if (!modelArn) throw new Error('evalTrial needs modelArn: the custom judge runs on the configured eu. model profile');
-      new EvaluationTrialConstruct(this, 'EvaluationTrial', { judgeModelArn: modelArn, removalPolicy });
     }
 
     // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.

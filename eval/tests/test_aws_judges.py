@@ -1,19 +1,16 @@
-"""D-153 (ticket 73): inputs for the 2 AWS judges, built from 1 golden-set case and its live answer.
+"""D-153, D-155 (ticket 73): the AgentCore judge input, built from 1 golden-set case and its live answer.
 
-Judge A, a Bedrock RAG evaluation job with our own answers, reads 1 JSON line per case
-(https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-evaluation-prompt-retrieve-generate.html).
-Judge B, AgentCore Evaluations, reads OpenTelemetry spans under an `opentelemetry.instrumentation.`
-scope with `gen_ai.operation.name` and `session.id`
+AgentCore Evaluations reads OpenTelemetry spans under an `opentelemetry.instrumentation.` scope with
+`gen_ai.operation.name` and `session.id`
 (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/supported-frameworks-generic.html).
 """
 
-import json
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from aws_judges import REFUSAL_TEXT, SCOPE_NAME, agentcore_spans, rag_eval_record, reference_answer  # noqa: E402
+from aws_judges import REFUSAL_TEXT, SCOPE_NAME, agentcore_spans, reference_answer  # noqa: E402
 
 CASE = {"id": "f1", "category": "factual", "query": "how long are application logs retained?",
         "expectSource": "security/data-classification.md", "expectAnswerContains": "90 days"}
@@ -34,34 +31,6 @@ class ReferenceAnswerTest(unittest.TestCase):
 
     def test_a_case_without_an_expectation_has_none(self):
         self.assertIsNone(reference_answer({"id": "e1", "query": "q", "expectSource": "x.md"}))
-
-
-class RagEvalRecordTest(unittest.TestCase):
-    def test_has_the_documented_shape(self):
-        turn = rag_eval_record(CASE, OBS, source_id="rag-system-dev")["conversationTurns"][0]
-        self.assertEqual(turn["prompt"]["content"][0]["text"], CASE["query"])
-        self.assertIn("90 days", turn["referenceResponses"][0]["content"][0]["text"])
-        out = turn["output"]
-        self.assertEqual(out["text"], OBS["answer"])
-        self.assertEqual(out["knowledgeBaseIdentifier"], "rag-system-dev")
-        result = out["retrievedPassages"]["retrievalResults"][0]
-        self.assertEqual(result["content"]["text"], "Application logs: 90 days.")
-        self.assertEqual(result["metadata"]["sourceUri"], OBS["citations"][0]["sourceUri"])
-
-    def test_is_1_json_line(self):
-        line = json.dumps(rag_eval_record(CASE, OBS, source_id="s"))
-        self.assertNotIn("\n", line)
-
-    def test_a_refusal_gets_the_refusal_text_and_no_passages(self):
-        out = rag_eval_record(REFUSE_CASE, REFUSED_OBS, source_id="s")["conversationTurns"][0]["output"]
-        self.assertEqual(out["text"], REFUSAL_TEXT)
-        self.assertEqual(out["retrievedPassages"]["retrievalResults"], [])
-
-    def test_citations_are_optional(self):
-        out = rag_eval_record(CASE, OBS, source_id="s", with_citations=False)["conversationTurns"][0]["output"]
-        self.assertNotIn("citations", out)
-        out = rag_eval_record(CASE, OBS, source_id="s", with_citations=True)["conversationTurns"][0]["output"]
-        self.assertEqual(out["citations"][0]["retrievedReferences"][0]["content"]["text"], "Application logs: 90 days.")
 
 
 class AgentcoreSpansTest(unittest.TestCase):
@@ -85,6 +54,13 @@ class AgentcoreSpansTest(unittest.TestCase):
         self.assertEqual(agent["attributes"]["gen_ai.task.input"], CASE["query"])
         self.assertEqual(agent["attributes"]["gen_ai.task.output"], OBS["answer"])
         self.assertNotIn("parentSpanId", agent)
+
+    def test_a_refusal_gets_the_refusal_text_and_no_passages(self):
+        spans = agentcore_spans(REFUSE_CASE, REFUSED_OBS, session_id="golden-r1-0001", start_ns=1_000_000_000)
+        agent = next(s for s in spans if s["attributes"]["gen_ai.operation.name"] == "invoke_agent")
+        tool = next(s for s in spans if s["attributes"]["gen_ai.operation.name"] == "execute_tool")
+        self.assertEqual(agent["attributes"]["gen_ai.task.output"], REFUSAL_TEXT)
+        self.assertEqual(tool["attributes"]["gen_ai.tool.call.result"], "No passages found.")
 
     def test_the_passages_reach_the_judge_as_a_tool_result(self):
         tool = next(s for s in self.spans if s["attributes"]["gen_ai.operation.name"] == "execute_tool")

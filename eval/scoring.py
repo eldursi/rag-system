@@ -6,8 +6,9 @@ by traceId. Evaluation runs only through /query, so it measures what users get.
 
   - Citation recall: an answerable case passes when the answer cites its expected source.
   - Refusal correctness: a `shouldRefuse` case passes when /query refused it.
-  - LLM judge (optional, `judge.py`): faithfulness and relevance per answered case, reported as
-    per-category means. They gate only where `bars.json` carries a `judge` bar (owner input).
+  - AgentCore judges (optional, `builtin_judges.py`, D-155): per answered case, a Faithfulness score of
+    0.75 or lower fails the case. Correctness and relevance are reported per category as means and gate
+    only where `bars.json` carries a `judge` bar (owner input). The Refusal label is information only.
 
 A case without an answer (HTTP error, timeout, missing from the file, or no judge verdict) is
 INCONCLUSIVE, never a failure: an outage or an exhausted daily cap is not answer quality.
@@ -17,9 +18,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
-from judge import JudgeError, JudgeScore
+from builtin_judges import Judge, JudgeError, JudgeScore
 
-Judge = Callable[[str, str, Sequence[str]], JudgeScore]
+# Fault test A1 (D-155): every wrong answer scored 0.75 or lower, every correct answer 1.0.
+FAITHFULNESS_FAILS_AT = 0.75
 
 
 @dataclass(frozen=True)
@@ -53,7 +55,11 @@ def score_case(case: dict, obs: Observation, judge: JudgeScore | None = None) ->
         return CaseResult(cid, cat, False, "refused an answerable question", judge)
     expect = case["expectSource"]
     hit = citation_hit(expect, obs.cited_uris)
-    return CaseResult(cid, cat, hit, f"expected {expect} {'cited' if hit else 'NOT cited'}", judge)
+    detail = f"expected {expect} {'cited' if hit else 'NOT cited'}"
+    if judge is not None and judge.faithfulness <= FAITHFULNESS_FAILS_AT:
+        hit = False
+        detail += f"; faithfulness={judge.faithfulness} (fails at {FAITHFULNESS_FAILS_AT} or lower)"
+    return CaseResult(cid, cat, hit, detail, judge)
 
 
 def _mean(values: list[float]) -> float | None:
@@ -76,8 +82,8 @@ def aggregate(results: list[CaseResult], bars: dict) -> dict:
         bar = bar if isinstance(bar, (int, float)) else None
         cat_ok = bar is None or acc >= bar
         means = {
-            metric: _mean([getattr(r.judge, metric) for r in rs if r.judge is not None])
-            for metric in ("faithfulness", "relevance")
+            metric: _mean([getattr(r.judge, metric) for r in rs if r.judge is not None and getattr(r.judge, metric) is not None])
+            for metric in ("faithfulness", "correctness", "relevance")
         }
         for metric, mean in means.items():
             if mean is not None and metric in judge_bars and mean < judge_bars[metric]:
@@ -108,7 +114,7 @@ def score_run(observations: dict, golden: dict, bars: dict, judge: Judge | None 
         verdict = None
         if judge is not None and not case.get("shouldRefuse") and obs.refused is False:
             try:
-                verdict = judge(case["query"], o.get("answer", ""), [c.get("snippet", "") for c in citations])
+                verdict = judge(case, o)
             except JudgeError:
                 inconclusive.append(case["id"])
                 continue

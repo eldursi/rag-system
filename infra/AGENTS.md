@@ -13,8 +13,7 @@ Rules: see the root AGENTS.md.
   (`eval-runner`, context `evalSchedule`, D-83). Every KB is native CloudFormation (rule 12, D-109). The 1 custom
   resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for
   that setting (D-153).
-- Opt-in, dev: `evalTrial=on` adds the judge-trial bucket, job role and custom AgentCore judge (`EvaluationTrialConstruct`,
-  D-153). The dashboard prices model tokens from `../deployment/unit-prices.json`; a model without a price there
+- The dashboard prices model tokens from `../deployment/unit-prices.json`; a model without a price there
   gets no cost widgets and a synth warning (D-153).
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
 - `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`

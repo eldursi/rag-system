@@ -1,23 +1,18 @@
-"""Inputs for the 2 AWS judges of the trial (D-153, ticket 73). Pure functions: no AWS here.
+"""Input for the AgentCore judges (D-153, D-155, ticket 73). Pure functions: no AWS here.
 
-Judge A - a Bedrock RAG evaluation job with our own answers. 1 JSON line per golden-set case, in
-the documented retrieve-and-generate format:
-https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-evaluation-prompt-retrieve-generate.html
-The `citations` field follows the RetrieveAndGenerate response shape; the dataset page does not show
-it, so it is optional ([VERIFY] in the trial).
-
-Judge B - AgentCore Evaluations. 3 OpenTelemetry spans per case: the agent turn (question and
-answer), the search as a tool call (the passages, so the judge can check the answer against them),
-and the model call. Scope and attributes follow "Generic framework support":
+3 OpenTelemetry spans per case: the agent turn (question and answer), the search as a tool call
+(the passages, so the judge can check the answer against them), and the model call. Scope and
+attributes follow "Generic framework support":
 https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/supported-frameworks-generic.html
-Our pipeline is not an agent; AWS shows no example of hand-built spans ([VERIFY] in the trial).
+Our pipeline is not an agent; AWS shows no example of hand-built spans, but the fault test (A1) proved
+that `Evaluate` scores them. `builtin_judges.py` sends them.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 SCOPE_NAME = "opentelemetry.instrumentation.rag_system"
 # What our API returns as a refusal has no text; the judges need one.
@@ -39,30 +34,6 @@ def _answer_text(obs: Mapping[str, Any]) -> str:
 
 def _passages(obs: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [c for c in obs.get("citations") or [] if c.get("snippet")]
-
-
-def rag_eval_record(case: Mapping[str, Any], obs: Mapping[str, Any], *, source_id: str,
-                    model_id: str | None = None, with_citations: bool = False) -> dict[str, Any]:
-    """1 dataset line for a retrieve-and-generate RAG evaluation job with our own answers."""
-    results = [{"name": c.get("sourceUri", "")[-200:] or f"passage-{i}",
-                "content": {"text": c["snippet"]},
-                "metadata": {"sourceUri": c.get("sourceUri", "")}}
-               for i, c in enumerate(_passages(obs))]
-    output: dict[str, Any] = {"text": _answer_text(obs), "knowledgeBaseIdentifier": source_id,
-                              "retrievedPassages": {"retrievalResults": results}}
-    if model_id:
-        output["modelIdentifier"] = model_id
-    if with_citations and results:
-        text = output["text"]
-        output["citations"] = [{
-            "generatedResponsePart": {"textResponsePart": {"text": text, "span": {"start": 0, "end": max(len(text) - 1, 0)}}},
-            "retrievedReferences": results,
-        }]
-    turn: dict[str, Any] = {"prompt": {"content": [{"text": case["query"]}]}, "output": output}
-    reference = reference_answer(case)
-    if reference:
-        turn["referenceResponses"] = [{"content": [{"text": reference}]}]
-    return {"conversationTurns": [turn]}
 
 
 def _hex_id(seed: str, length: int) -> str:
@@ -111,12 +82,3 @@ def agentcore_spans(case: Mapping[str, Any], obs: Mapping[str, Any], *, session_
             "gen_ai.output.messages": json.dumps([{"role": "assistant", "content": answer}]),
         }, agent_id),
     ]
-
-
-def select_cases(golden: Mapping[str, Any], ids: Sequence[str]) -> list[dict[str, Any]]:
-    """The golden-set cases with these ids, in this order; a missing id is an error."""
-    by_id = {c["id"]: c for c in golden["cases"]}
-    missing = [i for i in ids if i not in by_id]
-    if missing:
-        raise ValueError(f"not in the golden set: {', '.join(missing)}")
-    return [by_id[i] for i in ids]
