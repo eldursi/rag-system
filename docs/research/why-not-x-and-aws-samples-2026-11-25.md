@@ -17,8 +17,9 @@ regional availability API, the Backstage release notes and the dev account. `[VE
    a data store "managed completely by Bedrock" (https://docs.aws.amazon.com/bedrock/latest/userguide/kb-build-managed.html,
    **checked**). No Managed KB spike. ([D-149](../decision-log.md#d-149))
 2. **AgentCore Evaluations: adopt.** Ticket 73. The owner is not convinced that "no AgentCore" is right.
-3. **AgentCore Gateway: not used.** Later the same day the owner ruled out MCP ("no use of MCP"). The
-   Gateway's use here was MCP, so the case below is kept as a record only. ([D-149](../decision-log.md#d-149))
+3. **AgentCore Gateway: later.** The owner first ruled out MCP (D-149), then narrowed it: our own MCP server is
+   allowed; MCP servers written by others are not ([D-152](../decision-log.md#d-152)). The case below is a later
+   option (ticket 76), not MVP.
 4. **Amazon Q Business: no** (owner: "I don't want Q Business"; also closed to new customers).
 
 ## Why not X? (1 line per option, for the talk)
@@ -41,7 +42,7 @@ regional availability API, the Backstage release notes and the dev account. `[VE
 | Aurora pgvector, Pinecone | No | A database to run for a small corpus; Pinecone is outside our account and no EU setup was verified. | https://docs.aws.amazon.com/prescriptive-guidance/latest/choosing-an-aws-vector-database-for-rag-use-cases/vector-db-comparison.html |
 | Ragas, DeepEval, promptfoo, Langfuse, Phoenix | Not now | AgentCore Evaluations (adopted) gives a judge inside AWS in eu-west-1. promptfoo is being acquired by OpenAI (2026-03-09). Langfuse Cloud has an Ireland region if we ever need traces outside CloudWatch. | https://openai.com/index/openai-to-acquire-promptfoo/; https://langfuse.com/resources/engineering/langfuse-eu-data-residency-gdpr |
 
-## The case for AgentCore Gateway (record only: the owner ruled out MCP)
+## The case for AgentCore Gateway (a later option: our own MCP is allowed, D-152)
 
 **The use case.** Engineers' coding agents (for example Claude Code or Kiro) or Amazon Quick call "ask the
 docs" as an MCP tool. MCP (Model Context Protocol) is the standard way an agent discovers and calls a tool.
@@ -165,7 +166,7 @@ OpenSearch Serverless and Aurora (always-on cost).
 - **Adopted:** separate retrieval and answer scores, judge calibration (ticket 73), feedback category and
   comment (ticket 74), the cost of each request (ticket 75; `RetrieveAndGenerate` returns no token counts,
   https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html, **checked**).
-- **Future:** an MCP server for "ask the docs" through AgentCore Gateway when the company allows MCP (ticket 76).
+- **Later:** an MCP server for "ask the docs", through AgentCore Gateway or our own code (ticket 76; our own MCP is allowed, D-152).
 - **Identity:** the company Backstage signs users in with Microsoft Entra ID, so an identity provider exists.
   Ticket 77 compares ways for the Backstage backend to prove itself to our API with Entra ID. The guest
   provider must be off in production: Backstage says it "should only ever be enabled for `development`"

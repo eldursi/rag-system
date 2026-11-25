@@ -18,7 +18,7 @@ a day: 2,750 a month on 22 working days, and at most 3,750 a month if the daily 
 
 **Owner decision (2026-11-25):** accepted, with ADR-0017 and D-142 amended ([D-148](../decision-log.md#d-148)).
 Later the same day ([D-149](../decision-log.md#d-149)): the Managed Knowledge Base is **closed** (the store must be our S3 vector bucket),
-AgentCore Evaluations is **adopted** (ticket 73), and there is no MCP, so no AgentCore Gateway
+AgentCore Evaluations is **adopted** (ticket 73), and AgentCore Gateway is a later option for our own MCP server (D-152)
 ([why-not-x-and-aws-samples-2026-11-25.md](why-not-x-and-aws-samples-2026-11-25.md)). Items 3 and 4 below are superseded.
 
 1. Keep the serving path: 1 Lambda, `RetrieveAndGenerate` on the Knowledge Base on S3 Vectors, 1 grounding gate.

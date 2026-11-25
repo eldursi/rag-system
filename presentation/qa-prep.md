@@ -199,7 +199,7 @@ Read the page before the talk; quote its numbers, not these.
     "1 question in flight per user". Memory and Identity solve problems we do not have. A Managed
     Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner
     requires our own S3 vector bucket (D-149). We do adopt AgentCore Evaluations to judge answer
-    quality (ticket 73). AgentCore Gateway is not used: the owner rules out MCP (question 23).
+    quality (ticket 73). AgentCore Gateway is a later option for our own MCP server (question 23).
     Backing: `docs/research/why-not-native-aws-2026-11-25.md`; D-148; D-149; D-142; ADR-0017 (amendments of 2026-11-25).
 
 22. **Why not Strands Agents or LangChain?**
@@ -213,12 +213,12 @@ Read the page before the talk; quote its numbers, not these.
 
 23. **Why not AgentCore Gateway?**
     Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces. Our
-    users ask through Backstage, not through an agent, and the owner rules out MCP, so nothing would
-    call it. Its only other use here, a front door with per-user limits, does not beat what we have: its
-    limits are approximate and fail open, and it needs an identity provider we do not have. We looked
-    at the strongest case (exposing `POST /query` as 1 MCP tool for coding agents, under 0.10 USD a
-    month) and kept it as a record.
-    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-149.
+    users ask through Backstage, not through an agent, so for the launch nothing would call it. It is a
+    later option: our own MCP server is allowed (D-152), so engineers' coding agents could ask the docs
+    through it. Every call would still pass our grounding check, PII masking, cap and audit, for under
+    0.10 USD a month, with the company's Entra ID as the identity provider. As a front door for Backstage
+    alone it does not beat what we have: its limits are approximate and fail open.
+    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-151; D-152.
 
 ## Rehearsal plan
 
