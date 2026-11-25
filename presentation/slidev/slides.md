@@ -184,7 +184,7 @@ Click 5: all of this is 1 call to Amazon Bedrock. Bedrock is the AWS service tha
 Sources:
 The live check: docs/verification-2026-11-18.md, check 2.2. The answer is quoted word for word with 2 cuts.
 The old page: sample-corpus/runbooks/incident-response-legacy.md, metadata deprecated: true; the retrieval filter drops it (D-25, ADR-0010).
-On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; consideration 3). [VERIFY which prompt dev runs: check the Lambda before you say "built-in" as fact.] The call is RetrieveAndGenerate, the default.
+On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; consideration 3). Dev runs the bundled prompt file since the 2026-11-25 deploys: the query Lambda code is the branch head, and createProductionApp always loads it (src/compose.ts, loadBundledGenerationPrompt). The call is RetrieveAndGenerate, the default.
 -->
 
 ---
@@ -290,7 +290,7 @@ The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 Sources:
 POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
 1 Lambda (D-53). Cap (D-138): 1 strongly consistent GetItem on the pause switch, then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
-Limits (D-139, built; [VERIFY whether dev runs them]): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call. Stage throttle 3 requests a second, burst 10 (D-141); the Backstage backend retries a gateway 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
+Limits (D-139, D-141; the stage throttle and the cost guard are live-checked in dev on 2026-11-25; the Backstage limits need a Backstage host): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call, but its Lambda keeps running, so it keeps its place in the total of 18. Stage throttle 3 requests a second, burst 10 (D-141). Live check: a burst of 40 parallel requests still gets past the stage burst, and the Lambda throttles (500); the Backstage backend retries that 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
 
 ---
@@ -415,7 +415,7 @@ clicks: 4
 
 # ExportAll copies the pages in batches
 
-<span class="target">Not deployed yet</span>
+<span class="target">In dev, not run yet</span>
 
 <SyncV5 part="export" :step="$clicks" />
 
@@ -432,7 +432,7 @@ Click 3: a usable source starts IngestAll. ExportAll does not wait.
 Click 4: size. A first import of 960 projects takes about 6 hours. That is an assumption, not a measurement.
 
 Sources:
-.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 (.claude/reports/live-verify-and-deploy-2026-11-25.md); no run yet, the GitLab token is 401. [VERIFY that dev runs the D-136 and D-137 code: they came after that deploy; check with cdk diff.]
+.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 (.claude/reports/live-verify-and-deploy-2026-11-25.md); no run yet, the GitLab token is 401. The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (.claude/reports/live-verify-p1-2026-11-25.md); it has not run yet.
 D-136: a timed-out batch (Sandbox.Timedout, Lambda.Unknown, States.Timeout) returns complete false; summarise gives incomplete; IngestAll indexes the source without a watermark (D-27). Every other batch error, for example LockLost, still stops the source.
 ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK): a source that times out is skipped by the next scheduled run. Checkpoint every 200 documents. No clock checks (D5): every limit is a timeout or a count.
 Pacer: GitLab 80 calls a minute, Confluence 300. First import: 960 projects = 48 batches, 1 run, about 6 h; 127 Confluence spaces about 3 h. The weights (30 and 3 calls per project) are ASSUMED; the owner has no corpus numbers. The 24 h bound holds about 1,820 GitLab projects (design 69 section 7.3; failure-modes D3.10, D1.2).
@@ -444,7 +444,7 @@ clicks: 4
 
 # IngestAll indexes 1 source at a time
 
-<span class="target">Not deployed yet</span>
+<span class="target">In dev, not run yet</span>
 
 <SyncV5 part="ingest" :step="$clicks" />
 
@@ -619,7 +619,7 @@ clicks: 3
 Say:
 Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
 Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
-The built code now ships our own prompt file, with that placeholder. [VERIFY which prompt dev runs: it was the built-in one on 18 November.]
+The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
 Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
 It is built and switched off. The golden set decides it, or we delete it.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
@@ -650,7 +650,7 @@ clicks: 4
 [min 21] 4 clicks.
 Say:
 2 numbers. Today the cap allows 10 questions a day for the whole company. That costs at most about 3 USD a month. With no traffic it is near 0.
-[VERIFY: dev has run DAILY_CAP 40 since the 2026-11-25 deploy; the default and production value are 10.]
+Dev runs DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25); the default and the production value are 10.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
 Click 1: the daily cap. After 10 questions, the answer is 429 until midnight UTC. Live, it blocked past 10.
 Click 2: a 50 USD monthly budget turns answering off.
