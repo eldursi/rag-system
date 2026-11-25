@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // deploy-production.ts: the only production deploy path (docs/manual-cdk-deployment.md).
-// `validate` checks the config shape; `review` checks the live account and model residency (D-56),
+// `validate` checks the config shape; `review` checks the live account, the `project` cost tag (D-146)
+// and model residency (D-56),
 // runs `cdk diff` and writes a review artifact; `deploy` runs only in GitLab CI and only for the
 // revision, config hash, account and stacks that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
-import { ACCOUNT_ID } from '../infra/config.js';
+import { ACCOUNT_ID, COST_TAG_KEY } from '../infra/config.js';
 import { awsCliInferenceProfileResolver, checkModelResidency, guardrailProfileArn, residencyReport } from '../infra/model-residency.js';
 
 type Command = 'validate' | 'review' | 'deploy';
@@ -69,6 +70,42 @@ export function assertReviewed(artifact: ReviewArtifact, configSha256: string, c
   }
 }
 
+// D-146 (ticket 63): the D-145 rule of `deploy-dev.sh --preflight`, check 8. Without an Active
+// `project` cost-allocation tag both budgets match no spend, so the monthly stop cannot fire. AWS lists
+// the tag only after tagged resources exist, so a first deploy only warns. `status` is undefined when
+// the read failed (for example a role that may not read Billing data): that proves nothing, so it warns.
+export interface CostTagVerdict { readonly level: 'pass' | 'warn' | 'fail'; readonly message: string; }
+export function costTagVerdict(status: string | undefined, stacksExist: boolean): CostTagVerdict {
+  const where = `Billing, Cost allocation tags, User-defined (the management account in an Organization)`;
+  if (status === 'Active') return { level: 'pass', message: `cost-allocation tag ${COST_TAG_KEY} is Active` };
+  if (status === undefined) {
+    return { level: 'warn', message: `cost-allocation tag ${COST_TAG_KEY}: status could not be read (ce list-cost-allocation-tags failed); check it in ${where}` };
+  }
+  if (stacksExist) {
+    return { level: 'fail', message: `cost-allocation tag ${COST_TAG_KEY} is not Active: the budgets match no spend and the monthly stop cannot fire. Activate ${COST_TAG_KEY} in ${where}; see DEPLOYER.md step 10` };
+  }
+  return { level: 'warn', message: `cost-allocation tag ${COST_TAG_KEY} is not Active (first deploy: no stack exists yet); activate it after the first deploy in ${where}` };
+}
+
+function readCostTagStatus(): string | undefined {
+  try {
+    const out = execFileSync('aws', ['ce', 'list-cost-allocation-tags', '--tag-keys', COST_TAG_KEY, '--region', 'us-east-1', '--output', 'json'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const status: unknown = JSON.parse(out).CostAllocationTags?.[0]?.Status;
+    return typeof status === 'string' ? status : '';
+  } catch { return undefined; }
+}
+
+function stackExists(name: string, region: string): boolean {
+  try { execFileSync('aws', ['cloudformation', 'describe-stacks', '--stack-name', name, '--region', region], { stdio: 'ignore' }); return true; } catch { return false; }
+}
+
+function assertCostTag(config: DeploymentConfig): void {
+  const verdict = costTagVerdict(readCostTagStatus(), config.targetStacks.some((name) => stackExists(name, config.region)));
+  if (verdict.level === 'fail') throw new Error(verdict.message);
+  console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
+}
+
 // D-56: resolve every model ARN and refuse any destination region outside the allowed set,
 // before CDK runs. Prints each model's destination regions for the reviewer.
 function assertModelResidency(config: DeploymentConfig): void {
@@ -109,6 +146,7 @@ export function main(args: string[]): void {
   if (command === 'review') {
     const reviewOutput = option(args, '--review-output');
     if (!reviewOutput) usage();
+    assertCostTag(config);
     assertModelResidency(config);
     runCdk('diff', config);
     writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks });

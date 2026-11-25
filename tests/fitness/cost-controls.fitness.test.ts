@@ -245,9 +245,16 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
     expect(DEFAULT_DAILY_CAP).toBe(10);
   });
 
-  it('the checked-in production deployment contract agrees with the code default', () => {
+  // D-147: the owner set the production cap from the expected users (25 × 5 = 125, 2026-11-25), so
+  // production no longer equals the code default. The guard now pins what keeps that safe: the monthly
+  // budget, whose 100 % ACTUAL trips the kill switch, must cover a month at the cap, or the kill switch
+  // stops answers before the cap is reached. The rule is DEPLOYER.md's: dailyCap × 30 × 0.07, rounded up.
+  it('the checked-in production cap is covered by its monthly budget (D-147)', () => {
     const config = JSON.parse(readFileSync(new URL('../../deployment/production.json', import.meta.url), 'utf8'));
-    expect(config.context.dailyCap).toBe(DEFAULT_DAILY_CAP);
+    const { dailyCap, monthlyBudgetUsd } = config.context;
+    expect(Number.isInteger(dailyCap) && dailyCap > 0).toBe(true);
+    // 50 is the construct's default when the key is absent (cost-control-construct.ts, `?? 50`).
+    expect(monthlyBudgetUsd ?? 50).toBeGreaterThanOrEqual(Math.ceil(dailyCap * 30 * 0.07));
   });
 });
 

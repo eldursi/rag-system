@@ -12,7 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main, option, readReview, assertReviewed, type ReviewArtifact } from '../scripts/deploy-production.js';
+import { readFileSync } from 'node:fs';
+import { main, option, readReview, assertReviewed, costTagVerdict, type ReviewArtifact } from '../scripts/deploy-production.js';
 import { readDeploymentConfig } from '../infra/deployment-config.js';
 
 const CONFIG = 'deployment/production.json';
@@ -138,4 +139,44 @@ describe('deploy gate: the placeholder check is wired, not merely exported', () 
       }
     });
   }
+});
+
+// Ticket 63, D-146: `deploy:review` checks the `project` cost-allocation tag with the D-145 rule that
+// `deploy-dev.sh --preflight` uses. Without the tag both budgets match no spend, so the monthly stop
+// (the budget that sets the kill switch) cannot fire.
+describe('deploy gate: review refuses while the project cost tag is inactive (D-146)', () => {
+  it('passes when the tag is Active', () => {
+    expect(costTagVerdict('Active', true).level).toBe('pass');
+  });
+
+  it('refuses when our stacks exist and the tag is Inactive', () => {
+    const verdict = costTagVerdict('Inactive', true);
+    expect(verdict.level).toBe('fail');
+    expect(verdict.message).toMatch(/not Active.*monthly stop cannot fire.*DEPLOYER\.md step 10/);
+  });
+
+  it('refuses when our stacks exist and the tag is not listed at all', () => {
+    expect(costTagVerdict('', true).level).toBe('fail');
+  });
+
+  it('only warns on a first deploy: AWS lists the tag after tagged resources exist', () => {
+    const verdict = costTagVerdict('Inactive', false);
+    expect(verdict.level).toBe('warn');
+    expect(verdict.message).toMatch(/first deploy/);
+  });
+
+  it('only warns when the status cannot be read: a failed read proves nothing', () => {
+    expect(costTagVerdict(undefined, true).level).toBe('warn');
+    expect(costTagVerdict(undefined, false).level).toBe('warn');
+  });
+
+  // The check needs AWS, so no test can drive main(['review']) to it. Pin the call site instead:
+  // an exported check that review never calls is the hollow shape described above.
+  it('is called in the review branch, before cdk diff', () => {
+    const source = readFileSync('scripts/deploy-production.ts', 'utf8');
+    const review = source.slice(source.indexOf("if (command === 'review')"));
+    const check = review.indexOf('assertCostTag(config)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(review.indexOf("runCdk('diff', config)"));
+  });
 });

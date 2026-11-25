@@ -1,6 +1,6 @@
 # 63 — Activate the `project` cost-allocation tag (owner or management account)
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: none
 Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 1; rows COST01-BP01 and COST02-BP01
 Spec: ../spec.md (Implementation Decisions, cost)
@@ -32,3 +32,4 @@ Owner checklist row 4.2 names who activates it in the company account.
 - 2026-11-18: filed from the best-practices check. The daily question cap still bounds spend until this is done.
 - 2026-11-25: the owner activated `project` in dev (the account is its own Organization management account). Read back the same day: `Status: Active`. Remaining: the company account (row 4.2) and the code step (preflight fails while inactive), so the status moves to ready-for-agent.
 - 2026-11-25: the code step is done (D-145). Every box is now ticked except the company-account row (owner checklist 4.2 names who activates it there). Gap: `pnpm run deploy:review` (`scripts/deploy-production.ts review`) has no cost-tag check at all, so it neither warns nor fails; the ticket text assumed it did. The preflight FAIL covers `deploy-dev.sh` only. Ticket kept open for the company-account row.
+- 2026-11-25: the `deploy:review` gap is closed (D-146): `scripts/deploy-production.ts review` applies the D-145 rule before `cdk diff`. Tests: `tests/deploy-production.test.ts` (6 new, failed first). Only the human item remains (the company account, owner checklist row 4.2 names nobody yet), so the status moves to ready-for-human.

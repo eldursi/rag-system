@@ -233,8 +233,8 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
 - `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5. The value 10 in `deployment/production.json` is a pilot placeholder.
-  Do not launch with it. If the owner has no number, use expected daily users × 5.
+- `dailyCap`: owner answer 5. `deployment/production.json` holds 125: about 25 expected daily users × 5
+  (owner, 2026-11-25, D-147), with `monthlyBudgetUsd` 263. If the user count changes, use daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
@@ -440,7 +440,8 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
        and run step 2 again, within the 24 hours.
     4. Activation then takes up to 24 more hours.
     5. The preflight shows a `WARN` for the inactive tag before the first deploy. After the stacks
-       exist, it shows a `FAIL` until the tag is Active (D-145).
+       exist, it shows a `FAIL` until the tag is Active (D-145). `pnpm run deploy:review` uses the same
+       rule: it refuses to write the review while the tag is inactive and the stacks exist (D-146).
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
 

@@ -6,7 +6,8 @@
   "targetStacks": ["RagIngestionStack", "RagRetrievalStack"],
   "context": {
     "modelArn": "arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me",
-    "dailyCap": 10,
+    "dailyCap": 125,
+    "monthlyBudgetUsd": 263,
     "allowedOrigins": [],
     "gitlabProjects": [],
     "gitlabBaseUrl": "https://gitlab.example.invalid/replace-me",
