@@ -16,6 +16,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-140"></a>
+### D-140 🟢 Pin the Backstage plugins to the 1.51.0 release versions *(2026-11-25, owner approved, grill Q12; not a new dependency)*
+- **Changed.** Frontend plugin: `@backstage/core-components` `^0.18.12` to `^0.18.10`, `@backstage/core-plugin-api` `^1.12.8` to `^1.12.6`. Backend plugin: `@backstage/backend-plugin-api` exact `1.11.0` to `^1.9.1`. Both plugin lock files regenerated. These are the versions in the Backstage 1.51.0 manifest (https://raw.githubusercontent.com/backstage/versions/main/v1/releases/1.51.0/manifest.json). No other `@backstage/*` dependency exists in either plugin.
+- **Why.** The host is Backstage 1.51.0 with the legacy frontend system. Newer declared versions made the host install a second copy of each package.
+- **Caret, not exact.** A caret range whose lowest version is the host version lets the host reuse its own copy now and after a later host upgrade. An exact pin would duplicate again at the next host bump. The packages stay in `dependencies`, as in Backstage plugins that the host installs; only `react`, `react-dom` and `react-router-dom` are peers.
+- **Check.** Typecheck, tests, pack and portability passed with the exact 1.51.0 versions (frontend 35 tests, backend 22 tests): no API we use is missing in the older versions. No source change.
+- **Kept.** MUI v4 and the legacy plugin entry point; no BUI. Revisit when the host moves to the new frontend system (grill Q12).
+
 <a id="d-135"></a>
 ### D-135 🟢 Delete the code that only tests reached after the Shape C cutover *(2026-11-19, owner approved; follows item 2 of [D-133](#d-133))*
 - **Deleted.** `engine.run_sync`, `engine.export_summary`, `SyncResult.ingest_triggered` and the counters only `run_sync` set, `KbSync`, `kb_sync`, `BedrockKbSync`, `NoopKbSync`, the `Wiring.kb` field, the env `TRIGGER_INGESTION`, the `triggerIngestion` props, the exporters' `bedrock:StartIngestionJob` grant, and the 2 exporter SQS DLQs (`IngestionDlq`, `ConfluenceDlq`; stateful, 2 resource deletions). The exporters' `KNOWLEDGE_BASE_ID` and `DATA_SOURCE_ID` env vars and the matching `knowledgeBaseId` and `dataSourceId` props went too: only `kb_sync` read them.
