@@ -752,7 +752,7 @@ It starts only if the golden set shows that multi-part questions fail, and then 
 It would stay inside the same cap and the same grounding check.
 
 Sources:
-Sources: D-50, AGENTS.md "Ingestion". Agentic RAG: D-142, ADR-0017 risk 3. Jira removed on 2026-11-18 (D-47): an unauthenticated read would bypass ADR-0010. Images: D-71, ticket 62 (a new embedding model is a one-way door). Group discovery: design 57 v3, ticket 57, annotation rag.internal/rag-index: "true". AgentCore in eu-west-1: not yet confirmed.
+Sources: D-50, AGENTS.md "Ingestion". Agentic RAG: D-142, ADR-0017 risk 3. Jira removed on 2026-11-18 (D-47): an unauthenticated read would bypass ADR-0010. Images: D-71, ticket 62 (a new embedding model is a one-way door). Group discovery: design 57 v3, ticket 57, annotation rag.internal/rag-index: "true". AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
 -->
 
 ---

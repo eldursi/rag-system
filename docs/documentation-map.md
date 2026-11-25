@@ -209,6 +209,7 @@ The ADRs (architecture decision records):
 | [Cost guard concurrency and retries](research/cost-guard-concurrency-and-retries-2026-11-25.md) | Can the cost guard read strongly and retry safely? (2026-11-25) | dated record |
 | [Modern frontend stack](research/frontend-modern-stack-2026-11-25.md) | Backstage UI or shadcn? Superseded by the owner decision (2026-11-25). | dated record |
 | [AWS blogs sweep](research/aws-blogs-sweep-2026-11-25.md) | Which recent AWS blog posts matter here? (2026-11-25) | dated record |
+| [AgentCore fit](research/agentcore-fit-2026-11-25.md) | Should we have used Amazon Bedrock AgentCore, and where could it help later? (2026-11-25) | dated record |
 | [Serverless best-practices review](research/serverless-best-practices-review-2026-11-19.md) | Does the sync design follow serverless practice? (2026-11-19) | dated record |
 | [Generative AI Lens review](research/genai-lens-review-2026-11-19.md) | Do the owner's changes meet the GenAI Lens? (2026-11-19) | dated record |
 | [Knowledge Base chunking](research/kb-chunking-hierarchical-semantic-2026-11-19.md) | Hierarchical or semantic chunking? (2026-11-19) | dated record |
