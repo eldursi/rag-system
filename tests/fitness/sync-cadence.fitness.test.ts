@@ -1,5 +1,6 @@
-// Fitness: the sync runs at 03:00 and 15:00 UTC and the freshness windows follow (D-39, D-40;
-// design 69 v5.3 sections 6.2 and 6.3, changed on purpose in slice 69e, D-133).
+// Fitness: the sync runs at 03:00 and 12:00 UTC and the freshness windows follow (D-39, D-40;
+// design 69 v5.3 sections 6.2 and 6.3, changed on purpose in slice 69e, D-133, and on 2026-11-25,
+// D-137: the schedule moved to 03:00 + 12:00, and the healthy silence now uses the LONGEST gap).
 // FITNESS (author-owned - do not weaken): the sync cadence must survive one bad run.
 //
 // The numbers that have to agree live in different files, so nothing but this test relates them:
@@ -141,9 +142,12 @@ describe('fitness: the freshness alarm warns before users see a stale index', ()
   it('derives from the cadence and a healthy run, not from a machine timeout', () => {
     // Design 69 section 6.3: the 24 h backstop timeouts would push the window past 48 h, so the
     // window uses HEALTHY_RUN_HOURS (a steady-state run is under 1 h).
+    // D-137: with unequal gaps (9 h and 15 h) a healthy system is silent for the LONGEST gap plus
+    // 1 healthy run. The shortest gap (9 + 4 = 13 h) would page on a normal night.
     expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(
-      Math.min(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + HEALTHY_RUN_HOURS,
+      Math.max(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + HEALTHY_RUN_HOURS,
     );
-    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBe(18);
+    expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(19);
+    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBe(22);
   });
 });

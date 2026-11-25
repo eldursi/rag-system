@@ -10,7 +10,7 @@
 > 4. Builder (changes code): [AGENTS.md](AGENTS.md), then [docs/system/architecture.md](docs/system/architecture.md).
 > 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
 > 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
-> 7. The sync runs at 03:00 and 15:00 UTC. `apiProtection` is `none` or `secret-header`.
+> 7. The sync runs at 03:00 and 12:00 UTC. `apiProtection` is `none` or `secret-header`.
 > 8. The Converse generation path is off by default. Do not turn it on.
 > 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
 > 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.

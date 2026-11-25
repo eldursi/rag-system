@@ -2,6 +2,35 @@
 
 Status: built in slices 69a-69e (D-130 to D-133, D-135); not deployed. The code is the truth where it differs.
 
+> **Amendment 2026-11-25 (owner approved; D-136, D-137).** This amendment overrides the sections it
+> names. It is the design record that `tests/fitness/sync-machines.fitness.test.ts` and
+> `tests/fitness/sync-cadence.fitness.test.ts` change with (AGENTS.md rule 9).
+>
+> 1. **A batch timeout makes the batch incomplete, not the source failed (ING-1, D-136).** Section 4.2:
+>    `ExportBatch-<s>` gets 1 Catch on `Sandbox.Timedout`, `Lambda.Unknown` and `States.Timeout`
+>    (`ResultPath: null`) to a new Pass, `BatchTimedOut-<s>`, which returns
+>    `{index, complete: false, quarantined: 0, stale: 0}`. So the iteration has 2 states, the later
+>    batches still run, `summarise` gives `incomplete`, and IngestAll ingests the source without a
+>    watermark (D-27). The Retry is unchanged. Every other error (for example `LockLost`) still fails
+>    the Map and goes to `ReleaseLockOnFailure-<s>`. The note "1 batch timeout fails the source" and
+>    risk R13 ("times out every run") now mean: that batch stays incomplete each run, and the checkpoint
+>    (section 8) moves it on by at least 200 documents per run. The state count per source rises by 1.
+>    `exportBoundSeconds` already assumes every batch runs to the Lambda timeout, so it does not change.
+>    The fitness cases "GitLab batch 3 of 48 times out" and "each iteration is 1 Task" change with this.
+> 2. **`GetIngestionJob` retries transient errors (ING-2, D-136).** Section 4.3: `TimeoutSeconds: 30`
+>    (was 10), and `GET_JOB_RETRY`: `States.Timeout`, `BedrockAgent.InternalServerException`,
+>    `BedrockAgent.ServiceUnavailableException` [VERIFY the last name], 4 retries, 5 s, backoff 2,
+>    max 60 s, full jitter (at most 75 s of wait). Past it, the error still goes to `NotifyHold-<s>`
+>    (D-134). A retried poll adds history events more slowly than a 60 s poll, so section 6.4 holds.
+> 3. **The schedule is 03:00 and 12:00 UTC (KB-8, D-137).** D9 and slice 69e: `cron(0 3,12 * * ? *)`.
+>    The gaps are 9 h and 15 h. Section 6.3: the freshness window uses the **longest** gap, because a
+>    healthy system is silent for the longest gap plus 1 healthy run: 15 + 4 + 2 h margin = 21 h,
+>    rounded up to 2 h periods = **22 h** (11 periods), below the 48 h stale warning. With equal gaps
+>    the old "1 schedule gap" rule gave the same number; with unequal gaps the shortest gap (13 h) would
+>    page on a normal night. The worst age after 1 missed run is still 24 h.
+> 4. **The lock is unchanged.** `SOURCE_LOCK` stays 24 h 30 min. The heartbeat lease (research
+>    `sync-failure-isolation-and-per-user-throttling-2026-11-25.md` section A.5) waits for ING-4.
+
 Inputs (cited, not copied):
 
 - Owner decisions: `.claude/wiki/owner-decisions.md`, entries of 2026-11-19.

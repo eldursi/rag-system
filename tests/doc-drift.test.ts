@@ -3,7 +3,7 @@
 // `docs/system/architecture.md` opens by promising "every claim below was read out of a file in
 // this repository". Nothing enforced that, and it stopped being true without anyone noticing.
 //
-// The sync cadence changed from once a day to twice (03:00 and 15:00 UTC) so that a single missed
+// The sync cadence changed from once a day to twice (then 03:00 and 15:00 UTC; 03:00 and 12:00 since D-137) so that a single missed
 // run could not close the 28-hour freshness gate. The code changed. Twenty-six live claims across
 // the documentation did not, including `docs/RUNBOOK.md` telling on-call the sync "fires at 03:00
 // UTC" while deciding whether a manual run would collide — there are two windows to avoid, and it

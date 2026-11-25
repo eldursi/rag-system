@@ -330,7 +330,7 @@ clicks: 3
 [min 10.5] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
-Click 1, step A: at 03:00 and 15:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
+Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
 The lock expires, and only 1 run writes a source at a time.
 Click 2, step B: the exporter asks only for what changed since the last complete sync.
 GitLab compares commits. Confluence compares page versions.
@@ -338,7 +338,7 @@ Click 3, step C: it writes only the changed pages to S3, each with a small metad
 A listing error stops the run before anything is marked deleted. A GitLab outage cannot empty the index.
 
 Sources:
-Schedule: 1 EventBridge Scheduler schedule (SYNC_SCHEDULE_HOURS_UTC = [3, 15]; design 69, D9, D-133). Lock: FR-15. Change-only: D-77. Listing error: D-74.
+Schedule: 1 EventBridge Scheduler schedule (SYNC_SCHEDULE_HOURS_UTC = [3, 12]; design 69, D9, D-133). Lock: FR-15. Change-only: D-77. Listing error: D-74.
 -->
 
 ---

@@ -155,16 +155,18 @@ describe('IngestAllConstruct (design 69 v5.3, section 4.3)', () => {
 
   // D-134: these 2 errors do not prove the Bedrock job stopped, so the lock stays until its TTL.
   const HOLD_SUBJECT = 'RAG sync: ingest outcome unknown (gitlab) - lock held until it expires';
-  const holdCases: [string, string, string][] = [
-    ['a GetIngestionJob timeout', 'GetIngestionJob-gitlab', 'States.Timeout'],
-    ['a StartIngestionJob server error', 'StartIngestionJob-gitlab', 'BedrockAgent.InternalServerException'],
+  // D-136: GetIngestionJob first retries 4 times (5 calls); StartIngestionJob has no retrier for this error.
+  const holdCases: [string, string, string, number][] = [
+    ['a GetIngestionJob timeout', 'GetIngestionJob-gitlab', 'States.Timeout', 5],
+    ['a StartIngestionJob server error', 'StartIngestionJob-gitlab', 'BedrockAgent.InternalServerException', 1],
   ];
-  for (const [label, failing, error] of holdCases) {
+  for (const [label, failing, error, calls] of holdCases) {
     it(`${label}: 1 email, no release, the lock is held; the next source still runs (D-134)`, () => {
       const run = simulate(DEF, ingester(({ state }) => {
         if (state === failing) throw new TaskFailure(error);
         return undefined;
       }), { input: INPUT });
+      expect(callsTo(run.calls, failing).length).toBe(calls);
       expect(callsTo(run.calls, 'NotifyHold-gitlab').length).toBe(1);
       expect(callsTo(run.calls, 'NotifyHold-gitlab')[0]!.input).toMatchObject({
         Subject: HOLD_SUBJECT, Message: { source: 'gitlab', error, execution: EXECUTION },
@@ -176,6 +178,28 @@ describe('IngestAllConstruct (design 69 v5.3, section 4.3)', () => {
       expect(run).toMatchObject({ status: 'FAILED', end: { state: 'IngestAllFailed', type: 'Fail' } });
     });
   }
+
+  // D-136 (ING-2): GetIngestionJob only reads, so a retry is safe. 4 failed attempts, then an answer: no email.
+  for (const error of ['States.Timeout', 'BedrockAgent.InternalServerException', 'BedrockAgent.ServiceUnavailableException']) {
+    it(`a poll that fails 4 times with ${error} is retried, then the job commits with no email (D-136)`, () => {
+      const run = simulate(DEF, ingester(({ state, attempt }) => {
+        if (state === 'GetIngestionJob-gitlab' && attempt < 4) throw new TaskFailure(error);
+        return undefined;
+      }), { input: INPUT });
+      expect(callsTo(run.calls, 'GetIngestionJob-gitlab').length).toBe(5);
+      expect(run.calls.filter((c) => c.state.startsWith('Notify'))).toEqual([]);
+      expect(callsTo(run.calls, 'CommitSource-gitlab').length).toBe(1);
+    });
+  }
+
+  it('GetIngestionJob: 30 s Task timeout and 4 jittered retries on transient errors only (D-136)', () => {
+    const get = DEF.States['GetIngestionJob-gitlab']!;
+    expect(get.TimeoutSeconds).toBe(30);
+    expect(get.Retry).toEqual([{
+      ErrorEquals: ['States.Timeout', 'BedrockAgent.InternalServerException', 'BedrockAgent.ServiceUnavailableException'],
+      IntervalSeconds: 5, MaxAttempts: 4, BackoffRate: 2, MaxDelaySeconds: 60, JitterStrategy: 'FULL',
+    }]);
+  });
 
   it('a throttled poll loops back to the wait, with no email', () => {
     let thrown = false;

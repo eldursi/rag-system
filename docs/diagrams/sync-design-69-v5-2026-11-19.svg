@@ -31,7 +31,7 @@
 <text x="80" y="418" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >EventBridge</text>
 <text x="80" y="438" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Scheduler</text>
 <text x="80" y="460" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >03:00 and</text>
-<text x="80" y="480" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >15:00 UTC</text>
+<text x="80" y="480" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >12:00 UTC</text>
 <path d="M115,360 L148,360" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M148,223 L148,468" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <rect x="165" y="125" width="1218" height="232" rx="8" fill="#FFFFFF" stroke="#2E73B8" stroke-width="1.5"/>

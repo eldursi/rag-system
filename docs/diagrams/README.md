@@ -9,7 +9,7 @@ The picture has 3 lanes:
 
 1. **Ask a question.** Backstage, API Gateway, the query Lambda, Bedrock (Knowledge Base, 2 guardrails,
    Claude Haiku 4.5), S3 Vectors, DynamoDB and the CloudWatch audit log.
-2. **Keep the corpus fresh.** 1 EventBridge Scheduler schedule (03:00 and 15:00 UTC) starts the Step
+2. **Keep the corpus fresh.** 1 EventBridge Scheduler schedule (03:00 and 12:00 UTC) starts the Step
    Functions machine ExportAll. If the start fails, the schedule tries 2 more times, then sends the event
    to the queue `ScheduleDlq`. ExportAll runs the 2 exporter Lambdas in parallel. They read GitLab.com and
    Confluence Cloud and write to the S3 corpus bucket. Then ExportAll starts the second machine, IngestAll.

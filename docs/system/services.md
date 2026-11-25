@@ -176,7 +176,7 @@ The sync schedule has a DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlq
 (`infra/constructs/export-all-construct.ts`).
 
 ### 13. Amazon EventBridge Scheduler
-1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,15 * * ? *)` in UTC — **03:00 and 15:00 UTC**
+1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,12 * * ? *)` in UTC — **03:00 and 12:00 UTC**
 (`SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-timing.ts`) — flexible window off, 2 retries within
 1 h, then the DLQ. Its role (`ExportAll/ScheduleRole`, trusted only for this account) may start ExportAll
 and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is

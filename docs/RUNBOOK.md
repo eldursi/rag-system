@@ -159,7 +159,7 @@ You must reset the switch by hand to resume.
 > any run that is already in progress (an ExportAll run and the IngestAll run it started).
 >
 > ```bash
-> # The sync fires twice daily (03:00 and 15:00 UTC) from 1 EventBridge Scheduler schedule.
+> # The sync fires twice daily (03:00 and 12:00 UTC) from 1 EventBridge Scheduler schedule.
 > NAME=$(aws scheduler list-schedules \
 >   --query "Schedules[?contains(Name,'ExportAllSchedule')].Name" --output text)
 > aws scheduler get-schedule --name "$NAME" --output json > schedule.json
@@ -251,7 +251,7 @@ Urgent withdrawal of a project, space or file:
    Knowledge Base ingestion job of that run must have ended `COMPLETE`. A deleted S3 object keeps
    its vectors (the stored lists of numbers that the search uses) until an ingestion job succeeds.
    A job that ends `FAILED` or `STOPPED` goes to `NotifyFailure`. The next scheduled run (at 03:00
-   or 15:00 UTC) starts a new job even when the source has not changed (D-77). That job removes the
+   or 12:00 UTC) starts a new job even when the source has not changed (D-77). That job removes the
    vectors. The system never writes a Tombstoned key again.
 4. Clear the pause with the `resume` command below, after you record the 3 checks.
 
@@ -409,7 +409,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `CostControlCircuitBreakerErrorsAlarm` | The circuit breaker Lambda failed. A budget breach may then not engage the kill switch. | Read the breaker's log. If a budget breach is happening, engage the kill switch by hand ("Emergency stop", above). Report the error to the builder. |
   | `CostControlBreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
   | `IngestionExportErrorsAlarm`, `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
-  | `IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout, design 69 D23). It may still succeed. The next slow batch may time out; a timeout fails that source for the run and saves its progress every 200 documents. | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
+  | `IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout, design 69 D23). It may still succeed. The next slow batch may time out; a timed-out batch counts as incomplete (D-136): the later batches still run, the source is ingested without a new watermark, and its progress is saved every 200 documents. | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
   | `IngestionStaleProjectAlarm`, `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents (D-74). Metric: `StaleProjects-<source>`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
   | `IngestionQuarantineAlarm`, `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). Metric: `QuarantinedDocuments-<source>`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
   | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its sidecar at the source, then start a sync. |
@@ -420,11 +420,11 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `IngestAllFailedExecutionsAlarm` | An IngestAll run ended failed: an ingestion job failed, a commit was refused, or the input was rejected. Each failed source sent 1 email and removed its own lock; the other sources still ran. | Read the email's `source` and `error`, then the job in the Bedrock console (`aws bedrock-agent get-ingestion-job`). The next scheduled run retries. |
   | `IngestAllTimedOutExecutionsAlarm` | An IngestAll run hit its 24-hour timeout. Its Knowledge Base ingestion job may still run, and its lock expires 30 minutes after the timeout, so a new export could then write while the old job reads. | **Stop the Knowledge Base job before a rerun:** `aws bedrock-agent stop-ingestion-job` for each data source with a running job. Then inspect the locks as "Concurrent-sync safety" below says. Do not redrive (denied). |
   | `IngestAllAbortedExecutionsAlarm` | Someone stopped an IngestAll run by hand. Its lock and the old watermark stay, and its ingestion job may still run. | Stop the ingestion job if it still runs. Inspect the locks as "Concurrent-sync safety" below says. |
-  | `IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence` | No verified watermark for that source in about 18 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
+  | `IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence` | No verified watermark for that source in about 22 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.** This
   alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
-  sync, there is no watermark to see. The alarm goes to ALARM after about 18 hours
-  (`FRESHNESS_ALARM_WINDOW_HOURS`). The code derives this value from the gap between scheduled runs,
+  sync, there is no watermark to see. The alarm goes to ALARM after about 22 hours
+  (`FRESHNESS_ALARM_WINDOW_HOURS`). The code derives this value from the longest gap between scheduled runs (15 h, D-137),
   a healthy run (`HEALTHY_RUN_HOURS`, 4 h) and a margin (D-40, design 69 section 6.3). It is not a number written down by hand. The delay is
   deliberate. Answers start carrying `index.stale: true` at 48 hours (`indexWarnAfterHours`,
   [D-75](decision-log.md#d-75)). So an alarm at about 18 hours gives roughly 30 hours of warning.
@@ -522,7 +522,7 @@ nothing for it and sends no email. The log line `RAG_SYNC_SOURCE_SKIPPED` in the
 the holder. **A skipped source is normal while another run holds it**, for example during a long
 first import. It is not a failure that you should retry. The holder finishes the work.
 
-ExportAll starts twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). A manual run at
+ExportAll starts twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). A manual run at
 any time is safe: the locks decide. Run this command to see what runs now:
 
 ```bash
