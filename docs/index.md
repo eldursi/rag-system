@@ -27,6 +27,8 @@ Ask a question in plain English; get a grounded answer with citations back to th
 
 | I want to… | Go to |
 |---|---|
+| **Find where each part lives (UI, knowledge base, ingestion)** | [System map](system/system-map.md) - start here |
+| **See the open suggestions, by part and priority** | [Scalability and stack review 2026-11-25](research/scalability-review-2026-11-25.md) |
 | **Deploy to the company account** | `DEPLOYER.md` (repo root). It is the only page the deployer reads. |
 | **Deploy to a dev account from a laptop** | [Deploy to a dev account from a laptop](deploy-dev-from-a-laptop.md) → [Secrets & tokens](17_secrets_and_tokens.md). Never for the company account. |
 | **Read the launch gate and stop conditions** | [Production path and launch gate](manual-cdk-deployment.md) (GitLab CI only) |

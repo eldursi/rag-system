@@ -75,6 +75,28 @@ the count with the last green checkpoint, not with a number written here.
 
 ## Documentation
 
+### Read the docs site on your machine
+
+The docs are an MkDocs site with search, a menu and rendered diagrams. To open it:
+
+1. Install the docs packages once (Python version in `.python-version`):
+   ```bash
+   python3 -m pip install -r requirements-docs.txt
+   ```
+2. From the repository root, start the site:
+   ```bash
+   mkdocs serve
+   ```
+3. Open http://127.0.0.1:8000 in a browser. Pages reload when you save a file.
+4. Use the **Start Here** menu: [System map](docs/system/system-map.md) (where each part lives),
+   [Code tour](docs/system/code-tour.md), and the
+   [open suggestions](docs/research/scalability-review-2026-11-25.md) (by part and priority).
+
+Port 8000 busy? Run `mkdocs serve -a 127.0.0.1:8001`. Diagrams are easier to read in the light theme
+(the sun/moon icon, top right); suggestion X-1 tracks the dark-theme fix. `mkdocs build --strict` is the link check.
+
+### Where to read
+
 Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, what is live, and the reading map). Key entry points:
 
 - [`docs/requirements.md`](docs/requirements.md) - the functional and non-functional requirements, each with its evidence.

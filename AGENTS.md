@@ -22,6 +22,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Delete a ticket once it is `done` or `wontfix`; the commit and `docs/decision-log.md` are the record.
 - **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. This file
   holds rules, not status.
+- **System map (start here)** → `docs/system/system-map.md`
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
   are being amended (plan row R24); the owner decisions in the plan override them until then.

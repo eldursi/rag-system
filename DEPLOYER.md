@@ -1,5 +1,7 @@
 # Deployer guide: deploy rag-system to the company AWS account
 
+> New to the repo? The map of all parts is [docs/system/system-map.md](docs/system/system-map.md).
+
 > **Read this first**
 >
 > 1. Deployer for the company account: read this page only. Follow it from top to bottom.

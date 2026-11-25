@@ -62,6 +62,10 @@ extra_javascript:
 
 nav:
   - Home: index.md
+  - Start Here:
+      - System Map: system/system-map.md
+      - Code Tour: system/code-tour.md
+      - Open Suggestions (2026-11-25): research/scalability-review-2026-11-25.md
   - Requirements: requirements.md
   - Owner checklist: owner-checklist.md
   - Architecture:
@@ -71,7 +75,6 @@ nav:
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
   - System Reference:
-      - Code Tour: system/code-tour.md
       - Languages and Dependencies: system/languages-and-dependencies.md
       - Alternatives and Cost: system/alternatives-and-cost.md
       - Functional Requirements: system/functional-requirements.md
