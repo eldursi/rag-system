@@ -13,7 +13,8 @@ Rules: see the root AGENTS.md.
   `fake/` holds test doubles; a fake is not a production adapter (ADR-0012).
 - `adapters/secrets/extension-secret.ts` - reads the `secret-header` value once per cold start through the
   Parameters and Secrets Lambda Extension; a failed read is not kept (ADR-0020, D-95).
-- `adapters/aws-client-config.ts` - the one region and the one-attempt retry budget for every SDK client (D-86).
+- `adapters/aws-client-config.ts` - the one region and the retry budgets: 1 attempt for writes and model calls, 3 for
+  the DynamoDB read client (`makeDynamoReadClient`: kill switch, freshness; D-86, D-138).
   `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1 (D-100).
 - `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the Converse experiment: Retrieve, optional Rerank, Converse (D-100).
 - `compose.ts` - the only file that names adapters (rule 3). `createProductionApp` wires from env; `createFakeRouter` wires fakes.

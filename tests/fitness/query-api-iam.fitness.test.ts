@@ -2,7 +2,9 @@
 // Fitness test: locks the security-critical IAM grants + Guardrail config, so a future refactor of
 // the constructs can't silently drop them and still synth green. These are SYNTH-LEVEL assertions
 // (no live AWS) - they guard regressions in:
-//   - the query Lambda needs dynamodb:TransactWriteItems (the cost guard's atomic TransactWrite, ADR-0007)
+//   - the query Lambda reads the kill switch (GetItem) and updates the day counter (UpdateItem), and
+//     holds no dynamodb:TransactWriteItems: the cost guard uses no transaction (ADR-0007
+//     amendment 2026-11-25, D-138)
 //   - the Guardrail's contextual-grounding filter must BLOCK (ADR-0008 BLOCK-only)
 // Built on RagRetrievalStack since the legacy RagStack was deleted (D-109). The managed-KB engine's
 // grant test went with that engine (D-127).
@@ -18,10 +20,13 @@ function template(): Template {
 }
 
 describe('fitness: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
-  // grantReadWriteData does NOT include the transaction action, but the cost guard does the
-  // cap+kill-switch as one TransactWrite - without this the first query 403s.
-  it('grants dynamodb:TransactWriteItems to the query Lambda', () => {
-    expect(JSON.stringify(template().toJSON())).toContain('dynamodb:TransactWriteItems');
+  // The cost guard is 1 strongly consistent GetItem plus 1 conditional UpdateItem (D-138).
+  // grantReadWriteData covers both; the transaction action is no longer needed (least privilege).
+  it('grants dynamodb:GetItem and dynamodb:UpdateItem, and no dynamodb:TransactWriteItems', () => {
+    const json = JSON.stringify(template().toJSON());
+    expect(json).toContain('dynamodb:GetItem');
+    expect(json).toContain('dynamodb:UpdateItem');
+    expect(json).not.toContain('dynamodb:TransactWriteItems');
   });
 
   // The contextual-grounding filter must be BLOCK (not the NONE default) - ADR-0008 BLOCK-only.

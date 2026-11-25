@@ -1,133 +1,193 @@
-// DynamoCostGuard tests: exercise the atomic-transaction outcomes against a MOCK doc client so
-// the authorize/cap/kill-switch mapping is proven with ZERO live AWS calls (ADR-0013).
+// DynamoCostGuard tests: exercise the kill-switch read and the counter update against MOCK doc
+// clients, so the authorize/cap/kill-switch mapping is proven with ZERO live AWS calls (ADR-0013).
+// Design (ADR-0007 amendment 2026-11-25, D-138): 1 strongly consistent GetItem on the kill switch,
+// then 1 conditional UpdateItem on the day counter. No transaction.
 import { describe, it, expect } from 'vitest';
 import { DynamoCostGuard, type DocClient } from './dynamo-cost-guard.js';
 
-const CFG = { tableName: 'cost', dailyCap: 2000, today: () => '2026-06-22', nowEpochSeconds: () => 1_000_000 };
+const noSleep = async (): Promise<void> => {};
+const CFG = {
+  tableName: 'cost',
+  dailyCap: 2000,
+  today: () => '2026-06-22',
+  nowEpochSeconds: () => 1_000_000,
+  sleep: noSleep,
+};
 
-function okClient(): DocClient & { inputs: any[] } {
-  const inputs: any[] = [];
-  return { inputs, async send(c: any) { inputs.push(c.input); return {}; } };
+type Input = Record<string, any>;
+const isGet = (input: Input): boolean => input.UpdateExpression === undefined;
+
+// A mock doc client: `onGet` answers the kill-switch read, `onUpdate` the counter update.
+function mockClient(
+  onGet: (input: Input) => unknown = () => ({}),
+  onUpdate: (input: Input) => unknown = () => ({}),
+): DocClient & { inputs: Input[]; gets: Input[]; updates: Input[] } {
+  const inputs: Input[] = [];
+  const gets: Input[] = [];
+  const updates: Input[] = [];
+  return {
+    inputs,
+    gets,
+    updates,
+    async send(c: any) {
+      inputs.push(c.input);
+      if (isGet(c.input)) {
+        gets.push(c.input);
+        return onGet(c.input);
+      }
+      updates.push(c.input);
+      return onUpdate(c.input);
+    },
+  };
 }
 
-// Builds a TransactionCanceledException whose CancellationReasons fail at the given item index.
-function cancelAt(index: number): Error {
-  const reasons = [{ Code: 'None' }, { Code: 'None' }];
-  reasons[index] = { Code: 'ConditionalCheckFailed' };
-  return Object.assign(new Error('cancelled'), { name: 'TransactionCanceledException', CancellationReasons: reasons });
-}
-
-function conflict(): Error {
-  return Object.assign(new Error('cancelled'), {
-    name: 'TransactionCanceledException',
-    CancellationReasons: [{ Code: 'None' }, { Code: 'TransactionConflict' }],
-  });
-}
+const awsError = (name: string): Error => Object.assign(new Error(name), { name });
+const engaged = (value: unknown) => () => ({ Item: { pk: 'killswitch', engaged: value } });
 
 describe('DynamoCostGuard (mock client, no AWS calls)', () => {
-  // A clean transaction => allowed, and it carries only the kill-switch and daily-counter checks.
-  it('allows and atomically records a call', async () => {
-    const client = okClient();
+  it('reads the kill switch with a strongly consistent GetItem, then updates the counter', async () => {
+    const client = mockClient();
     const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.value.decision).toBe('allowed');
-    const items = client.inputs[0].TransactItems;
-    expect(items).toHaveLength(2);
-    expect(items[1].Update.Key.pk).toBe('count#2026-06-22');
-    expect(items[1].Update.ExpressionAttributeValues[':cap']).toBe(2000);
+    expect(res.ok && res.value.decision).toBe('allowed');
+    expect(client.inputs).toHaveLength(2);
+    expect(client.gets[0]).toEqual({ TableName: 'cost', Key: { pk: 'killswitch' }, ConsistentRead: true });
+    const update = client.updates[0]!;
+    expect(update.Key.pk).toBe('count#2026-06-22');
+    expect(update.UpdateExpression).toBe('ADD #c :one SET #ttl = :ttl');
+    expect(update.ConditionExpression).toBe('attribute_not_exists(#c) OR #c < :cap');
+    expect(update.ExpressionAttributeValues[':cap']).toBe(2000);
+    expect(update.ExpressionAttributeValues[':ttl']).toBe(1_000_000 + 2 * 86_400);
   });
 
-  // Kill-switch item engaged => the ConditionCheck (item 0) fails => blocked.
-  it('blocks when the kill-switch is engaged', async () => {
-    const client: DocClient = { async send() { throw cancelAt(0); } };
-    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(res.ok).toBe(true);
-    if (res.ok && res.value.decision === 'blocked') expect(res.value.reason).toMatch(/kill-switch/);
-    else expect.fail('expected blocked');
+  it('sends the kill-switch read to the read client and the counter update to the write client', async () => {
+    const write = mockClient();
+    const read = mockClient();
+    await new DynamoCostGuard(write, CFG, read).authorizeAgenticCall();
+    expect(read.gets).toHaveLength(1);
+    expect(read.updates).toHaveLength(0);
+    expect(write.gets).toHaveLength(0);
+    expect(write.updates).toHaveLength(1);
   });
 
-  // Counter Update (item 1) fails the cap condition => blocked (over cap).
-  it('blocks when the org-wide daily cap is reached', async () => {
-    const client: DocClient = { async send() { throw cancelAt(1); } };
+  it('blocks when the kill switch is engaged and does not touch the counter', async () => {
+    const client = mockClient(engaged(true));
     const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(res.ok).toBe(true);
-    if (res.ok && res.value.decision === 'blocked') expect(res.value.reason).toMatch(/cap/);
-    else expect.fail('expected blocked');
+    if (res.ok && res.value.decision === 'blocked') {
+      expect(res.value.cause).toBe('kill-switch');
+      expect(res.value.reason).toMatch(/kill-switch/);
+    } else expect.fail('expected blocked');
+    expect(client.updates).toHaveLength(0);
   });
 
-  // Each UTC day uses a fresh counter key. The client key is not part of admission, so rollover
-  // needs only the day bucket—not an idempotency-expiry state machine.
+  // Same rule as the old ConditionCheck `attribute_not_exists(engaged) OR engaged = false`: a value
+  // that is not exactly false cannot prove the switch is off, so the guard fails closed.
+  it('blocks on a non-boolean engaged value (fail closed)', async () => {
+    const client = mockClient(engaged('yes'));
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    expect(res.ok && res.value.decision === 'blocked' && res.value.cause).toBe('kill-switch');
+    expect(client.updates).toHaveLength(0);
+  });
+
+  it('allows when the kill-switch item exists with engaged=false', async () => {
+    const client = mockClient(engaged(false));
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    expect(res.ok && res.value.decision).toBe('allowed');
+  });
+
+  it('maps a failed kill-switch read to cost/backend-unavailable and does not touch the counter', async () => {
+    const client = mockClient(() => { throw awsError('InternalServerError'); });
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    expect(!res.ok && res.error.kind).toBe('cost/backend-unavailable');
+    expect(client.updates).toHaveLength(0);
+  });
+
+  it('blocks when the org-wide daily cap is reached (ConditionalCheckFailedException)', async () => {
+    const client = mockClient(undefined, () => { throw awsError('ConditionalCheckFailedException'); });
+    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+    if (res.ok && res.value.decision === 'blocked') {
+      expect(res.value.cause).toBe('cap');
+      expect(res.value.reason).toMatch(/cap/);
+    } else expect.fail('expected blocked');
+    expect(client.updates).toHaveLength(1); // a failed condition is never retried
+  });
+
+  // Each UTC day uses a fresh counter key; the client key is not part of admission.
   it('uses a fresh counter key after UTC day rollover', async () => {
     let day = '2026-06-22';
-    const client = okClient();
+    const client = mockClient();
     const guard = new DynamoCostGuard(client, { ...CFG, today: () => day });
     await guard.authorizeAgenticCall();
     day = '2026-06-23';
     await guard.authorizeAgenticCall();
-    expect(client.inputs.map((input) => input.TransactItems[1].Update.Key.pk)).toEqual([
-      'count#2026-06-22',
-      'count#2026-06-23',
-    ]);
+    expect(client.updates.map((input) => input.Key.pk)).toEqual(['count#2026-06-22', 'count#2026-06-23']);
   });
 
-  // Model concurrent contenders around Dynamo's one atomic transaction: the simulated service
-  // admits exactly one counter update and rejects the rest at cap, never returning a free retry.
+  // Concurrent conditional UpdateItem calls on one item serialize in DynamoDB; each sees the latest
+  // count. The simulated service admits exactly one update and rejects the rest at the cap.
   it('maps concurrent counter contention to one allowance and one cap block', async () => {
     let admitted = false;
-    const client: DocClient = {
-      async send() {
-        if (!admitted) {
-          admitted = true;
-          return {};
-        }
-        throw cancelAt(1);
-      },
-    };
+    const client = mockClient(undefined, () => {
+      if (!admitted) {
+        admitted = true;
+        return {};
+      }
+      throw awsError('ConditionalCheckFailedException');
+    });
     const guard = new DynamoCostGuard(client, { ...CFG, dailyCap: 1 });
     const results = await Promise.all([guard.authorizeAgenticCall(), guard.authorizeAgenticCall()]);
     expect(results.map((result) => result.ok && result.value.decision).sort()).toEqual(['allowed', 'blocked']);
   });
 
-  // dailyCap <= 0 blocks BEFORE any write, closing the missing-counter off-by-one.
+  // dailyCap <= 0 blocks BEFORE any call, closing the missing-counter off-by-one.
   it('blocks immediately for a non-positive cap without calling DynamoDB', async () => {
-    const client = okClient();
+    const client = mockClient();
     const res = await new DynamoCostGuard(client, { ...CFG, dailyCap: 0 }).authorizeAgenticCall();
-    expect(res.ok).toBe(true);
-    if (res.ok && res.value.decision === 'blocked') expect(res.value.cause).toBe('cap');
-    else expect.fail('expected blocked');
-    expect(client.inputs).toHaveLength(0); // no write attempted
+    expect(res.ok && res.value.decision === 'blocked' && res.value.cause).toBe('cap');
+    expect(client.inputs).toHaveLength(0);
   });
 
-  // Review M1: a TransactionConflict cancellation wrote nothing, so the guard retries it (at most 2
-  // more times) instead of failing the query with a 502.
-  it('retries a TransactionConflict cancellation and then allows', async () => {
-    let calls = 0;
-    const client: DocClient = {
-      async send() {
+  // A throttled request was rejected before it wrote, so a retry cannot double-count. The guard
+  // retries it in code (the write client makes 1 SDK attempt), with full jitter.
+  it.each(['ThrottlingException', 'ProvisionedThroughputExceededException', 'RequestLimitExceeded'])(
+    'retries a throttled counter update (%s) with full-jitter backoff, then allows',
+    async (name) => {
+      let calls = 0;
+      const delays: number[] = [];
+      const client = mockClient(undefined, () => {
         calls += 1;
-        if (calls === 1) throw conflict();
+        if (calls <= 2) throw awsError(name);
         return {};
-      },
-    };
+      });
+      const guard = new DynamoCostGuard(client, {
+        ...CFG,
+        random: () => 0.5,
+        sleep: async (ms: number) => { delays.push(ms); },
+      });
+      const res = await guard.authorizeAgenticCall();
+      expect(res.ok && res.value.decision).toBe('allowed');
+      expect(calls).toBe(3);
+      expect(client.gets).toHaveLength(1); // the kill switch is read once
+      // Full jitter: random(0,1) x base x 2^retry, base 50 ms.
+      expect(delays).toEqual([25, 50]);
+    },
+  );
+
+  it('gives up after 2 throttling retries with cost/backend-unavailable', async () => {
+    const client = mockClient(undefined, () => { throw awsError('ThrottlingException'); });
     const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(calls).toBe(2);
-    expect(res.ok && res.value.decision).toBe('allowed');
+    expect(client.updates).toHaveLength(3);
+    expect(!res.ok && res.error.kind).toBe('cost/backend-unavailable');
   });
 
-  it('gives up after 3 TransactionConflict cancellations with cost/backend-unavailable', async () => {
-    let calls = 0;
-    const client: DocClient = { async send() { calls += 1; throw conflict(); } };
-    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(calls).toBe(3);
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('cost/backend-unavailable');
-  });
-
-  // Invariant #4: a non-transaction failure becomes a typed CostGuardError, never throws.
-  it('maps a backend failure to cost/backend-unavailable without throwing', async () => {
-    const client: DocClient = { async send() { throw Object.assign(new Error('throttled'), { name: 'ProvisionedThroughputExceededException' }); } };
-    const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.kind).toBe('cost/backend-unavailable');
-  });
+  // A 500 or a timeout on UpdateItem may have written (DynamoDB error-handling docs). A retry could
+  // count twice, so the guard fails closed with no retry.
+  it.each(['InternalServerError', 'TimeoutError', 'TransactionConflictException'])(
+    'does not retry a counter update that failed with %s',
+    async (name) => {
+      const client = mockClient(undefined, () => { throw awsError(name); });
+      const res = await new DynamoCostGuard(client, CFG).authorizeAgenticCall();
+      expect(client.updates).toHaveLength(1);
+      expect(!res.ok && res.error.kind).toBe('cost/backend-unavailable');
+    },
+  );
 });

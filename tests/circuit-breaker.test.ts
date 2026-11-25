@@ -27,8 +27,8 @@ describe('circuit-breaker engageKillSwitch', () => {
     expect(doc.puts).toHaveLength(1);
     const put = doc.puts[0] as { TableName: string; Item: Record<string, unknown> };
     expect(put.TableName).toBe('cost-table');
-    // Must match what DynamoCostGuard reads: pk='killswitch', engaged=true (its ConditionCheck is
-    // `attribute_not_exists(engaged) OR engaged = :false`, so engaged=true blocks every call).
+    // Must match what DynamoCostGuard reads: pk='killswitch', engaged=true (its strongly consistent
+    // GetItem allows a call only when `engaged` is absent or exactly false, D-138).
     expect(put.Item).toMatchObject({ pk: 'killswitch', engaged: true, engagedBy: 'budget-circuit-breaker' });
     expect(put.Item.engagedAt).toBe('2026-06-22T03:00:00.000Z');
   });

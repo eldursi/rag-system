@@ -55,3 +55,23 @@ This amendment replaces the words "daily AWS Budgets alarm → circuit-breaker" 
 **Rejected.** A Budget action that attaches a deny policy. It can act up to a day late. It has no clean automatic reset. And callers would see errors instead of the "paused" message.
 
 **Consequence.** After a monthly trip, someone must reset the kill-switch by hand. Budgets does not arm it again in the same month, because Budgets sends each notification once for each period `[VERIFY]`. Until the month ends, only the query-count cap and the alerts protect spend.
+
+## Amendment - strong kill-switch read and 1 conditional counter update; retries by call (accepted 2026-11-25, D-138)
+
+This amendment replaces the 2026-06-22 update's "checks the item with a `ConditionCheck` inside the same atomic `TransactWrite`". It also narrows the 2026-09-22 amendment's 1-SDK-attempt rule. The owner chose it in grill Q7 (2026-11-25). Design and sources: `docs/research/cost-guard-concurrency-and-retries-2026-11-25.md`.
+
+1. **Kill switch.** The guard reads the kill-switch item with a strongly consistent `GetItem`. There is no cache. When `engaged` is present and not exactly `false`, the guard blocks with cause `kill-switch` and does not touch the counter.
+2. **Day counter.** The guard sends 1 conditional `UpdateItem` (`ADD count 1`, condition `attribute_not_exists(count) OR count < cap`). `ConditionalCheckFailedException` means cause `cap`. There is no transaction, and the conflict-retry loop is deleted.
+3. **Retries.**
+    - The counter update makes 1 SDK attempt. The code retries it only on a throttling error (`ThrottlingException`, `ProvisionedThroughputExceededException`, `RequestLimitExceeded`), with full jitter, at most 2 retries. A 500 or a timeout is not retried: the write may have happened.
+    - The kill-switch read and the freshness `BatchGetItem` use a separate DynamoDB client with 3 SDK attempts (`makeDynamoReadClient`).
+    - The answerability judge (`Converse`), `ApplyGuardrail`, `RetrieveAndGenerate` and the other Bedrock calls keep 1 SDK attempt. Review row KB-6 asked for retries on the judge and `ApplyGuardrail`; the owner declined them.
+4. **Status codes.** `statusForError` still maps `cost/over-cap` and `cost/kill-switch` to 429.
+
+**Why.** Every admission put the same 2 items in 1 transaction. Overlapping transactions on the same item cancel each other with `TransactionConflict`, and the SDK does not retry them (https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html). Concurrent conditional `UpdateItem` calls on 1 item do not conflict: DynamoDB applies them in order, and each condition sees the latest version (https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/WorkingWithItems.html). So the cap stays exact. A strongly consistent read returns "the most up-to-date data, reflecting the updates from all prior write operations that were successful" (https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html). After a 500 on `UpdateItem`, "the operation may have succeeded or failed" (https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html).
+
+**Trade-off (the TOCTOU gap).** The state can change between the kill-switch read and the counter update. The gap is 1 round trip, a few milliseconds. In that gap at most 1 question per running Lambda passes. The old transaction did not stop a question admitted just before the flip either. The 2026-06-22 argument against a separate read was about an SSM read with no strong-read option; it does not apply to a strongly consistent DynamoDB read. Each question costs 1 more round trip and 1 read request unit.
+
+**Rejected.** A 5 to 10 s kill-switch cache: it breaks "agentic calls stop at once" for a manual engage. A kill-switch flag on the counter item: the counter key changes each UTC day, so the flag would reset at midnight. Jittered backoff around the transaction: it keeps both hot items in every transaction.
+
+**Tests.** `src/adapters/dynamo/dynamo-cost-guard.test.ts` (the 2 calls, the read client, throttle retries, no retry on 500 or timeout), `src/adapters/aws-client-retry-policy.test.ts` (3 attempts on the read client) and `tests/fitness/query-api-iam.fitness.test.ts` (no `dynamodb:TransactWriteItems` grant).

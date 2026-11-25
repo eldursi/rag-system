@@ -31,7 +31,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
   output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
-  exporter allowlists as bundled files = D-121.
+  exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -86,7 +86,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    agentic loop: the managed-KB agentic path was removed (D-127).
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
    filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
-   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 `TransactWriteItems`). `statusForError`
+   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 strongly consistent kill-switch `GetItem`, then
+   1 conditional counter `UpdateItem`; no transaction, D-138). `statusForError`
    (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/kill-switch` to 429. The cap
    value: context `dailyCap` → env `DAILY_CAP` (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed

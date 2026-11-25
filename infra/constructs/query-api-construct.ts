@@ -365,11 +365,8 @@ export class QueryApiConstruct extends Construct {
 
     // Least-privilege data access.
     props.exactTable.grantReadData(queryFn);
-    props.costTable.grantReadWriteData(queryFn); // GetItem/PutItem/UpdateItem for the counter/kill-switch items
-    // grantReadWriteData does NOT include the transaction API action, but DynamoCostGuard does the
-    // cap+kill-switch as ONE TransactWrite - without this grant the first query's
-    // authorize AccessDenies.
-    props.costTable.grant(queryFn, 'dynamodb:TransactWriteItems');
+    // GetItem (kill switch, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
+    props.costTable.grantReadWriteData(queryFn);
     freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable.grantWriteData(queryFn); // PutItem for /feedback verdicts

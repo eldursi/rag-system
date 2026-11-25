@@ -118,7 +118,7 @@ applies.
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-OPS-01 | Enforce an **org-wide daily query-count cap** as one atomic DynamoDB transaction (kill-switch check + counter increment), with no per-team logic. | Implemented in code; live transaction proof pending | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
+| FR-OPS-01 | Enforce an **org-wide daily query-count cap**: a strongly consistent kill-switch read, then 1 atomic conditional counter update, with no per-team logic (D-138). | Implemented in code; live proof pending | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
 | FR-OPS-02 | Provide a **kill-switch** that blocks all cost-incurring query paths immediately when engaged, returning `429`. | Implemented | `src/adapters/dynamo/dynamo-cost-guard.ts`, `docs/RUNBOOK.md` §"Emergency stop"; live-proven in dev |
 | FR-OPS-03 | Count every fresh guarded retrieval/generation execution, including a repeated client request key; retain that key only as audit correlation. | Implemented in code; live transaction proof pending | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment |
 | FR-OPS-04 | Trip the kill-switch automatically when the **monthly AWS Budgets** threshold is breached (Budgets → SNS → circuit-breaker Lambda). The daily budget only alerts OpsAlerts (D-84). | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/circuit-breaker.test.ts`, `tests/fitness/cost-controls.fitness.test.ts` (D-84 monthly budget and alert-only daily budget) |
@@ -218,9 +218,9 @@ The requirements whose failure would most directly break the product charter
 - *Verified by:* `eval/run_live_eval.mjs`.
 
 ### FR-OPS-01 / FR-OPS-03 — Org-wide cap and paid attempts
-- Authorization is a single `TransactWriteItems` with two items in order: kill-switch `ConditionCheck`, then counter `Update` (`count < cap`).
-- A cancellation on item 1 returns `blocked/kill-switch`; on item 2 returns `blocked/cap`.
-- A non-positive cap blocks before any write. A non-transaction/ambiguous admission failure returns typed unavailable and never starts retrieval.
+- Authorization is 2 calls, no transaction (D-138): a strongly consistent `GetItem` on the kill-switch item, then 1 conditional `UpdateItem` on the day counter (`count < cap`).
+- `engaged` present and not exactly `false` returns `blocked/kill-switch` and does not touch the counter; `ConditionalCheckFailedException` on the counter returns `blocked/cap`.
+- A non-positive cap blocks before any call. A failed kill-switch read, or an ambiguous counter failure (500, timeout), returns typed unavailable and never starts retrieval. Only a throttled counter update is retried in code (full jitter, at most 2 retries).
 - Every fresh application execution consumes a count, even where its client request key repeats; that key is written to audit records only.
 - *Verified by:* `src/adapters/dynamo/dynamo-cost-guard.test.ts`.
 

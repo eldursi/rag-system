@@ -519,10 +519,12 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    run never throws: a deadline becomes `retrieval/timeout` and an unexpected rejection becomes
    `serving/unexpected`, both with the tier (`src/modules/router/router.ts`).
 7. The cost guard runs before any lookup or model call. Every fresh retrieval/generation execution
-   performs a kill-switch check + counter increment in one
-   `TransactWriteItems`, mapping `CancellationReasons` back to the precise block cause
-   (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
-   authorizes free work. Blocked → `429`.
+   makes 2 DynamoDB calls, with no transaction (D-138): a strongly consistent `GetItem` on the
+   kill-switch item, then 1 conditional `UpdateItem` that adds 1 to the day counter while it is under
+   the cap (`src/adapters/dynamo/dynamo-cost-guard.ts`). The read goes through the read client
+   (`makeDynamoReadClient`, 3 SDK attempts); the update goes through the 1-attempt client, and only
+   a throttled update is retried in code (full jitter, at most 2 retries). A request key remains
+   audit correlation and never authorizes free work. Blocked → `429`.
    Allowed → the exact lookup (only when step 6 found identifiers; a miss is an omission, a
    *failure* drops `related` and is audited as `lookupFault`, D-98) → generation: `RetrieveAndGenerate`
    with the input-output guardrail (D-99), or `Retrieve` → optional Rerank → `Converse` when

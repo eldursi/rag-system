@@ -187,7 +187,7 @@ check does not score it. The account-level facts it would need are in the SEC04 
 | No disaster-recovery target, no second Region | No SLA; recovery is a manual rebuild. | [D-26](decision-log.md#d-26), NFR-9 |
 | One operator, no escalation | The owner is the only operator. | [D-26](decision-log.md#d-26) |
 | No answer cache | Saved-answer replay is deferred, so every answer passes the checks again. | [D-26](decision-log.md#d-26), [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md) |
-| 1 SDK attempt per question | A hidden retry would be an unseen paid model call. | [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md) |
+| 1 SDK attempt per question on model calls and the counter write | A hidden retry would be an unseen paid model call or a double count. DynamoDB reads get 3 attempts; a throttled counter write is retried in code (D-138). | [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md) |
 | No document-level access control | Only employee-readable pages are indexed. | [ADR-0010](adr/0010-index-only-employee-readable-corpus.md) |
 | Knowledge Base in 1 Region | EU only. | [D-45](decision-log.md#d-45) |
 | The Budgets topic is unencrypted | Budgets cannot publish to an encrypted topic unless the key policy grants it. | [D-87](decision-log.md#d-87) |

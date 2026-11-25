@@ -448,7 +448,7 @@ sequenceDiagram
             Note over R: outcome is freshness/paused with index
         else not paused
             DF-->>R: available with index updatedAt, stale, partial
-            R->>DC: cost guard - kill switch, idempotency and counter in one transaction
+            R->>DC: cost guard - strong read of the kill switch, then 1 conditional counter update
             alt over cap or kill switch
                 DC-->>R: blocked
                 Note over R: outcome is cost/over-cap or cost/kill-switch with index
