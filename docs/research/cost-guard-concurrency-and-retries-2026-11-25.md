@@ -304,3 +304,14 @@ Unrelated: the repo has iCloud duplicate files such as `src/adapters/aws-client-
 | JS v3 retry strategy (`@smithy/util-retry`) | https://www.npmjs.com/package/@smithy/util-retry | Package page; seen in search only |
 | Lambda reserved concurrency | https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html | No date shown; read 2026-11-25 |
 | Bedrock pricing | https://aws.amazon.com/bedrock/pricing/ | No date shown; read 2026-11-25 |
+
+## Follow-up after the build (2026-11-25, D-138)
+
+The build (KB-5, KB-6) checked some `[VERIFY]` items above. The text above stays as written; this section records what changed.
+
+- **CONFIRMED.** The DynamoDB throttling error names, the rule that a 500 on a write "may have succeeded or failed", and the example backoff. Source: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html (read 2026-11-25). The counter update retries only the throttling names, never a 500 or a timeout.
+- **Still no number** for "a short time" on an eventual read. "Typically within a second" appears only for global-table replication: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html. The kill switch now uses a strongly consistent read, so this no longer matters.
+- **Deadline (from the code).** The Lambda timeout is 25 s and the request deadline is the remaining time minus 4 s. The worst-case backoff is about 3 s on the read client and 150 ms on the counter update.
+- **SDK default (from installed code, not docs).** `@smithy/core` 3.41.0 turns on the 2026 retry behaviour, and `@aws-sdk/client-dynamodb` 3.1170.0 defaults to 4 attempts with a 25 ms base delay. The explicit `maxAttempts` in `src/adapters/aws-client-config.ts` overrides it.
+- **No longer relevant.** Double billing on an `ApplyGuardrail` or `Converse` retry: the owner declined those retries (grill Q7).
+- **Still `[VERIFY]`.** The burst size at which conflicts start (KB-2 load test), the DynamoDB 5xx Knowledge Center page, the status API Gateway returns for a throttled Lambda proxy, and the dates of the backoff blog and the retry announcement.

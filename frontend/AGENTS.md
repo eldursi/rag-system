@@ -39,7 +39,7 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
 - `packages/rag-chat-ui/test/useRagQuery.test.tsx` - the hook, once for both surfaces.
 - `packages/rag-chat-ui/test/useRagConversation.test.tsx` - the conversation thread and its session (D-120).
-- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret.
+- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret, per-user limits and abort on client close (D-139).
 - `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
 
 ## Gotchas
