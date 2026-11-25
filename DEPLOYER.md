@@ -439,6 +439,8 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
        `TagKeysNotFoundException` means Billing does not know the key `project` yet. Wait some hours
        and run step 2 again, within the 24 hours.
     4. Activation then takes up to 24 more hours.
+    5. The preflight shows a `WARN` for the inactive tag before the first deploy. After the stacks
+       exist, it shows a `FAIL` until the tag is Active (D-145).
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
 

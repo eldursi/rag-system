@@ -25,7 +25,11 @@ const FAKE_AWS = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE_AWS_LOG"
 case "$1 $2" in
   "sts get-caller-identity") echo "{\\"Account\\":\\"\${FAKE_ACCOUNT:-${ACCOUNT}}\\"}" ;;
-  "cloudformation describe-stacks") [ "\${FAKE_BOOTSTRAP:-yes}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+  "cloudformation describe-stacks")
+    case "$*" in
+      *RagIngestionStack*|*RagRetrievalStack*) [ "\${FAKE_OUR_STACKS:-no}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+      *) [ "\${FAKE_BOOTSTRAP:-yes}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+    esac ;;
   "cloudformation describe-stack-resources")
     case "\${FAKE_STACK_PROFILE:-nostack}" in
       present) echo '{"StackResources":[{"LogicalResourceId":"GenerationProfile","PhysicalResourceId":"arn:aws:bedrock:eu-west-1:${ACCOUNT}:application-inference-profile/abc123","ResourceType":"AWS::Bedrock::ApplicationInferenceProfile","ResourceStatus":"CREATE_COMPLETE"}]}' ;;
@@ -42,7 +46,9 @@ case "$1 $2" in
     if [ "\${FAKE_PROBE:-ok}" = ok ]; then echo '{"output":{"message":{"role":"assistant","content":[{"text":"H"}]}},"stopReason":"max_tokens","usage":{"inputTokens":8,"outputTokens":1,"totalTokens":9}}'
     else printf '\\nAn error occurred (ResourceNotFoundException) when calling the Converse operation: Access denied. This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days. Please upgrade to an active model on Amazon Bedrock\\n' >&2; exit 254; fi ;;
   "bedrock get-use-case-for-model-access") echo '{"formData":"e30="}' ;;
-  "ce list-cost-allocation-tags") echo "{\\"CostAllocationTags\\":[{\\"TagKey\\":\\"project\\",\\"Status\\":\\"\${FAKE_COST_TAG:-Active}\\"}]}" ;;
+  "ce list-cost-allocation-tags")
+    if [ "\${FAKE_COST_TAG:-Active}" = Denied ]; then echo 'An error occurred (AccessDeniedException) when calling the ListCostAllocationTags operation' >&2; exit 254; fi
+    echo "{\\"CostAllocationTags\\":[{\\"TagKey\\":\\"project\\",\\"Status\\":\\"\${FAKE_COST_TAG:-Active}\\"}]}" ;;
   "ce get-anomaly-monitors")
     case "\${FAKE_MONITORS:-none}" in
       service) echo '{"AnomalyMonitors":[{"MonitorArn":"${MONITOR_ARN}","MonitorName":"Default-Services-Monitor","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}]}' ;;
@@ -169,11 +175,34 @@ describe('deploy-dev.sh --preflight', () => {
     expect(code).toBe(0);
   });
 
-  it('warns about an inactive cost tag and still passes', async () => {
+  it('warns about an inactive cost tag on a first deploy (no stack yet) and still passes (D-145)', async () => {
     const { code, stdout } = await preflight(GOOD, { FAKE_COST_TAG: 'Inactive' });
     expect(code).toBe(0);
     expect(stdout).toContain('WARN cost-allocation tag project is not Active');
+    expect(stdout).toContain('after the first deploy');
     expect(fixLines(stdout)).toHaveLength(0);
+  });
+
+  it('fails on an inactive cost tag once our stacks exist (D-145)', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_COST_TAG: 'Inactive', FAKE_OUR_STACKS: 'yes' });
+    expect(code).toBe(1);
+    expect(stdout).toContain('FAIL cost-allocation tag project is not Active');
+    expect(fixLines(stdout).join('\n')).toContain('Billing');
+  });
+
+  // Chief review of D-145: a member account of an Organization may not read the tag status. An
+  // unreadable status is not proof that the tag is inactive, so it warns instead of failing.
+  it('warns, not fails, when the cost tag status cannot be read, even once our stacks exist (D-145)', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_COST_TAG: 'Denied', FAKE_OUR_STACKS: 'yes' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('WARN cost-allocation tag project: status could not be read');
+    expect(fixLines(stdout)).toHaveLength(0);
+  });
+
+  it('passes an Active cost tag when our stacks exist', async () => {
+    const { code, stdout } = await preflight(GOOD, { FAKE_OUR_STACKS: 'yes' });
+    expect(code).toBe(0);
+    expect(stdout).toContain('PASS cost-allocation tag project is Active');
   });
 
   it('fails when the account already holds an AWS-services anomaly monitor and none is configured', async () => {

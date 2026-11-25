@@ -41,7 +41,7 @@ check_model_residency() {
 }
 
 # Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
-# One PASS or FAIL line per check, the exact fix under each FAIL, WARN for the cost tag (never fails),
+# One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist (D-145),
 # exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
@@ -214,11 +214,27 @@ preflight_deploy() {
     fi
   fi
 
-  # 8) Cost-allocation tag: WARN only. AWS lists a tag only after tagged resources exist, and in an
-  #    Organization only the management account can activate it.
-  out="$(aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --output json 2>/dev/null || true)"
-  if [[ "$(pf_json CostAllocationTags.0.Status <<<"$out")" == "Active" ]]; then pf_pass "cost-allocation tag project is Active"
-  else pf_warn "cost-allocation tag project is not Active" "AWS shows the tag only after tagged resources exist; activate it in Billing, Cost allocation tags (the management account in an Organization)"; fi
+  # 8) Cost-allocation tag (D-145). AWS lists a tag key only after tagged resources exist, so on a first
+  #    deploy (none of our stacks exists) an inactive tag is a WARN: activate it after the deploy. Once a
+  #    stack exists the tag is listable, and an inactive tag is a FAIL: both budgets match no spend and the
+  #    monthly stop cannot fire. In an Organization only the management account can activate it.
+  local stacks_exist=0 stack_name
+  for stack_name in RagIngestionStack RagRetrievalStack; do
+    if aws cloudformation describe-stacks --stack-name "$stack_name" --region "$REGION" >/dev/null 2>&1; then stacks_exist=1; fi
+  done
+  # A failed read (for example a member account that may not read Billing data) proves nothing: WARN.
+  local tag_status
+  if out="$(aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --output json 2>/dev/null)"; then
+    tag_status="$(pf_json CostAllocationTags.0.Status <<<"$out")"
+  else tag_status="UNREADABLE"; fi
+  if [[ "$tag_status" == "Active" ]]; then pf_pass "cost-allocation tag project is Active"
+  elif [[ "$tag_status" == "UNREADABLE" ]]; then
+    pf_warn "cost-allocation tag project: status could not be read (ce list-cost-allocation-tags failed)" "check it in the account that pays the bill: Billing, Cost allocation tags, User-defined; the budgets match no spend until project is Active"
+  elif [[ $stacks_exist -eq 1 ]]; then
+    pf_fail "cost-allocation tag project is not Active: the budgets match no spend and the monthly stop cannot fire" "activate project in Billing, Cost allocation tags, User-defined (the management account in an Organization); see DEPLOYER.md step 10"
+  else
+    pf_warn "cost-allocation tag project is not Active (first deploy: no stack exists yet)" "AWS shows the tag only after tagged resources exist; activate it after the first deploy in Billing, Cost allocation tags (the management account in an Organization). From then on this check fails until it is Active"
+  fi
 
   # 9) Cost Anomaly monitor (D-84 amendment): an account holds 1 AWS-services monitor, so a second
   #    one fails the deploy with "Limit exceeded". CE is global. Denied CE access is a WARN: not every role may call it.

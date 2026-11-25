@@ -26,8 +26,9 @@ Owner checklist row 4.2 names who activates it in the company account.
 ## Done when
 - [x] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date): Active, `LastUpdatedDate` 2026-11-25T11:48:46Z, account 284455008985.
 - [ ] The same in the company account, or owner checklist row 4.2 names who does it.
-- [ ] The preflight fails while the tag is inactive, with a test; decision-log entry.
+- [x] The preflight fails while the tag is inactive, with a test; decision-log entry. Done 2026-11-25 (D-145): `deploy-dev.sh --preflight` FAILs when the tag is not Active and `RagIngestionStack` or `RagRetrievalStack` exists, and WARNs on a first deploy. Tests: `tests/deploy-preflight-cli.test.ts`.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check. The daily question cap still bounds spend until this is done.
 - 2026-11-25: the owner activated `project` in dev (the account is its own Organization management account). Read back the same day: `Status: Active`. Remaining: the company account (row 4.2) and the code step (preflight fails while inactive), so the status moves to ready-for-agent.
+- 2026-11-25: the code step is done (D-145). Every box is now ticked except the company-account row (owner checklist 4.2 names who activates it there). Gap: `pnpm run deploy:review` (`scripts/deploy-production.ts review`) has no cost-tag check at all, so it neither warns nor fails; the ticket text assumed it did. The preflight FAIL covers `deploy-dev.sh` only. Ticket kept open for the company-account row.
