@@ -68,14 +68,17 @@ Sections 3 to 6 then apply unchanged.
    - `@rag/chat-ui` becomes `@internal/rag-chat-ui`.
 
    Worked when: `grep -rn "@rag/" plugins/rag plugins/rag-backend plugins/rag-chat-core plugins/rag-chat-ui` prints nothing.
-3. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
+3. Match the Backstage versions. The plugins declare the Backstage 1.51.0 release versions as the lowest allowed
+   version: `@backstage/core-components` `^0.18.10`, `@backstage/core-plugin-api` `^1.12.6` and
+   `@backstage/backend-plugin-api` `^1.9.1` (D-140). A host on 1.51.0 or later reuses its own copy. Do not raise them past the host.
+4. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
    `dependencies`, under their new names. Use the version form that the host uses for its own packages (in
    Yarn 3 or later, `workspace:^`). Do the same for the chat-core dependency in `plugins/rag-chat-ui/package.json`.
    Replace each package's `scripts` with the scripts of the host's other plugins (usually `backstage-cli package
    build`, `lint` and `test`). Point `main`, `types` and each `exports` entry at the `src/` files, as the host's
    other plugins do [VERIFY in the host]. Keep the 2 extra entry points: `./react` in chat-core (`src/react.ts`)
    and `./styles.css` in chat-ui (`src/styles.css`).
-4. Fix the relative imports if the host's bundler needs it. The 3 frontend packages import their own files
+5. Fix the relative imports if the host's bundler needs it. The 3 frontend packages import their own files
    with a `.js` suffix, for example `from './plugin.js'`, because this repository compiles them as Node ES
    modules. The backend plugin has no suffix. If the host's build fails with `Can't resolve './plugin.js'`,
    remove the `.js` suffix from each relative import in those 3 packages, for example `from './plugin'`.
