@@ -56,7 +56,7 @@ no chat-app stack.
 
 The destination account still needs model access, approved source configuration, protected GitLab
 CI execution, Backstage-host proof and the documented operational drills. The sync runs twice a day
-(03:00 and 15:00 UTC, `SYNC_SCHEDULE_HOURS_UTC`): one failed run leaves the index about 24 hours old,
+(03:00 and 12:00 UTC, `SYNC_SCHEDULE_HOURS_UTC`): one failed run leaves the index about 24 hours old,
 inside the 48-hour stale-index warning (`indexWarnAfterHours`, D-75). See `docs/decision-log.md`
 for the current list.
 

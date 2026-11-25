@@ -119,7 +119,7 @@ What is still missing:
 
 ## Sync resilience
 
-The sync runs twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
+The sync runs twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
 machines own it (ExportAll, then IngestAll; D-133); each takes its own hold on the source's lock, the 1 item per source. These
 properties keep it going when something fails:
 

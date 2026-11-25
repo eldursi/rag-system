@@ -475,7 +475,7 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a bounded-retention log group and no DLQ (D-135) | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
-| **EventBridge Scheduler** | 1 schedule, `cron(0 3,15 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
+| **EventBridge Scheduler** | 1 schedule, `cron(0 3,12 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
@@ -552,18 +552,21 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 
 ### The ingestion path, end to end
 
-At 03:00 and 15:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
+At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
 [D-133](../decision-log.md#d-133); `infra/constructs/export-all-construct.ts`). A Parallel state runs
 1 branch per configured source at the same time (`exportBranch`, `infra/constructs/sync-steps.ts`):
 `AddLock-<s>` (the exporter action `acquire` adds the `export#<run>` hold and returns the batch plan)
 → `ExportBatches-<s>` (an inline Map, 1 batch at a time, each an `exportBatch` call) →
 `Summarise-<s>` → `RemoveLock-<s>`. A source whose lock another run holds is skipped, with no email.
-A failed batch stops that source for the run: the branch removes its hold, emails, and ends `failed`;
-the other source carries on. Then `StartIngestAll` starts **IngestAll** with the same execution name
+A batch that times out (`Sandbox.Timedout`, `Lambda.Unknown` or `States.Timeout`) goes to
+`BatchTimedOut-<s>`, a Pass that returns the batch as incomplete: the later batches still run, and
+`Summarise-<s>` gives `incomplete` ([D-136](../decision-log.md#d-136)). Any other failed batch stops
+that source for the run: the branch removes its hold, emails, and ends `failed`; the other source carries on. Then `StartIngestAll` starts **IngestAll** with the same execution name
 and the outcomes (`infra/constructs/ingest-all-construct.ts`). IngestAll checks the input
 (`InputValid?`), then for each usable source, 1 after the other: `AddLock-<s>` (`ingest#<run>`) →
 `StartIngestionJob` with a **deterministic `ClientToken`** (SHA-256 of the owner and source), so a
 state retry cannot start a duplicate paid job → poll `GetIngestionJob` every 60 s with no poll limit
+(30 s Task timeout; a timeout or server error is retried 4 times with jitter, `GET_JOB_RETRY`, D-136)
 → `COMPLETE` with 0 failed documents and a complete export commits (`CommitSource-<s>`: the
 watermark and the lock removal in 1 transaction) and publishes the heartbeat; an incomplete export
 releases the lock; `FAILED`/`STOPPED` emails and releases. A busy Knowledge Base

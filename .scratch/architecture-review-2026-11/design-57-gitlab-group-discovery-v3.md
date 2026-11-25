@@ -69,7 +69,7 @@ Terms:
 ### 2.1 What changes, in 1 paragraph
 
 The deploy config can list GitLab groups by numeric id (`gitlabGroups`). Each scheduled run (03:00 and
-15:00 UTC) lists the projects in those groups. It reads each project's marker file. A project whose
+12:00 UTC) lists the projects in those groups. It reads each project's marker file. A project whose
 file holds `rag.internal/rag-index: "true"` is added to the corpus. Discovery never removes a project
 because it could not see it. A project leaves the corpus only on a positive signal that the run could
 read, or by a human decision in the reviewed config. Every other case keeps the documents and raises
@@ -397,7 +397,7 @@ Infra and deploy (`tests/`):
 
 - 0.3 s a GitLab call `[VERIFY]` with `REPORT Duration` after the first live run.
 - 512 MB Lambda (`EXPORT_MEMORY_MB`), 0.0000166667 USD a GB-second in eu-west-1 `[VERIFY]`.
-- 60 runs a month (03:00 and 15:00 UTC).
+- 60 runs a month (03:00 and 12:00 UTC).
 - N = 500 candidates, P = 5 listing pages, M = 5 marker files changed a run (1%), I = indexed projects.
 - An indexed project that did not change costs 2 calls (D-77).
 

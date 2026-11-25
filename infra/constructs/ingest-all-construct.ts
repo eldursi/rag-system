@@ -4,6 +4,7 @@
 // then commits or removes the hold. A failed source never stops the next one (D-98).
 // Alert and hold (D-134): a timeout or server error on GetIngestionJob or StartIngestionJob does not
 // prove the Bedrock job stopped, so that source sends 1 email and keeps its hold until the lock expires.
+// GetIngestionJob first retries a timeout or a server error 4 times (D-136): it only reads.
 // It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
 // publishes the watermark heartbeat. Wired into RagIngestionStack in slice 69e (D-133).
 // Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
@@ -27,7 +28,7 @@ import { executionAlarms, opsAlarm } from './ops-alarm.js';
 import { exporterCall, notify, releaseLock } from './sync-steps.js';
 import {
   COMMIT_RETRY, FRESHNESS_ALARM_EVALUATION_PERIODS, FRESHNESS_ALARM_PERIOD, FRESHNESS_ALARM_WINDOW_HOURS,
-  KB_BUSY_RETRY, METRIC_RETRY, START_JOB_THROTTLE_RETRY, SYNC_TIMING,
+  GET_JOB_RETRY, KB_BUSY_RETRY, METRIC_RETRY, START_JOB_THROTTLE_RETRY, SYNC_TIMING,
 } from './sync-timing.js';
 
 // The watermark heartbeat (D-40). The DynamoDB watermark is what /query reads, but a CloudWatch alarm
@@ -237,6 +238,7 @@ export class IngestAllConstruct extends Construct {
       resultPath: `$.${s}Status`,
       taskTimeout: Timeout.duration(SYNC_TIMING.getJobTimeout),
     });
+    getJob.addRetry(GET_JOB_RETRY);
     getJob.addCatch(wait, { errors: THROTTLED, ...DISCARD });
     getJob.addCatch(notifyHold, TO_NOTIFY);
     getJob.next(verdict);

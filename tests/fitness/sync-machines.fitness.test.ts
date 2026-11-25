@@ -1,5 +1,6 @@
 // Pins design 69 v5.3 section 4.2 and slices 69c (D-132) and 69e (D-133): the ExportAll machine, its
 // schedule, and its wiring into RagIngestionStack. Runs the synthesized definition in the ASL simulator.
+// Amended 2026-11-25 (D-136, design 69 amendment): a batch timeout makes the batch incomplete, not the source failed.
 // IngestAll's cases are in tests/ingest-all-construct.test.ts.
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
@@ -39,7 +40,11 @@ function exporter(override: (call: TaskCall) => unknown = () => undefined, batch
     const kind = call.state.replace(/-(gitlab|confluence)$/, '');
     if (kind === 'AddLock') return { acquired: true, batches: plan(batches[call.state.split('-')[1]!] ?? 2) };
     if (kind === 'ExportBatch') return { index: (call.input as { index: number }).index, complete: true, quarantined: 0, stale: 0 };
-    if (kind === 'Summarise') return { outcome: 'ok', export: EXPORT };
+    if (kind === 'Summarise') {
+      // As ingestion/common/protocol.py `summarise`: any incomplete batch makes the source incomplete.
+      const all = (call.input as { batches: { complete: boolean }[] }).batches.every((b) => b.complete);
+      return { outcome: all ? 'ok' : 'incomplete', export: { ...EXPORT, exportComplete: all } };
+    }
     return {};
   };
 }
@@ -61,9 +66,32 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
     expect(names(run.calls, /^Notify/)).toEqual([]);
   });
 
-  it('GitLab batch 3 of 48 times out: batches 4 to 48 never start, 1 release, Confluence ok, IngestAll still starts', () => {
+  // D-136 (ING-1): a Lambda timeout (Sandbox.Timedout, or Lambda.Unknown in older runtimes) or a Task
+  // timeout ends only that batch. Later batches run, summarise says incomplete, IngestAll ingests.
+  for (const error of ['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout']) {
+    it(`GitLab batch 3 of 48 ends in ${error}: all 48 batches run, no release, outcome incomplete, IngestAll starts`, () => {
+      const run = simulate(DEF, exporter(({ state, input }) => {
+        if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 2) throw new TaskFailure(error);
+        return undefined;
+      }, { gitlab: 48 }));
+      expect(callsTo(run.calls, 'ExportBatch-gitlab').length).toBe(48);
+      expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab')).toEqual([]);
+      expect(names(run.calls, /^Notify/)).toEqual([]);
+      const batches = (callsTo(run.calls, 'Summarise-gitlab')[0]!.input as { batches: unknown[] }).batches;
+      expect(batches[2]).toEqual({ index: 2, complete: false, quarantined: 0, stale: 0 });
+      expect(batches.filter((b) => (b as { complete: boolean }).complete).length).toBe(47);
+      expect(callsTo(run.calls, 'RemoveLock-gitlab').length).toBe(1);
+      expect((callsTo(run.calls, 'StartIngestAll')[0]!.input as { Input: { sources: unknown[] } }).Input.sources).toEqual([
+        { source: 'gitlab', outcome: 'incomplete', export: { ...EXPORT, exportComplete: false } },
+        { source: 'confluence', outcome: 'ok', export: EXPORT },
+      ]);
+      expect(run.end).toEqual({ state: 'ExportAllSucceeded', type: 'Succeed' });
+    });
+  }
+
+  it('any other batch error (LockLost) still stops the source: later batches never start, 1 release, IngestAll still starts', () => {
     const run = simulate(DEF, exporter(({ state, input }) => {
-      if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 2) throw new TaskFailure('States.Timeout');
+      if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 2) throw new TaskFailure('LockLost');
       return undefined;
     }, { gitlab: 48 }));
     expect(callsTo(run.calls, 'ExportBatch-gitlab').length).toBe(3);
@@ -95,7 +123,7 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
 
   it('a release throttled 3 times, then runs', () => {
     const run = simulate(DEF, exporter(({ state, attempt }) => {
-      if (state === 'ExportBatch-gitlab') throw new TaskFailure('Lambda.Unknown');
+      if (state === 'ExportBatch-gitlab') throw new TaskFailure('LockLost');
       if (state === 'ReleaseLockOnFailure-gitlab' && attempt < 3) throw new TaskFailure('Lambda.TooManyRequestsException');
       return undefined;
     }));
@@ -133,7 +161,7 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
     }));
     const def = { ...DEF, States: { ...DEF.States, Exports: { ...DEF.States.Exports!, Branches: branches } } };
     const run = simulate(def, exporter(({ state }) => {
-      if (state === 'ExportBatch-gitlab') throw new TaskFailure('States.Timeout');
+      if (state === 'ExportBatch-gitlab') throw new TaskFailure('LockLost');
       if (state === 'NotifyFailure-gitlab') throw new TaskFailure('SNS.InternalErrorException');
       return undefined;
     }));
@@ -164,10 +192,16 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
     const lambdaTasks = tasks.filter(([, s]) => JSON.stringify(s.Resource).includes(':lambda:'));
     const payload = (s: AslState) => s.Parameters as Record<string, string>; // payloadResponseOnly: no Payload wrapper
 
-    it('each iteration is 1 Task; ExportBatch retries only Lambda.TooManyRequestsException', () => {
+    it('each iteration is 1 Task and 1 timeout Pass; ExportBatch retries only Lambda.TooManyRequestsException (D-136)', () => {
       const map = DEF.States.Exports!.Branches![0]!.States['ExportBatches-gitlab']!;
-      expect(Object.keys(map.ItemProcessor!.States)).toEqual(['ExportBatch-gitlab']);
-      expect(map.ItemProcessor!.States['ExportBatch-gitlab']!.Retry!.map((r) => r.ErrorEquals)).toEqual([['Lambda.TooManyRequestsException']]);
+      expect(Object.keys(map.ItemProcessor!.States).sort()).toEqual(['BatchTimedOut-gitlab', 'ExportBatch-gitlab']);
+      const batch = map.ItemProcessor!.States['ExportBatch-gitlab']!;
+      expect(batch.Retry!.map((r) => r.ErrorEquals)).toEqual([['Lambda.TooManyRequestsException']]);
+      // Only the timeouts: LockLost and every other error must still fail the Map and release the lock.
+      expect(batch.Catch).toEqual([
+        { ErrorEquals: ['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout'], ResultPath: null, Next: 'BatchTimedOut-gitlab' },
+      ]);
+      expect(map.ItemProcessor!.States['BatchTimedOut-gitlab']!.Type).toBe('Pass');
     });
 
     it('every exporter Task has EXPORTER_BUSY_RETRY with no jitter', () => {

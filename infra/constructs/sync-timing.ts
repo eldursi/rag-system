@@ -20,9 +20,9 @@ export const SYNC_TIMING = {
   /** At least 1 exporter call (15 min) plus a margin: a call can outlive its machine's timeout. */
   lockMargin: Duration.minutes(30),
   pollInterval: Duration.seconds(60),
-  /** IngestAll's `StartIngestionJob` and `GetIngestionJob` Tasks (section 4.3). */
+  /** IngestAll's `StartIngestionJob` and `GetIngestionJob` Tasks (section 4.3; 30 s for both since D-136). */
   startJobTimeout: Duration.seconds(30),
-  getJobTimeout: Duration.seconds(10),
+  getJobTimeout: Duration.seconds(30),
 } as const;
 
 /**
@@ -39,18 +39,21 @@ export const HEALTHY_RUN_HOURS = 4;
 
 // When ExportAll runs, UTC (D-39, design 69 D9). 2 runs a day: 1 missed run never ages the index past
 // 24 h. A run that finds a source's lock held skips that source (D17), so the gap no longer has to
-// exceed a machine timeout.
-export const SYNC_SCHEDULE_HOURS_UTC = [3, 15] as const;
+// exceed a machine timeout. 12:00, not 15:00, since D-137: 1 run in the working day, at lunchtime.
+export const SYNC_SCHEDULE_HOURS_UTC = [3, 12] as const;
 /** The EventBridge Scheduler expression of `SYNC_SCHEDULE_HOURS_UTC`. */
 export const SYNC_SCHEDULE_EXPRESSION = `cron(0 ${SYNC_SCHEDULE_HOURS_UTC.join(',')} * * ? *)`;
 
-function smallestScheduleGapHours(hours: readonly number[]): number {
+function longestScheduleGapHours(hours: readonly number[]): number {
   const sorted = [...hours].sort((a, b) => a - b);
-  return Math.min(...sorted.map((h, i) => (i === sorted.length - 1 ? sorted[0]! + 24 - h : sorted[i + 1]! - h)));
+  return Math.max(...sorted.map((h, i) => (i === sorted.length - 1 ? sorted[0]! + 24 - h : sorted[i + 1]! - h)));
 }
 
-/** The longest silence a healthy system can produce: 1 schedule gap plus 1 healthy run (section 6.3). */
-export const MAX_HEALTHY_WATERMARK_SILENCE_HOURS = smallestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
+/**
+ * The longest silence a healthy system can produce: the longest schedule gap plus 1 healthy run
+ * (section 6.3). With [3, 12] the gaps are 9 h and 15 h, so 15 + 4 = 19 h (D-137).
+ */
+export const MAX_HEALTHY_WATERMARK_SILENCE_HOURS = longestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
 // 2-hour periods: CloudWatch caps an alarm's evaluation range at 1 day when the period is under 1 h,
 // and at 7 days otherwise (PutMetricAlarm, `Period`).
 export const FRESHNESS_ALARM_PERIOD = Duration.hours(2);
@@ -58,7 +61,7 @@ const FRESHNESS_ALARM_MARGIN_HOURS = 2;
 export const FRESHNESS_ALARM_EVALUATION_PERIODS = Math.ceil(
   (MAX_HEALTHY_WATERMARK_SILENCE_HOURS + FRESHNESS_ALARM_MARGIN_HOURS) / FRESHNESS_ALARM_PERIOD.toHours(),
 );
-/** When ops is paged about a source with no new watermark: 18 h, inside the 48 h stale warning. */
+/** When ops is paged about a source with no new watermark: 22 h, inside the 48 h stale warning. */
 export const FRESHNESS_ALARM_WINDOW_HOURS = FRESHNESS_ALARM_EVALUATION_PERIODS * FRESHNESS_ALARM_PERIOD.toHours();
 
 /** The exporter `Duration` alarm (D23): 80 % of the Lambda timeout, the only early warning (D5). */
@@ -91,6 +94,18 @@ export const KB_BUSY_RETRY: RetryProps = {
 export const METRIC_RETRY: RetryProps = {
   errors: ['States.ALL'],
   maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+/**
+ * IngestAll's `GetIngestionJob` only (D-136): it only reads, so a retry is safe. 4 retries, at most
+ * 5 + 10 + 20 + 40 = 75 s of wait. Past it the error still goes to `NotifyHold` (D-134). The Bedrock API
+ * reference lists `InternalServerException` for GetIngestionJob; `ServiceUnavailable` only as a common
+ * error, so the Step Functions name `BedrockAgent.ServiceUnavailableException` is [VERIFY].
+ * Not in RETRIERS (the 6 of section 6.1).
+ */
+export const GET_JOB_RETRY: RetryProps = {
+  errors: ['States.Timeout', 'BedrockAgent.InternalServerException', 'BedrockAgent.ServiceUnavailableException'],
+  maxAttempts: 4, interval: Duration.seconds(5), backoffRate: 2, maxDelay: Duration.seconds(60),
+  jitterStrategy: JitterType.FULL,
 };
 /** IngestAll's `commit` only (section 4.3): idempotent (D-70), so 2 retries are safe. Not in RETRIERS (the 6 of section 6.1). */
 export const COMMIT_RETRY: RetryProps = {
@@ -153,6 +168,8 @@ const INGEST_ALL_FIXED_EVENTS = 200;
 /**
  * The most history events per execution. ExportAll: the worst plan, 1 batch per scope.
  * IngestAll: 60 s polls for the whole 24 h timeout. AWS caps a history at 25,000 events.
+ * `GET_JOB_RETRY` (D-136) does not raise the bound: a retried poll adds events more slowly than
+ * a 60 s poll, because each failed attempt takes up to 30 s plus its retry wait.
  */
 export function historyBound(scopes: number): { exportAll: number; ingestAll: number } {
   const polls = SYNC_TIMING.ingestAllTimeout.toSeconds() / SYNC_TIMING.pollInterval.toSeconds();

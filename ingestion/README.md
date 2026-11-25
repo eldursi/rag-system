@@ -34,7 +34,7 @@ No clock decides anything (design 69 D5): there is no in-Lambda time budget. A b
 use half of the 15-minute Lambda timeout; a call that times out fails its source for that run, and
 the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
-ExportAll runs at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
+ExportAll runs at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
 `infra/constructs/sync-timing.ts`). There is no webhook (D-77).
 
 ## Front-matter contract (GitLab; a constrained subset, not general YAML)

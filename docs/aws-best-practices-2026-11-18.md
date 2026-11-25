@@ -142,7 +142,7 @@ Its question 2 asks the owner whether a WAF (about 5 USD a month, `[VERIFY]` the
 |---|---|---|---|
 | SUS01-BP03 Region choice | eu-west-1 by the EU rule. | Met | None. |
 | SUS02 Serverless, no idle compute | Live: 6 Lambda functions, on-demand DynamoDB, S3 Vectors. Nothing runs between requests. | Met | None. |
-| SUS02-BP03 Match use to need (scheduled sync) | Code: 1 EventBridge Scheduler schedule starts ExportAll at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). Only changed documents are written and re-embedded. | Met | None. |
+| SUS02-BP03 Match use to need (scheduled sync) | Code: 1 EventBridge Scheduler schedule starts ExportAll at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). Only changed documents are written and re-embedded. | Met | None. |
 | SUS03-BP04 Efficient hardware | Live: every Lambda is `x86_64`. | Not met | Arm64 (Graviton) Lambdas use less energy and cost about 20 % less per GB-second. Fix (not filed): set `architecture: Architecture.ARM_64` on the 2 Node.js and 2 Python functions after a dev test (the Python bundle must be built for arm64). |
 | SUS04 Optimize data (keep only what is needed) | SHA gate, tombstones for removed documents, 30-day retention on logs, versions and feedback. | Met | None. |
 | SUS04-BP01 Remove unneeded data | See COST03: 30 leftover log groups. | Partly | Fix: ticket 67. |

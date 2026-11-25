@@ -169,7 +169,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
           <image href="/icons/eventbridge.svg" x="54" y="332" width="72" height="72" />
           <text x="90" y="440" text-anchor="middle" style="font-size: 25px" font-weight="700" fill="#16191F">EventBridge</text>
           <text x="90" y="472" text-anchor="middle" style="font-size: 24px" fill="#414D5C">03:00 and</text>
-          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#414D5C">15:00 UTC</text>
+          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#414D5C">12:00 UTC</text>
         </g>
         <g v-for="y in maps" :key="`m${y}`" :opacity="op('batch')" class="fade">
           <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#879196'" stroke-width="2.5" stroke-dasharray="9 6" />

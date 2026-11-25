@@ -26,7 +26,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync (03:00 or 15:00 UTC), so up to 12 hours; the runbook has the urgent pause for faster | | |
+| 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync (03:00 or 12:00 UTC), so up to 15 hours; the runbook has the urgent pause for faster | | |
 | 3.2 | Human access role for the audit log and the corpus bucket | The data-flow inventory marks it `OWNER:` | | |
 | 3.3 | Model calls route within the EU geography (6 Regions through the `eu.` profile), not only eu-west-1, in the company account | Accepted for the dev account (D-45); the company account needs the same acceptance in writing | | |
 
@@ -46,7 +46,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 30 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. Nobody is notified of a new 👎 today; ticket 71 designs an email notice to the alarm inbox, with the comment in the body (D-124) | | |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
-| 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 15:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the 15:00 UTC run on 2026-11-18 showed it) | | |
+| 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the afternoon run on 2026-11-18, under the old schedule, showed it) | | |
 
 ## 6. Feedback notifications (ticket 71)
 

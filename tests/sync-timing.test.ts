@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   SYNC_TIMING, SOURCE_LOCK, HEALTHY_RUN_HOURS, RETRIERS, EXPORTER_BUSY_RETRY,
-  LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY,
-  retryWaitSeconds, exportBoundSeconds, historyBound, SYNC_PLAN,
+  LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY, GET_JOB_RETRY,
+  SYNC_SCHEDULE_HOURS_UTC, SYNC_SCHEDULE_EXPRESSION, retryWaitSeconds, exportBoundSeconds, historyBound, SYNC_PLAN,
 } from '../infra/constructs/sync-timing.js';
 
 const DAY = 86_400;
@@ -36,6 +36,19 @@ describe('sync timing (design 69 v5.3, section 6)', () => {
     expect(RETRIERS.length).toBe(6);
     expect([LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY].map(retryWaitSeconds))
       .toEqual([14, 14, 70, 1_050, 35]);
+  });
+
+  it('GetIngestionJob: 30 s timeout, as StartIngestionJob; its retrier waits at most 75 s, with full jitter (D-136)', () => {
+    expect(SYNC_TIMING.getJobTimeout.toSeconds()).toBe(30);
+    expect(SYNC_TIMING.getJobTimeout.toSeconds()).toBe(SYNC_TIMING.startJobTimeout.toSeconds());
+    expect(GET_JOB_RETRY.maxAttempts).toBe(4);
+    expect(GET_JOB_RETRY.jitterStrategy).toBe('FULL');
+    expect(retryWaitSeconds(GET_JOB_RETRY)).toBe(75);
+  });
+
+  it('ExportAll runs at 03:00 and 12:00 UTC (KB-8, D-137)', () => {
+    expect(SYNC_SCHEDULE_HOURS_UTC).toEqual([3, 12]);
+    expect(SYNC_SCHEDULE_EXPRESSION).toBe('cron(0 3,12 * * ? *)');
   });
 
   it('a healthy run is under 4 h', () => {

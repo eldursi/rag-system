@@ -171,7 +171,7 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
    is read without echo and never lands in shell history) are in
    [17_secrets_and_tokens.md](17_secrets_and_tokens.md). Scopes and adding repos or spaces:
    [13_connecting_data_sources.md](13_connecting_data_sources.md).
-2. **Start the first sync.** With sources set, ExportAll runs at 03:00 and 15:00 UTC (it then
+2. **Start the first sync.** With sources set, ExportAll runs at 03:00 and 12:00 UTC (it then
    starts IngestAll), and the sample-corpus seed is off. To run it now, start the ExportAll state
    machine (`ExportAllMachine`). See "Re-ingest" in [RUNBOOK.md](RUNBOOK.md). Do not use
    `start-ingestion-job` for this: it only re-indexes what is already in S3. It runs no exporter and

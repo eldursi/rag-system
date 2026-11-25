@@ -208,7 +208,7 @@ graph TD
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
         LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
         LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
-        SCH["EventBridge Scheduler - 03:00 and 15:00 UTC"]
+        SCH["EventBridge Scheduler - 03:00 and 12:00 UTC"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         DLQ["1 SQS dead letter queue - the schedule"]
