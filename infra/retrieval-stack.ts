@@ -2,7 +2,7 @@
 // Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
 // kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack:
 // knowledgeBaseId, exactTable, freshnessTable, freshnessSources and the shared opsTopic, nothing more.
-import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
+import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
@@ -12,9 +12,11 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { QueryApiConstruct, parseGenerationPath } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
-import { ObservabilityConstruct } from './constructs/observability-construct.js';
+import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
-import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE } from './config.js';
+import { InvocationLoggingConstruct } from './constructs/invocation-logging-construct.js';
+import { EvaluationTrialConstruct } from './constructs/evaluation-trial-construct.js';
+import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE, unitPrices, priceKeyOf } from './config.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -133,12 +135,19 @@ export class RetrievalStack extends Stack {
       rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
     });
 
-    // Metrics from the audit record, one dashboard, throttle/Refusal/audit-delivery alarms (D-76).
+    // Metrics from the audit record, one dashboard, throttle/Refusal/audit-delivery alarms (D-76);
+    // model cost and guardrail units from Bedrock's own metrics (D-153).
     new ObservabilityConstruct(this, 'Observability', {
       auditLogGroup,
       queryFn: queryApi.queryFn,
       api: queryApi.api,
       opsTopic: props.opsTopic,
+      modelCosts: modelCosts(this, [
+        modelArn ? { sourceArn: modelArn, profile: generationProfile } : undefined,
+        answerabilityModelArn && answerabilityModelArn !== modelArn
+          ? { sourceArn: answerabilityModelArn, profile: answerabilityProfile } : undefined,
+      ]),
+      guardrails: queryApi.guardrails,
     });
 
     // Money backstop: monthly Budgets alarm → circuit-breaker → flips the kill-switch item (#14,
@@ -151,6 +160,17 @@ export class RetrievalStack extends Stack {
       organizationManagementAccount: parseBoolean(this.node.tryGetContext('organizationManagementAccount'), false),
       anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
+
+    // Bedrock model invocation logging (D-153), opt-in: 1 setting per account and Region.
+    if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {
+      new InvocationLoggingConstruct(this, 'InvocationLogging', { removalPolicy });
+    }
+
+    // The side-by-side trial of the 2 AWS judges (D-153, ticket 73), opt-in; dev only.
+    if (parseOnOff(this.node.tryGetContext('evalTrial'), 'evalTrial')) {
+      if (!modelArn) throw new Error('evalTrial needs modelArn: the custom judge runs on the configured eu. model profile');
+      new EvaluationTrialConstruct(this, 'EvaluationTrial', { judgeModelArn: modelArn, removalPolicy });
+    }
 
     // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.
     const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
@@ -168,7 +188,7 @@ export class RetrievalStack extends Stack {
 // already an application profile (a deployer made one by hand) passes through unwrapped.
 // The name holds a hash of the source: CloudFormation replaces the profile when its source changes,
 // and it cannot create the new profile under a name the old one still holds.
-function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string): { arn: string; source: string } | undefined {
+function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string): { arn: string; id: string; source: string } | undefined {
   if (sourceArn.includes(':application-inference-profile/')) return undefined;
   const hash = createHash('sha256').update(sourceArn).digest('hex').slice(0, 8);
   const profile = new CfnApplicationInferenceProfile(scope, id, {
@@ -176,7 +196,33 @@ function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string
     modelSource: { copyFrom: sourceArn },
     tags: [{ key: COST_TAG_KEY, value: COST_TAG_VALUE }],
   });
-  return { arn: profile.attrInferenceProfileArn, source: sourceArn };
+  return { arn: profile.attrInferenceProfileArn, id: profile.attrInferenceProfileId, source: sourceArn };
+}
+
+// The priced profiles for the cost widgets (D-153). Bedrock publishes token metrics per application
+// profile id (ModelId dimension), calls inside RetrieveAndGenerate included (checked in dev against
+// CloudTrail, 2026-11-25). The price comes from deployment/unit-prices.json by source model. One
+// unpriced model leaves the widgets out: a partial cost would read as the whole cost.
+function modelCosts(
+  scope: Stack,
+  models: ReadonlyArray<{ sourceArn: string; profile?: { id: string } } | undefined>,
+): ModelCost[] | undefined {
+  const present = models.filter((m): m is { sourceArn: string; profile?: { id: string } } => m !== undefined);
+  if (present.length === 0) return undefined;
+  const prices = unitPrices().models;
+  const costs: ModelCost[] = [];
+  for (const m of present) {
+    const key = priceKeyOf(m.sourceArn);
+    const price = key ? prices[key] : undefined;
+    if (!m.profile || !price) {
+      Annotations.of(scope).addWarning(
+        `No unit price for model ${key ?? m.sourceArn} in deployment/unit-prices.json: the dashboard has no model cost widgets (D-153).`,
+      );
+      return undefined;
+    }
+    costs.push({ profileId: m.profile.id, ...price });
+  }
+  return costs;
 }
 
 // Kept separate from buildApp() so tests can build the pair cheaply.

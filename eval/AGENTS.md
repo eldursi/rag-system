@@ -10,6 +10,9 @@ Rules: see the root AGENTS.md.
   Each case uses 1 unit of the daily cap. `run_live_eval.mjs` is its CLI.
 - `score.py` and `scoring.py` - the offline scorer and gate over an observations document. Exit 0 at bar,
   1 below bar, 2 inconclusive. `judge.py` - the optional LLM judge (Bedrock Converse, `eu.` profile).
+- `aws_judges.py` and `compare_judges.py` - the trial of the 2 AWS judges on 1 observations document (D-153):
+  a Bedrock RAG evaluation job with our own answers, and AgentCore `Evaluate` with hand-built spans. Needs the
+  `evalTrial=on` stack outputs. `judge.py` goes once the owner picks 1 (owner, 2026-11-25).
 - `fixtures/` - small inputs for the scorer tests and the CI `eval-gate` job. Not owner inputs.
 - `general-use-gate.mjs` - validates a general-use evidence record (ADR-0002); it fails closed.
   `validate-general-use-gate.mjs` is its CLI; `general-use-gate.example.json` must stay invalid.

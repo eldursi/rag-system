@@ -29,12 +29,23 @@ const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
 // (5 per 5 min) rarely fires, so one audit record in 5 minutes pages ops.
 const STOP_EVERY_QUESTION_ALARM_THRESHOLD = 1;
 
+// 1 priced model: its application inference profile id (the ModelId dimension of Bedrock's token
+// metrics) and its prices from deployment/unit-prices.json (D-153).
+export interface ModelCost {
+  readonly profileId: string;
+  readonly inputUsdPerMillion: number;
+  readonly outputUsdPerMillion: number;
+}
+
 export interface ObservabilityConstructProps {
   readonly auditLogGroup: ILogGroup;
   readonly queryFn: LambdaFunction;
   readonly api: RestApi;
   // Alarms are created only with a topic, like the query-API alarms; the dashboard always is.
   readonly opsTopic?: ITopic;
+  // D-153: the cost widgets appear only when every model in use has a price.
+  readonly modelCosts?: readonly ModelCost[];
+  readonly guardrails?: ReadonlyArray<{ readonly arn: string; readonly version: string }>;
 }
 
 export class ObservabilityConstruct extends Construct {
@@ -126,6 +137,7 @@ export class ObservabilityConstruct extends Construct {
           ]),
           graph('Audit delivery failures (rejected requests)', [auditDeliveryFailed]),
         ],
+        costWidgets(answered, props.modelCosts, props.guardrails),
       ],
     });
 
@@ -168,4 +180,50 @@ export class ObservabilityConstruct extends Construct {
 
 function graph(title: string, left: IMetric[]): GraphWidget {
   return new GraphWidget({ title, left, width: 8 });
+}
+
+// D-153 (ticket 75, COST02-BP02): model cost per day and per answered question, and guardrail text
+// units per day. Model cost is exact: Bedrock's token metrics per application profile include the
+// calls inside RetrieveAndGenerate (dev, 2026-11-25). Guardrail units stay counts: the per-guardrail
+// metric has no policy split, and the policies have different prices.
+function costWidgets(
+  answered: IMetric,
+  modelCosts: readonly ModelCost[] | undefined,
+  guardrails: ReadonlyArray<{ readonly arn: string; readonly version: string }> | undefined,
+): GraphWidget[] {
+  const day = Duration.days(1);
+  const widgets: GraphWidget[] = [];
+  if (modelCosts && modelCosts.length > 0) {
+    const tokens: Record<string, IMetric> = {};
+    const terms = modelCosts.map((m, i) => {
+      const metric = (metricName: string) => new Metric({
+        namespace: 'AWS/Bedrock', metricName, dimensionsMap: { ModelId: m.profileId }, statistic: 'Sum', period: day,
+      });
+      tokens[`in${i}`] = metric('InputTokenCount');
+      tokens[`out${i}`] = metric('OutputTokenCount');
+      return `FILL(in${i},0)*${m.inputUsdPerMillion}+FILL(out${i},0)*${m.outputUsdPerMillion}`;
+    });
+    const cost = `(${terms.join('+')})/1000000`;
+    widgets.push(
+      graph('Model cost per day (USD)', [new MathExpression({
+        expression: cost, usingMetrics: tokens, period: day, label: 'Model cost per day (USD)',
+      })]),
+      graph('Model cost per answered question (USD)', [new MathExpression({
+        expression: `IF(FILL(a,0) > 0, ${cost}/FILL(a,0), 0)`,
+        usingMetrics: { ...tokens, a: answered },
+        period: day,
+        label: 'Model cost per answered question (USD)',
+      })]),
+    );
+  }
+  if (guardrails && guardrails.length > 0) {
+    widgets.push(graph('Guardrail text units per day (count, not USD)', guardrails.map((g) => new Metric({
+      namespace: 'AWS/Bedrock/Guardrails',
+      metricName: 'TextUnitCount',
+      dimensionsMap: { GuardrailArn: g.arn, GuardrailVersion: g.version },
+      statistic: 'Sum',
+      period: day,
+    }))));
+  }
+  return widgets;
 }

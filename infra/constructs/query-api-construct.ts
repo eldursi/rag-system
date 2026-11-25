@@ -183,6 +183,8 @@ export class QueryApiConstruct extends Construct {
   // Read by ObservabilityConstruct (dashboard and metric filters).
   readonly api: RestApi;
   readonly queryFn: NodejsFunction;
+  // Both guardrails with their published versions: the dashboard's text-unit widget (D-153).
+  readonly guardrails: ReadonlyArray<{ readonly arn: string; readonly version: string }>;
 
   constructor(scope: Construct, id: string, props: QueryApiConstructProps) {
     super(scope, id);
@@ -452,6 +454,10 @@ export class QueryApiConstruct extends Construct {
     });
     this.api = api;
     this.queryFn = queryFn;
+    this.guardrails = [
+      { arn: guardrail.attrGuardrailArn, version: guardrailVersion.attrVersion },
+      { arn: ioGuardrail.attrGuardrailArn, version: ioGuardrailVersion.attrVersion },
+    ];
     // A stage-throttle 429 gets a contract body (D-141). API Gateway's default body has no `kind`, so
     // the chat client showed "Request failed with status 429" as an unknown error. The kind reads as
     // "busy, try again", not as a fault (D-143). No CORS headers: the intended caller is the Backstage

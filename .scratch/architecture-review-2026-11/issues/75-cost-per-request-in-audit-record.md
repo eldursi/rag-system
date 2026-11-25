@@ -28,3 +28,4 @@ as `aws-samples/sample-agent-platform-with-agentcore` keeps a cost ledger (READM
 
 ## Comments
 - 2026-11-25 (research): `docs/research/cost-per-request-2026-11-25.md`. New fact: CloudTrail management events already carry the token counts of the model calls inside `RetrieveAndGenerate` (no prompt text, no request id). CloudWatch has token totals per application inference profile. Measured on the sample corpus: about 0.007 USD a question. Owner picks 1 of 3 choices; proposal: choice 1 (exact units of our own calls in the audit record; the daily cost on the dashboard from CloudWatch metrics). Choice 1 changes the 3rd Done-when line: the daily cost comes from CloudWatch, not from the audit records.
+- 2026-11-25 (evening, D-153): owner chose the widget. Built: model cost per day and per answered question, guardrail units as counts; prices in `deployment/unit-prices.json`. Not deployed. Done-when line 3 changes: the daily cost comes from CloudWatch metrics.

@@ -2,8 +2,36 @@
 // pair (the legacy RagStack was deleted, D-109). Extracted from app.ts so both stack files validate
 // context the same way - an origin or cap accepted by one stack must never be rejected by another.
 // Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
+import unitPricesFile from '../deployment/unit-prices.json' with { type: 'json' };
 
 export const ENV = { region: 'eu-west-1' } as const; // AGENTS.md rule 1: eu-west-1 only
+
+export interface ModelUnitPrice {
+  readonly inputUsdPerMillion: number;
+  readonly outputUsdPerMillion: number;
+}
+
+// Unit prices for the dashboard cost widgets (ticket 75, D-153), from deployment/unit-prices.json.
+// Checked here so a typo in the file fails synth instead of drawing a wrong cost.
+export function unitPrices(): { readonly models: Readonly<Record<string, ModelUnitPrice>> } {
+  const models: unknown = (unitPricesFile as { models?: unknown }).models;
+  if (!models || typeof models !== 'object') throw new Error('deployment/unit-prices.json: "models" must be an object');
+  for (const [key, value] of Object.entries(models)) {
+    for (const field of ['inputUsdPerMillion', 'outputUsdPerMillion'] as const) {
+      const n = (value as Partial<ModelUnitPrice>)[field];
+      if (typeof n !== 'number' || !(n > 0)) throw new Error(`deployment/unit-prices.json: ${key}.${field} must be a positive number`);
+    }
+  }
+  return { models: models as Record<string, ModelUnitPrice> };
+}
+
+// The unit-prices.json key of a model ARN: the part after the last '/', for example
+// 'eu.anthropic.claude-haiku-4-5-20251001-v1:0'. An application inference profile ARN names no
+// model, so it has no key.
+export function priceKeyOf(modelArn: string): string | undefined {
+  if (modelArn.includes(':application-inference-profile/')) return undefined;
+  return modelArn.split('/').pop() || undefined;
+}
 
 // A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the breaker.
 export const ACCOUNT_ID = /^\d{12}$/;

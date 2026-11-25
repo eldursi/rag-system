@@ -28,11 +28,24 @@ describe('fitness: corpus → KB data source → ingestion → cost control wiri
   });
 
   // AGENTS.md rule 12 (D-109): the KB and its data sources are native CloudFormation resources.
-  // No stack holds a Lambda-backed custom resource for Bedrock any more.
+  // No stack holds a Lambda-backed custom resource for a KB. The 1 exception for Bedrock is the
+  // invocation-logging setting, which has no CloudFormation type, and only with
+  // `invocationLogging=on` (D-153).
   it('provisions the KB and one data source per indexed prefix natively, with no custom resource', () => {
     dev.ingestion.resourceCountIs('AWS::Bedrock::KnowledgeBase', 1);
     dev.ingestion.resourceCountIs('AWS::Bedrock::DataSource', 2); // gitlab/ + confluence/
     for (const t of [dev.ingestion, dev.retrieval]) t.resourceCountIs('AWS::CloudFormation::CustomResource', 0);
+  });
+
+  it('calls Bedrock from a custom resource only for invocation logging, and only when it is on (D-153)', () => {
+    const bedrockCalls = (t: Template) => Object.values(t.findResources('Custom::AWS'))
+      .filter((r) => JSON.stringify(r).includes('Bedrock'));
+    for (const t of [dev.ingestion, dev.retrieval]) expect(bedrockCalls(t)).toHaveLength(0);
+    const app = new App({ context: { invocationLogging: 'on' } });
+    const logging = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const calls = bedrockCalls(logging);
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls[0])).toContain('PutModelInvocationLoggingConfiguration');
   });
 
   it('seeds the sample corpus in dev only while no GitLab projects are configured', () => {
