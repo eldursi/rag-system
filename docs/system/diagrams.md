@@ -401,7 +401,7 @@ Key behaviours:
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
   It blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
-  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, not deployed as of 2026-11-19). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
+  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, deployed to dev 2026-11-25). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.

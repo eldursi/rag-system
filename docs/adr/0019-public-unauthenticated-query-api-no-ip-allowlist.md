@@ -99,8 +99,10 @@ and added limits for each user on the intended route.
 
 1. **Stage throttle: 3 requests per second, burst 10** (was 20 and 40; burst 20 on 2026-11-25 until the live check, D-141). The query Lambda has 20 reserved slots
    (ADR-0007). An answer holds a slot for about 6 s, so 20 slots serve about 20 / 6 = 3 questions per second.
-   The burst equals the slot count, so the stage cannot admit more than the Lambda can hold. The excess gets
-   a clean API Gateway 429, not a Lambda throttle. AWS calls stage throttles targets, not guaranteed ceilings.
+   The burst is half the slot count. A steady overrun gets a clean API Gateway 429 with a contract body. AWS
+   calls stage throttles targets, not guaranteed ceilings, and the live check proved it: 40 parallel requests
+   passed both burst 20 and burst 10, and the Lambda throttled (HTTP 500). The Backstage backend's total of 18
+   and its 1 retry of that 500 protect the Backstage route (D-141).
    `[VERIFY]` the `QueryFn` Duration p95 after real use, then set the rate to 20 / p95. Raise the rate,
    the burst and the reserved concurrency together.
 2. **Per-user limits in the Backstage backend plugin**, on `/query` only: 1 question in flight per user,

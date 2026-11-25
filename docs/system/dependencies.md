@@ -207,7 +207,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    (both resolved nested), while `@rag/chat-ui`'s `@vitejs/plugin-react ^4.3.4` hoists **vite 5.4.21**
    at `frontend/node_modules`. Two Vite installs, three major versions apart, coexisting in one
    workspace — a known source of "works in the package, breaks in the app" plugin/transform mismatches.
-5. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.12` and
+5. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.10` (D-140) and
    `@backstage/theme 0.7.3` are pre-1.0 (Backstage's convention: breaking changes in minor bumps),
    and `@backstage/theme` is the sharper of the two because the plugin does **not** declare it - it
    arrives through `core-components`, so a minor bump there can move it with nothing in this repo
