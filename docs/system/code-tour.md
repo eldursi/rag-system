@@ -5,9 +5,10 @@ file and the symbol (a function, class or constant name) that does the work. Sea
 find the line: names stay correct after a refactor, line numbers do not
 ([architecture.md](architecture.md) explains this rule).
 
-Facts on this page were checked against the code at commit `03bb0f5` on 2026-11-18. The rows on
+Facts on this page were first checked against the code at commit `03bb0f5` on 2026-11-18. The rows on
 follow-up sessions, the personal-data mask and the exporter allowlists were checked again at `a18430a`
-on 2026-11-19. Which languages the code
+on 2026-11-19. The input guardrail rows follow D-155 and were checked on 2026-11-25. Rows with no
+later date can be older than the code: search for the symbol to confirm. Which languages the code
 uses and why, and every dependency, are in [languages-and-dependencies.md](languages-and-dependencies.md).
 
 Some words used below:
@@ -73,13 +74,16 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
 
 - The grounding guardrail, called by the answer policy. It is the only grounding check (D-49).
 - The input-output guardrail ([D-99](../decision-log.md#d-99)), sent inside `RetrieveAndGenerate`. It
-  blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
-  (`OUTPUT_PII_ENTITIES`; names are not masked, D-118; emails, phones and usernames are not masked, D-125,
+  blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer
+  (`OUTPUT_PII_ENTITIES`). It does not mask names (D-118), emails, phones or usernames (D-125,
   deployed to dev on 2026-11-25). CDK declares it
   as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 
-When it blocks with no references, `S3VectorsRetrieval` returns an empty Draft. The trace says
+When it blocks with no references, `S3VectorsRetrieval` returns an empty Draft. For an input block it sets
+`guardrailBlocked`, and `AnswerPolicy` then refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this
+request.") and not `REFUSAL_TEXT` (`src/adapters/bedrock/s3-vectors-retrieval.ts` `toDraft`,
+`src/modules/answering/answer-policy.ts`). The trace says
 `guardrail-intervened/input` or `guardrail-intervened/output` ([D-108](../decision-log.md#d-108)). The
 Converse path does not send this guardrail (failure mode Q7.10 in [failure-modes.md](failure-modes.md)).
 

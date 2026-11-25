@@ -141,12 +141,12 @@ The contract fixes `relatedLinkFields` (`title`, `url`, D-53).
 `AnswerView` shows a plain "Related pages" list of links after the citations, only when the list is not empty.
 It has no snippet, date or chip (D-119). It shows on a grounded answer only, not on a refusal.
 They look like plain links, not numbered cards. A related link is never a citation.
-The proposed heading is "Related pages".
+The heading is "Related pages" (built, D-160).
 
 ### 3.5 Refusal
 
 - Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
-- Title: "Couldn't find a grounded answer".
+- Title: "Couldn't find a grounded answer". When the answer equals `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."), the title is "Outside what I can answer" (`answer-view.ts`).
 - Body: the API's sentence, or "This question could not be answered from the indexed corpus."
 - The box uses the `refusal-*` tokens and a dashed border. It shows no citations.
 - It shows the index line when present, and the feedback control.

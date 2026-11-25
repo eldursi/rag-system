@@ -67,6 +67,9 @@ nav:
   - Home: index.md
   - Understand it:
       - User journeys (start here): system/journeys.md
+      - "Journey 1: an employee asks": system/journey-employee.md
+      - "Journey 2: a content owner edits": system/journey-content-owner.md
+      - "Journey 3: the deployer and the owner": system/journey-deployer-owner.md
       - The system on AWS, 1 picture: aws-architecture.html
       - Parts and where their code is: system/system-map.md
       - Glossary: CONTEXT.md
@@ -74,7 +77,7 @@ nav:
   - How it works:
       - Architecture overview, the 4 planes: 01_architecture.md
       - Diagrams, 6 views from the code: system/diagrams.md
-      - Diagrams per plane, sync, cost, deploy: 02_architecture_diagrams.md
+      - Diagrams of sync, cost and deploy: 02_architecture_diagrams.md
       - Architecture reference, file by file: system/architecture.md
       - Code tour, 1 question through the code: system/code-tour.md
       - Domain model and invariants: 04_domain_model.md

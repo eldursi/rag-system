@@ -61,7 +61,7 @@ a fresh one is generated on each run) spends 1 question of the org-wide daily ca
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
 | 6 | `Query console (dev only)` | `GET /` serves the diagnostic console. The production API does not serve it (D-51 amendment). | no |
 | 7 | `Query - wrong proxy secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `proxySecret` is empty (mode `none`) Bruno skips this request. | no |
-| 8 | `Query - prompt attack blocked` | A prompt-attack question is refused like any other refusal: status 200, `refused: true`, no citations, the fixed refusal sentence. | yes |
+| 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find a grounded answer in the docs."). | yes |
 
 Requests 1, 2, 3 and 8 spend 4 questions per run. Request 7 sends no idempotency key on purpose, so even
 if the API is in mode `none` it answers 400 and spends none.
@@ -77,7 +77,7 @@ sends no header.
 
 ## What a refusal can mean
 
-A refusal is a 200 with `refused: true`, `citations: []` and a fixed sentence: "I couldn't find a grounded answer in the docs."
+A refusal is a 200 with `refused: true`, `citations: []` and 1 of 2 fixed sentences. A grounding refusal says "I couldn't find a grounded answer in the docs."
 For a guardrail block (the guardrail cause below) the sentence is "I can't help with this request." (D-155). The body never says why. These causes look the same:
 
 - The docs hold no passage that answers the question.

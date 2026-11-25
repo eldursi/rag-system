@@ -40,7 +40,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   MCP later (Cursor and Kiro first) = D-154; built-in judges only with the exact `refused` gate, denied topics
   removed, the block text and its title, lane `answer`, feedback category = D-155; the grounding check gets each
   distinct passage text once = D-156; review follow-ups (M5 as designed, M7 covered, M9 declined: all company repos are
-  private) = D-157.
+  private) = D-157; production needs at least 1 source = D-158; the kill switch titled "Service paused" = D-159;
+  the chat shows related links = D-160; docs reading path, user journeys, readable diagrams, no grey = D-161.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`

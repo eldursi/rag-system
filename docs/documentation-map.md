@@ -44,7 +44,7 @@ The talk audience starts at `presentation/README.md` (not on this site).
 |---|---|---|
 | [System architecture](system/architecture.md) | How is the code built, module by module, with file citations? | current reference |
 | [Core architecture](01_architecture.md) | What are the 4 planes and how do they work together? | current reference |
-| [Diagrams and data flows](02_architecture_diagrams.md) | What do the stacks and data flows look like as diagrams? | current reference |
+| [Diagrams of sync, cost and deploy](02_architecture_diagrams.md) | How do the sync machines, the generation seam, cost control and the deploy checks work, step by step? | current reference |
 | [System diagrams](system/diagrams.md) | What are the 6 views of the system, drawn from the code? | current reference |
 | [User journeys](system/journeys.md) | What does an employee, a content owner and a deployer do, step by step, and what do they see? | current reference |
 | [AWS architecture page](aws-architecture.html) | Which AWS services run, shown as 1 HTML page? | current reference |
@@ -74,7 +74,7 @@ and the sync design picture ([PNG](diagrams/sync-design-69-v5-2026-11-19.png),
 
 | Document | What it answers | Kind |
 |---|---|---|
-| [Decision log](decision-log.md) | Why was each choice made? Entries D-01 to D-157. | decision |
+| [Decision log](decision-log.md) | Why was each choice made? Entries D-01 to D-161. | decision |
 | `docs/adr/` (17 ADRs, listed below) | Which hard-to-reverse decisions hold? ADRs override prose. | decision |
 | [Owner checklist](owner-checklist.md) | Which decisions and actions wait for the owner? | plan |
 
@@ -138,7 +138,7 @@ The ADRs (architecture decision records):
 | `frontend/README.md` | How is the frontend workspace set up, and how do I check the page in a browser? | current reference |
 | `frontend/packages/backstage-plugin-rag/README.md` | How do I install both plugins in Backstage? | how-to |
 | `frontend/docs/backstage-chat-ui-design.md` | What is the chat UX design in Backstage? | dated record |
-| `frontend/docs/why-the-frontend-is-shaped-this-way.md` | Why are there 5 frontend packages? | dated record |
+| `frontend/docs/why-the-frontend-is-shaped-this-way.md` | Why are there 4 frontend packages? | dated record |
 | `frontend/apps/standalone/index.html` | The page of the local dev harness; it is not deployed. | current reference |
 
 ## Testing and the Eval Harness

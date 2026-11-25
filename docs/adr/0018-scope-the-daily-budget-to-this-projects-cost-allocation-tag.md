@@ -48,6 +48,8 @@ It can take **up to 24 h** to take effect. So we record it as an explicit manual
 `DEPLOY.md` §"Prerequisites that `cdk deploy` CANNOT create". Do this step **before** you rely on the
 breaker. Then verify it with a Cost Explorer query that uses the tag.
 
+Note 2026-11-25: the file is `DEPLOYER.md`, not `DEPLOY.md`. It has no section with the quoted name. The step is section 4, step 10, "Human only: activate the cost tag".
+
 ## Why this trade-off is the right one
 
 We accept one failure mode: a backstop that stays inert until someone flips a switch in the console. It is

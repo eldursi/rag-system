@@ -62,4 +62,5 @@ The 2-gate rule above stands. The text above stays as written. Two of its statem
 
 - **The harness calls `/query` only.** The line "it must also learn to call the agentic path" no longer applies. Every case goes through the deployed `/query` API, so the scores describe what a user gets (D-83). The direct-Retrieve runner is deleted.
 - **What exists.** The offline scorer (`eval/score.py`), an optional LLM judge (`eval/judge.py`), a CI job that proves the gate can fail (`eval-gate` in `.gitlab-ci.yml`) and an opt-in scheduled run (context `evalSchedule`, off by default). See `eval/AGENTS.md`.
+- Note 2026-11-25: `eval/judge.py` no longer exists. The custom judge was removed (D-155). The AgentCore built-in judges in `eval/builtin_judges.py` replace it, opt-in with `score.py --judge agentcore`.
 - **What is still open.** The owner golden set and calibrated bars (ticket 13). The values in `eval/bars.json` are placeholders. So Gate 2 has not passed.

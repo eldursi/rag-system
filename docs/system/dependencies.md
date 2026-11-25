@@ -8,7 +8,7 @@ Grounded in: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
 `requirements-docs.txt`, `ingestion/requirements.txt`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `cdk.json`, `mkdocs.yml`, `.gitlab-ci.yml`.
 
-There are **four independent pnpm install surfaces** in this repo — four manifests, four
+There are **four independent pnpm install surfaces** in this repo - four manifests, four
 lockfiles, four separate `pnpm install --frozen-lockfile` runs:
 
 | Manifest | Lockfile | What it builds |
@@ -21,7 +21,7 @@ lockfiles, four separate `pnpm install --frozen-lockfile` runs:
 `pnpm run backstage:install` installs the 2 plugin surfaces.
 
 Separately there are **two Python dependency surfaces**. These are **pip inputs, not pnpm surfaces**:
-no `pnpm install` reads them, and neither has a lockfile — both pin by `==` in the requirements
+no `pnpm install` reads them, and neither has a lockfile - both pin by `==` in the requirements
 file itself.
 
 | Requirements file | Lockfile | Installed by | What it serves |
@@ -43,7 +43,7 @@ file itself.
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
-| IaC | AWS CDK v2 — library `aws-cdk-lib` **2.277.0**, CLI `aws-cdk` **2.1148.1**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
+| IaC | AWS CDK v2 - library `aws-cdk-lib` **2.277.0**, CLI `aws-cdk` **2.1148.1**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
 | Docs generator | MkDocs + Material theme, `docs_dir: docs`, mermaid via `pymdownx.superfences` | `mkdocs.yml`, `requirements-docs.txt` |
 | CI | GitLab CI: 7 `validate` jobs (`backend` runs `pnpm run check` = `tsc → eslint → lint:mermaid → vitest → eval gate test → cdk synth`), then the manual `deployment:review` and `deployment:production` | `.gitlab-ci.yml`, `package.json`, `docs/ci-pipeline.md` |
@@ -53,7 +53,7 @@ file itself.
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
 All five resolve to the same pinned SDK version, and the Node Lambdas **bundle** them
-(`bundling: { externalModules: [] }`) rather than take the Lambda runtime's built-in SDK —
+(`bundling: { externalModules: [] }`) rather than take the Lambda runtime's built-in SDK - 
 deliberate, so the pinned SDK version ships, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
@@ -98,7 +98,7 @@ Headless client + types for `/query` and `/feedback`; the single source of truth
 | `vitest` | `^2.1.9` | 2.1.9 | Unit tests |
 | `@types/node`, `@types/react` | `^20.14.0`, `^18.3.3` | 20.19.43, 18.3.31 | Types only |
 
-No runtime dependencies — it is deliberately dependency-free.
+No runtime dependencies - it is deliberately dependency-free.
 
 ### `@rag/chat-ui` (`frontend/packages/rag-chat-ui`)
 The `<RagChat>` component library (query box, markdown answer, citation cards, refusal surface, feedback control).
@@ -111,7 +111,7 @@ The `<RagChat>` component library (query box, markdown answer, citation cards, r
 | `@testing-library/react` / `-jest-dom` / `-user-event` | `^16.3.2` / `^7.0.0` / `^14.6.1` | 16.3.2 / 7.0.0 / 14.6.1 | Component tests |
 | `jsdom` | `^30.0.0` | 30.0.0 | Vitest DOM environment |
 | `@vitejs/plugin-react` | `^4.3.4` | 4.7.0 | JSX transform for the test build |
-| `typescript`, `vitest`, `@types/react`, `@types/react-dom` | — | 5.9.3, 2.1.9, 18.3.31, 18.3.7 | Build + test |
+| `typescript`, `vitest`, `@types/react`, `@types/react-dom` | - | 5.9.3, 2.1.9, 18.3.31, 18.3.7 | Build + test |
 
 ### `standalone` app (`frontend/apps/standalone`)
 Vite + React SPA mounting `<RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />`; a local dev harness only (`vite`), not hosted.
@@ -122,11 +122,11 @@ Vite + React SPA mounting `<RagChat apiBaseUrl={VITE_RAG_API_BASE_URL} />`; a lo
 | `react` / `react-dom` | `^18.3.1` | 18.3.1 | Runtime |
 | `vite` | `^8.1.5` | **8.1.5** (nested under `apps/standalone/node_modules`) | Dev server + production build |
 | `@vitejs/plugin-react` | `^6.0.4` | **6.0.4** (nested) | React plugin for Vite 8 |
-| `typescript`, `@types/react`, `@types/react-dom` | — | 5.9.3, 18.3.31, 18.3.7 | Typecheck |
+| `typescript`, `@types/react`, `@types/react-dom` | - | 5.9.3, 18.3.31, 18.3.7 | Typecheck |
 
 ### Backstage frontend plugin (`frontend/packages/backstage-plugin-rag`)
 `@internal/plugin-rag`: the chat widget and an optional page, both rendering `@rag/chat-ui`
-(D-90). It calls the backend plugin, not the RAG API. **Installed from its own lockfile — it is
+(D-90). It calls the backend plugin, not the RAG API. **Installed from its own lockfile - it is
 not a member of the `frontend` workspaces array.**
 
 | Package | Range | Resolved | Why |
@@ -172,7 +172,7 @@ site renders offline.
 |---|---|---|
 | `boto3` | `==1.44.5` | **Local development parity only.** The deployed Lambdas ship with *no* third-party packages: stdlib `urllib` for GitLab/Confluence + the Lambda runtime's bundled boto3. `Code.fromAsset` zips the source with no bundling step (`infra/constructs/python-export-lambda.ts`). |
 
-Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
+Tests use stdlib `unittest` + in-memory fakes - no extra test dependencies.
 
 ---
 
@@ -188,30 +188,30 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
 ## Risk notes
 
 1. **S3 Vectors is L1-only and is the production vector store.** `infra/constructs/s3-vectors-kb-construct.ts`
-   uses `CfnVectorBucket` / `CfnIndex` — raw CloudFormation escapes, no L2 construct, no CDK-level
+   uses `CfnVectorBucket` / `CfnIndex` - raw CloudFormation escapes, no L2 construct, no CDK-level
    validation. The file still carries `[VERIFY]` markers. The chunking settings are a **one-way
-   door** — chunking cannot change after data-source creation — and the
+   door** - chunking cannot change after data-source creation - and the
    `nonFilterableMetadataKeys` list is fixed at index creation: changing it **replaces the index**.
    This is the highest-blast-radius dependency in the repo.
 2. **Material-UI v4 in the Backstage plugin.** `@material-ui/core 4.12.4`, `@material-ui/icons 4.11.3`
    and `@material-ui/lab 4.0.0-alpha.61` are the legacy v4 line (the `@mui/*` v5+ packages replace
-   it) — and the `lab` package is a **pinned pre-1.0 alpha**. This is forced by the Backstage
+   it) - and the `lab` package is a **pinned pre-1.0 alpha**. This is forced by the Backstage
    version being targeted, not a free choice, but it means that leg of the frontend is on an
    unmaintained UI toolkit.
 3. **The Backstage plugins are outside the frontend workspaces.** `frontend/pnpm-workspace.yaml` lists
-   `packages/rag-chat-core`, `packages/rag-chat-ui`, `apps/*` — the 2 plugins are not covered, so
+   `packages/rag-chat-core`, `packages/rag-chat-ui`, `apps/*` - the 2 plugins are not covered, so
    `pnpm run build/test/typecheck` (recursive) at `frontend/` skips them; `pnpm run backstage:check`
    covers them. Each keeps a **separate lockfile**. The frontend plugin's `@rag/chat-core` and
    `@rag/chat-ui` links are `file:` paths, i.e. a second copy rather than a workspace symlink.
 4. **Two Vite majors in one tree.** `apps/standalone` declares `vite ^8.1.5` + `@vitejs/plugin-react ^6.0.4`
    (both resolved nested), while `@rag/chat-ui`'s `@vitejs/plugin-react ^4.3.4` hoists **vite 5.4.21**
    at `frontend/node_modules`. Two Vite installs, three major versions apart, coexisting in one
-   workspace — a known source of "works in the package, breaks in the app" plugin/transform mismatches.
+   workspace - a known source of "works in the package, breaks in the app" plugin/transform mismatches.
 5. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.10` (D-140) and
-   `@backstage/theme 0.7.3` are pre-1.0 (Backstage's convention: breaking changes in minor bumps),
-   and `@backstage/theme` is the sharper of the two because the plugin does **not** declare it - it
-   arrives through `core-components`, so a minor bump there can move it with nothing in this repo
-   pinning it. Both internal packages `@rag/chat-core` / `@rag/chat-ui` are `0.1.0`. The contract types for
+   `@backstage/theme 0.7.3` are pre-1.0 (Backstage's convention: breaking changes in minor bumps).
+   `@backstage/theme` is the sharper risk of the two. The plugin does **not** declare it. It
+   arrives through `core-components`. So a minor bump there can move it, and nothing in this repo
+   pins it. Both internal packages `@rag/chat-core` / `@rag/chat-ui` are `0.1.0`. The contract types for
    `/query` and `/feedback` live in a 0.x package consumed by two independent UIs.
 6. **Node version: build and run on 24.** CI builds and tests on `node:24`, the frontend
    floor is `>=24` since [D-157](../decision-log.md#d-157) (was `>=20`), and every Node Lambda is pinned to `NODEJS_24_X`. Bundling happens on the CI/laptop
@@ -226,19 +226,19 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    AWS SDK CVE requires a **redeploy of every function**, not just a runtime rollover.
 9. **`boto3==1.44.5` is a pin that nothing deploys.** `ingestion/requirements.txt` pins boto3 for
    local parity only; the deployed Python Lambdas use whatever boto3 the `PYTHON_3_14` runtime ships.
-   Local tests and production therefore run against different SDK versions by design — fine while the
+   Local tests and production therefore run against different SDK versions by design - fine while the
    only calls are long-stable S3, DynamoDB and Secrets Manager operations, a trap the moment a newer API is used.
 10. **Vendored mermaid has no dependency tracking.** A 3.4 MB minified bundle committed to
     `docs/javascripts/` is invisible to `pnpm audit` and to Dependabot-style tooling; refreshing it is a
     manual re-vendor. Same for the vendored woff2 fonts. Acceptable for an internal docs site, but it
     is real third-party code with no update path other than someone remembering.
 11. **The root lint surface is thin.** `typescript-eslint` is installed but the root
-    `eslint.config.mjs` sets `rules: {}` for `**/*.ts` — the only enforced rule is the
+    `eslint.config.mjs` sets `rules: {}` for `**/*.ts` - the only enforced rule is the
     no-AWS-imports-in-core ban. `frontend/**` is excluded from root lint; `frontend/` has its own
     ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
 12. **The UI renders indexed corpus content, and its XSS safety is a dependency default.**
-    `AnswerView` passes the model's answer - built from employee-authored documents - through
-    `react-markdown` (^10.1.0), which escapes raw HTML unless a plugin re-enables it. Checked
+    `AnswerView` passes the model's answer through
+    `react-markdown` (^10.1.0). The answer comes from employee-authored documents. `react-markdown` escapes raw HTML unless a plugin re-enables it. Checked
     2026-09-28: no `rehype-raw`, no `dangerouslySetInnerHTML`, no `skipHtml` override anywhere in
     `frontend/**/src`. Nothing enforces that, and nothing needs to while it stays true - but adding
     `rehype-raw` to make answers render richer HTML would turn a malicious document in the corpus

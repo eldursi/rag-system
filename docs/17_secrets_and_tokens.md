@@ -9,7 +9,7 @@ populate after the first deploy. Companion to `DEPLOYER.md` (the deploy steps) a
 `13_connecting_data_sources.md` (per-source detail).
 
 > **Golden rule:** never put a token in `cdk.json`, a context flag, an env var in code, or git. Tokens
-> go **only** into Secrets Manager (CDK creates each secret with a random placeholder value; you replace it with the real token after the deploy). Deploy-time context
+> go **only** into Secrets Manager. CDK creates each secret with a random placeholder value. You replace it with the real token after the deploy. Deploy-time context
 > is for **non-secret** config (ARNs, space keys).
 
 ## At-a-glance checklist (do these in order)
@@ -62,10 +62,10 @@ ARN passes through unchanged. Do not create the profile by hand.
    aws bedrock list-inference-profiles --region eu-west-1 --type-equals APPLICATION
    aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn <RagRetrievalStack-generation-... ARN>
    ```
-3. Activate `project` as a cost-allocation tag (Billing > Cost allocation tags), or the filter
+3. Activate `project` as a cost-allocation tag (Billing > Cost allocation tags). Otherwise the filter
    matches no spend ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
    "Tag keys not found: project" means the key has not reached Billing yet (up to 24 h after the
-   first tagged resource); try again the next day. In the dev account the tag has been active since 2026-11-25.
+   first tagged resource). Try again the next day. In the dev account the tag has been active since 2026-11-25.
 
 `scripts/deploy-dev.sh` and `pnpm run deploy:review` resolve every model ARN before CDK runs. They
 print each model's destination regions and refuse any region outside `ALLOWED_MODEL_REGIONS`
@@ -93,13 +93,13 @@ CDK creates each secret with a random placeholder value. Replace it with the rea
 | **`ConfluenceToken`** | `{"email":"svc@you.co","token":"xxxx"}` | `id.atlassian.com/manage-profile/security/api-tokens` (service account) | read the approved spaces |
 
 > ⚠️ **Do not pass the token as a command-line argument.** `--secret-string '{"token":"glpat-..."}'`
-> writes the live token into your shell history permanently, and exposes it in the process table
+> writes the live token into your shell history permanently. It also exposes the token in the process table
 > (`ps aux`) to every other user on the machine for as long as the call runs. That is worse than
-> echoing it, and it contradicts the rule in `manual-cdk-deployment.md`: never put a token in shell
+> echoing it. It also breaks the rule in `manual-cdk-deployment.md`: never put a token in shell
 > history.
 >
-> Read it silently and hand the CLI a file instead. `read -rs` does not echo, `printf` is a shell
-> builtin so nothing forks with the token in its arguments, and `umask 077` makes the file
+> Read the token silently and hand the CLI a file instead. `read -rs` does not echo. `printf` is a shell
+> builtin, so nothing forks with the token in its arguments. `umask 077` makes the file
 > unreadable to anyone else before it exists.
 
 Populate (find the ARN via the console or `list-secrets`):

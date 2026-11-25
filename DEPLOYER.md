@@ -55,7 +55,7 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
    source: GitLab, Confluence or both (D-158). A source you do not use stays unset.
 3. **Confluence spaces** (`confluenceSpaces`). "Which Confluence space keys may the system index?
    What is the site name (the part before `.atlassian.net`)?" Skip this item if the company uses GitLab only.
-4. **The 2 tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
+4. **The tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
    AWS after the deploy?" Item 5 below lists what each token needs. Also ask:
    - "Is the Confluence token a scoped API token or a classic API token?" The default is scoped. The
      type decides `confluenceBaseUrl`.
@@ -118,8 +118,9 @@ Do each check below. Write down every value: section 3 uses them.
      `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1` in a clone of this repository.
    - If it prints another qualifier, stop and report (section 8). Using it needs a `cdk.json` change.
 
-5. **The approved sources and their 2 tokens.** Production needs **both** a GitLab scope and a
-   Confluence scope. If only 1 is approved, stop and report (section 8).
+5. **The approved sources and their tokens.** Production needs at least 1 text source: a GitLab
+   scope, a Confluence scope or both (D-158). If none is approved, stop and report (section 8).
+   Both token secrets exist after the deploy. The secret of an unused source can stay a placeholder.
    - **GitLab token.** Scope **`read_api`** only (`read_repository` is not enough). Role Reporter.
      1 token must read every listed project. For 1 project, use a project access token. For
      several projects, use a group access token on a group that holds all of them.
@@ -131,7 +132,7 @@ Do each check below. Write down every value: section 3 uses them.
      3. Set `confluenceBaseUrl` to `https://api.atlassian.com/ex/confluence/<uuid>`.
      4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
-   - Check: the human confirms that both tokens exist. Do not read, print or store a token
+   - Check: the human confirms that the token of each approved source exists. Do not read, print or store a token
      yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
@@ -282,25 +283,25 @@ in your steps, and you do not copy the lists anywhere else.
 - **How they reach the Lambda.** The deploy reads the file and passes each list to CDK as a context
   value. CDK writes each list into a JSON file inside the exporter's deployment package:
   `allowed-projects.json` for GitLab and `allowed-spaces.json` for Confluence (D-121). The
-  Lambda reads that file when it starts. It does not use an environment variable, because a Lambda
-  allows 4 KB of environment variables in total and 960 project paths are about 47 KB.
+  Lambda reads that file when it starts. It does not use an environment variable. A Lambda
+  allows 4 KB of environment variables in total, and 960 project paths are about 47 KB.
 - **Size.** The 960 paths are about 47 KB in the file, and about 47 KB on the CDK command line. The
   Lambda package limits (50 MB zipped, 250 MB unpacked) are far away. One command-line argument can
-  hold about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number], which is roughly 2,500
+  hold about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. That is roughly 2,500
   project paths. Past that, stop and report (section 8).
 - **A change needs a redeploy.** The list is part of the deployed code. Edit
-  `deployment/production.json`, then run the pipeline again. The next sync uses the new list. A
-  removed project or space is tombstoned (its documents are never cited again).
+  `deployment/production.json`, then run the pipeline again. The next sync uses the new list. The system
+  tombstones a removed project or space, so it never cites its documents again.
 - **A long list is exported in batches.** ExportAll splits each list into batches that fit half
-  of 1 exporter call (15 minutes) and exports them 1 after the other, new projects first. A first
-  import of 960 projects is 48 batches, about 6 hours, in 1 run (design 69 v5.3, section 7). The
-  24-hour run timeout holds about 1,820 GitLab projects when no batch call waits for a busy
-  exporter (840 if every batch waits the most, D-131); a test fails above the first number
-  (`exportBoundSeconds`, `tests/sync-timing.test.ts`), and then the list needs a longer timeout. A
-  first import that runs out of time resumes from its last checkpoint on the next run (owner,
+  of 1 exporter call (15 minutes). It exports the batches 1 after the other, new projects first. A first
+  import of 960 projects is 48 batches, about 6 hours, in 1 run (design 69 v5.3, section 7).
+  The 24-hour run timeout holds about 1,820 GitLab projects when no batch call waits for a busy
+  exporter. It holds 840 if every batch waits the most (D-131). A test fails above the first number
+  (`exportBoundSeconds`, `tests/sync-timing.test.ts`). Then the list needs a longer timeout.
+  A first import that runs out of time resumes from its last checkpoint on the next run (owner,
   2026-11-19).
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
-  Lambda fail when it starts, and the alarm `ExportErrorsAlarm` fires. The Lambda never falls back
+  Lambda fail when it starts. The alarm `ExportErrorsAlarm` then fires. The Lambda never falls back
   to "index everything".
 - **`jq` is not needed in the pipeline.** `pnpm run deploy:production` already reads the file and
   builds the `--context` arguments (`contextArguments` in `infra/deployment-config.ts`). It starts
@@ -390,12 +391,12 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
       rollback". If section 6 names the cause, fix `deployment/production.json` as it says. Then
       start again at step 2.
 
-9. **Human only: confirm the email, fill the 2 tokens and, in `secret-header` mode, the proxy secret.**
+9. **Human only: confirm the email, fill the tokens and, in `secret-header` mode, the proxy secret.**
    - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The human clicks the link.
      Worked when this prints an ARN, not `PendingConfirmation`:
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
-   - CDK created each token secret with a random placeholder value. The human replaces it with the
-     real token. The input is hidden, and the token goes through a file that only the owner can
+   - CDK created both token secrets with a random placeholder value. The human replaces the
+     value of each approved source with the real token. The secret of an unused source stays a placeholder. The input is hidden, and the token goes through a file that only the owner can
      read. It never appears as a command argument:
 
      ```bash
@@ -416,7 +417,7 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
      ```
 
      Replace `svc@you.co` with the email of the Confluence service account. On Linux (and in
-     CloudShell) use `shred -u` instead of `rm -P`. Worked when: both `put-secret-value` calls print
+     CloudShell) use `shred -u` instead of `rm -P`. Worked when: each `put-secret-value` call that you run prints
      a `VersionId`.
    - Until the tokens are in, every sync fails with HTTP 401 and the alarm `ExportAllFailedExecutionsAlarm`
      fires. That is expected.

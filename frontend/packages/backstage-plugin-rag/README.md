@@ -162,9 +162,9 @@ a request that lacks the header `x-rag-proxy-secret`. It answers 403 `request/fo
    Never pass the value as a command argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
    `docs/RUNBOOK.md` ("API protection secret") has the command that reads the secret ARN.
    Do not print the generated value on screen. Give Backstage the same secret through its
-   environment: let your deployment system read it from Secrets Manager and set `RAG_PROXY_SECRET`
-   (for example a CI job that pipes `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`
-   straight into the Backstage secret store, never into a terminal or a log).
+   environment. Let your deployment system read it from Secrets Manager and set `RAG_PROXY_SECRET`.
+   For example, use a CI job that pipes `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`
+   straight into the Backstage secret store, never into a terminal or a log.
    The file must hold only the value, with no newline at the end. Delete the file afterwards.
 2. In Backstage, give the backend the same value as `rag.proxySecret`. Read it from the environment
    (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
@@ -212,7 +212,8 @@ Connect a source before this test.
 | 401 or 403, "Access refused" | No Backstage user sign-in, or a service-only credential. | Sign in as a user. Check the backend auth setup. |
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
-| 429, "Daily limit reached" | The daily cost cap is reached, or the RAG owner engaged the cost kill switch. | Wait for the next UTC day, or ask the RAG owner. |
+| 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next UTC day, or ask the RAG owner. |
+| 429, "Service paused" | The RAG owner, or the budget breaker at 100 % of the monthly budget, engaged the cost kill switch (D-159). It stays on until an operator resets it. | Ask the RAG owner. |
 | 429 with `Retry-After: 5`, title "Ask the docs is busy", then "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy. Try again in a few seconds." (kind `request/rate-limited`, D-143) | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total (D-139). The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
 | 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`, D-143) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s (D-141). | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |

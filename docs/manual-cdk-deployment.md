@@ -24,7 +24,7 @@ contract for the production configuration.
 
 The repository now rejects `--context env=prod` outside GitLab CI. The check sits at the entry point
 of CDK (the AWS Cloud Development Kit, which describes the infrastructure as code). This is
-intentional. Production needs 5 things, and the GitLab pipeline records them: the reviewed hash of
+intentional. Production needs 5 things, and the GitLab pipeline records them. They are the reviewed hash of
 the configuration (a short fingerprint of the file), the check of the account, the list of allowed
 target stacks, a protected environment and a manual approval. You do **not** need an AI agent to
 use the pipeline. You submit or review the change, and then you click the protected manual job.
@@ -49,8 +49,8 @@ you deploy:
 - the destination AWS account ID, and a person or CI identity that can deploy in `eu-west-1`;
 - access to the model, and the real `eu.` Bedrock inference-profile ARN (the full AWS name of the
   model profile). CDK makes the tagged copy of it (D-107);
-- the GitLab projects and Confluence spaces that all employees can read and that their owners approved;
-- real GitLab and Confluence credentials, stored only in the Secrets Manager secrets that the deploy creates;
+- at least 1 source: GitLab projects or Confluence spaces that all employees can read and that their owners approved (D-158);
+- real credentials for each approved source, stored only in the Secrets Manager secrets that the deploy creates;
 - the API protection mode (`none` or `secret-header`), which the owner decides (`DEPLOYER.md`, section 2);
 - a real operations email address that a named person monitors;
 - the activation of the `project` AWS cost-allocation tag, after the first tagged resources exist.
@@ -81,10 +81,12 @@ The script `./scripts/deploy-dev.sh` exists because `RagRetrievalStack` needs `m
 **every** deploy, and without it the query Lambda fails at cold start. The script reads the model
 ARN live from Bedrock (or takes `MODEL_ARN`), so you do not type it.
 
-**A fresh development deployment does not give you a `/query` that answers.** There are 2 cases. If you
-configure no source, the query Lambda (the function that answers the requests) refuses to start. If
-you configure a source, the seeded corpus switches off and nothing is indexed, so every question is
-refused because there is no evidence to cite. Each response also carries `index.stale: true`
+**A fresh development deployment does not give you a `/query` that answers.** There are 2 cases.
+If you configure no source, the query Lambda (the function that answers the requests) refuses to
+start. It needs at least 1 source in `FRESHNESS_REQUIRED_SOURCES`, and the stack fills that list only from
+`gitlabProjects` and `confluenceSpaces`. The sample corpus is still seeded in dev, but nothing can query it.
+If you set `gitlabProjects` to a non-empty list, the seeded corpus switches off and nothing is indexed.
+Then every question is refused because there is no evidence to cite. Each response also carries `index.stale: true`
 (D-75: a stale index is a warning on the answer, not a block). This is the fail-closed design: the
 system refuses when it is unsure. It is not a mistake in your setup. A fresh dev deploy answers only after 1 configured source has a
 real token and 1 completed sync (D-72).
@@ -96,7 +98,7 @@ the pipeline, but the protected manual job is clicked only after a written human
 (`DEPLOYER.md`, section 4). The procedure has 6 steps:
 
 1. In a reviewed commit, replace all non-secret placeholders in `deployment/production.json`. The
-   placeholders are the account ID, the model profile ARN, the approved GitLab and Confluence scope,
+   placeholders are the account ID, the model profile ARN, the approved text-source scope (at least 1 source),
    the base URLs and the operations email. Set the daily cap from the owner's answer.
    `allowedOrigins` stays `[]`: only the Backstage backend calls the API.
 2. Check the file. `validate` makes no AWS call. `review` calls STS and Bedrock and runs `cdk diff`,
@@ -116,14 +118,15 @@ the pipeline, but the protected manual job is clicked only after a written human
    `review` checks readiness **before** it calls AWS. On the template it stops at once, names every
    field that still holds a placeholder, and writes no artifact. 2 rules surprise people:
 
-   - **Both text sources are required.** `gitlabProjects` and `confluenceSpaces` must both be set.
-     The stacks run with 1 source, but `assertDeployableProductionConfig`
-     (`infra/deployment-config.ts`) refuses it. A launch with 1 source is a deliberate code change.
+   - **At least 1 text source is required (D-158).** Set `gitlabProjects` with a real GitLab URL,
+     `confluenceSpaces` with a real Confluence URL, or both. `assertDeployableProductionConfig`
+     (`infra/deployment-config.ts`) refuses a config with no source. It also refuses a source that
+     is half set. Leave an unused source unset.
    - **The real deploy runs only in GitLab CI.** `deploy-production.ts deploy` refuses outside CI.
      So every placeholder you leave costs 1 pipeline run to find. Run `review` locally first.
 
-3. Set up 5 things in the real GitLab project: the runner (the machine that runs the jobs), a
-   protected branch, a protected `production` environment, a short-lived AWS identity, and the
+3. Set up 5 things in the real GitLab project. They are the runner (the machine that runs the jobs), a
+   protected branch, a protected `production` environment, a short-lived AWS identity and the
    protected variable `DEPLOYMENT_ENABLED=true`. The GitLab URL in the `.gitlab-ci.yml` header is a
    comment that does not route anywhere. GitLab ignores it. Do not edit it.
 4. Push the reviewed commit. Let the `deployment:review` job check the AWS identity with STS (the
@@ -166,8 +169,9 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
 ### After the deploy: secrets, first sync, smoke test
 
 1. **Fill the source secrets.** The deploy creates each one with a random placeholder value.
-   Replace that value with the real token. Use a service account for both
-   sources, not a person's token, so the sync survives staff changes. The safe commands (the token
+   Both secrets exist even when you use 1 source. Replace the value of each approved source with
+   the real token. The secret of an unused source can stay a placeholder. Use a service account for each
+   source, not a person's token, so the sync survives staff changes. The safe commands (the token
    is read without echo and never lands in shell history) are in
    [17_secrets_and_tokens.md](17_secrets_and_tokens.md). Scopes and adding repos or spaces:
    [13_connecting_data_sources.md](13_connecting_data_sources.md).
@@ -258,8 +262,8 @@ For the Backstage host route, the sidebar, the proxy and the authentication sett
 
 ## Stop conditions and rollback
 
-Stop and investigate. Do not press on if any of these differ from the reviewed values: the account
-and Region, the list of stacks, the model ARN, the origin, the source scope or the diff. To contain
+Stop and investigate. Do not press on if any of these differ from the reviewed values. The values are the account
+and Region, the list of stacks, the model ARN, the origin, the source scope and the diff. To contain
 answering, use the query kill switch or the withdrawal pause. Pause ingestion when you doubt the
 integrity of the corpus. Before you consider any destructive action, roll back to the compatible
 configuration or endpoint.

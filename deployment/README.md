@@ -10,9 +10,9 @@ contract, but `review` and `deploy` reject every placeholder before contacting C
 Do not put credentials, source tokens, passwords, or secret values in this directory. Populate
 secrets only after the stacks create their Secrets Manager entries. Replace the placeholders in a
 reviewed commit with the destination account ID, a confirmed eu-west-1 model-profile ARN, source
-owner-approved GitLab projects and Confluence spaces. The
+owner-approved GitLab projects, Confluence spaces or both (at least 1 source, D-158). The
 file also pins the daily cap, grounding
-threshold, retrieval breadth, deprecation filter, generation-template mode, and query-decomposition
+threshold, retrieval breadth, deprecation filter, and query-decomposition
 mode so a redeploy cannot silently reset those runtime choices.
 
 `context.apiProtection` is an optional deployer-editable setting (D-63). It selects how the `/query`
@@ -55,7 +55,7 @@ context). Unset keeps the stack defaults. Validation refuses an unknown value:
 - `context.generationPath` (default `retrieve-and-generate`): `converse` turns on the Converse
   experiment (D-100).
 - `context.rerankerModelArn` (default unset): a foundation-model ARN in an allowed EU region, used
-  only on the `converse` path. Bedrock Rerank exists in the EU only in eu-central-1. The production
+  only on the `converse` path. The ARN must be in eu-central-1, the only EU Region with Rerank (D-111). The production
   residency check (`scripts/deploy-production.ts`) does not resolve this ARN yet (D-104 open item).
 - `context.guardrailTier` (default `classic`): `standard` routes both guardrails through the EU
   guardrail profile `eu.guardrail.v1:0` (D-99). The contextual-grounding filter stays Classic:

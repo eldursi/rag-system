@@ -1,33 +1,43 @@
 # System Diagrams
 
-Six views of the same system, each drawn from the code cited in
-[`architecture.md`](architecture.md). They show the ADR-0017 target engine: `RagIngestionStack`
-plus `RagRetrievalStack`.
+6 views of the same system, each drawn from the code cited in [`architecture.md`](architecture.md). They show
+the ADR-0017 target engine: `RagIngestionStack` plus `RagRetrievalStack`.
 
-> **Status boundary:** these are the current CDK and runtime design, not proof of deployed
-> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-25
-> (D-136 to D-141; the first dated live proof is [live proof 2026-11-18](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
-> pages as rendered HTML (D-126).
+**Read the diagrams in this order** (new to the system?):
 
-> These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
-> build on a semicolon inside a fenced mermaid block — Mermaid reads `;` as a statement separator and
-> one stray semicolon silently blanks that diagram *and* every diagram after it.
->
-> **Generation model.** The model is configuration, not code (D-45). `modelArn` and the optional
-> `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each
-> into an application inference profile tagged `project=rag-system` (D-107). `assertEuModelArn` refuses a non-`eu.` profile at synth, and the
-> deploy tooling resolves every profile and refuses a destination Region outside
-> `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
+1. [User journeys](journeys.md), the overview.
+2. [The system on AWS, 1 picture](../aws-architecture.html).
+3. [System map](system-map.md), the flow.
+4. [Journey 1](journey-employee.md) and [Journey 2](journey-content-owner.md).
+5. This page, section 5, then section 4.
+6. The builder views: sections 1, 2, 3 and 6 of this page, then
+   [Diagrams of sync, cost and deploy](../02_architecture_diagrams.md).
+
+**Which view answers which question:**
+
+| Section | The question it answers |
+|---|---|
+| [1. Context](#1-context) | Who and what does the system talk to? |
+| [2. Components and dependency edges](#2-components-and-dependency-edges) | Which code depends on which, and where does AWS code live? |
+| [3. Deployment](#3-deployment) | Which AWS resources are in which stack, and what calls what? |
+| [4. Sequence: document ingestion](#4-sequence-document-ingestion) | What happens, step by step, in 1 scheduled sync? |
+| [5. Sequence: query to answer](#5-sequence-query-to-answer) | What happens, step by step, to 1 question? |
+| [6. Data flow: a document becomes a retrievable chunk](#6-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
+
+> **Status boundary:** these are the current CDK and runtime design, not proof of deployed resources. The 2
+> target stacks were last redeployed to the dev account on 2026-11-25 (D-136 to D-141). The first dated live
+> proof is [live proof 2026-11-18](../live-proof-2026-11-18.md). The sources are GitLab Markdown and
+> Confluence pages as rendered HTML (D-126).
 
 ---
 
 ## 1. Context
 
-Who and what the system talks to. The only inbound path is the public
-`/query` and `/feedback` API: no IP allowlist, no resource policy, no authentication
-(ADR-0019, `apiProtection` mode `none`, the default, D-63). The optional mode `secret-header`
-(ADR-0020, D-95) admits only callers that send the `x-rag-proxy-secret` header, in practice the
-Backstage backend plugin. Backstage is the intended route; it is enforced only in `secret-header` mode.
+Who and what the system talks to. The only inbound path is the public `/query` and `/feedback` API. It has
+no IP allowlist, no resource policy and no authentication (ADR-0019, `apiProtection` mode `none`, the
+default, D-63). The optional mode `secret-header` (ADR-0020, D-95) admits only callers that send the
+`x-rag-proxy-secret` header. In practice that is the Backstage backend plugin. Backstage is the intended
+route. Only mode `secret-header` enforces it.
 
 **Part 1 of 4 - the employee asks through Backstage.**
 
@@ -533,8 +543,8 @@ source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same ti
 branch each); IngestAll runs them 1 after the other. Every exporter call runs the one engine
 (`ingestion/common/engine.py`) through 1 protocol action (`ingestion/common/protocol.py`). The
 engine is the only writer of the source record (D-70); the machines write no DynamoDB item. Each
-machine adds its own hold on `lock#n` and removes it again; a run that finds the lock held skips
-the source with no email (design 69 D17, D27). No clock decides anything (design 69 D5).
+machine adds its own hold on `lock#n` and removes it again. A run that finds the lock held skips the source
+and sends no email (design 69 D17, D27). No clock decides anything (design 69 D5).
 
 The sources are independent (D-98). A failed source ends its own failure path and the other source
 carries on; the machine ends failed after all sources ran.
@@ -707,8 +717,9 @@ Key behaviours:
 
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
-  It blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
-  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, deployed to dev 2026-11-25). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
+  It blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer. Names
+  are not masked (D-118). Emails, phones and usernames are not masked (D-125, deployed to dev 2026-11-25).
+  It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.
@@ -909,7 +920,20 @@ flowchart TD
     IDX -.exact hit the answer does not cite.-> REL
 ```
 
-**Two constraints on this flow that are hard to reverse.** Chunking is fixed at data-source
-creation — changing it means recreating the data source and re-ingesting everything. And the set of
-non-filterable metadata keys is fixed at index creation — changing it replaces the index. Both are
-replacement operations, not configuration changes.
+**2 constraints on this flow are hard to reverse.** Chunking is fixed when the data source is created. A
+change recreates the data source and re-ingests everything. The set of non-filterable metadata keys is fixed
+when the index is created. A change replaces the index. Both are replacements, not configuration changes.
+
+---
+
+## Notes for builders
+
+> **Generation model.** The model is configuration, not code (D-45). `modelArn` and the optional
+> `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each into an
+> application inference profile tagged `project=rag-system` (D-107). `assertEuModelArn` refuses a non-`eu.`
+> profile at synth. The deploy tools resolve every profile and refuse a destination Region outside
+> `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
+
+> **Mermaid lint.** `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`) checks these diagrams. It fails the
+> build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, and 1 stray
+> semicolon blanks that diagram and every diagram after it.

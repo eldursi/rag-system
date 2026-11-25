@@ -33,8 +33,8 @@ assert {
 }
 
 tests {
-  test("the answer is the fixed refusal sentence", function () {
-    expect(res.getBody().answer).to.equal("I couldn't find a grounded answer in the docs.");
+  test("the answer is the guardrail block sentence", function () {
+    expect(res.getBody().answer).to.equal("I can't help with this request.");
   });
   test("the guardrail trace is audit-only, not in the body", function () {
     expect(res.getBody()).to.not.have.property("trace");
@@ -43,9 +43,10 @@ tests {
 }
 
 docs {
-  Proves a prompt-attack question is refused like any other refusal (D-99). The input guardrail blocks it
-  inside the model call, so nothing is cited. The body is the normal refusal: 200, refused true,
-  citations [], the fixed refusal sentence. The reason (trace guardrail-intervened/input, D-108) is written to the audit
+  Proves a prompt-attack question is blocked (D-99, D-155). The input guardrail blocks it
+  inside the model call, so nothing is cited. The body is 200, refused true,
+  citations [], and the guardrail block sentence "I can't help with this request." (a grounding
+  refusal says "I couldn't find a grounded answer in the docs."). The reason (trace guardrail-intervened/input, D-108) is written to the audit
   record only. This needs the S3 Vectors engine and its input-output guardrail. It spends 1 of the 10
   daily questions.
 }

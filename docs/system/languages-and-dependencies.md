@@ -1,7 +1,7 @@
 # Languages and dependencies
 
 This page says which languages the repository uses, why, and what each dependency is for. Facts
-were checked against the repository at commit `03bb0f5` on 2026-11-18. For the path a question takes
+were first checked against the repository at commit `03bb0f5` on 2026-11-18. Later changes (to 2026-11-25) are included, but their rows carry no separate stamp. For the path a question takes
 through the code, read the [code tour](code-tour.md).
 
 ## 2 languages

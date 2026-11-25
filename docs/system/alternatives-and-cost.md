@@ -5,7 +5,7 @@ This page answers 2 questions:
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
 2. What does it cost, what stops a runaway bill, and how do the documents stay fresh?
 
-Code facts were checked at commit `03bb0f5` on 2026-11-18. Prices are the pricing research of **2026-11-18**.
+Code facts were first checked at commit `03bb0f5` on 2026-11-18. Later changes (to 2026-11-25) are included, but their rows carry no separate stamp. Prices are the pricing research of **2026-11-18**.
 Each claim carries a label:
 
 - **VERIFIED**: read on an AWS or Anthropic page on 2026-11-18.
@@ -118,9 +118,16 @@ KB stays out of scope because it cannot use S3 Vectors (owner rule). The owner c
 | **Kill switch** | 1 DynamoDB item closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAgenticCall` |
 | **Monthly budget that trips the kill switch** | 50 USD per month, filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast; 100 % actual trips the circuit breaker, which engages the kill switch. A daily 20 USD budget and a Cost Anomaly alert at 10 USD only email (D-84). The `project` cost tag is active since 2026-11-25. | `infra/constructs/cost-control-construct.ts` |
 
-Other guards: API Gateway allows 3 requests per second (burst 10, D-139, D-141); the query Lambda runs at most 20
-at once; the Backstage backend allows each user 1 question in flight and 10 per minute; a question has at most 4,000 characters; generation uses temperature 0.2 and at most 800
-output tokens (D-57). Model spend is tagged: CDK copies the `eu.` profile into a tagged application
+Other guards:
+
+- API Gateway allows 3 requests per second (burst 10, D-139, D-141).
+- The query Lambda runs at most 20 at once.
+- The Backstage backend allows each user 1 question in flight and 10 per minute.
+- A question has at most 4,000 characters.
+- Generation uses temperature 0.2 and at most 800
+  output tokens (D-57).
+
+Model spend is tagged. CDK copies the `eu.` profile into a tagged application
 inference profile (D-107).
 
 What is still missing:

@@ -13,8 +13,8 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 ## Architecture at a glance
 
 - **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
-- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68). An in-call input-output guardrail blocks prompt attacks and masks 6 types of personal data in answers (names, emails, phones and usernames are not masked, D-118, D-125); grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
-- **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin. In mode `secret-header` a follow-up conversation belongs to the signed-in user; in mode `none` anyone who holds a session id can continue that conversation (D-122).
+- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68). An in-call input-output guardrail blocks prompt attacks. It masks 6 types of personal data in answers (it does not mask names, emails, phones or usernames, D-118, D-125). Grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
+- **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin. In mode `secret-header`, a follow-up conversation belongs to the signed-in user. In mode `none`, anyone who holds a session id can continue that conversation (D-122).
 - **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, per-user and total limits, then forward to the API) (D-90 to D-93, D-139). Plugin versions: D-140.
 - **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), 2 sync machines (design 69, D-133): ExportAll exports both sources at the same time in batches, saving every 200 documents, then IngestAll indexes them 1 at a time. A first GitLab import of about 960 projects ends in 1 run. The project and space lists ship as files inside the exporter package, so a list change needs a redeploy (D-121).
 - **Cost and alerts:** org-wide daily question cap, monthly tag-scoped budget that trips the kill-switch, alert-only daily budget (D-84), and OpsAlerts alarms including `CapReached`, `PermanentRetrievalErrors`, `BreakerUnrecognised` and a per-exporter `Duration` alarm (D-94, D-97, D-133).
@@ -50,7 +50,7 @@ mkdocs build --strict                                          # the ONLY check 
 ```
 
 **`pnpm run check` alone is not "the repo is green".** It does not touch the frontend (separate
-workspace, its own lockfile) or the documentation build - a broken doc link kept CI red for nine
+workspace, its own lockfile) or the documentation build. A broken doc link kept CI red for nine
 commits before anyone ran `mkdocs`. The commands above are what CI runs. The subshells are
 deliberate: each returns you to the repository root. Run `backstage:install` before
 `backstage:check`: without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
@@ -88,7 +88,7 @@ The docs are an MkDocs site with search, a menu and rendered diagrams. To open i
    mkdocs serve
    ```
 3. Open http://127.0.0.1:8000 in a browser. Pages reload when you save a file.
-4. Use the **Start Here** menu: [System map](docs/system/system-map.md) (where each part lives),
+4. Use the menus **Understand it** and **How it works**: [System map](docs/system/system-map.md) (where each part lives),
    [Code tour](docs/system/code-tour.md), and the
    [open suggestions](docs/research/scalability-review-2026-11-25.md) (by part and priority).
 

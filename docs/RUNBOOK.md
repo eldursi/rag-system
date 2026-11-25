@@ -69,10 +69,9 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 
 ## Verify (smoke test)
 A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
-It runs 7 checks: a grounded question returns HTTP 200, is not refused and has at least 1 citation;
-the response carries `lane`, `latencyMs` and `traceId`; an unanswerable question gets an honest
-refusal; a request without an idempotency key gets 400; and `POST /feedback` accepts a verdict
-(`scripts/smoke.mjs`). (An
+It runs 7 checks (`scripts/smoke.mjs`). A grounded question returns HTTP 200, is not refused and has at least 1 citation.
+The response carries `lane`, `latencyMs` and `traceId`. An unanswerable question gets an honest
+refusal. A request without an idempotency key gets 400. `POST /feedback` accepts a verdict. (An
 idempotency key is a unique value that lets the system spot a repeated request.) The command exits with a non-zero code when a check fails.
 
 A Bruno collection holds ready-made manual calls to `/query`, `/feedback` and the development console. Find it in `bruno/rag-system/` (see `bruno/README.md`).
@@ -129,7 +128,8 @@ If the check fails, fix the prompt file and redeploy; production runs the same f
 ## Emergency stop - kill switch (blocks all `/query` spend)
 The cost guard is the code that limits spending. On every question (since D-53 every question takes
 the one answer lane, `answer` in the code), it checks a DynamoDB item with
-`pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
+`pk=killswitch`. The switch counts as engaged unless `engaged` is absent or exactly `false`. Any other
+value, such as a string, counts as engaged. DynamoDB is the AWS key-value database.
 ```bash
 COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
@@ -188,7 +188,7 @@ You must reset the switch by hand to resume.
 > Stopping a run part-way has 2 effects. Its source locks stay in place until they expire (24 h 30
 > min). (A lock is the claim that one run holds on one source.) The run also advances no watermark.
 > (A watermark records when a source was last captured and fully indexed.) An IngestAll run that you
-> stop leaves its Knowledge Base ingestion job running: stop the job too
+> stop leaves its Knowledge Base ingestion job running. Stop the job too
 > (`aws bedrock-agent stop-ingestion-job`). The index turns stale after 48 hours, and every answer
 > carries `index.stale: true` (D-75). Answering keeps working. **Re-enable the schedule soon.** If
 > you do not, every user gets an ageing index, and you trade a cost incident for a freshness
@@ -296,8 +296,8 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
 **Confirm that the pause took effect.** While the pause is set, `/query` returns **HTTP 503
 `freshness/paused`** on every request. (An ageing watermark gives no error. The system still
 answers, with `index.stale: true`, D-75.) The pause deliberately does not use the 429 code of the
-daily cap. A browser shows 503 as "Answering is paused" and 429 as "Daily limit reached". If you
-checked for the wrong code during an incident, you would wrongly decide that a working control had
+daily cap. A browser shows 503 as "Answering is paused", and 429 as "Daily limit reached" (daily cap) or "Service paused" (kill switch, D-159). If you
+check for the wrong code during an incident, you wrongly decide that a working control has
 failed.
 
 > **A second withdrawal does NOT inherit the verification of the first one ([D-42](decision-log.md#d-42)).**
@@ -387,10 +387,11 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
 ## Alarms & audit
 - Operations alarms go to the shared **`OpsAlerts`** SNS topic (in `RagIngestionStack`). SNS is the
-  AWS Simple Notification Service, which sends the alert emails. The alarms cover these events: API
-  5xx errors (server-side failures), Lambda errors and throttles, Lambda p95 latency (the time that
-  95 % of requests stay under), messages visible in a dead-letter queue (a queue that holds messages
-  that could not be processed), and failed sync executions (`ExecutionsFailed`). Production
+  AWS Simple Notification Service, which sends the alert emails. The alarms cover these events:
+  API 5xx errors (server-side failures), Lambda errors and throttles, and failed sync executions (`ExecutionsFailed`).
+  They also cover Lambda p95 latency (the time that
+  95 % of requests stay under). They also cover messages visible in a dead-letter queue (a queue that holds messages
+  that could not be processed). Production
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
   subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
   `PendingConfirmation` (D-94).
@@ -468,7 +469,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   |---|---|
   | `citedUris` are the **wrong documents** | retrieval, not generation. Check the corpus, the embedding, the deprecation filter |
   | `citedUris` are the **right documents** | generation. The model had the evidence and misread it |
-  | `contextUsagePercent` very low | the answer leant on a fraction of what was retrieved — often a breadth or ranking problem |
+  | `contextUsagePercent` very low | the answer leant on a fraction of what was retrieved - often a breadth or ranking problem |
   | `citedUris` empty on an answer | it answered without citing anything; check `AnswerPolicy` and the refusal path |
 
   **A refusal with the block text (D-155).** A user who sees "I can't help with this request." met a guardrail block, not a

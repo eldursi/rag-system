@@ -3,29 +3,29 @@
 > **Start page for the company account: `DEPLOYER.md` (repo root).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
 
 How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (pages). There is no Jira source (D-47). All source
-config is CDK **context** flags + **Secrets Manager** values; adding a source is a config change +
-redeploy, not a code change.
+config is CDK **context** flags plus **Secrets Manager** values. To add a source, you change config and
+redeploy. You do not change code.
 
 > **ADR-0010 gate (all sources):** index only **employee-readable, source-owner-approved** content.
-> Every source is closed by default - an unset allowlist means that source simply doesn't run. Get the
-> owner's OK before adding a repo/space to the allowlist.
+> Every source is closed by default. An unset allowlist means that source does not run. Get the
+> owner's OK before you add a repo or space to the allowlist.
 
-> **A PRODUCTION deploy needs BOTH text sources, not one.** The stacks are happy with a single source
-> (`workflowActive` is an OR), so connecting only GitLab works fine in dev and reads as finished here.
-> `assertDeployableProductionConfig` is stricter: it checks GitLab and Confluence **independently**
-> (`infra/deployment-config.ts`) and refuses production while either scope is unconfigured -
-> so a correctly connected GitLab still fails with *"Confluence text-source scope is not configured"*.
-> Check with `pnpm run deploy:review --config deployment/production.json`, which lists every
-> unconfigured field at once; `deploy:validate` exits 0 here and will not tell you. Relaxing the gate
-> to one source is an **owner decision**, not a config tweak - it is a safety gate.
+> **A PRODUCTION deploy needs at least 1 text source: GitLab, Confluence or both (D-158).** Fill each
+> source you use completely: the list and its real base URL. Leave a source you do not use unset: an
+> empty list and the placeholder URL. `assertDeployableProductionConfig` (`infra/deployment-config.ts`)
+> refuses a half-configured source (a list with the placeholder URL, or a real URL with an empty list).
+> It also refuses a config with no source at all. Check with
+> `pnpm run deploy:review --config deployment/production.json`, which lists every unconfigured field
+> at once; `deploy:validate` exits 0 here and will not tell you.
 
 ## How ingestion flows (so the config makes sense)
-Each source has an **exporter Lambda** that pulls content and writes it (GitLab Markdown, Confluence
-rendered HTML, D-126) with a typed `.metadata.json` sidecar to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). 2
-**Standard Step Functions machines** drive it (design 69, D-133): **ExportAll** runs every exporter at
-the same time, in batches, then starts **IngestAll**, which runs `StartIngestionJob` on the S3 Vectors
-KB for 1 source at a time and polls to terminal. Both alert `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
-removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
+Each source has an **exporter Lambda**. It pulls content and writes it to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). The content is GitLab Markdown or Confluence
+rendered HTML (D-126). Each file has a typed `.metadata.json` sidecar.
+2 **Standard Step Functions machines** drive the exporters (design 69, D-133).
+**ExportAll** runs every exporter at
+the same time, in batches. Then it starts **IngestAll**. IngestAll runs `StartIngestionJob` on the S3 Vectors
+KB for 1 source at a time. It polls until the job reaches a final state. Both alert `OpsAlerts` on failure. Writes are **SHA-gated**, so the system never re-embeds unchanged docs.
+Removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
 versions; D-77). The cadence is **twice daily, 03:00 and 12:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
 
 ### Sizing: what 1 run covers (design 69 v5.3, section 7)
@@ -38,7 +38,7 @@ versions; D-77). The cadence is **twice daily, 03:00 and 12:00 UTC** (`SYNC_SCHE
   `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
 - Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
 - A batch saves the sync state every 200 documents. A call that times out marks only its own batch
-  incomplete (D-136): the later batches still run, and the source is ingested without a new
+  incomplete (D-136). The later batches still run. The source is ingested without a new
   watermark. The alarm `ExportDurationAlarm` warns at 80 % of the timeout. The next run goes on from the
   last save. There is no in-Lambda time budget (design 69 D5).
 - The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
@@ -57,8 +57,8 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   --context gitlabBaseUrl=https://gitlab.your-company.com   # omit for gitlab.com
 ```
 - `gitlabProjects` is a CSV of project paths (`group/subgroup/repo`). Empty = GitLab ingestion OFF.
-  The list ships inside the exporter's deployment package as `allowed-projects.json`, not as an env var
-  (Lambda env vars hold 4 KB in total), so a change needs a redeploy (D-121).
+  The list ships inside the exporter's deployment package as `allowed-projects.json`. It is not an env var,
+  because Lambda env vars hold 4 KB in total. A change needs a redeploy (D-121).
 - **Only Markdown (`.md`) file changes are ingested** (owner constraint - do not broaden). Each `.md`
   becomes one citable document; front-matter `title`/`date`/`status: deprecated`/`identifiers` feed the
   sidecar (title + `modified_at` freshness + `deprecated` suppression + exact-identifier lookup).
@@ -84,8 +84,8 @@ There is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a c
 up at the next 03:00 or 12:00 UTC run.
 
 To change the **cadence**, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 12]`, 1
-EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test bounds a missed
-run and the freshness alarm against the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
+EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test checks that a missed
+run and the freshness alarm stay within the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
 
 ---
 
@@ -98,11 +98,11 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
   --context confluenceSpaces=ENG,OPS,SEC        # CSV of SPACE KEYS (not names)
 ```
 - `confluenceSpaces` is a CSV of **space keys** (the short key in a space URL, e.g. `ENG`). Empty =
-  Confluence ingestion OFF; the exporter fails closed with zero spaces (ADR-0010).
+  Confluence ingestion OFF. The exporter fails closed with zero spaces (ADR-0010).
 - The list ships inside the exporter's deployment package as `allowed-spaces.json`, not as an env var (D-121).
-- **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy - the
-  exporter picks it up on the next sync. To disconnect one, remove it and redeploy; its docs are
-  tombstoned (never cited again).
+- **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy. The
+  exporter picks it up on the next sync. To disconnect one, remove it and redeploy. The system tombstones its docs,
+  so it never cites them again.
 - Pages export as the HTML that Confluence renders (`body-format=export_view`): macros are
   expanded and links are absolute. The Bedrock default parser reads the `.html` file
   ([D-126](decision-log.md#d-126)). Page

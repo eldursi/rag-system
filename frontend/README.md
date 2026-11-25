@@ -1,7 +1,7 @@
 # Frontend
 
-This folder is its own pnpm workspace (a set of packages that share one install). It holds 5 packages.
-The workspace lists 3 of them (`pnpm-workspace.yaml`). The 2 Backstage plugins each have their own pnpm root and lock file.
+This folder is its own pnpm workspace (a set of packages that share one install). It holds 4 packages in `packages/` and 1 app in `apps/` (the standalone dev page).
+The workspace lists 3 of them: 2 packages and the app (`pnpm-workspace.yaml`). The 2 Backstage plugins each have their own pnpm root and lock file.
 The rules and entry points are in `frontend/AGENTS.md`.
 
 - `packages/rag-chat-core` - the API client (`src/client.ts`), the types for data sent over the network (`src/types.ts`),
