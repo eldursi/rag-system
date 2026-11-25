@@ -454,6 +454,8 @@ Four checks, in order:
    `grounded: false`, so an unchecked tail never ships ([D-105](../decision-log.md#d-105)). The guardrail itself is `CfnGuardrail`
    with a single `GROUNDING` filter at threshold **0.7**, explicitly `action: 'BLOCK', enabled: true`
    (`infra/constructs/query-api-construct.ts`).
+   `evidenceText` holds each distinct passage text once, in first-seen order, because `RetrieveAndGenerate`
+   repeats a reference per citation span and each repeat would bill grounding units again ([D-156](../decision-log.md#d-156)).
 4. **Answerability.** An optional narrow yes/no LLM judge that catches a *faithful non-answer* —
    a grounded "I couldn't find this in the docs" that grounding passes but which must refuse
    deterministically. Scoped to model-generated answers and

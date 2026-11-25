@@ -1,6 +1,6 @@
 # 69 — Sync redesign: exports in parallel, then one ingestion job per usable source
 
-Status: ready-for-human (slices 69a-69e built, D-130 to D-133, D-135; open: the dev deploy and its live checks)
+Status: ready-for-human (slices 69a-69e built, D-130 to D-133, D-135; deployed to dev 2026-11-25 08:16 UTC; open: a live sync, blocked by the dev GitLab token's HTTP 401, review row ING-13)
 Design of record: `../design-69-sync-shape-c-v5.md` (v5.3)
 Blocked by: none
 Plan row: owner question 2026-11-18 ("why one humongous state machine; why can the Confluence export only start after GitLab?")

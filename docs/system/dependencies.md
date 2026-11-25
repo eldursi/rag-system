@@ -213,8 +213,8 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    arrives through `core-components`, so a minor bump there can move it with nothing in this repo
    pinning it. Both internal packages `@rag/chat-core` / `@rag/chat-ui` are `0.1.0`. The contract types for
    `/query` and `/feedback` live in a 0.x package consumed by two independent UIs.
-6. **Node version spread: build and run on 24, frontend floor 20.** CI builds and tests on `node:24`, the frontend
-   floor is `>=20`, and every Node Lambda is pinned to `NODEJS_24_X`. Bundling happens on the CI/laptop
+6. **Node version: build and run on 24.** CI builds and tests on `node:24`, the frontend
+   floor is `>=24` since [D-157](../decision-log.md#d-157) (was `>=20`), and every Node Lambda is pinned to `NODEJS_24_X`. Bundling happens on the CI/laptop
    Node, so a Node API missing from the Lambda runtime would only fail at cold start, not in `pnpm run check`.
 7. **Frontend is on older tooling than the root.** The root is on `vitest 5.1.1` and TypeScript 6.0.3 (D-66). The
    frontend surfaces are on `vitest 2.1.9` and TypeScript 5.9.3, while the standalone app builds with Vite 8 and

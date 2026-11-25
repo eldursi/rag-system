@@ -35,7 +35,7 @@ Spec: ../spec.md (Implementation Decisions)
 
 ## Done when
 - [ ] Fitness tests pin the EU Region list on `foundation-model` ARNs and the absence of `dynamodb:Scan` on the query role.
-- [ ] The trust policy has `aws:SourceArn`, with a test.
+- [x] The trust policy has `aws:SourceArn`, with a test (done by D-144, `infra/constructs/s3-vectors-kb-construct.ts:104`).
 - [ ] A dev deploy answers a question after the change (smoke test).
 - [ ] Decision-log entry: the output-filter choice, with alternatives.
 
