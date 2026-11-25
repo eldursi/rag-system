@@ -12,6 +12,8 @@ Observability and Evaluations (judges answer quality).
 > **Under independent review (owner, 2026-11-25).** This page judges AgentCore against our current design and the
 > agent-written ADR-0017 and D-127. The owner asked for an independent assessment that questions those records and answers
 > "why not native AWS?". Read the verdict below as provisional.
+>
+> **Review written (2026-11-25):** [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md). It corrects 2 statements on this page (Gateway and REST APIs; Harness guardrails).
 
 ## Verdict: no, not so far
 

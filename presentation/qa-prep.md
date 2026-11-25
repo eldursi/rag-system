@@ -1,11 +1,11 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 20 questions a principal or
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 23 questions a principal or
 platform engineer, or someone new to RAG, is most likely to ask, each with a short answer and the
 page that backs it.
 Read the page before the talk; quote its numbers, not these.
 
-## The 20 hardest questions
+## The 23 hardest questions
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
@@ -56,14 +56,17 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
 
 7. **Why S3 Vectors, and not a Managed KB, OpenSearch or pgvector?**
-   We started in June on a Bedrock Managed Knowledge Base, but Bedrock runs its store, it has no
-   GitLab connector, and its Confluence connector cannot drop a `deprecated` page; in July the owner
-   chose our own Knowledge Base on S3 Vectors for low storage cost and full control (ADR-0015,
-   ADR-0017, reconfirmed in D-52), and accepted that Haiku 4.5 generation costs more than the Managed KB (77 against 59 USD a month at 9,000 questions). Against the other stores, S3 Vectors has no cluster and costs cents
-   a month at this size, while OpenSearch Serverless bills by the hour even when idle and Aurora
-   pgvector adds a cost floor and a database to run. The price we accept is semantic-only search and
-   our own exporters; the index mode is ENHANCED, verified live.
-   Backing: deck slides 19 and 20; ADR-0015, ADR-0017, D-52; `docs/research/managed-services-review-2026-11-18.md`.
+   The owner wants the vector store to be our own S3 vector bucket. A Managed Knowledge Base keeps its
+   own store, "managed completely by Bedrock", so it cannot meet that (D-149). Owning the store gives
+   control: a visible index, semantic chunking, Titan embeddings that run in eu-west-1, and
+   `RetrieveAndGenerate` with sessions, which a Managed KB does not support. Cost is a minor reason at
+   25 users: a Managed KB would add a few USD a month. We started in June on a Managed KB; it also has
+   no GitLab connector. Against the other stores, S3 Vectors has no cluster and costs cents a month at
+   this size, while OpenSearch Serverless bills by the hour even when idle and Aurora pgvector adds a
+   cost floor and a database to run. The price we accept is semantic-only search and our own
+   exporters; the index mode is ENHANCED, verified live.
+   Backing: deck slides 19 and 20; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
+   `docs/research/why-not-native-aws-2026-11-25.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
    AWS stopped allowing new Confluence and web-crawler connectors on this Knowledge Base type on
@@ -106,23 +109,27 @@ Read the page before the talk; quote its numbers, not these.
     Backing: ADR-0010, `DEPLOYER.md` section 3, design 57 v3.
 
 13. **Why no hybrid search?**
-    Hybrid search runs a keyword search and a vector search together. Bedrock supports it only on
-    Amazon RDS, OpenSearch Serverless and MongoDB Atlas, which all cost more (a cluster that runs
-    all the time) and Atlas is a third-party processor; S3 Vectors costs cents a month but is
-    semantic only. The exact index in DynamoDB only adds optional related links; it does not change retrieval or the answer.
+    Hybrid search runs a keyword search and a vector search together. Through a Bedrock Knowledge
+    Base, the API reference names OpenSearch Serverless for `HYBRID` search and gives other stores
+    `SEMANTIC` only (read 2026-11-25); OpenSearch Serverless bills compute all the time. S3 Vectors
+    itself added hybrid search in November 2026, but the Knowledge Base does not offer it on S3 Vectors
+    `[VERIFY]`. A Managed Knowledge Base has hybrid search, but it cannot use our own store (D-149). The exact index in DynamoDB only adds optional related links; it does not change retrieval or the answer.
     Identifier retrieval quality is an evaluation risk, and we revisit if the golden set shows identifier questions failing.
     Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
 
 14. **Is this agentic RAG?**
     No: it is retrieval with a grounding check, 1 search and 1 answer per question, and every answer
-    passes `AnswerPolicy.finalise` or becomes a refusal. That is the owner's choice of cost and
+    passes `AnswerPolicy.finalise` or becomes a refusal. AWS describes an agent as a model with tools
+    "orchestrated in a loop", where the model selects the tool (Generative AI Lens, "Agentic AI",
+    read 2026-11-25). In our system the code fixes the order of steps, retrieval always runs, and the
+    model chooses nothing. The API's `lane: "agentic"` value is a leftover name from before D-53. That is the owner's choice of cost and
     control over the highest accuracy (ADR-0017), not a technical limit. Agentic RAG, where the model
     plans sub-queries and searches several times, reopens only with evidence that multi-part
     questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit
     today: it needs a Managed Knowledge Base, its guardrails can block but not mask personal data,
     and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
     own example, 10 chunks already covered all 6 parts of a comparison question.
-    Backing: D-142; ADR-0017 risk 3; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
+    Backing: D-142; ADR-0017 risk 3; https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/agentic-ai.html; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
     Knowledge Bases" (read 2026-11-25); deck slide 25; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
@@ -180,6 +187,38 @@ Read the page before the talk; quote its numbers, not these.
     Teams adding their own repo with 1 line in `catalog-info.yaml` is a proposal (design 57 v3).
     Backing: deck slide 2 (note); `ingestion/gitlab_export/gitlab_client.py` (`.md` only, D-11; the
     `/-/blob/` citation URL); `.scratch/architecture-review-2026-11/backstage-host-brief.md`; ADR-0010.
+
+21. **Why not use the native AWS services, such as AgentCore?**
+    Most of the path is native already: a Bedrock Knowledge Base, `RetrieveAndGenerate` with its sessions,
+    Guardrails for PII masking and the grounding check, AWS Budgets and the API Gateway throttle. Our own
+    code is the freshness gate, the daily cap, the exact lookup, the audit record, the exporters and the
+    Backstage per-user limits. A review on 2026-11-25, at 25 daily users, checked each native option.
+    AgentCore Harness puts an agent loop in front of our 1-pass call: 1.2 to 2.7 times the cost per
+    question, and the Gateway Knowledge Base tool accepts only a Managed Knowledge Base. AgentCore Gateway
+    can front our REST API. Its per-user limits need a per-user token and fail open, so they cannot hold
+    "1 question in flight per user". Memory and Identity solve problems we do not have. A Managed
+    Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner
+    requires our own S3 vector bucket (D-149). We do adopt AgentCore Evaluations to judge answer
+    quality (ticket 73). AgentCore Gateway is not used: the owner rules out MCP (question 23).
+    Backing: `docs/research/why-not-native-aws-2026-11-25.md`; D-148; D-149; D-142; ADR-0017 (amendments of 2026-11-25).
+
+22. **Why not Strands Agents or LangChain?**
+    Both are frameworks for agents that choose tools in a loop. Our answer path is fixed code: 1 Bedrock
+    call, then 1 grounding check. For a fixed order of steps, the Strands docs describe a "workflow" as
+    plain code that calls agents in order, so Strands would wrap our 1 call and remove no code. LangChain
+    would add 3 packages around that call and still leave the cap, the grounding check and the audit to
+    us, so it fails our rule "use a library when it removes more code than it adds" (AGENTS.md rule 11). If the golden set shows that multi-part questions fail, a loop
+    reopens through a new ADR (D-142), and a Strands loop is the option approved in advance.
+    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (Why not X?); D-142.
+
+23. **Why not AgentCore Gateway?**
+    Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces. Our
+    users ask through Backstage, not through an agent, and the owner rules out MCP, so nothing would
+    call it. Its only other use here, a front door with per-user limits, does not beat what we have: its
+    limits are approximate and fail open, and it needs an identity provider we do not have. We looked
+    at the strongest case (exposing `POST /query` as 1 MCP tool for coding agents, under 0.10 USD a
+    month) and kept it as a record.
+    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-149.
 
 ## Rehearsal plan
 

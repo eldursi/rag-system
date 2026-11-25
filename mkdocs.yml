@@ -145,6 +145,8 @@ nav:
       - A modern frontend stack for the chat UI, Backstage UI or shadcn (2026-11-25): research/frontend-modern-stack-2026-11-25.md
       - AWS blogs sweep (2026-11-25): research/aws-blogs-sweep-2026-11-25.md
       - AgentCore fit (2026-11-25): research/agentcore-fit-2026-11-25.md
+      - Why not native AWS? AgentCore, Gateway, Managed KB (2026-11-25): research/why-not-native-aws-2026-11-25.md
+      - Why not X? Frameworks, AgentCore Gateway, AWS services, aws-samples (2026-11-25): research/why-not-x-and-aws-samples-2026-11-25.md
       - Generative AI Lens, knowledge worker co-pilot (2026-11-25): research/genai-lens-knowledge-worker-copilot-2026-11-25.md
       - Sync failure isolation and per-user throttling (2026-11-25): research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
       - Cost guard concurrency and retries (2026-11-25): research/cost-guard-concurrency-and-retries-2026-11-25.md

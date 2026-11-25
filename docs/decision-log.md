@@ -16,6 +16,52 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-150"></a>
+### D-150 🟢 4 aws-samples ideas adopted; MCP through AgentCore Gateway kept as a future option; Entra ID auth to research; the empty dev Managed KB deleted *(2026-11-25, owner)*
+- **Adopted ideas (owner: "I like the idea").** (1) Score retrieval and answer separately and (2) calibrate the judge with a sealed holdout: both in ticket 73. (3) Feedback with a category and a comment: ticket 74. (4) The cost of each request in the audit record: ticket 75. `RetrieveAndGenerate` returns no token counts (API reference, read 2026-11-25), so ticket 75 starts with research.
+- **OpenTelemetry from Node.js.** Owner: the Node.js query Lambda can emit OpenTelemetry spans. Ticket 73 step 1 now tries that first, before spans built by the eval harness.
+- **MCP through AgentCore Gateway: future.** Owner: when the company allows MCP (not now), an MCP server for "ask the docs" through AgentCore Gateway is an opportunity. Ticket 76 (blocked by company policy). It would use an API Gateway stage target, so every call keeps the grounding check, PII masking, cap and audit; the Gateway's Knowledge Base tool needs a Managed KB (closed, D-149).
+- **Authentication.** Owner: the company Backstage signs users in with Microsoft Entra ID (Azure AD) through the Backstage auth backend, a custom Azure provider module and the guest provider module. So an identity provider exists. Ticket 77 researches machine-to-machine auth from the Backstage backend to our API (keep `secret-header`, an API Gateway Lambda authorizer, an AgentCore Gateway HTTP passthrough with an Entra JWT authorizer, or IAM), and checks that the guest provider is off in production (https://backstage.io/docs/auth/guest/provider).
+- **AgentCore Gateway for today's Backstage path.** Not MVP: Backstage calls the REST API directly, and the Backstage limits are exact where the Gateway's are approximate. Its only possible gain today is as the Entra JWT check in ticket 77 (research).
+- **Rule 11 and LangChain.** AGENTS.md rule 11: "Use a library when it removes more code than it adds; no `langchain`." The ban comes from ADR-0014 (agent-written); its first reason (the Managed KB does the orchestration) no longer applies. The reason that holds is the rule's test: LangChain adds 3 packages and removes no code here.
+- **Deleted (owner approved).** The dev Managed KB `knowledge-base-quick-start-m5cow` (id `CKDTFJLGVE`, created 2026-06-21, no data sources): `DeleteKnowledgeBase` returned `DELETING` on 2026-11-25.
+
+<a id="d-149"></a>
+### D-149 🟢 Managed Knowledge Base closed; AgentCore Evaluations adopted; no MCP, so no AgentCore Gateway; no Amazon Q Business *(2026-11-25, owner decisions; amends [D-148](#d-148) and the [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) amendment of 2026-11-25)*
+- **Managed Knowledge Base: closed.** Owner: the vector store must be our own S3 vector bucket. A Managed KB keeps a data store "managed completely by Bedrock" (https://docs.aws.amazon.com/bedrock/latest/userguide/kb-build-managed.html, read 2026-11-25), so it cannot meet that. No Managed KB spike. Reopen only if the owner drops the requirement.
+- **AgentCore Evaluations: adopt.** Owner: "I think we need the evaluation for AgentCore." Ticket 73. Its first step proves that `Evaluate` accepts spans from our pipeline, which is not an agent (the open risk).
+- **No MCP, so no AgentCore Gateway.** Owner, later the same day: "no use of MCP". The Gateway's use here was to expose `POST /query` as an MCP tool for coding agents (an API Gateway stage target, per-user JWT identity and rate limits). Without MCP that use goes. The other use, a front door with per-user limits, was already not recommended: its limits are approximate and fail open, and it needs an identity provider (D-148 review). The Backstage MCP actions backend is out for the same reason. The case stays in [why-not-x-and-aws-samples-2026-11-25.md](research/why-not-x-and-aws-samples-2026-11-25.md) as a record. Reopen only if the owner allows MCP.
+- **No Amazon Q Business.** Owner: "I don't want Q Business." It is also closed to new customers (https://docs.aws.amazon.com/amazonq/latest/qbusiness-ug/qbusiness-availability-change.html, read 2026-11-25).
+- **Research.** That page also answers "why not Strands, LangChain, Quick, Rovo, Duo, Glean, OpenSearch Serverless?", lists recent AWS services, takes 8 ideas from aws-samples, and audits the assumptions of the step 0 page (1 corrected: Harness tool tokens).
+
+<a id="d-148"></a>
+### D-148 🟢 Why not native AWS: keep the 1-pass path on our own vector store; no AgentCore now *(2026-11-25, owner accepted the independent review; amends [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) and [D-142](#d-142))*
+- **Review.** [why-not-native-aws-2026-11-25.md](research/why-not-native-aws-2026-11-25.md): 3 research agents briefed without our verdicts, then a chief check against the AWS docs and the AWS Price List API (eu-west-1), at 25 daily users.
+- **Decided.**
+  1. Keep the serving path: 1 Lambda, `RetrieveAndGenerate` on the Knowledge Base on S3 Vectors, 1 grounding gate.
+  2. No AgentCore Harness, Runtime, Memory, Identity or Gateway now. Each has a reopen condition in the review.
+  3. AgentCore Evaluations: an optional spike inside ticket 12. *Superseded by [D-149](#d-149): adopted, ticket 73.*
+  4. A Managed Knowledge Base: a side-by-side spike only after the golden set (ticket 13) has approved answers and AWS states where the managed models run. *Superseded by [D-149](#d-149): closed.*
+- **Why.** We own the vector store: control (visible index, semantic chunking), EU certainty (Titan V2 in eu-west-1) and `RetrieveAndGenerate` with sessions, which a Managed Knowledge Base does not support. Cost is a minor factor at this load (3 to 8 USD a month for a Managed KB). Agent loops cost 1.2 to 2.7 times today and make the cost per question variable.
+- **Corrected records.** ADR-0017 amendment of 2026-11-25 (the reason); D-142 "Amended" bullet; `docs/research/agentcore-fit-2026-11-25.md` had 2 wrong statements (Gateway can front a REST API through HTTP passthrough; Harness takes a guardrail), noted at its top.
+- **Open.** `presentation/qa-prep.md` Q7 still leads with storage cost, and Q13 says hybrid search needs RDS, OpenSearch or Atlas (a Managed KB has it too). Not changed; owner to decide.
+
+<a id="d-147"></a>
+### D-147 🟢 Production cap 125 questions a day, monthly budget 263 USD; the fitness guard pins the budget rule, not the default *(2026-11-25, owner decision: about 25 expected daily users)*
+- **Owner input.** About 25 employees on a normal working day (2026-11-25). Owner chose "cap 125, budget 263".
+- **Changed.** `deployment/production.json`: `dailyCap` 10 → 125 (users × 5, the DEPLOYER.md rule); new `monthlyBudgetUsd` 263 (125 × 30 × 0.07, rounded up). `dailyBudgetUsd` stays out: 125 × 0.07 = 8.75, below 20. `DEFAULT_DAILY_CAP` stays 10.
+- **Fitness test changed (rule 9).** `tests/fitness/cost-controls.fitness.test.ts`: "the checked-in production deployment contract agrees with the code default" (production = 10) is replaced by "the checked-in production cap is covered by its monthly budget (D-147)": `monthlyBudgetUsd` (default 50) ≥ `dailyCap` × 30 × 0.07. The old guard stopped a deploy from restoring the 2000 cap; the new one also catches a raised cap without a budget, which would trip the kill switch before the cap. It failed first (50 < 263), then passed.
+- **Expected spend.** About 0.011 USD a question (`docs/research/why-not-native-aws-2026-11-25.md`, "Cost at 25 users"): about 31 USD a month at 125 questions on 22 working days, 43 USD at the cap every day. The 0.07 rule is about 6 times that, so the kill switch is a backstop, not a limit. `[VERIFY]` the real cost per question after the first production month.
+- **Docs.** DEPLOYER.md (the `dailyCap` line); `docs/system/system-map.md` (cost guard row).
+
+<a id="d-146"></a>
+### D-146 🟢 `deploy:review` applies the D-145 cost-tag rule too *(2026-11-25, ticket 63; closes the gap that [D-145](#d-145) recorded)*
+- **Rule.** `pnpm run deploy:review` (`scripts/deploy-production.ts`, `costTagVerdict`, called by `assertCostTag` in the `review` branch before `cdk diff`) reads `aws ce list-cost-allocation-tags --tag-keys project`. Active gives PASS. Not Active (or not listed) while a target stack exists gives a refusal: no review artifact, so no production deploy. Not Active with no stack gives WARN (first deploy). An unreadable status gives WARN. This is the D-145 rule of `deploy-dev.sh` check 8.
+- **Why.** The ticket asked both preflights to fail while the tag is inactive. Without the tag both budgets match no spend, so the monthly stop cannot fire (C1, D-84). Production deploys only through the reviewed diff, so the review is where the check belongs.
+- **Tests (test first).** `tests/deploy-production.test.ts`, block "review refuses while the project cost tag is inactive (D-146)": 5 cases for the rule and 1 that pins the call site before `cdk diff` (the check needs AWS, so no test can drive `main(['review'])` to it). All 6 failed first.
+- **Open.** `[VERIFY]` as in D-145: whether the company review role (a member account) may call `ce:ListCostAllocationTags`. If not, the review only warns.
+- **Alternatives.** Check in `deploy` too: rejected, `deploy` needs a matching review artifact, so the review already gates it. FAIL on an unreadable status: rejected, as in D-145.
+
 <a id="d-143"></a>
 ### D-143 🟢 A busy service has its own error kind, `request/rate-limited`, titled "Ask the docs is busy" *(2026-11-25, owner approved "fix all issues"; review row UI-1; closes open item (b) of [D-139](#d-139) and finding (a) of [D-141](#d-141))*
 - **The defect.** The Backstage backend limits (429) and its second gateway 500 (503), and the stage-throttle `THROTTLED` gateway response (429), all used kind `retrieval/backend-unavailable`. The chat UI therefore showed tone `broken` and the title "Something went wrong" for a wait of a few seconds. A 429, 502, 503 or 504 whose body had no `error` field (API Gateway sends `{"message": ...}`) became `unknown_error`, "Request failed with status 429".
@@ -31,7 +77,8 @@ prose. If you are about to re-argue something, check here first.
   3. The review row's second half, "in the router, rewrite any non-contract body to a contract error", is not built. The client mapping above covers the 429 and 5xx cases; a non-JSON body already becomes the router's 502 `serving/unexpected`.
   4. The router does not forward the API's `Retry-After`; the body sentence says "a few seconds".
 - **Tests (test first).** Each failed before the change, on the kind or a missing tone: chat-core `test/contract.test.ts` (3 failed: the kind set, "every contract kind has a tone and a heading", and the new "a busy service reads as temporary"), `test/client.test.ts` block "a 429, 502, 503 or 504 without an error field reads as busy (D-143)" (6 failed; the 500 case passed and pins the boundary), `test/answer-view.test.ts` (1). Backend plugin `test/router.test.ts`: 6 failed (the 4 limit outcomes through `expectLimited`, and `STILL_BUSY`). `tests/silent-limits.test.ts` (the `THROTTLED` body) and `tests/fitness/query-response-contract.fitness.test.ts` (no `GATEWAY_ERROR_KINDS` yet) each failed.
-- **Deploy effect [VERIFY with `cdk diff`].** The `THROTTLED` `AWS::ApiGateway::GatewayResponse` template changes in place. A client built before this change narrows the new kind to `unknown_error` ("Something went wrong"), so deploy the Backstage plugins with or before the API.
+- **Deploy effect.** The `THROTTLED` `AWS::ApiGateway::GatewayResponse` template changes in place (confirmed by `cdk diff` on 2026-11-25, with a new API deployment). A client built before this change narrows the new kind to `unknown_error` ("Something went wrong"), so deploy the Backstage plugins with or before the API.
+- **Live check (dev, 2026-11-25, owner approved).** Deployed with D-144 from `main` at `4c15c79`. `GetGatewayResponse THROTTLED`: status 429, body kind `request/rate-limited`, header `Retry-After: '5'`. 40 sequential requests without an idempotency key in 4 s: 34 × 400, 6 × 429 (the first at request 33) with that body and `Retry-After: 5`. At about 4 requests a second, 40 requests gave no 429: the stage bucket (3 a second, burst 10) did not empty.
 
 <a id="d-145"></a>
 ### D-145 🟢 The preflight fails on an inactive cost tag once our stacks exist *(2026-11-25, ticket 63 code step)*
@@ -39,7 +86,7 @@ prose. If you are about to re-argue something, check here first.
 - **Why.** An inactive tag makes both budgets match no spend, so the monthly stop cannot fire (C1, D-84). AWS lists a user-defined tag key for activation only after tagged resources exist, so a hard fail on a first deploy would block the deploy that creates the resources.
 - **Unreadable status (chief review, same day).** If `ce list-cost-allocation-tags` fails, for example in a member account that may not read Billing data, the check gives WARN, not FAIL: a failed read is not proof that the tag is inactive. `[VERIFY]` whether a member account of an Organization can call it.
 - **Tests.** `tests/deploy-preflight-cli.test.ts`: WARN with no stack, FAIL with a stack, PASS when Active, WARN when the read fails (failed first).
-- **Gap.** `pnpm run deploy:review` (`scripts/deploy-production.ts review`) has no cost-tag check. Not added here; ticket 63 records it.
+- **Gap.** `pnpm run deploy:review` (`scripts/deploy-production.ts review`) has no cost-tag check. Not added here; ticket 63 records it. Closed by [D-146](#d-146).
 - **Alternatives.** Always FAIL: rejected, it blocks the first deploy. Keep WARN: rejected, the owner asked for a fail.
 
 <a id="d-144"></a>
@@ -49,6 +96,7 @@ prose. If you are about to re-argue something, check here first.
 - **Wildcard.** The exact KB id would make the role depend on the KB that uses it (a circular reference). The docs say to narrow to specific ids after creation; that stays an option.
 - **Effect.** An in-place IAM role update (`AssumeRolePolicyDocument` only), no replacement.
 - **Test.** `tests/kb-role-trust.test.ts`.
+- **Live check (dev, 2026-11-25, owner approved).** `cdk diff`: only the `KbRole` trust policy changes in `RagIngestionStack`. After the deploy, `GetRole` shows `StringEquals aws:SourceAccount` and `ArnLike aws:SourceArn arn:aws:bedrock:eu-west-1:<account>:knowledge-base/*`. Smoke test: 5 PASS, 2 FAIL (the 2 grounded checks: empty corpus, the same as before). The query Lambda log shows 0 AccessDenied events in the 20 minutes around the smoke test. The empty corpus cannot prove a successful retrieval; the first real sync will.
 
 <a id="d-142"></a>
 ### D-142 🟢 No answer path runs an agentic loop: why, and the condition to reopen it *(2026-11-25, owner asked to document it; records [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) risk 3, [D-53](#d-53) and [D-127](#d-127); no code change)*
@@ -68,6 +116,8 @@ prose. If you are about to re-argue something, check here first.
 - **How to reopen** (ADR-0017 risk 3). The trigger is evidence: multi-part, comparison or multi-hop questions fail in the cutover check or in the golden set (ticket 13). Then a new ADR chooses 1 of 2 options: (a) a custom loop with Strands, approved in advance by the ADR-0014 amendment; (b) a Managed Knowledge Base used only for an agentic lane, with routing by question shape. Either option must keep `AnswerPolicy.finalise` as the only grounding gate, count each model call against the cost cap, keep PII masking and prove EU residency. LangChain and LangGraph stay banned (ADR-0014, AGENTS.md rule 11).
 - **Status on 2026-11-25.** No evidence either way: the dev corpus is empty (GitLab token 401), and the golden set has no approved answers.
 - **Under independent review (owner, 2026-11-25).** The reasons above lean on ADR-0017 and D-127, which agents wrote. The owner asked for an independent assessment of native AWS options (Amazon Bedrock AgentCore, a Managed Knowledge Base with agentic retrieval) against the real constraints, and expects to be asked "why not native AWS?". Until that review, treat this entry as the recorded position, not a settled verdict.
+- **Independent review written (2026-11-25):** [why-not-native-aws-2026-11-25.md](research/why-not-native-aws-2026-11-25.md). It agrees on the facts and disagrees on the weight of cost (point 1 there).
+- **Amended (owner, 2026-11-25, [D-148](#d-148)).** Reason 1 no longer rests on cost: at about 25 daily users the difference is a few USD a month. The rule stands for these reasons: `AgenticRetrieveStream` needs a Managed Knowledge Base, and we keep our own vector store (ADR-0017 amendment of 2026-11-25); its guardrails reject ANONYMIZE, so PII masking would move after the call; a loop makes the cost per question variable (reason 2, measured at 1.2 to 2.7 times today); and no evidence shows a need. The reopen path above is unchanged.
 - **Alternatives.** (1) Adopt agentic retrieval now. Rejected: no evidence that we need it; it breaks PII masking; EU residency is unproven; it costs more for each question. (2) Remove the reopen path. Rejected: ADR-0017 keeps it on purpose.
 
 <a id="d-141"></a>

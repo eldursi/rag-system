@@ -1,0 +1,29 @@
+# 75 — Record the cost of each request in the audit record (owner liked the idea 2026-11-25)
+
+Status: needs-info
+Blocked by: none
+Plan row: owner decision 2026-11-25 (D-150); idea 6 of `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
+Spec: ../spec.md (Cost)
+
+## What to build
+Add the cost of each request to the 1 audit record per request (`src/modules/serving/handler.ts` `writeAudit`),
+as `aws-samples/sample-agent-platform-with-agentcore` keeps a cost ledger (README, decision 4, read 2026-11-25).
+
+## Research first (facts found 2026-11-25)
+- `RetrieveAndGenerate` returns no token counts: its response has only `citations`, `guardrailAction`, `output`
+  and `sessionId` (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html,
+  read 2026-11-25). So the model tokens per request are not in the response.
+- `ApplyGuardrail` does return its usage (`contextualGroundingPolicyUnits` and the others): measured in dev on
+  2026-11-25 (11 units for a 10,000-character source).
+- Options to research for the model tokens: the Converse path (`generationPath=converse`, D-100) returns `usage`;
+  Bedrock model invocation logging records tokens per request but also logs prompts (personal data, rule on
+  PII); CloudWatch metrics per application inference profile (D-107) give totals, not per request; an estimate
+  from character counts. Pick 1 with the owner.
+
+## Done when
+- [ ] Research note with the chosen source of model tokens and its sources.
+- [ ] The audit record carries guardrail units and (by the chosen method) model tokens and a USD estimate;
+      unit prices come from configuration, not code; tests first; green checkpoint.
+- [ ] The dashboard shows cost per day from the audit records.
+
+## Comments

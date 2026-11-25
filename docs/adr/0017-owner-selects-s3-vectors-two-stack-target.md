@@ -76,3 +76,27 @@ The decision stands. The text above stays as written. Some facts that it rests o
     - Accepted risk 2 (no reranker): an experiment can now rerank through Bedrock Rerank in eu-central-1 on the Converse path (D-100, off by default). The default `RetrieveAndGenerate` path still has no reranker. The A/B measurement is ticket 21.
     - "Stays deployed and keeps serving": the legacy `RagStack` now synthesizes only with `--context legacyStack=true` (D-105). Ticket 25 still deletes it after the cutover check.
 - **Update (2026-11-25, D-109, D-127): the legacy path is deleted.** The legacy `RagStack` and the managed-KB custom resource no longer exist (D-109), and the managed-KB adapter code is gone (D-127). "Stays deployed and keeps serving" and the soak no longer apply: nothing runs the old engine. Dev was deployed on 2026-11-25 with the S3 Vectors engine. Its corpus is empty (the GitLab token returns 401), so the 30-question cutover check has not run.
+
+## Amendment - 2026-11-25 - the reason is owning the vector store, not cost
+
+The decision stands: the production engine is the Knowledge Base on S3 Vectors with `RetrieveAndGenerate`.
+The owner accepted the independent review of 2026-11-25
+([why-not-native-aws-2026-11-25.md](../research/why-not-native-aws-2026-11-25.md), [D-148](../decision-log.md#d-148)).
+That review corrects the reason given under "Why".
+
+- **Cost is no longer the reason.** At about 25 daily users, a Managed Knowledge Base costs about 3 to 8 USD
+  a month more: `Retrieve` 0.001 USD a query and storage 5 USD a GB-month (AWS Price List API, eu-west-1,
+  read 2026-11-25). The 0.006 USD a query used above was the agentic rate.
+- **The reason is that we own the vector store.** A Managed Knowledge Base keeps its data store "managed
+  completely by Bedrock"; the customer chooses no vector store
+  (https://docs.aws.amazon.com/bedrock/latest/userguide/kb-build-managed.html, read 2026-11-25). Owning the
+  S3 vector bucket gives:
+    1. control: a visible index and semantic chunking ([ADR-0021](0021-semantic-chunking-on-both-kb-data-sources.md); a Managed KB offers default or fixed-size only);
+    2. EU certainty: Titan Text Embeddings V2 runs in eu-west-1; no AWS page states where the Managed KB's own embedding model and reranker run `[VERIFY]`;
+    3. `RetrieveAndGenerate` with Bedrock sessions ([D-120](../decision-log.md#d-120)). It "cannot be used with managed knowledge bases"
+       (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html, read 2026-11-25).
+- **What we give up stays as stated.** Accepted risks 1 and 2 (semantic-only search, no reranker in the default
+  path) are gaps that a Managed Knowledge Base does not have.
+- **Closed (owner, 2026-11-25, [D-149](../decision-log.md#d-149)).** The vector store must be our own S3 vector
+  bucket, so a Managed Knowledge Base is not an option and no spike runs. It reopens only if the owner drops
+  that requirement.

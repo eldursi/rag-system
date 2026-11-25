@@ -209,6 +209,8 @@ The ADRs (architecture decision records):
 | [Cost guard concurrency and retries](research/cost-guard-concurrency-and-retries-2026-11-25.md) | Can the cost guard read strongly and retry safely? (2026-11-25) | dated record |
 | [Modern frontend stack](research/frontend-modern-stack-2026-11-25.md) | Backstage UI or shadcn? Superseded by the owner decision (2026-11-25). | dated record |
 | [AWS blogs sweep](research/aws-blogs-sweep-2026-11-25.md) | Which recent AWS blog posts matter here? (2026-11-25) | dated record |
+| [Why not X? and aws-samples](research/why-not-x-and-aws-samples-2026-11-25.md) | Why not Strands, LangChain, AgentCore Gateway or other products? What can aws-samples teach us? Assumptions audit (2026-11-25) | dated record |
+| [Why not native AWS?](research/why-not-native-aws-2026-11-25.md) | Should AgentCore, AgentCore Gateway or a Managed Knowledge Base replace what we built? Independent review at 25 users (2026-11-25) | dated record |
 | [AgentCore fit](research/agentcore-fit-2026-11-25.md) | Should we have used Amazon Bedrock AgentCore, and where could it help later? (2026-11-25) | dated record |
 | [Generative AI Lens, knowledge worker co-pilot](research/genai-lens-knowledge-worker-copilot-2026-11-25.md) | What from the AWS co-pilot scenario applies to us? (2026-11-25) | dated record |
 | [Serverless best-practices review](research/serverless-best-practices-review-2026-11-19.md) | Does the sync design follow serverless practice? (2026-11-19) | dated record |

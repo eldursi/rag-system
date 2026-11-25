@@ -1,0 +1,54 @@
+# 73 — Judge answer quality with AgentCore Evaluations (owner decision 2026-11-25)
+
+Status: ready-for-agent
+Blocked by: none for step 1; step 2 needs a corpus in dev (GitLab token) or the sample corpus
+Plan row: owner decision 2026-11-25 ([D-149](../../../docs/decision-log.md#d-149)); research `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
+Spec: ../spec.md (Evaluation)
+
+## What to build
+AgentCore Evaluations is an AWS service that scores answers with an LLM judge (built-in or custom
+evaluators). The owner chose to adopt it. It is available in eu-west-1: `Evaluate`, `CreateEvaluator` and
+`CreateOnlineEvaluationConfig` (AWS regional availability API, read 2026-11-25).
+
+**The open risk.** Evaluations reads OpenTelemetry spans. A span is one timed step of a request. The spans
+must carry `session.id`, and their scope name must start with `opentelemetry.instrumentation.` or
+`openinference.instrumentation.` (AWS ML blog, "Evaluate any agent framework with Amazon Bedrock AgentCore
+Evaluations", read 2026-11-25; `EvaluationInput.sessionSpans`,
+https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_EvaluationInput.html). Our query Lambda
+(Node.js, raw AWS SDK) emits no such spans today.
+
+1. **Spike (prove the input).** The owner notes that the Node.js query Lambda can emit OpenTelemetry spans
+   itself, so try that first: the OpenTelemetry JS SDK (or the ADOT Lambda layer for Node.js) with a tracer
+   whose name starts with `opentelemetry.instrumentation.`, GenAI semantic-convention attributes and a
+   `session.id`. Research first: which span types and attributes the service reads (the blog names 3 span
+   types), whether CloudWatch Transaction Search must be on, and the ADOT layer ARN for eu-west-1 `[VERIFY]`.
+   Fallback: `sessionSpans` built by the eval harness from 3 observations (question, retrieved passages, answer,
+   citations). Use 1 built-in evaluator and 1 custom LLM-judge evaluator on an `eu.` inference profile. Done
+   when scores come back for 3 questions. Stop and report if neither path works.
+2. **Offline run.** Score the golden set (ticket 13) with the same evaluators, next to `eval/judge.py`.
+   Report retrieval and answer scores separately (source precision, coverage, groundedness), following
+   `aws-samples/sample-eval-first-building-enterprise-agents-with-agentcore` (`evaluators/`).
+3. **Calibrate.** Compare the judge with about 30 hand labels (Cohen's kappa) and keep a sealed holdout
+   (`aws-samples/sample-agentcore-launchpad`, `docs/agent-dlc-design.md`).
+4. **Decide.** Keep `judge.py`, replace it, or run both. Online sampling of live traffic needs spans from the
+   Lambda: a separate ticket if step 1 shows it works.
+
+## Done when
+- [ ] Step 1 result recorded with the request shape that works (or the reason it cannot work).
+- [ ] Evaluators exist as CDK resources in `RagRetrievalStack` (or a reason they cannot), with an `eu.` judge model.
+- [ ] A golden-set run shows AgentCore and `judge.py` scores side by side.
+- [ ] `docs/system/data-flow-inventory.md` names what Evaluations stores (questions, answers, spans in CloudWatch) and its retention.
+- [ ] Decision-log entry; green checkpoint with test counts.
+
+## Cost
+Custom evaluator 0.0015 USD per evaluation plus judge-model tokens; built-in evaluators 2.40 USD per million
+input tokens and 12.00 USD per million output tokens (AWS Price List API, eu-west-1, read 2026-11-25).
+
+## Risks
+- Built-in evaluators run with cross-Region inference inside Europe; a custom evaluator on an `eu.` profile
+  keeps the judge in the EU too (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html).
+- Creating evaluators in dev changes AWS: ask the owner before the deploy (owner rule 2026-11-25).
+- A live run spends the daily cap (1 unit per case).
+
+## Comments
+- 2026-11-25: owner liked 2 aws-samples ideas that land here: separate retrieval and answer scores (step 2) and judge calibration with a sealed holdout (step 3). Owner: the Node.js Lambda can emit OpenTelemetry spans (step 1 now tries that first). D-150.
