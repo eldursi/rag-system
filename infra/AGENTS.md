@@ -85,6 +85,7 @@ Rules: see the root AGENTS.md.
   `Permission` in 1 deploy, then add the `ResourcePolicy` in a later deploy.
 - The query API's CORS preflight allows `x-idempotency-key` and `x-rag-session-id` (follow-up questions, D-120).
 - The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort (D-139, D-141).
-  Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429).
+  Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429, kind `request/rate-limited`, D-143);
+  that kind is in `GATEWAY_ERROR_KINDS`, which the contract fitness test reads.
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

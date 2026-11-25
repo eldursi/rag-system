@@ -147,7 +147,11 @@ export class RagClient {
       return { ok: true, answer };
     }
 
-    return { ok: false, status: response.status, error: toRagError(body, response.status) };
+    return {
+      ok: false,
+      status: response.status,
+      error: toRagError(body, response.status, response.headers.get('retry-after')),
+    };
   }
 
   /** POST `/feedback`. Resolves to `{ok:true}` on a 2xx response, `{ok:false}` otherwise — never rejects. */
@@ -289,7 +293,7 @@ function toRagErrorKind(value: unknown): RagErrorKind {
   return 'unknown_error';
 }
 
-function toRagError(body: unknown, status: number): RagError {
+function toRagError(body: unknown, status: number, retryAfter: string | null): RagError {
   if (isRecord(body) && typeof body.error === 'string') {
     return {
       error: body.error,
@@ -302,7 +306,29 @@ function toRagError(body: unknown, status: number): RagError {
   }
   // Reached only when the response carried no `{error}` to relay.
   if (isProxyRefusal(status)) return toNotAllowedError(status);
+  if (isBusy(status)) return { error: busyMessage(retryAfter), kind: 'request/rate-limited' };
   return { error: `Request failed with status ${status}`, kind: 'unknown_error' };
+}
+
+/**
+ * True for the statuses of a busy or failing gateway (D-143, review row UI-1). API Gateway answers a
+ * throttle, a gateway error or a gateway timeout with its own `{"message": ...}` body, which has no
+ * `error` to relay. A 500 is not here: the Backstage backend turns the gateway 500 of a throttled
+ * Lambda into a 503 with a contract body (D-141), and any other 500 is a fault, not a busy service.
+ * A non-JSON body does not reach this function (it stays `network_error`).
+ */
+function isBusy(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+/**
+ * The sentence for a busy service. `Retry-After` in seconds names the wait; an HTTP date, or a
+ * header a cross-origin response hides, falls back to "a few seconds".
+ */
+function busyMessage(retryAfter: string | null): string {
+  const seconds = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : 0;
+  const wait = seconds > 0 ? `${seconds} second${seconds === 1 ? '' : 's'}` : 'a few seconds';
+  return `Ask the docs is busy. Try again in ${wait}.`;
 }
 
 /**

@@ -82,6 +82,16 @@ describe('/query error-kind contract (client side)', () => {
     expect(titles.size, 'three different situations need three different headings').toBe(3);
   });
 
+  // D-143 (review row UI-1): a rate limit or a full service is temporary. Its heading must not say
+  // the service is broken, and it is not the daily cap either.
+  it('a busy service reads as temporary, not as broken and not as the daily cap', () => {
+    expect(contract.errorKinds).toContain('request/rate-limited');
+    expect(errorTone('request/rate-limited')).toBe('paused');
+    expect(errorTitle('request/rate-limited')).toBe('Ask the docs is busy');
+    expect(errorTone('cost/over-cap')).toBe('budget');
+    expect(errorTone('cost/kill-switch')).toBe('budget');
+  });
+
   // Exhaustiveness is enforced by the compiler, but only for kinds the compiler knows about.
   // This catches the other direction: a kind added to the contract and to the union, then given
   // no thought at all beyond satisfying the switch.

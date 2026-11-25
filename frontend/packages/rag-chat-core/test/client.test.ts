@@ -377,6 +377,62 @@ describe('a bodiless 401 or 403 from a proxy tells the reader what to do about i
   });
 });
 
+// D-143 (review row UI-1): API Gateway answers a throttle or a gateway failure with its own body,
+// `{"message": ...}`, which has no `error` field. The reader saw "Request failed with status 429"
+// under "Something went wrong". A busy service is temporary: say so, and say when to retry.
+describe('a 429, 502, 503 or 504 without an error field reads as busy (D-143)', () => {
+  it.each([429, 502, 503, 504])('HTTP %i with a gateway body maps to request/rate-limited', async (status) => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse(status, { message: 'Too Many Requests' }));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(status);
+      expect(result.error.kind).toBe('request/rate-limited');
+      expect(errorTitle(result.error.kind)).toBe('Ask the docs is busy');
+      expect(ragErrorMessage(result.error)).toBe('Ask the docs is busy. Try again in a few seconds.');
+    }
+  });
+
+  it('names the wait from Retry-After when the client can read it', async () => {
+    const { fetchImpl } = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ message: 'Too Many Requests' }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '5' },
+        })
+    );
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(ragErrorMessage(result.error)).toBe('Ask the docs is busy. Try again in 5 seconds.');
+  });
+
+  it('keeps the backend sentence when the body has a contract error', async () => {
+    const body = { error: 'You already have a question in progress.', kind: 'request/rate-limited' };
+    const { fetchImpl } = fakeFetch(() => jsonResponse(429, body));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result).toEqual({ ok: false, status: 429, error: body });
+  });
+
+  it('a 500 without an error field is still unknown, not busy', async () => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse(500, { message: 'Internal server error' }));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    const result = await client.query('hello');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.kind).toBe('unknown_error');
+  });
+});
+
 describe('RagClient.query: index (D-75)', () => {
   const index = { updatedAt: '2026-11-18T09:00:00Z', stale: false, partial: true };
   const run = async (body: unknown, status = 200) => {

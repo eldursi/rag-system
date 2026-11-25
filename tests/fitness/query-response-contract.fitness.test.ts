@@ -1,4 +1,4 @@
-// Fitness: the /query response shape is the public contract in contracts/ (D-53, D-75).
+// Fitness: the /query response shape is the public contract in contracts/ (D-53, D-75, D-143).
 // FITNESS (author-owned - do not weaken): the backend half of the /query response contract.
 //
 // `src/**` and `frontend/**` are separate npm projects with no build dependency in either
@@ -16,6 +16,7 @@ import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
 import { REQUEST_ERROR_KINDS } from '../../src/adapters/serving/lambda-handler.js';
 import { RELATED_LINK_FIELDS } from '../../src/modules/router/router.js';
 import { INDEX_STATUS_FIELDS } from '../../src/modules/ports/freshness-gate-port.js';
+import { GATEWAY_ERROR_KINDS } from '../../infra/constructs/query-api-construct.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
@@ -26,11 +27,12 @@ describe('fitness: /query response contract (backend side)', () => {
     expect([...TIERS].sort()).toEqual([...contract.lanes].sort());
   });
 
-  // Both producers, because both reach `body.kind`. The edge kinds were the ones nobody noticed:
+  // Every producer, because each reaches `body.kind`. The edge kinds were the ones nobody noticed:
   // a request rejected before it reaches the Router is not an AppError, but on the wire it is
-  // indistinguishable from one.
+  // indistinguishable from one. D-143: API Gateway itself is a producer too - its `THROTTLED`
+  // gateway response carries `request/rate-limited` and never reaches the Lambda.
   it('every kind the wire can carry is exactly the contract error-kind set', () => {
-    const emitted = [...APP_ERROR_KINDS, ...REQUEST_ERROR_KINDS];
+    const emitted = [...APP_ERROR_KINDS, ...REQUEST_ERROR_KINDS, ...GATEWAY_ERROR_KINDS];
     expect(emitted.sort()).toEqual([...contract.errorKinds].sort());
   });
 

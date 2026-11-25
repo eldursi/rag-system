@@ -92,6 +92,14 @@ describe('toErrorView', () => {
     expect(toErrorView(err('timeout')).message).toMatch(/No response after 35 seconds/);
   });
 
+  it('a busy service reads as temporary and keeps the backend sentence (D-143)', () => {
+    expect(toErrorView(err('request/rate-limited', 'Ask the docs is busy. Try again in a few seconds.'))).toEqual({
+      tone: 'paused',
+      title: 'Ask the docs is busy',
+      message: 'Ask the docs is busy. Try again in a few seconds.',
+    });
+  });
+
   it('a request refused by a proxy reads as refused access, not as a fault (D-89)', () => {
     expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Access refused' });
   });

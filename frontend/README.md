@@ -28,7 +28,8 @@ the end of this section.
 - **The `Ask` button is disabled when the input is empty.** This is correct, not a broken form.
 - **The backend's error body is `{ error, kind }`, not `{ message, kind }`.** `toRagError` in
   `client.ts` reads `kind` *only* when `body.error` is a string. Otherwise it falls back to
-  `unknown_error` → "Something went wrong". A stub that sends `message` makes a correct client
+  `unknown_error` → "Something went wrong" (or, for a 429, 502, 503 or 504, to `request/rate-limited`
+  → "Ask the docs is busy", D-143). A stub that sends `message` makes a correct client
   look broken. This is on purpose: an unknown or malformed error body must fall back, not throw.
   But a stub or mock with the wrong shape will mislead you.
 

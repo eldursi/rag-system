@@ -372,7 +372,7 @@ describe('a throttled Lambda behind API Gateway (D-141)', () => {
     expect(res.headers.get('retry-after')).toBe('5');
     expect(await res.json()).toEqual({
       error: 'Ask the docs is busy. Try again in a few seconds.',
-      kind: 'retrieval/backend-unavailable',
+      kind: 'request/rate-limited',
     });
     expect(api.seen).toHaveLength(2);
   });
@@ -585,7 +585,8 @@ async function expectLimited(res: Response): Promise<void> {
   expect(res.headers.get('content-type')).toMatch(/^application\/json/);
   const body = (await res.json()) as { error?: unknown; kind?: unknown };
   expect(typeof body.error).toBe('string');
-  expect(body.kind).toBe('retrieval/backend-unavailable');
+  // D-143: "busy, try again", not "Something went wrong".
+  expect(body.kind).toBe('request/rate-limited');
 }
 
 const ask = (host: Host, userRef: string) =>
