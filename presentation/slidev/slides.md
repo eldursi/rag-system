@@ -735,7 +735,7 @@ Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret 
   <div class="ritem"><span class="n">1</span><span>Lucid, SharePoint, and Jira with per-user access</span><span class="tag">not researched</span></div>
   <div class="ritem"><span class="n">2</span><span>Images and architecture diagrams</span><span class="tag">spike first</span></div>
   <div class="ritem"><span class="n">3</span><span>Teams add their own GitLab group</span><span class="tag">proposal</span></div>
-  <div class="ritem"><span class="n">4</span><span>Agentic RAG: plan, search, check</span><span class="tag">experiment</span></div>
+  <div class="ritem"><span class="n">4</span><span>Agentic RAG: plan, search, check</span><span class="tag">needs evidence</span></div>
 </div>
 
 <!--
@@ -748,10 +748,11 @@ Jira comes back only with a service account and per-user access.
 3: a team adds its repo with 1 line in its catalog-info.yaml file. This is a proposal.
 4: agentic RAG. The model plans several steps and calls tools, for example 1 search per source.
 Every step is another paid call and another way to fail.
-So it starts as an experiment behind a switch, inside the same cap and the same grounding check.
+It starts only if the golden set shows that multi-part questions fail, and then through a new ADR (D-142).
+It would stay inside the same cap and the same grounding check.
 
 Sources:
-Sources: D-50, AGENTS.md "Ingestion". Jira removed on 2026-11-18 (D-47): an unauthenticated read would bypass ADR-0010. Images: D-71, ticket 62 (a new embedding model is a one-way door). Group discovery: design 57 v3, ticket 57, annotation rag.internal/rag-index: "true". AgentCore in eu-west-1: not yet confirmed.
+Sources: D-50, AGENTS.md "Ingestion". Agentic RAG: D-142, ADR-0017 risk 3. Jira removed on 2026-11-18 (D-47): an unauthenticated read would bypass ADR-0010. Images: D-71, ticket 62 (a new embedding model is a one-way door). Group discovery: design 57 v3, ticket 57, annotation rag.internal/rag-index: "true". AgentCore in eu-west-1: not yet confirmed.
 -->
 
 ---

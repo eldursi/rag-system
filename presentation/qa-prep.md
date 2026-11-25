@@ -115,12 +115,15 @@ Read the page before the talk; quote its numbers, not these.
 
 14. **Is this agentic RAG?**
     No: it is retrieval with a grounding check, 1 search and 1 answer per question, and every answer
-    passes `AnswerPolicy.finalise` or becomes a refusal. Agentic RAG, where the model plans
-    several steps and calls tools, is the next experiment, behind a switch like the Converse path.
-    It would add questions that need several sources at once, a retry with a rewritten query before
-    a refusal, and draft fixes a human approves, but each step is another paid model call and
-    another way to fail, inside the same daily cap.
-    Backing: deck slide 25; Amazon Bedrock Agents user guide, "Augment response generation for your
+    passes `AnswerPolicy.finalise` or becomes a refusal. That is the owner's choice of cost and
+    control over the highest accuracy (ADR-0017), not a technical limit. Agentic RAG, where the model
+    plans sub-queries and searches several times, reopens only with evidence that multi-part
+    questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit
+    today: it needs a Managed Knowledge Base, its guardrails can block but not mask personal data,
+    and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
+    own example, 10 chunks already covered all 6 parts of a comparison question.
+    Backing: D-142; ADR-0017 risk 3; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
+    Knowledge Bases" (read 2026-11-25); deck slide 25; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
 

@@ -16,6 +16,25 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-142"></a>
+### D-142 🟢 No answer path runs an agentic loop: why, and the condition to reopen it *(2026-11-25, owner asked to document it; records [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) risk 3, [D-53](#d-53) and [D-127](#d-127); no code change)*
+- **The rule.** AGENTS.md rule 5: every answer path ends in `AnswerPolicy.finalise`, and no answer path runs an agentic loop. An agentic loop means the model plans sub-queries, retrieves several times, judges the evidence and retrieves again. Examples: Bedrock `AgenticRetrieveStream`, or a custom loop such as Strands.
+- **Why. These are owner decisions, not a technical limit.**
+  1. **Cost and control first** (ADR-0017, owner 2026-07-14). The owner ranks "a working system at the lowest running cost, with full control of the engine" above the highest retrieval accuracy. The only managed agentic retrieval ran on the Managed Knowledge Base: about 0.006 USD per query plus 5 USD per GB each month. The Knowledge Base on S3 Vectors costs cents to a few USD a month at about 100 users. ADR-0017 accepts the loss of multi-hop retrieval as risk 3.
+  2. **1 lane, 1 known cost per question** ([D-53](#d-53)). Every question runs the same steps: freshness gate, cost guard, exact lookup, generation, answer policy. Each question uses exactly 1 unit of the daily cap. A loop makes a variable number of model calls for 1 question.
+  3. **Less code** ([D-127](#d-127), owner 2026-11-19). The managed-KB agentic adapter is removed. It also failed open on the `deprecated` filter and the answerability judge.
+  4. ADR-0004's amendment of 2026-11-18 ("the loop is gone; the measured rule stays") said the same. ADR-0004 was deleted on 2026-11-19 in `1a2ba09` with the agentic path; its text is in git history.
+- **Checked again on 2026-11-25** against the AWS Machine Learning blog post "Agentic retrieval with LangChain and Amazon Bedrock Knowledge Bases" (https://aws.amazon.com/blogs/machine-learning/agentic-retrieval-with-langchain-and-amazon-bedrock-knowledge-bases/, read 2026-11-25):
+  1. `AgenticRetrieveStream` works only on a Bedrock Managed Knowledge Base. Ours runs on S3 Vectors.
+  2. With agentic retrieval, guardrails support `BLOCK` only. Our output guardrail masks 6 types of personal data ([D-125](#d-125)). The post says: "If you rely on `MASK` mode, that is a reason to stay on the Retrieve API."
+  3. The planner and the reranker are `MANAGED` models, and the post does not name their Region. EU-only (AGENTS.md rule 1) is not proven `[VERIFY]`. The walkthrough runs in us-east-1.
+  4. It makes several model calls for each question, and its results carry no relevance score. With `maxAgentIteration` below 4 it behaves like 1 search at the agentic price.
+  5. The post's own measurement: 1 search for a question with 6 parts covered 4 of 6 parts with 5 results, and 6 of 6 with 10 results. Our default is 12 results (`src/adapters/bedrock/s3-vectors-retrieval.ts`).
+  6. AWS recommends measuring the question mix first, then routing only multi-part questions to the planner.
+- **How to reopen** (ADR-0017 risk 3). The trigger is evidence: multi-part, comparison or multi-hop questions fail in the cutover check or in the golden set (ticket 13). Then a new ADR chooses 1 of 2 options: (a) a custom loop with Strands, approved in advance by the ADR-0014 amendment; (b) a Managed Knowledge Base used only for an agentic lane, with routing by question shape. Either option must keep `AnswerPolicy.finalise` as the only grounding gate, count each model call against the cost cap, keep PII masking and prove EU residency. LangChain and LangGraph stay banned (ADR-0014, AGENTS.md rule 11).
+- **Status on 2026-11-25.** No evidence either way: the dev corpus is empty (GitLab token 401), and the golden set has no approved answers.
+- **Alternatives.** (1) Adopt agentic retrieval now. Rejected: no evidence that we need it; it breaks PII masking; EU residency is unproven; it costs more for each question. (2) Remove the reopen path. Rejected: ADR-0017 keeps it on purpose.
+
 <a id="d-141"></a>
 ### D-141 🟢 Stage burst 10, and the Backstage backend retries a gateway 500 once *(2026-11-25, owner: "fix it all" after the live check in [D-139](#d-139))*
 - **The finding.** In dev, 40 parallel requests passed the stage burst of 20; the Lambda (reserved concurrency 20) throttled 17 of them, and API Gateway returned HTTP 500 `{"message": "Internal server error"}`. AWS applies stage throttles "on a best-effort basis" (https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html) and can return "Internal server error" for a throttled backend (https://repost.aws/knowledge-center/api-gateway-internal-server-error).
@@ -1820,13 +1839,13 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 |---|---|---|
 | 0001 | Early eval is the risk control, not a self-managed fallback (amended 2026-11-18: port renamed, engine) | [[D-19]] [[D-68]] [[D-83]] |
 | 0002 | Defer eval harness; keep week-one smoke test (amended 2026-11-18: a stale index answers and warns; evaluation only through `/query`) | [[D-19]] [[D-75]] [[D-83]] |
-| 0003 | Flat-pricing claim retracted (superseded by 0006) | - |
-| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration) | [[D-03]] [[D-45]] [[D-53]] |
+| 0003 | Flat-pricing claim retracted (superseded by 0006). File deleted 2026-11-19 (`1a2ba09`); text in git history | - |
+| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration). File deleted 2026-11-19 (`1a2ba09`, agentic path gone); text in git history; the no-loop rule and its reasons now live in D-142 | [[D-03]] [[D-45]] [[D-53]] [[D-142]] |
 | 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
-| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded) | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
+| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded). File deleted 2026-11-19 (`1a2ba09`); text in git history | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
 | 0007 | Cost control = query-count cap (amended 2026-11-18: the monthly budget owns the automatic stop) | [[D-14]] [[D-84]] |
 | 0008 | Grounding: graceful refusal, provisional threshold (amended 2026-11-18: guardrail tier, input-output guardrail) | [[D-08]] [[D-24]] [[D-99]] [[D-106]] |
-| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019) | [[D-15]] |
+| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019). File deleted 2026-11-19 (`1a2ba09`); text in git history | [[D-15]] |
 | 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [[D-16]] [[D-48]] [[D-95]] |
 | 0011 | AWS claims require implementation verification (amended 2026-11-18: CloudFormation covers the Managed KB) | [[D-06]] [[D-52]] |
 | 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file, `AnswerGenerationPort`) | [[D-04]] [[D-50]] [[D-68]] [[D-88]] |

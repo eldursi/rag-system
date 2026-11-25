@@ -33,7 +33,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
   exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138;
   a batch timeout makes only that batch incomplete = D-136; sync schedule 03:00 and 12:00 UTC, freshness alarm 22 h = D-137;
-  Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140.
+  Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140;
+  no agentic loop, why and how to reopen = D-142.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -85,7 +86,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
 5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
    (D-49). Contextual grounding needs all 3 inputs: source, query, answer. No answer path runs an
-   agentic loop: the managed-KB agentic path was removed (D-127).
+   agentic loop: an owner decision on cost and control, not a technical limit. It reopens only with
+   evidence and a new ADR (why and how: D-142).
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
    filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
    lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 strongly consistent kill-switch `GetItem`, then
