@@ -68,14 +68,17 @@ Sections 3 to 6 then apply unchanged.
    - `@rag/chat-ui` becomes `@internal/rag-chat-ui`.
 
    Worked when: `grep -rn "@rag/" plugins/rag plugins/rag-backend plugins/rag-chat-core plugins/rag-chat-ui` prints nothing.
-3. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
+3. Match the Backstage versions. The plugins declare the Backstage 1.51.0 release versions as the lowest allowed
+   version: `@backstage/core-components` `^0.18.10`, `@backstage/core-plugin-api` `^1.12.6` and
+   `@backstage/backend-plugin-api` `^1.9.1` (D-140). A host on 1.51.0 or later reuses its own copy. Do not raise them past the host.
+4. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
    `dependencies`, under their new names. Use the version form that the host uses for its own packages (in
    Yarn 3 or later, `workspace:^`). Do the same for the chat-core dependency in `plugins/rag-chat-ui/package.json`.
    Replace each package's `scripts` with the scripts of the host's other plugins (usually `backstage-cli package
    build`, `lint` and `test`). Point `main`, `types` and each `exports` entry at the `src/` files, as the host's
    other plugins do [VERIFY in the host]. Keep the 2 extra entry points: `./react` in chat-core (`src/react.ts`)
    and `./styles.css` in chat-ui (`src/styles.css`).
-4. Fix the relative imports if the host's bundler needs it. The 3 frontend packages import their own files
+5. Fix the relative imports if the host's bundler needs it. The 3 frontend packages import their own files
    with a `.js` suffix, for example `from './plugin.js'`, because this repository compiles them as Node ES
    modules. The backend plugin has no suffix. If the host's build fails with `Can't resolve './plugin.js'`,
    remove the `.js` suffix from each relative import in those 3 packages, for example `from './plugin'`.
@@ -204,6 +207,8 @@ Connect a source before this test.
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
 | 429, "Daily limit reached" | The daily cost cap is reached, or the RAG owner engaged the cost kill switch. | Wait for the next UTC day, or ask the RAG owner. |
+| 429 with `Retry-After: 5`, "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy" | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total (D-139). The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
+| 503 with `Retry-After: 5`, "Ask the docs is busy" | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s (D-141). | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
 | An error on a follow-up after a long pause | Bedrock no longer knows the conversation, and its error did not name the session (D-122, `docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |

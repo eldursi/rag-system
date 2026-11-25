@@ -429,8 +429,8 @@ body {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
   padding: 1rem;
-  /* Keep a light canvas so the light-themed Mermaid SVG stays legible in dark mode. */
-  background: #ffffff;
+  /* Material themes the diagram through --md-mermaid-* per scheme, so follow the page surface. */
+  background: var(--rag-surface);
   box-shadow: var(--rag-shadow);
 }
 

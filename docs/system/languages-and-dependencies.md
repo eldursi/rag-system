@@ -91,8 +91,8 @@ AGENTS.md rule 3 keeps every `@aws-sdk` import in `src/adapters/**` and `infra/*
 | `react`, `react-dom` | `^18.3.1` | The chat UI (`@rag/chat-ui`) and the local harness (`frontend/apps/standalone`). `@rag/chat-core` needs only React as a peer. |
 | `react-markdown` | `^10.1.0` (plugin: `10.1.0`) | Renders the answer text. |
 | `@material-ui/core`, `@material-ui/icons`, `@material-ui/lab` | `^4.12.4`, `^4.11.3`, `4.0.0-alpha.61` | MUI v4, the component set the Backstage frontend plugin `@internal/plugin-rag` must match. |
-| `@backstage/core-components`, `@backstage/core-plugin-api` | `^0.18.12`, `^1.12.8` | The frontend plugin `@internal/plugin-rag` (the chat widget and page). |
-| `@backstage/backend-plugin-api`, `express` | `1.11.0`, `4.22.3` | The backend plugin `@internal/plugin-rag-backend` (the proxy route behind Backstage sign-in). |
+| `@backstage/core-components`, `@backstage/core-plugin-api` | `^0.18.10`, `^1.12.6` (D-140) | The frontend plugin `@internal/plugin-rag` (the chat widget and page). |
+| `@backstage/backend-plugin-api`, `express` | `^1.9.1` (D-140), `4.22.3` | The backend plugin `@internal/plugin-rag-backend` (the proxy route behind Backstage sign-in). |
 | `vite`, `@vitejs/plugin-react` | `^8.1.5`, `^6.0.4` | Builds the local harness. |
 | `vitest`, `@testing-library/*`, `jsdom` | `^2.1.9` and others | Frontend tests. |
 | `eslint`, `typescript` | `^9.39.5`, `^5.5.4` | Lint and typecheck. They are older majors than the repo root: the frontend is a separate workspace with its own lock file. |

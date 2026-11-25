@@ -62,6 +62,10 @@ extra_javascript:
 
 nav:
   - Home: index.md
+  - Start Here:
+      - System Map: system/system-map.md
+      - Code Tour: system/code-tour.md
+      - Open Suggestions (2026-11-25): research/scalability-review-2026-11-25.md
   - Requirements: requirements.md
   - Owner checklist: owner-checklist.md
   - Architecture:
@@ -71,7 +75,6 @@ nav:
       - AWS Architecture Diagram: aws-architecture.html
       - Diagrams And Data Flows: 02_architecture_diagrams.md
   - System Reference:
-      - Code Tour: system/code-tour.md
       - Languages and Dependencies: system/languages-and-dependencies.md
       - Alternatives and Cost: system/alternatives-and-cost.md
       - Functional Requirements: system/functional-requirements.md
@@ -138,6 +141,10 @@ nav:
       - Generative AI Lens review of the branch and the 2026-11-19 decisions: research/genai-lens-review-2026-11-19.md
       - Knowledge Base chunking, hierarchical or semantic (2026-11-19): research/kb-chunking-hierarchical-semantic-2026-11-19.md
       - Serverless best-practices review of the sync design and the built stack (2026-11-19): research/serverless-best-practices-review-2026-11-19.md
+      - A modern frontend stack for the chat UI, Backstage UI or shadcn (2026-11-25): research/frontend-modern-stack-2026-11-25.md
+      - AWS blogs sweep (2026-11-25): research/aws-blogs-sweep-2026-11-25.md
+      - Sync failure isolation and per-user throttling (2026-11-25): research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
+      - Cost guard concurrency and retries (2026-11-25): research/cost-guard-concurrency-and-retries-2026-11-25.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

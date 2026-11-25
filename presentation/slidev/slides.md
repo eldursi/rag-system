@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in eu-west-1.
   A 28-minute talk for engineers who may not know RAG yet: 25 minutes of slides, then questions.
-  Facts as of 2026-11-18, with the changes of 2026-11-19 (the opening reworked around our docs problem). The sync slides show the built design (design 69 Shape C, D-133; built, not deployed yet).
+  Facts as of 2026-11-18, with the changes of 2026-11-19 (the opening reworked around our docs problem). Updated 2026-11-25 after the P1 build (D-136 to D-140). The sync slides show design 69 Shape C (D-133): deployed to dev on 2026-11-25, never run yet.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -60,7 +60,7 @@ clicks: 3
 Say:
 This is the problem we started from.
 Our docs live in 3 tools: Backstage TechDocs, GitLab and Confluence.
-Our lists alone hold 960 GitLab projects and 127 Confluence spaces.
+Our lists name 960 GitLab projects and 127 Confluence spaces. Today we index none of them.
 TechDocs pages are built from Markdown files in GitLab repos. That is the dotted line.
 Click 1: say you need to know who owns incident response.
 Each tool has its own search. You search all 3, and you must know where to look.
@@ -127,7 +127,7 @@ The model reads the question and those chunks, and writes an answer with links.
 Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
 
 Sources:
-Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021; built, not deployed as of 2026-11-19). It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
+Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev since deploy 12 (data sources gitlab-sem and confluence-sem); not yet run on real pages, the dev corpus has 0 objects. It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
 The letters and numbers on the architecture slide count other steps; only the colours carry over (Claude review 2026-11-19, finding 2).
 The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 -->
@@ -169,7 +169,8 @@ clicks: 5
 <!--
 [min 5.5] 5 clicks.
 Say:
-This is 1 real question, asked live on 18 November.
+This is 1 real question. We recorded it on 18 November, before the redeploy.
+Dev is empty today, and the GitLab token is missing, so I do not ask it live.
 Click 1: the question, as an employee typed it.
 "What is the incident response process and who owns it?"
 Click 2: the closest chunks. 2 come from the current runbook: the escalation path and the owner.
@@ -177,13 +178,13 @@ A third chunk is close too: an old runbook that names a different team.
 That page is marked deprecated, which means withdrawn. The search filter drops it, so we do not give a wrong owner.
 Click 3: the model gets the question, the numbered passages, and a rule: use only these passages and cite them.
 The model is Claude Haiku 4.5, a small and fast model from Anthropic.
-Click 4: the live answer. The SRE team owns the process. It links to 1 page, the runbook.
+Click 4: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
 Click 5: all of this is 1 call to Amazon Bedrock. Bedrock is the AWS service that runs the model.
 
 Sources:
 The live check: docs/verification-2026-11-18.md, check 2.2. The answer is quoted word for word with 2 cuts.
 The old page: sample-corpus/runbooks/incident-response-legacy.md, metadata deprecated: true; the retrieval filter drops it (D-25, ADR-0010).
-On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129, not deployed as of 2026-11-19; consideration 3). The call is RetrieveAndGenerate, the live default.
+On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; consideration 3). Dev runs the bundled prompt file since the 2026-11-25 deploys: the query Lambda code is the branch head, and createProductionApp always loads it (src/compose.ts, loadBundledGenerationPrompt). The call is RetrieveAndGenerate, the default.
 -->
 
 ---
@@ -279,15 +280,17 @@ Say:
 The same diagram. The outlined part is what I talk about.
 Click 1: an employee asks in Backstage. The Backstage backend sends the question to our API.
 It sends only a hash of the user, not the name. Bad input gets an error before any paid work.
+The backend also limits each user: 1 question at a time and 10 a minute. API Gateway adds a limit of 3 requests a second.
 Click 2: 1 Lambda function handles every question.
 Click 3: before any paid call, the Lambda reads 2 things in DynamoDB.
 Is the service paused by an operator? Then the answer is 503.
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
-The cap check and the counter are 1 transaction, so 2 questions at the cap cannot both pass.
+The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 
 Sources:
 POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
-1 Lambda (D-53). Cap transaction (D-105). If DynamoDB is down: no answer and no spend (NFR-7).
+1 Lambda (D-53). Cap (D-138): 1 strongly consistent GetItem on the pause switch, then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
+Limits (D-139, D-141; the stage throttle and the cost guard are live-checked in dev on 2026-11-25; the Backstage limits need a Backstage host): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call, but its Lambda keeps running, so it keeps its place in the total of 18. Stage throttle 3 requests a second, burst 10 (D-141). Live check: a burst of 40 parallel requests still gets past the stage burst, and the Lambda throttles (500); the Backstage backend retries that 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
 
 ---
@@ -330,7 +333,7 @@ clicks: 3
 [min 10.5] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
-Click 1, step A: at 03:00 and 15:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
+Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
 The lock expires, and only 1 run writes a source at a time.
 Click 2, step B: the exporter asks only for what changed since the last complete sync.
 GitLab compares commits. Confluence compares page versions.
@@ -338,7 +341,7 @@ Click 3, step C: it writes only the changed pages to S3, each with a small metad
 A listing error stops the run before anything is marked deleted. A GitLab outage cannot empty the index.
 
 Sources:
-Schedule: 1 EventBridge Scheduler schedule (SYNC_SCHEDULE_HOURS_UTC = [3, 15]; design 69, D9, D-133). Lock: FR-15. Change-only: D-77. Listing error: D-74.
+Schedule: 1 EventBridge Scheduler schedule (SYNC_SCHEDULE_HOURS_UTC = [3, 12]; design 69, D9, D-133). Lock: FR-15. Change-only: D-77. Listing error: D-74.
 -->
 
 ---
@@ -356,14 +359,14 @@ Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
 These 2 settings are one-way doors. To change them, we must rebuild the index.
-Click 2, step E: the vectors go into S3 Vectors. Live, the seed pages indexed 11 of 11.
+Click 2, step E: the vectors go into S3 Vectors. Before the chunking change, the seed pages indexed 11 of 11.
 Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.
 
 Sources:
-Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021; built, not deployed as of 2026-11-19). Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22).
+Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; not yet run on real pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22); the dev corpus has 0 objects today.
 Only a complete export with a finished KB job records the watermark; a source can still be recorded as partial (ingestion/common/lease.py). Stale after 48 hours: D-75.
 -->
 
@@ -371,7 +374,7 @@ Only a complete export with a finished KB job records the watermark; a source ca
 
 # How the exporters read GitLab and Confluence
 
-<span class="target">Built, not deployed yet</span>
+<span class="target">In dev, not run yet</span>
 
 <div class="flows">
 <MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
@@ -394,14 +397,14 @@ Top row, GitLab: a token that can only read. It reads only the projects we list,
 If the newest commit has not changed, the project costs nothing more.
 Bottom row, Confluence: a scoped token that can only read spaces and pages.
 It reads only the listed spaces, and only pages with a new version number.
-We store each Confluence page as rendered HTML. Bedrock parses the HTML. Our own converter is gone. This is built, and not deployed yet.
+We store each Confluence page as rendered HTML. Bedrock parses the HTML. Our own converter is gone. It has never run against real Confluence.
 A page labelled deprecated is still exported, and the search filter drops it.
 At company size the lists hold 960 projects and 127 spaces.
 
 Sources:
 Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list files), token in Secrets Manager; listed projects only, closed by default (ADR-0010); .md up to 1 MB (D-11). ingestion/gitlab_export/gitlab_client.py.
 Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
-Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, built, not deployed as of 2026-11-19 (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
+Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, deployed to dev, never run on real Confluence (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
 Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
 Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b).
 -->
@@ -412,28 +415,27 @@ clicks: 4
 
 # ExportAll copies the pages in batches
 
-<span class="target">Built, not deployed yet</span>
+<span class="target">In dev, not run yet</span>
 
 <SyncV5 part="export" :step="$clicks" />
 
 <!--
 [min 13.75] 4 clicks.
 Say:
-This is the design of the sync. It is built, and not deployed yet.
-2 Step Functions workflows do the sync. The first is ExportAll.
-Twice a day, EventBridge Scheduler starts it. GitLab and Confluence run at the same time, in 2 branches.
-Click 1: each branch adds a DynamoDB lock. Then it plans batches, sized by the expected API calls.
-Click 2: the batches run 1 at a time. Each batch saves a checkpoint every 200 documents.
-If a batch fails or times out, that source stops for this run.
-We remove the DynamoDB lock and publish to SNS OpsAlerts, which sends an email.
-The next run continues from the last checkpoint. A first import that runs out of time also resumes there.
-Click 3: if any source is usable, ExportAll starts IngestAll and does not wait.
-Click 4: there are no clock checks. Every limit is a timeout or a count.
+This sync has been in dev since 25 November. It has not run yet.
+ExportAll is the first of 2 workflows. It starts twice a day. GitLab and Confluence run in 2 branches.
+Click 1: each branch adds a DynamoDB lock and plans batches. The batch sizes are estimates.
+Click 2: the batches run 1 at a time. Each saves a checkpoint every 200 documents.
+A batch that times out counts as incomplete. The later batches still run.
+Any other error stops that source and sends an email. The next run continues from the checkpoint.
+Click 3: a usable source starts IngestAll. ExportAll does not wait.
+Click 4: size. A first import of 960 projects takes about 6 hours. That is an assumption, not a measurement.
 
 Sources:
-.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 6; D-133 (built, not deployed); infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts.
-ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK). Batch size from the plan in contracts/sync-protocol.contract.json. Checkpoint every 200 documents. A failed batch stops its source. No clock checks (D5).
-Pacer: GitLab 80 calls a minute, Confluence 300. First import: GitLab about 8 runs (4 days), Confluence about 5 runs; then 1 run each (section 4.3).
+.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 (.claude/reports/live-verify-and-deploy-2026-11-25.md); no run yet, the GitLab token is 401. The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (.claude/reports/live-verify-p1-2026-11-25.md); it has not run yet.
+D-136: a timed-out batch (Sandbox.Timedout, Lambda.Unknown, States.Timeout) returns complete false; summarise gives incomplete; IngestAll indexes the source without a watermark (D-27). Every other batch error, for example LockLost, still stops the source.
+ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK): a source that times out is skipped by the next scheduled run. Checkpoint every 200 documents. No clock checks (D5): every limit is a timeout or a count.
+Pacer: GitLab 80 calls a minute, Confluence 300. First import: 960 projects = 48 batches, 1 run, about 6 h; 127 Confluence spaces about 3 h. The weights (30 and 3 calls per project) are ASSUMED; the owner has no corpus numbers. The 24 h bound holds about 1,820 GitLab projects (design 69 section 7.3; failure-modes D3.10, D1.2).
 -->
 
 ---
@@ -442,28 +444,25 @@ clicks: 4
 
 # IngestAll indexes 1 source at a time
 
-<span class="target">Built, not deployed yet</span>
+<span class="target">In dev, not run yet</span>
 
 <SyncV5 part="ingest" :step="$clicks" />
 
 <!--
 [min 14.75] 4 clicks.
 Say:
-The second workflow is IngestAll. It indexes 1 source at a time: GitLab first, then Confluence.
-Click 1: it starts the ingestion job of the Knowledge Base, and polls it every 60 seconds.
-It has no limit on the checks. The 24 hour workflow timeout is the only bound.
-Click 2: there are 4 results.
-A complete job and a complete export record the watermark in DynamoDB.
-A complete job after an incomplete export keeps the old watermark.
-A failed job publishes to SNS OpsAlerts.
-If we cannot tell what the job did, it also publishes to SNS OpsAlerts, and keeps the lock until it expires (D-134).
-Every other path removes the DynamoDB lock. Then the next source runs, even after a failure.
-Click 3: the data. GitLab pages are Markdown. Confluence pages are rendered HTML, which Bedrock parses.
-Click 4: the DynamoDB lock lasts 24 hours 30 minutes, longer than either workflow's 24 hour timeout.
+IngestAll is the second workflow. It indexes 1 source at a time: GitLab, then Confluence.
+Click 1: it starts the ingestion job and polls it every 60 seconds. A failed read retries 4 times.
+The 24 hour workflow timeout is the only other bound.
+Click 2: a complete job and a complete export record the watermark. After an incomplete export, the old watermark stays.
+A failed job sends an email. So does an unknown outcome, and it keeps the lock until it expires (D-134).
+Every other path removes the lock, and the next source runs.
+Click 3: GitLab pages are Markdown. Confluence pages are rendered HTML.
+Click 4: the lock lasts 24 hours 30 minutes, longer than the 24 hour timeout.
 
 Sources:
-Design 69 v5, section 3.3 and D-134: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18); unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
-Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12, D-126.
+Design 69 v5, section 3.3, D-134 and D-136: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18). GetIngestionJob: 30 s timeout, 4 retries (States.Timeout, BedrockAgent.InternalServerException, BedrockAgent.ServiceUnavailableException), 5 s backoff 2 with full jitter, at most 75 s of wait; past that it goes to NotifyHold. The Step Functions name of a 503 is [VERIFY]. Unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
+Freshness alarm: 22 h (D-137). Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12, D-126. Not run live yet.
 -->
 
 ---
@@ -518,7 +517,7 @@ clicks: 4
 [min 16.75] 4 clicks.
 Say:
 This is the question path again, with the 2 guardrails in place.
-Click 1: guardrail 1 checks the question. It blocks prompt attacks, and 5 types of harmful content.
+Click 1: guardrail 1 checks the question. It runs 5 content filters and a prompt-attack filter.
 Sexual content and hate are at HIGH. Violence, insults and misconduct are at MEDIUM.
 At HIGH, normal ops words such as "kill the process" can be blocked.
 Click 2: the same guardrail checks the answer. It masks 6 types of data, such as passwords and AWS keys.
@@ -559,9 +558,10 @@ It worked fast. But we cannot choose its store, and Bedrock has no GitLab connec
 Its Confluence connector could not do a change-only sync or hide a deprecated page.
 Click 2: in July the owner chose a Knowledge Base that we own, on S3 Vectors.
 The reasons: low storage cost and full control. The price: we write our own exporters.
+A Managed KB is cheaper to run, 59 against 77 USD a month. We chose control.
 Click 3: no Knowledge Base at all was rejected. It is the most code to own.
 Click 4: webhooks would update within minutes. But they need a public route into the system, and nobody asked for minutes.
-A sync twice a day keeps the index under 24 hours old, even if 1 run fails.
+A sync twice a day keeps the index about a day old, even if 1 run fails.
 
 Sources:
 Managed KB live on 2026-06-23, 10 of 10 documents (ADR-0011 update); its limits: managed-services review, item 6. Own KB: ADR-0015, ADR-0017, reconfirmed in D-52. Old Managed KB code deleted (D-109).
@@ -619,14 +619,14 @@ clicks: 3
 Say:
 Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
 Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
-So the live system uses Bedrock's built-in prompt. The built code now ships our own prompt file, with that placeholder. It is not deployed yet.
+The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
 Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
 It is built and switched off. The golden set decides it, or we delete it.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
 
 Sources:
-GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; not deployed as of 2026-11-19). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
+GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; [VERIFY whether dev runs it]). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
 Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
 Sonnet 4.5: "This Model is marked by provider as Legacy" (D-86). Regions: the profile keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. The owner decides separately whether to tighten the list. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
@@ -637,7 +637,7 @@ clicks: 4
 
 # Consideration 4: cost
 
-<p class="chose">Today: about 3 USD a month at the cap. At 9,000 questions: about 77 USD.</p>
+<p class="chose">At most about 3 USD a month today. At 9,000 questions: about 77 USD.</p>
 
 <div class="opts tight four">
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Then HTTP 429 until midnight UTC</span><em>10</em></div>
@@ -649,7 +649,8 @@ clicks: 4
 <!--
 [min 21] 4 clicks.
 Say:
-2 numbers. Today the cap allows 10 questions a day for the whole company. That costs about 3 USD a month.
+2 numbers. Today the cap allows 10 questions a day for the whole company. That costs at most about 3 USD a month. With no traffic it is near 0.
+Dev runs DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25); the default and the production value are 10.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
 Click 1: the daily cap. After 10 questions, the answer is 429 until midnight UTC. Live, it blocked past 10.
 Click 2: a 50 USD monthly budget turns answering off.
@@ -667,15 +668,15 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 # What we proved in a dev account
 
 <div class="stats compact">
-  <div class="stat"><strong>835</strong><span>tests passed</span><small>verification, check 10a</small></div>
+  <div class="stat"><strong>945</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
   <div class="stat"><strong>111</strong><span>failure modes listed</span><small>each with a probe</small></div>
-  <div class="stat"><strong>10</strong><span>live checks passed</span><small>0 failed, 4 not yet run</small></div>
-  <div class="stat"><strong>11/11</strong><span>seed pages indexed</span><small>live proof</small></div>
+  <div class="stat"><strong>10</strong><span>live checks passed</span><small>18 Nov, 0 failed, 4 not run</small></div>
+  <div class="stat"><strong>11/11</strong><span>seed pages indexed</span><small>before the chunking change</small></div>
 </div>
 
 <div class="now compact">
   <div class="col yes"><h3>Proven live</h3><p>Cited answers and refusals</p><p>Daily cap, pause, audit log</p><p>Failed sync cleans up</p></div>
-  <div class="col no"><h3>Not proven yet</h3><p>A real GitLab or Confluence sync</p><p>A real Backstage host</p><p>The budget stop</p></div>
+  <div class="col no"><h3>Not proven yet</h3><p>A real GitLab or Confluence sync</p><p>A real Backstage host</p><p>The budget stop</p><p>Sync time at company size</p></div>
 </div>
 
 <p class="quality">Answer quality: not measured yet. The golden set needs approved answers.</p>
@@ -683,16 +684,16 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 <!--
 [min 22.25]
 Say:
-4 numbers from 18 November, each with its source.
-835 tests passed. 111 failure modes are documented, each with a probe.
-Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run. All 11 seed pages were indexed.
+4 numbers, each with its date and source.
+945 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
+Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run. All 11 seed pages were indexed, before the chunking change. Dev is empty today.
 This is a dev account. The corpus is 11 seed pages. The API has no authentication yet, which the owner accepted.
 Proven live: cited answers, refusals, the cap, the pause, the audit log, and a failed sync that cleans up.
-Not proven yet: a real GitLab or Confluence sync, a real Backstage host, and the budget stop.
+Not proven yet: a real GitLab or Confluence sync, how long it takes at company size, a real Backstage host, and the budget stop.
 And 1 honest line: we have not measured answer quality yet. The golden set needs approved answers first.
 
 Sources:
-835: pnpm run check, "Tests 835 passed | 1 todo" (docs/verification-2026-11-18.md, check 10a). 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: docs/live-proof-2026-11-18.md.
+945: pnpm run check on feat/scale-and-context after the P1 merge, "Tests 945 passed (945)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: docs/live-proof-2026-11-18.md, old fixed-size chunks; after deploy 12 the dev corpus has 0 objects.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
 Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2, 8.3). Also not proven: the Bedrock session lifetime, the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend.
 -->
@@ -702,7 +703,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 # Next steps
 
 <div class="road">
-  <div class="ritem"><span class="n">1</span><span>Deploy the new sync, design 69 Shape C</span><span class="tag">built, not deployed</span></div>
+  <div class="ritem"><span class="n">1</span><span>Run the new sync on real pages, design 69 Shape C</span><span class="tag">needs a token</span></div>
   <div class="ritem"><span class="n">2</span><span>Secure the endpoint</span><span class="tag">built, off</span></div>
   <div class="ritem"><span class="n">3</span><span>Measure answer quality on a golden set</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">4</span><span>Service accounts for GitLab and Confluence</span><span class="tag">platform team</span></div>
@@ -712,7 +713,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 <!--
 [min 23.5]
 Say:
-1: we built the new sync that you saw on slides 15 and 16. It is not deployed yet.
+1: the new sync that you saw on slides 15 and 16 is in dev. It has not run, because the GitLab token is missing. The first run also gives the real timing.
 2: secure the endpoint. Today anyone with the URL can ask.
 A shared-secret mode is built: the Backstage backend adds a secret, and the API refuses any other caller.
 The company deploy turns it on. Real per-user sign-in needs a new design.
@@ -731,7 +732,7 @@ Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret 
 # Later
 
 <div class="road">
-  <div class="ritem"><span class="n">1</span><span>Lucid, SharePoint and Jira as sources</span><span class="tag">not researched</span></div>
+  <div class="ritem"><span class="n">1</span><span>Lucid, SharePoint, and Jira with per-user access</span><span class="tag">not researched</span></div>
   <div class="ritem"><span class="n">2</span><span>Images and architecture diagrams</span><span class="tag">spike first</span></div>
   <div class="ritem"><span class="n">3</span><span>Teams add their own GitLab group</span><span class="tag">proposal</span></div>
   <div class="ritem"><span class="n">4</span><span>Agentic RAG: plan, search, check</span><span class="tag">experiment</span></div>

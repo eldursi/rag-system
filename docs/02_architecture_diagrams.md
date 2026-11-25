@@ -3,7 +3,7 @@
 > Visual companion to `01_architecture.md`. Every diagram on this page shows the ADR-0017 **S3
 > Vectors engine**, split into `RagIngestionStack` and `RagRetrievalStack`. Planned work is labelled
 > planned. These diagrams describe repository architecture. The 2 stacks also run in the dev
-> account (last redeployed 2026-11-18). The code-grounded sequence diagrams are in
+> account (last redeployed 2026-11-25, D-136 to D-141). The code-grounded sequence diagrams are in
 > [`system/diagrams.md`](system/diagrams.md).
 
 ---
@@ -209,7 +209,7 @@ question passes the grounding check and uses the daily cap.
 - **Two guardrails (D-99).** A guardrail is a Bedrock filter that checks text. The input-output
   guardrail runs inside the RetrieveAndGenerate call. It blocks prompt attacks and harmful
   questions, and masks 6 types of personal data in the answer, not names (D-118), emails, phones or
-  usernames (D-125, not deployed as of 2026-11-19). The grounding check runs once, after
+  usernames (D-125, deployed to dev 2026-11-25). The grounding check runs once, after
   generation, in the Answer policy (D-49).
 - **Converse (D-100).** An experiment, off by default. It has no input-output guardrail.
 
@@ -472,8 +472,8 @@ org-wide daily cap (D-53). There is no cheap lane.
 
 ```mermaid
 flowchart TB
-    Q[Question] --> GATE[Cost guard: one TransactWrite<br/>kill-switch check + idempotency + counter]
-    KS[(Kill-switch item: engaged)] -.checked in the same transaction.-> GATE
+    Q[Question] --> GATE[Cost guard: strong read of the kill switch<br/>then 1 conditional counter update]
+    KS[(Kill-switch item: engaged)] -.strongly consistent GetItem.-> GATE
     GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
     GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
     PROF[application inference profile<br/>CDK copy of modelArn, tagged project=rag-system] -.model spend.-> BUD
@@ -486,8 +486,8 @@ flowchart TB
 ```
 
 **Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005).** The kill switch is a
-DynamoDB item checked in the same atomic transaction as the counter increment, so "switch off
-AND under cap THEN increment" is race-free (ADR-0007). Model spend reaches the tag-scoped budget
+DynamoDB item read with a strongly consistent `GetItem` before the conditional counter update. The
+cap stays exact; the gap between the read and the update is 1 round trip (ADR-0007 amendment 2026-11-25, D-138). Model spend reaches the tag-scoped budget
 because each model is called through an application inference profile that CDK creates,
 tagged `project=rag-system` (D-56, D-107, ADR-0018). The monthly budget trips the kill switch; the daily budget
 and the anomaly monitor only alert (D-84). `CapReachedAlarm` pages on the first over-cap

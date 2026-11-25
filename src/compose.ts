@@ -18,7 +18,7 @@ import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRunt
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
 import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
-import { makeDynamoDocumentClient } from './adapters/dynamo/client.js';
+import { makeDynamoDocumentClient, makeDynamoReadClient } from './adapters/dynamo/client.js';
 import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
 import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
@@ -132,6 +132,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
+  // Reads that spend no model tokens get their own client with 3 SDK attempts: the kill-switch
+  // GetItem and the freshness BatchGetItem (ADR-0007 amendment 2026-11-25, D-138).
+  const dynamoReadClient = deadlineAwareClient(makeDynamoReadClient());
   // The grounding guardrail drives the post-answer GroundingPort (ApplyGuardrail) only: one grounding
   // check per answer, in AnswerPolicy (D-49). The s3-vectors adapter attaches only the separate
   // non-grounding guardrail (IO_GUARDRAIL_*, ticket 15) in-call.
@@ -197,11 +200,12 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const router = new Router({
     generation,
     exactLookup: new DynamoExactLookup(docClient, { tableName: required('EXACT_TABLE_NAME') }),
-    costGuard: new DynamoCostGuard(docClient, {
-      tableName: required('COST_TABLE_NAME'),
-      dailyCap: requiredPositiveInt('DAILY_CAP'),
-    }),
-    freshnessGate: new DynamoFreshnessGate(docClient, {
+    costGuard: new DynamoCostGuard(
+      docClient,
+      { tableName: required('COST_TABLE_NAME'), dailyCap: requiredPositiveInt('DAILY_CAP') },
+      dynamoReadClient,
+    ),
+    freshnessGate: new DynamoFreshnessGate(dynamoReadClient, {
       tableName: required('FRESHNESS_TABLE_NAME'),
       requiredSources: requiredFreshnessSources,
       indexWarnAfterHours: requiredPositiveInt('INDEX_WARN_AFTER_HOURS'), // D-75

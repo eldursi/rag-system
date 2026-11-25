@@ -211,6 +211,10 @@ stacks cheaply without a full synth.
   `x-rag-proxy-secret` for the API's `secret-header` mode (`src/apiProtection.ts`, D-92, D-95).
   On `/query` only it forwards `x-rag-session-id` (`withSessionHeader`, D-120).
   In that mode the API binds a conversation session to `x-rag-user` (D-122).
+  On `/query` only it also limits each user to 1 question in flight and 10 per minute (burst 5),
+  and all users to 18 in flight; over a limit it returns 429 with `Retry-After: 5`. The counts are
+  in memory, per backend process. A closed browser tab aborts the upstream call (D-139). API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 for 30 s (the query Lambda times out after 25 s) (D-141). An API Gateway
+  500 for a throttled Lambda is retried once after 1 to 2 s; a second one returns 503 with `Retry-After: 5` (D-141).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
 
@@ -466,16 +470,16 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 |---|---|---|
 | **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
+| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95); limits `/query` per user and in total (D-139) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **Browser (dev only)** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both. The production template has no `GET /` and no `UiFn` (`tests/query-console.test.ts`) | `infra/constructs/query-api-construct.ts` |
-| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
+| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 3 rps / 10 burst (below the 20 Lambda slots, D-139, D-141). CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | None. The API is public and unauthenticated; there is no IP allowlist (ADR-0019, [D-48](../decision-log.md#d-48)). `apiProtection` context has 2 modes (D-63): `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020, D-95) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker — validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a bounded-retention log group and no DLQ (D-135) | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
-| **EventBridge Scheduler** | 1 schedule, `cron(0 3,15 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
+| **EventBridge Scheduler** | 1 schedule, `cron(0 3,12 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) — audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
@@ -519,10 +523,12 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    run never throws: a deadline becomes `retrieval/timeout` and an unexpected rejection becomes
    `serving/unexpected`, both with the tier (`src/modules/router/router.ts`).
 7. The cost guard runs before any lookup or model call. Every fresh retrieval/generation execution
-   performs a kill-switch check + counter increment in one
-   `TransactWriteItems`, mapping `CancellationReasons` back to the precise block cause
-   (`src/adapters/dynamo/dynamo-cost-guard.ts`). A request key remains audit correlation and never
-   authorizes free work. Blocked → `429`.
+   makes 2 DynamoDB calls, with no transaction (D-138): a strongly consistent `GetItem` on the
+   kill-switch item, then 1 conditional `UpdateItem` that adds 1 to the day counter while it is under
+   the cap (`src/adapters/dynamo/dynamo-cost-guard.ts`). The read goes through the read client
+   (`makeDynamoReadClient`, 3 SDK attempts); the update goes through the 1-attempt client, and only
+   a throttled update is retried in code (full jitter, at most 2 retries). A request key remains
+   audit correlation and never authorizes free work. Blocked → `429`.
    Allowed → the exact lookup (only when step 6 found identifiers; a miss is an omission, a
    *failure* drops `related` and is audited as `lookupFault`, D-98) → generation: `RetrieveAndGenerate`
    with the input-output guardrail (D-99), or `Retrieve` → optional Rerank → `Converse` when
@@ -552,18 +558,21 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 
 ### The ingestion path, end to end
 
-At 03:00 and 15:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
+At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
 [D-133](../decision-log.md#d-133); `infra/constructs/export-all-construct.ts`). A Parallel state runs
 1 branch per configured source at the same time (`exportBranch`, `infra/constructs/sync-steps.ts`):
 `AddLock-<s>` (the exporter action `acquire` adds the `export#<run>` hold and returns the batch plan)
 → `ExportBatches-<s>` (an inline Map, 1 batch at a time, each an `exportBatch` call) →
 `Summarise-<s>` → `RemoveLock-<s>`. A source whose lock another run holds is skipped, with no email.
-A failed batch stops that source for the run: the branch removes its hold, emails, and ends `failed`;
-the other source carries on. Then `StartIngestAll` starts **IngestAll** with the same execution name
+A batch that times out (`Sandbox.Timedout`, `Lambda.Unknown` or `States.Timeout`) goes to
+`BatchTimedOut-<s>`, a Pass that returns the batch as incomplete: the later batches still run, and
+`Summarise-<s>` gives `incomplete` ([D-136](../decision-log.md#d-136)). Any other failed batch stops
+that source for the run: the branch removes its hold, emails, and ends `failed`; the other source carries on. Then `StartIngestAll` starts **IngestAll** with the same execution name
 and the outcomes (`infra/constructs/ingest-all-construct.ts`). IngestAll checks the input
 (`InputValid?`), then for each usable source, 1 after the other: `AddLock-<s>` (`ingest#<run>`) →
 `StartIngestionJob` with a **deterministic `ClientToken`** (SHA-256 of the owner and source), so a
 state retry cannot start a duplicate paid job → poll `GetIngestionJob` every 60 s with no poll limit
+(30 s Task timeout; a timeout or server error is retried 4 times with jitter, `GET_JOB_RETRY`, D-136)
 → `COMPLETE` with 0 failed documents and a complete export commits (`CommitSource-<s>`: the
 watermark and the lock removal in 1 transaction) and publishes the heartbeat; an incomplete export
 releases the lock; `FAILED`/`STOPPED` emails and releases. A busy Knowledge Base

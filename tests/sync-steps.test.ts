@@ -79,9 +79,24 @@ describe('exportBranch (design 69 v5.3, section 4.2)', () => {
     expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab')).toEqual([]);
   });
 
-  it('batch 2 of 3 times out: batch 3 never starts; release, then 1 email with source, error, execution', () => {
+  it('batch 2 of 3 times out (D-136): the Pass returns an incomplete batch, batch 3 still runs, no release, no email', () => {
     const run = simulate(DEF, exporter(({ state, input }) => {
-      if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 1) throw new TaskFailure('States.Timeout');
+      if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 1) throw new TaskFailure('Sandbox.Timedout');
+      return undefined;
+    }));
+    expect(callsTo(run.calls, 'ExportBatch-gitlab').length).toBe(3);
+    expect((callsTo(run.calls, 'Summarise-gitlab')[0]!.input as { batches: unknown[] }).batches).toEqual([
+      { index: 0, complete: true, quarantined: 0, stale: 0 },
+      { index: 1, complete: false, quarantined: 0, stale: 0 },
+      { index: 2, complete: true, quarantined: 0, stale: 0 },
+    ]);
+    expect(run.calls.filter((c) => /^(ReleaseLockOnFailure|NotifyFailure)-/.test(c.state))).toEqual([]);
+    expect(callsTo(run.calls, 'RemoveLock-gitlab').length).toBe(1);
+  });
+
+  it('batch 2 of 3 fails with LockLost: batch 3 never starts; release, then 1 email with source, error, execution', () => {
+    const run = simulate(DEF, exporter(({ state, input }) => {
+      if (state === 'ExportBatch-gitlab' && (input as { index: number }).index === 1) throw new TaskFailure('LockLost');
       return undefined;
     }));
     expect(callsTo(run.calls, 'ExportBatch-gitlab').length).toBe(2);
@@ -89,7 +104,7 @@ describe('exportBranch (design 69 v5.3, section 4.2)', () => {
       .toEqual(['ReleaseLockOnFailure-gitlab', 'NotifyFailure-gitlab']);
     const email = callsTo(run.calls, 'NotifyFailure-gitlab')[0]!.input as { Message: unknown; Subject: string };
     expect(email.Message).toEqual({
-      source: 'gitlab', error: 'States.Timeout', execution: 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1',
+      source: 'gitlab', error: 'LockLost', execution: 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1',
     });
     expect(email.Subject).toBe('RAG sync: export failed (gitlab)');
     expect(run.output).toEqual([{ source: 'gitlab', outcome: 'failed' }, { source: 'confluence', outcome: 'ok', export: EXPORT }]);
@@ -112,13 +127,13 @@ describe('exportBranch (design 69 v5.3, section 4.2)', () => {
 
   it('the release waits while the exporter is busy (throttled 3 times), then runs', () => {
     const run = simulate(DEF, exporter(({ state, attempt }) => {
-      if (state === 'ExportBatch-gitlab') throw new TaskFailure('Lambda.Unknown');
+      if (state === 'ExportBatch-gitlab') throw new TaskFailure('LockLost');
       if (state === 'ReleaseLockOnFailure-gitlab' && attempt < 3) throw new TaskFailure('Lambda.TooManyRequestsException');
       return undefined;
     }));
     expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab').length).toBe(4);
     expect((callsTo(run.calls, 'NotifyFailure-gitlab')[0]!.input as { Message: { error: string } }).Message.error)
-      .toBe('Lambda.Unknown');
+      .toBe('LockLost');
   });
 
   it('ExportBatch: 960 s Task timeout, retries only Lambda.TooManyRequestsException; every exporter Task has the busy retrier', () => {
@@ -126,6 +141,7 @@ describe('exportBranch (design 69 v5.3, section 4.2)', () => {
     const batch = map.ItemProcessor!.States['ExportBatch-gitlab']!;
     expect(batch.TimeoutSeconds).toBe(960);
     expect(batch.Retry!.map((r) => r.ErrorEquals)).toEqual([['Lambda.TooManyRequestsException']]);
+    expect(batch.Catch!.map((c) => c.ErrorEquals)).toEqual([['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout']]);
     for (const state of ['AddLock', 'Summarise', 'RemoveLock', 'ReleaseLockOnFailure']) {
       const task = DEF.States.Exports!.Branches![0]!.States[`${state}-gitlab`]!;
       expect(task.TimeoutSeconds, state).toBe(30);

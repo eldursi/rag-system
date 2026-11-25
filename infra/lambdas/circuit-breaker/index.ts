@@ -1,10 +1,10 @@
 // Circuit-breaker Lambda (ticket #14, ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic;
 // when the daily cost budget is breached it ENGAGES the kill-switch by writing the kill-switch item
-// in the cost table (pk='killswitch', engaged=true). DynamoCostGuard's atomic TransactWrite then
-// blocks every subsequent agentic call (ConditionCheck on `engaged`).
+// in the cost table (pk='killswitch', engaged=true). DynamoCostGuard's strongly consistent GetItem
+// on that item then blocks every subsequent agentic call (D-138).
 //
 // The kill-switch substrate is DynamoDB, not SSM (ADR-0007 update 2026-06-22) - so the breaker just
-// flips one item, and the same atomic check the cost guard already does enforces it.
+// flips one item, and the cost guard's read before every call enforces it.
 //
 // MESSAGE VALIDATION (this file's second job): this Lambda used to take NO argument - receipt of
 // any SNS delivery meant "over budget". Conditioning the topic policy narrows WHO can deliver;

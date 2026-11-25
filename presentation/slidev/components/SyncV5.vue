@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The sync of design 69 Shape C (built in slice 69e, D-133; not deployed yet), redrawn in the deck style: white
+// The sync of design 69 Shape C (built in slice 69e, D-133; in dev since 2026-11-25, not run yet), redrawn in the deck style: white
 // background, thin grey boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
 // path, a red dashed arrow for the failure path.
 // Source: .scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (sections 3 to 6)
@@ -100,11 +100,11 @@ const say: Record<string, string[]> = {
     'Add DynamoDB lock, then plan batches sized by API calls',
     '1 batch at a time; each batch saves a checkpoint every 200 documents',
     'Any usable source starts IngestAll; ExportAll does not wait',
-    'Every limit is a timeout or a count; no clock checks',
+    'First import of 960 projects: about 6 h (assumed). Timeout 24 h, then resume',
   ],
   ingest: [
     'IngestAll indexes 1 source at a time',
-    'Start the ingestion job, then poll it every 60 seconds',
+    'Start the ingestion job, poll every 60 s; a failed read retries 4 times',
     'Only a complete job and export record the watermark; an unknown outcome holds the lock',
     'Confluence pages are stored as rendered HTML; Bedrock parses them',
     'The DynamoDB lock lasts 24 h 30 min: the 24 h timeout plus a 30 min margin',
@@ -153,7 +153,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
 
 <template>
   <div class="sv-wrap">
-    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans batches sized by API calls, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A failed batch stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds until it ends, then record the watermark, keep the old watermark, or publish to SNS OpsAlerts. Each path removes the DynamoDB lock, except an unknown job outcome, which alerts and keeps the lock until it expires. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans batches sized by API calls, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A batch that times out counts as incomplete and the later batches run. Any other batch error stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds until it ends (a failed read retries 4 times), then record the watermark, keep the old watermark, or publish to SNS OpsAlerts. Each path removes the DynamoDB lock, except an unknown job outcome, which alerts and keeps the lock until it expires. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1840" :height="VH" fill="#ffffff" />
 
       <!-- groups: the workflow (solid, Step Functions icon) and the branches or the data (dashed) -->
@@ -169,7 +169,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
           <image href="/icons/eventbridge.svg" x="54" y="332" width="72" height="72" />
           <text x="90" y="440" text-anchor="middle" style="font-size: 25px" font-weight="700" fill="#16191F">EventBridge</text>
           <text x="90" y="472" text-anchor="middle" style="font-size: 24px" fill="#414D5C">03:00 and</text>
-          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#414D5C">15:00 UTC</text>
+          <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#414D5C">12:00 UTC</text>
         </g>
         <g v-for="y in maps" :key="`m${y}`" :opacity="op('batch')" class="fade">
           <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#879196'" stroke-width="2.5" stroke-dasharray="9 6" />
@@ -183,8 +183,8 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
           <!-- the failure path of this branch -->
           <rect x="260" :y="y + 246" width="1220" height="76" rx="8" fill="#FDECEA" :stroke="RED" stroke-width="2.5" />
           <image href="/icons/sns.svg" x="276" :y="y + 262" width="44" height="44" />
-          <text x="336" :y="y + 276" style="font-size: 24px" font-weight="700" fill="#16191F">A batch fails or times out: this source stops for this run</text>
-          <text x="336" :y="y + 308" style="font-size: 24px" fill="#414D5C">Remove the DynamoDB lock, publish to SNS OpsAlerts (email); the next run resumes</text>
+          <text x="336" :y="y + 276" style="font-size: 24px" font-weight="700" fill="#16191F">A batch times out: it counts as incomplete, the later batches run</text>
+          <text x="336" :y="y + 308" style="font-size: 24px" fill="#414D5C">Any other error stops the source: remove the lock, email via SNS OpsAlerts</text>
         </g>
       </template>
 

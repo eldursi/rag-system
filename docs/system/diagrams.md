@@ -5,8 +5,8 @@ Six views of the same system, each drawn from the code cited in
 plus `RagRetrievalStack`.
 
 > **Status boundary:** these are the current CDK and runtime design, not proof of deployed
-> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-18
-> ([live proof](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
+> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-25
+> (D-136 to D-141; the first dated live proof is [live proof 2026-11-18](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
 > pages as rendered HTML (D-126).
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
@@ -208,7 +208,7 @@ graph TD
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
         LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
         LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
-        SCH["EventBridge Scheduler - 03:00 and 15:00 UTC"]
+        SCH["EventBridge Scheduler - 03:00 and 12:00 UTC"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         DLQ["1 SQS dead letter queue - the schedule"]
@@ -216,7 +216,7 @@ graph TD
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, throttle 20 per s, X-Ray, access logs"]
+        APIGW["API Gateway REST - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
         ENVC["contracts/query-lambda-env.contract.json - the only source of QueryFn env vars, D-104"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
         SEC["Secrets Manager ProxySecret - secret-header mode only"]
@@ -401,7 +401,7 @@ Key behaviours:
 - **Two guardrails, one grounding check (D-99).** A guardrail is a Bedrock filter that checks text.
   On the default path, RetrieveAndGenerate applies the input-output guardrail inside the same call.
   It blocks prompt attacks and harmful questions, and masks 6 types of personal data in the answer
-  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, not deployed as of 2026-11-19). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
+  (names are not masked, D-118; emails, phones and usernames are not masked, D-125, deployed to dev 2026-11-25). It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy` (D-49).
 - **Converse path (D-100).** With context `generationPath=converse` the adapter calls `Retrieve`,
   then an optional Rerank in eu-central-1, then Converse. This path has no input-output guardrail.
@@ -448,7 +448,7 @@ sequenceDiagram
             Note over R: outcome is freshness/paused with index
         else not paused
             DF-->>R: available with index updatedAt, stale, partial
-            R->>DC: cost guard - kill switch, idempotency and counter in one transaction
+            R->>DC: cost guard - strong read of the kill switch, then 1 conditional counter update
             alt over cap or kill switch
                 DC-->>R: blocked
                 Note over R: outcome is cost/over-cap or cost/kill-switch with index

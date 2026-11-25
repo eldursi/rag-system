@@ -1,5 +1,7 @@
 # Deployer guide: deploy rag-system to the company AWS account
 
+> New to the repo? The map of all parts is [docs/system/system-map.md](docs/system/system-map.md).
+
 > **Read this first**
 >
 > 1. Deployer for the company account: read this page only. Follow it from top to bottom.
@@ -8,7 +10,7 @@
 > 4. Builder (changes code): [AGENTS.md](AGENTS.md), then [docs/system/architecture.md](docs/system/architecture.md).
 > 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
 > 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
-> 7. The sync runs at 03:00 and 15:00 UTC. `apiProtection` is `none` or `secret-header`.
+> 7. The sync runs at 03:00 and 12:00 UTC. `apiProtection` is `none` or `secret-header`.
 > 8. The Converse generation path is off by default. Do not turn it on.
 > 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
 > 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
@@ -231,7 +233,8 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
 - `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5.
+- `dailyCap`: owner answer 5. The value 10 in `deployment/production.json` is a pilot placeholder.
+  Do not launch with it. If the owner has no number, use expected daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
@@ -420,7 +423,9 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
 
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
-    there. In a standalone account, the administrator does it.
+    there. In a standalone account, the administrator does it. **This step blocks launch.** Without
+    it the budget sees $0 and the monthly kill switch can never trip. The dev account had this gap
+    until 2026-11-25.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
     2. Run:

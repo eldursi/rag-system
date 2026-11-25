@@ -131,8 +131,8 @@ not a member of the `frontend` workspaces array.**
 
 | Package | Range | Resolved | Why |
 |---|---|---|---|
-| `@backstage/core-components` | `^0.18.12` | 0.18.12 | Backstage page/header/table primitives |
-| `@backstage/core-plugin-api` | `^1.12.8` | 1.12.8 | Plugin/route/API registration |
+| `@backstage/core-components` | `^0.18.10` | 0.18.10 | Backstage page/header/table primitives |
+| `@backstage/core-plugin-api` | `^1.12.6` | 1.12.6 | Plugin/route/API registration |
 | `@backstage/theme` | *(not declared)* | 0.7.3 | Backstage theming. **Transitive, via `@backstage/core-components`** - the plugin does not declare it, so its version is whatever core-components resolves. |
 | `@material-ui/core` | `^4.12.4` | 4.12.4 | Backstage v4-era MUI component set |
 | `@material-ui/icons` | `^4.11.3` | 4.11.3 | Icons |
@@ -148,7 +148,7 @@ D-95). **Installed from its own lockfile.**
 
 | Package | Range | Why |
 |---|---|---|
-| `@backstage/backend-plugin-api` | `1.11.0` (exact) | Backend plugin registration and the sign-in check |
+| `@backstage/backend-plugin-api` | `^1.9.1` | Backend plugin registration and the sign-in check |
 | `express` | `4.22.3` (exact) | The proxy router |
 | `typescript`, `vitest`, `@types/node`, `@types/express` (dev) | `5.9.3`, `2.1.9`, `22.20.5`, `4.17.25` | Build + test |
 
@@ -207,7 +207,7 @@ Tests use stdlib `unittest` + in-memory fakes — no extra test dependencies.
    (both resolved nested), while `@rag/chat-ui`'s `@vitejs/plugin-react ^4.3.4` hoists **vite 5.4.21**
    at `frontend/node_modules`. Two Vite installs, three major versions apart, coexisting in one
    workspace — a known source of "works in the package, breaks in the app" plugin/transform mismatches.
-5. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.12` and
+5. **Pre-1.0 packages on the delivery path.** `@backstage/core-components 0.18.10` (D-140) and
    `@backstage/theme 0.7.3` are pre-1.0 (Backstage's convention: breaking changes in minor bumps),
    and `@backstage/theme` is the sharper of the two because the plugin does **not** declare it - it
    arrives through `core-components`, so a minor bump there can move it with nothing in this repo

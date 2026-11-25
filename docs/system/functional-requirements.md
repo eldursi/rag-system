@@ -34,7 +34,7 @@ applies.
 | FR-ING-06 | Export selected Confluence spaces (pages as rendered HTML → `confluence/`, D-126) with the same SHA-gating / tombstone / fail-closed discipline. | Partial | `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter`), `ingestion/tests/test_confluence_sync.py`; closed by default (context `confluenceSpaces` empty ⇒ no Confluence exporter is built, `infra/ingestion-stack.ts`); the space list ships as the bundled file `allowed-spaces.json` (D-121); never exercised live |
 | FR-ING-08 | Emit a **typed metadata sidecar** per indexed document (`title`, `modified_at` epoch seconds, `deprecated`, source provenance) in the shape the Bedrock S3 connector requires. | Implemented | `ingestion/common/metadata.py`, `ingestion/tests/test_common.py`; live-proven in dev |
 | FR-ING-09 | IngestAll triggers the Knowledge Base incremental sync (`StartIngestionJob`) **on every run**, so an asynchronously-failed ingestion job self-heals on the next run. The exporters start no job. | Implemented | `infra/constructs/ingest-all-construct.ts`, `tests/ingest-all-construct.test.ts` |
-| FR-ING-10 | Run ingestion **twice daily** with 2 Standard Step Functions machines, ExportAll then IngestAll, as the only sync owners (export → `StartIngestionJob` → poll to terminal → alert on failure) whenever any exporter is configured. | Partial | Design 69 v5.3 (D-133): `infra/constructs/export-all-construct.ts` (ExportAll, its EventBridge Scheduler schedule), `infra/constructs/ingest-all-construct.ts` (IngestAll), `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC = [3, 15]` — 03:00 and 15:00 UTC, 24 h timeouts, 60 s poll), `infra/ingestion-stack.ts`, `tests/fitness/stack-ownership.fitness.test.ts` ("ExportAll and IngestAll are the only sync owners when exporters are configured"); not deployed yet |
+| FR-ING-10 | Run ingestion **twice daily** with 2 Standard Step Functions machines, ExportAll then IngestAll, as the only sync owners (export → `StartIngestionJob` → poll to terminal → alert on failure) whenever any exporter is configured. | Partial | Design 69 v5.3 (D-133): `infra/constructs/export-all-construct.ts` (ExportAll, its EventBridge Scheduler schedule), `infra/constructs/ingest-all-construct.ts` (IngestAll), `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC = [3, 12]` — 03:00 and 12:00 UTC, 24 h timeouts, 60 s poll), `infra/ingestion-stack.ts`, `tests/fitness/stack-ownership.fitness.test.ts` ("ExportAll and IngestAll are the only sync owners when exporters are configured"); deployed to dev 2026-11-25, not run yet (GitLab token) |
 | FR-ING-11 | Index **only employee-readable, source-owner-approved** content; restricted content is made employee-readable upstream or excluded (ADR-0010). | Partial | `docs/adr/0010-index-only-employee-readable-corpus.md`, allowlists in `ingestion/*/config.py`; technical allowlist enforced, **source-owner attestations not recorded** |
 
 ---
@@ -118,7 +118,7 @@ applies.
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-OPS-01 | Enforce an **org-wide daily query-count cap** as one atomic DynamoDB transaction (kill-switch check + counter increment), with no per-team logic. | Implemented in code; live transaction proof pending | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
+| FR-OPS-01 | Enforce an **org-wide daily query-count cap**: a strongly consistent kill-switch read, then 1 atomic conditional counter update, with no per-team logic (D-138). | Implemented in code; live proof pending | `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/dynamo/dynamo-cost-guard.test.ts`, ADR-0005/0007 |
 | FR-OPS-02 | Provide a **kill-switch** that blocks all cost-incurring query paths immediately when engaged, returning `429`. | Implemented | `src/adapters/dynamo/dynamo-cost-guard.ts`, `docs/RUNBOOK.md` §"Emergency stop"; live-proven in dev |
 | FR-OPS-03 | Count every fresh guarded retrieval/generation execution, including a repeated client request key; retain that key only as audit correlation. | Implemented in code; live transaction proof pending | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment |
 | FR-OPS-04 | Trip the kill-switch automatically when the **monthly AWS Budgets** threshold is breached (Budgets → SNS → circuit-breaker Lambda). The daily budget only alerts OpsAlerts (D-84). | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/circuit-breaker.test.ts`, `tests/fitness/cost-controls.fitness.test.ts` (D-84 monthly budget and alert-only daily budget) |
@@ -218,9 +218,9 @@ The requirements whose failure would most directly break the product charter
 - *Verified by:* `eval/run_live_eval.mjs`.
 
 ### FR-OPS-01 / FR-OPS-03 — Org-wide cap and paid attempts
-- Authorization is a single `TransactWriteItems` with two items in order: kill-switch `ConditionCheck`, then counter `Update` (`count < cap`).
-- A cancellation on item 1 returns `blocked/kill-switch`; on item 2 returns `blocked/cap`.
-- A non-positive cap blocks before any write. A non-transaction/ambiguous admission failure returns typed unavailable and never starts retrieval.
+- Authorization is 2 calls, no transaction (D-138): a strongly consistent `GetItem` on the kill-switch item, then 1 conditional `UpdateItem` on the day counter (`count < cap`).
+- `engaged` present and not exactly `false` returns `blocked/kill-switch` and does not touch the counter; `ConditionalCheckFailedException` on the counter returns `blocked/cap`.
+- A non-positive cap blocks before any call. A failed kill-switch read, or an ambiguous counter failure (500, timeout), returns typed unavailable and never starts retrieval. Only a throttled counter update is retried in code (full jitter, at most 2 retries).
 - Every fresh application execution consumes a count, even where its client request key repeats; that key is written to audit records only.
 - *Verified by:* `src/adapters/dynamo/dynamo-cost-guard.test.ts`.
 

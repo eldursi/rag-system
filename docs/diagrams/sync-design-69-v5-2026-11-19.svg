@@ -3,7 +3,7 @@
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B4754"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D13212"/></marker><marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker></defs>
 <rect width="1920" height="1270" fill="#FFFFFF"/>
 <text x="30" y="42" font-size="28" font-weight="bold" fill="#232F3E" text-anchor="start" >The built sync: ExportAll copies the documents in batches, IngestAll indexes them</text>
-<text x="30" y="70" font-size="17" font-weight="normal" fill="#545B64" text-anchor="start" >Built in slice 69e (D-133, D-134, D-135), not deployed yet  |  2 Step Functions workflows  |  each workflow adds and removes its own DynamoDB lock  |  batches sized by API calls, no cap, no poll limit</text>
+<text x="30" y="70" font-size="17" font-weight="normal" fill="#545B64" text-anchor="start" >Built in slice 69e (D-133 to D-136), in dev since 2026-11-25, not run yet  |  2 Step Functions workflows  |  each workflow adds and removes its own DynamoDB lock  |  batches sized by API calls, no cap, no poll limit</text>
 <rect x="20" y="90" width="1540" height="525" rx="10" fill="#EEF5FC" stroke="#8FB3D9" stroke-width="1.5"/>
 
 <svg x="34" y="98" width="28" height="28"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -31,7 +31,7 @@
 <text x="80" y="418" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >EventBridge</text>
 <text x="80" y="438" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Scheduler</text>
 <text x="80" y="460" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >03:00 and</text>
-<text x="80" y="480" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >15:00 UTC</text>
+<text x="80" y="480" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >12:00 UTC</text>
 <path d="M115,360 L148,360" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M148,223 L148,468" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <rect x="165" y="125" width="1218" height="232" rx="8" fill="#FFFFFF" stroke="#2E73B8" stroke-width="1.5"/>
@@ -132,8 +132,8 @@
     </g>
 </svg>
 
-<text x="245" y="313" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out or fails: this source stops for this run (the other source goes on)</text>
-<text x="245" y="334" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Remove DynamoDB lock, publish to SNS OpsAlerts (email). The next run starts again from the saved checkpoints.</text>
+<text x="245" y="313" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out (D-136): it counts as incomplete, and the later batches still run</text>
+<text x="245" y="334" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Any other error stops this source: remove the lock, email via SNS OpsAlerts. The next run resumes.</text>
 <path d="M817,273 L817,288" fill="none" stroke="#D13212" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M1365,223 L1397,223" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <rect x="165" y="370" width="1218" height="232" rx="8" fill="#FFFFFF" stroke="#2E73B8" stroke-width="1.5"/>
@@ -234,8 +234,8 @@
     </g>
 </svg>
 
-<text x="245" y="558" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out or fails: this source stops for this run (the other source goes on)</text>
-<text x="245" y="579" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Remove DynamoDB lock, publish to SNS OpsAlerts (email). The next run starts again from the saved checkpoints.</text>
+<text x="245" y="558" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out (D-136): it counts as incomplete, and the later batches still run</text>
+<text x="245" y="579" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Any other error stops this source: remove the lock, email via SNS OpsAlerts. The next run resumes.</text>
 <path d="M817,518 L817,533" fill="none" stroke="#D13212" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M1365,468 L1397,468" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M1397,223 L1397,361 L1418,361" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
@@ -337,7 +337,7 @@
 <text x="1280.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Publish to SNS OpsAlerts</text>
 <text x="1280.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(email); keep the lock</text>
 <text x="1280.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >until it expires</text>
-<text x="1130" y="852" font-size="14" font-weight="normal" fill="#414D5C" text-anchor="start" >unknown = the start or poll call timed out or hit a server error</text>
+<text x="1010" y="852" font-size="14" font-weight="normal" fill="#414D5C" text-anchor="start" >unknown = the start call, or the poll after 4 retries, timed out or hit a server error</text>
 <path d="M200,1050 L200,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M560,1050 L560,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M920,1050 L920,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>

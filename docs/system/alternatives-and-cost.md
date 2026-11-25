@@ -99,8 +99,8 @@ KB stays out of scope because it cannot use S3 Vectors (owner rule). The owner c
 | **Kill switch** | 1 DynamoDB item closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAgenticCall` |
 | **Monthly budget that trips the kill switch** | 50 USD per month, filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast; 100 % actual trips the circuit breaker, which engages the kill switch. A daily 20 USD budget and a Cost Anomaly alert at 10 USD only email (D-84). Silent until the `project` cost tag is active. | `infra/constructs/cost-control-construct.ts` |
 
-Other guards: API Gateway allows 20 requests per second (burst 40); the query Lambda runs at most 20
-at once; a question has at most 4,000 characters; generation uses temperature 0.2 and at most 800
+Other guards: API Gateway allows 3 requests per second (burst 10, D-139, D-141); the query Lambda runs at most 20
+at once; the Backstage backend allows each user 1 question in flight and 10 per minute; a question has at most 4,000 characters; generation uses temperature 0.2 and at most 800
 output tokens (D-57). Model spend is tagged: CDK copies the `eu.` profile into a tagged application
 inference profile (D-107).
 
@@ -119,7 +119,7 @@ What is still missing:
 
 ## Sync resilience
 
-The sync runs twice a day, at 03:00 and 15:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
+The sync runs twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
 machines own it (ExportAll, then IngestAll; D-133); each takes its own hold on the source's lock, the 1 item per source. These
 properties keep it going when something fails:
 

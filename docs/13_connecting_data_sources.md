@@ -26,7 +26,7 @@ rendered HTML, D-126) with a typed `.metadata.json` sidecar to the corpus bucket
 the same time, in batches, then starts **IngestAll**, which runs `StartIngestionJob` on the S3 Vectors
 KB for 1 source at a time and polls to terminal. Both alert `OpsAlerts` on failure. Writes are **SHA-gated** (unchanged docs are never re-embedded) and
 removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
-versions; D-77). The cadence is **twice daily, 03:00 and 15:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
+versions; D-77). The cadence is **twice daily, 03:00 and 12:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
 
 ### Sizing: what 1 run covers (design 69 v5.3, section 7)
 - ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
@@ -80,9 +80,9 @@ Scope: **`read_api`** only (`read_repository` cannot call `/projects` or `/repos
 
 ### Sync trigger
 There is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a code push is picked
-up at the next 03:00 or 15:00 UTC run.
+up at the next 03:00 or 12:00 UTC run.
 
-To change the **cadence**, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 15]`, 1
+To change the **cadence**, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 12]`, 1
 EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test bounds a missed
 run and the freshness alarm against the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
 
@@ -127,5 +127,5 @@ account** with read access to exactly the approved spaces.
 ## Quick reference
 | Source | Turn on with | Secret | Cadence |
 |---|---|---|---|
-| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 15:00 UTC (no webhook, D-77) |
-| Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 15:00 UTC |
+| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 12:00 UTC (no webhook, D-77) |
+| Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 12:00 UTC |

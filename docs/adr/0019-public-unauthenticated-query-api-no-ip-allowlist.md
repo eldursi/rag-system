@@ -91,3 +91,26 @@ So in mode `none` per-user session privacy is impossible. Whoever holds a sessio
 conversation and read its answers. This adds to the accepted risk above. The owner confirmed the addition on 2026-11-19 (D-124).
 The audit record keeps only a SHA-256 of the session id (D-122). So an audit reader cannot continue a conversation.
 Mode `secret-header` (ADR-0020) binds each session to the signed-in Backstage user.
+
+## Amendment - 2026-11-25 - stage throttle sized to the Lambda, per-user limits in Backstage (D-139)
+
+The decision stands. The owner decided on 2026-11-25 how the stage throttle in "These controls stay" is sized,
+and added limits for each user on the intended route.
+
+1. **Stage throttle: 3 requests per second, burst 10** (was 20 and 40; burst 20 on 2026-11-25 until the live check, D-141). The query Lambda has 20 reserved slots
+   (ADR-0007). An answer holds a slot for about 6 s, so 20 slots serve about 20 / 6 = 3 questions per second.
+   The burst is half the slot count. A steady overrun gets a clean API Gateway 429 with a contract body. AWS
+   calls stage throttles targets, not guaranteed ceilings, and the live check proved it: 40 parallel requests
+   passed both burst 20 and burst 10, and the Lambda throttled (HTTP 500). The Backstage backend's total of 18
+   and its 1 retry of that 500 protect the Backstage route (D-141).
+   `[VERIFY]` the `QueryFn` Duration p95 after real use, then set the rate to 20 / p95. Raise the rate,
+   the burst and the reserved concurrency together.
+2. **Per-user limits in the Backstage backend plugin**, on `/query` only: 1 question in flight per user,
+   a token bucket of 10 per minute with burst 5 per user, and 18 in flight in total (2 slots stay for other
+   callers). Over a limit: 429 with `Retry-After: 5`, and the API is not called. A closed browser tab aborts
+   the upstream call. API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 for 30 s (the query Lambda times out after 25 s) (D-141). The counts are in memory, per backend process. In mode `none` a caller who skips
+   Backstage skips these limits; only the stage throttle, the reserved concurrency and the daily cap remain.
+3. **No WAF.** The owner rejected a WAF rate-based rule for now: it counts requests, not slots, and reacts late.
+
+Test: `tests/silent-limits.test.ts` pins the stage numbers;
+`frontend/packages/backstage-plugin-rag-backend/test/router.test.ts` pins the limits and the abort.

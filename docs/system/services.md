@@ -121,7 +121,7 @@ construct, deliberately — so logical IDs of the stateful log groups never move
 ### 8. Amazon API Gateway (REST)
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
 `rag-query-api-s3-vectors`, stage `prod`,
-throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
+throttling 3 req/s steady / 10 burst, below the 20 Lambda slots (D-139, D-141). Routes: `POST /query`, `POST /feedback` (only when a feedback
 table is supplied), `GET /` (console, dev only: not in the production template). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
 enforces the same origin list. The preflight allows the headers `x-idempotency-key` and
@@ -176,7 +176,7 @@ The sync schedule has a DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlq
 (`infra/constructs/export-all-construct.ts`).
 
 ### 13. Amazon EventBridge Scheduler
-1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,15 * * ? *)` in UTC — **03:00 and 15:00 UTC**
+1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,12 * * ? *)` in UTC — **03:00 and 12:00 UTC**
 (`SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-timing.ts`) — flexible window off, 2 retries within
 1 h, then the DLQ. Its role (`ExportAll/ScheduleRole`, trusted only for this account) may start ExportAll
 and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
