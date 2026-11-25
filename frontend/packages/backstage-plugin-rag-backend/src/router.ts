@@ -58,9 +58,10 @@ const RETRY_AFTER_SECONDS = '5';
 // the total comes back after 30 s (D-141).
 const LAMBDA_MAY_RUN_MS = 30_000;
 
-// No contract kind means "slow down" yet, so the 429 reuses the closest one (open item in D-139).
+// "Busy, try again in a few seconds": the client titles it "Ask the docs is busy" (D-143).
+const BUSY_KIND = 'request/rate-limited';
 function limited(error: string): Outcome {
-  return { status: 429, body: JSON.stringify({ error, kind: 'retrieval/backend-unavailable' }) };
+  return { status: 429, body: JSON.stringify({ error, kind: BUSY_KIND }) };
 }
 const USER_BUSY = limited('You already have a question in progress. Wait for its answer, then ask again.');
 const USER_RATE = limited('You asked many questions in a short time. Wait a few seconds, then ask again.');
@@ -75,7 +76,7 @@ const THROTTLE_RETRY_MIN_MS = 1_000;
 const THROTTLE_RETRY_JITTER_MS = 1_000;
 const STILL_BUSY: Outcome = {
   status: 503,
-  body: JSON.stringify({ error: 'Ask the docs is busy. Try again in a few seconds.', kind: 'retrieval/backend-unavailable' }),
+  body: JSON.stringify({ error: 'Ask the docs is busy. Try again in a few seconds.', kind: BUSY_KIND }),
 };
 
 function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {

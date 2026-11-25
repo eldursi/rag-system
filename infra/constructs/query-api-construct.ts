@@ -100,6 +100,10 @@ const QUERY_RESERVED_CONCURRENCY = 20;
 // together with QUERY_RESERVED_CONCURRENCY.
 const STAGE_THROTTLE_RATE = 3;
 const STAGE_THROTTLE_BURST = 10;
+// Error kinds API Gateway itself puts in `body.kind`: the Lambda never sees these requests. Half of
+// what `contracts/query-response.contract.json` `errorKinds` pins on the backend side, with the
+// Lambda's lists (tests/fitness/query-response-contract.fitness.test.ts, D-143).
+export const GATEWAY_ERROR_KINDS = ['request/rate-limited'] as const;
 // Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
 // [VERIFY] against the first weeks of real traffic.
 const ERROR_ALARM_THRESHOLD = 5;
@@ -449,8 +453,9 @@ export class QueryApiConstruct extends Construct {
     this.api = api;
     this.queryFn = queryFn;
     // A stage-throttle 429 gets a contract body (D-141). API Gateway's default body has no `kind`, so
-    // the chat client showed "Request failed with status 429" as an unknown error. No CORS headers:
-    // the intended caller is the Backstage backend, server to server.
+    // the chat client showed "Request failed with status 429" as an unknown error. The kind reads as
+    // "busy, try again", not as a fault (D-143). No CORS headers: the intended caller is the Backstage
+    // backend, server to server.
     api.addGatewayResponse('Throttled', {
       type: ResponseType.THROTTLED,
       statusCode: '429',
@@ -458,7 +463,7 @@ export class QueryApiConstruct extends Construct {
       templates: {
         'application/json': JSON.stringify({
           error: 'Ask the docs is busy. Try again in a few seconds.',
-          kind: 'retrieval/backend-unavailable',
+          kind: 'request/rate-limited' satisfies (typeof GATEWAY_ERROR_KINDS)[number],
         }),
       },
     });

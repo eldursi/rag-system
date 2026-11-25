@@ -72,7 +72,8 @@ describe('deployed-shape limits', () => {
   });
 
   // D-141: a stage-throttle 429 carries a contract body, so the chat client shows a "busy" message
-  // and not "Request failed with status 429" (unknown_error).
+  // and not "Request failed with status 429" (unknown_error). D-143: its kind is `request/rate-limited`,
+  // so the title is "Ask the docs is busy", not "Something went wrong".
   it('answers a stage-throttle 429 with a contract error body and Retry-After 5', () => {
     templates().retrieval.hasResourceProperties('AWS::ApiGateway::GatewayResponse', {
       ResponseType: 'THROTTLED',
@@ -81,7 +82,7 @@ describe('deployed-shape limits', () => {
       ResponseTemplates: {
         'application/json': JSON.stringify({
           error: 'Ask the docs is busy. Try again in a few seconds.',
-          kind: 'retrieval/backend-unavailable',
+          kind: 'request/rate-limited',
         }),
       },
     });

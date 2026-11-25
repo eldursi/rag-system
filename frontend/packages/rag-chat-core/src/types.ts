@@ -128,6 +128,7 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'request/unsupported-media-type',
   'request/malformed',
   'request/forbidden',
+  'request/rate-limited',
 ] as const;
 
 /**
@@ -161,6 +162,9 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
     case 'freshness/paused':
     case 'freshness/backend-unavailable':
+    // Busy (D-143): a rate limit or a full service, from the Backstage backend, the API Gateway
+    // stage throttle, or a 429/502/503/504 without a contract body. It passes in seconds.
+    case 'request/rate-limited':
       return 'paused';
     // The request itself could not be answered as asked - rephrasing or a different question is
     // the next move, which is not the same advice as "try again later".
@@ -208,6 +212,8 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
  * WHICH of those it is before they read it.
  */
 export function errorTitle(kind: RagErrorKind): string {
+  // Same tone as a pause, but the reader must not think answering was switched off (D-143).
+  if (kind === 'request/rate-limited') return 'Ask the docs is busy';
   switch (errorTone(kind)) {
     case 'budget':
       return 'Daily limit reached';

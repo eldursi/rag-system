@@ -170,6 +170,11 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 
 - Driven by: `toErrorView(error)`, tone `paused` (`freshness/paused`, HTTP 503; also `freshness/backend-unavailable`).
 - Title: "Answering is paused". Message: the API's sentence.
+- Busy (D-143): kind `request/rate-limited` has tone `paused` too, but the title "Ask the docs is busy". It comes from
+  a limit of the backend plugin (429 with `Retry-After: 5`, D-139), a second gateway 500 (503, D-141), the API
+  Gateway stage throttle (429), or any 429, 502, 503 or 504 whose JSON body has no `error` field. Message: the
+  sentence sent, or "Ask the docs is busy. Try again in N seconds." from `Retry-After` (else "a few seconds").
+  These 429s are not the daily cap.
 - `ErrorView.index` adds the index line and warnings when the error body has `index`.
 
 ### 3.9 Backend error
@@ -178,7 +183,6 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 - Message: the API's sentence. The backend plugin adds 2 of its own:
   - API unreachable or non-JSON (502): "Backstage could not reach Ask the docs. Try again in a few minutes."
   - No answer in 35 s (504): "Ask the docs did not answer in time. Try again."
-  - A per-user or total limit of the backend plugin (429 with `Retry-After: 5`, D-139) or a second gateway 500 (503, D-141): the box shows the plugin's sentence, for example "Ask the docs is busy. Try again in a few seconds." These 429s are not the daily cap.
 - Tone `rejected` (`request/malformed`, `request/unsupported-media-type`, `request/disallowed-origin`, `retrieval/invalid-query`): title "Couldn't answer that". `request/forbidden` is tone `blocked` (section 3.11).
 
 ### 3.10 Client timeout and Stop
