@@ -44,7 +44,7 @@ prose. If you are about to re-argue something, check here first.
   4. A Managed Knowledge Base: a side-by-side spike only after the golden set (ticket 13) has approved answers and AWS states where the managed models run. *Superseded by [D-149](#d-149): closed.*
 - **Why.** We own the vector store: control (visible index, semantic chunking), EU certainty (Titan V2 in eu-west-1) and `RetrieveAndGenerate` with sessions, which a Managed Knowledge Base does not support. Cost is a minor factor at this load (3 to 8 USD a month for a Managed KB). Agent loops cost 1.2 to 2.7 times today and make the cost per question variable.
 - **Corrected records.** ADR-0017 amendment of 2026-11-25 (the reason); D-142 "Amended" bullet; `docs/research/agentcore-fit-2026-11-25.md` had 2 wrong statements (Gateway can front a REST API through HTTP passthrough; Harness takes a guardrail), noted at its top.
-- **Open.** `presentation/qa-prep.md` Q7 still leads with storage cost, and Q13 says hybrid search needs RDS, OpenSearch or Atlas (a Managed KB has it too). Not changed; owner to decide.
+- **Open.** `presentation/qa-prep.md` Q7 still leads with storage cost, and Q13 says hybrid search needs RDS, OpenSearch or Atlas (a Managed KB has it too). Not changed; owner to decide. *Done the same day with D-149: Q7 now leads with the owner's store reason, and Q13 cites the API reference on `HYBRID`.*
 
 <a id="d-147"></a>
 ### D-147 🟢 Production cap 125 questions a day, monthly budget 263 USD; the fitness guard pins the budget rule, not the default *(2026-11-25, owner decision: about 25 expected daily users)*
