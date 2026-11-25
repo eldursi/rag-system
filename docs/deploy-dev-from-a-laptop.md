@@ -265,8 +265,9 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
 
 **Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
-tag is expected before the first deploy. Step 14 clears it. The anomaly line is a `PASS` (or a `WARN`
-when Cost Explorer is denied), never a `FAIL`.
+tag is expected before the first deploy. After the first deploy the same line is a `FAIL` until
+Step 14 is done (D-145). The anomaly line is a `PASS` (or a `WARN` when Cost Explorer is denied),
+and a `FAIL` only when the account already holds a monitor and none is configured.
 
 ### Step 10: Preview
 

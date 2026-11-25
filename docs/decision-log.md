@@ -16,6 +16,23 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-145"></a>
+### D-145 🟢 The preflight fails on an inactive cost tag once our stacks exist *(2026-11-25, ticket 63 code step)*
+- **Rule.** `deploy-dev.sh` preflight check 8: tag `project` Active gives PASS. Not Active and `RagIngestionStack` or `RagRetrievalStack` found by `aws cloudformation describe-stacks` gives FAIL. Not Active and no stack gives WARN that says to activate it after the first deploy.
+- **Why.** An inactive tag makes both budgets match no spend, so the monthly stop cannot fire (C1, D-84). AWS lists a user-defined tag key for activation only after tagged resources exist, so a hard fail on a first deploy would block the deploy that creates the resources.
+- **Unreadable status (chief review, same day).** If `ce list-cost-allocation-tags` fails, for example in a member account that may not read Billing data, the check gives WARN, not FAIL: a failed read is not proof that the tag is inactive. `[VERIFY]` whether a member account of an Organization can call it.
+- **Tests.** `tests/deploy-preflight-cli.test.ts`: WARN with no stack, FAIL with a stack, PASS when Active, WARN when the read fails (failed first).
+- **Gap.** `pnpm run deploy:review` (`scripts/deploy-production.ts review`) has no cost-tag check. Not added here; ticket 63 records it.
+- **Alternatives.** Always FAIL: rejected, it blocks the first deploy. Keep WARN: rejected, the owner asked for a fail.
+
+<a id="d-144"></a>
+### D-144 🟢 The Knowledge Base service role trusts only knowledge bases of this account and Region *(2026-11-25, confused-deputy guard)*
+- **Change.** The `KbRole` trust policy (`infra/constructs/s3-vectors-kb-construct.ts`) keeps `StringEquals aws:SourceAccount` and adds `ArnLike aws:SourceArn = arn:<partition>:bedrock:<region>:<account>:knowledge-base/*`.
+- **Source.** AWS Bedrock user guide, "Create a service role for Amazon Bedrock Knowledge Bases", Trust relationship: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html (read 2026-11-25). Its example uses both conditions with `knowledge-base/*`.
+- **Wildcard.** The exact KB id would make the role depend on the KB that uses it (a circular reference). The docs say to narrow to specific ids after creation; that stays an option.
+- **Effect.** An in-place IAM role update (`AssumeRolePolicyDocument` only), no replacement.
+- **Test.** `tests/kb-role-trust.test.ts`.
+
 <a id="d-142"></a>
 ### D-142 🟢 No answer path runs an agentic loop: why, and the condition to reopen it *(2026-11-25, owner asked to document it; records [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) risk 3, [D-53](#d-53) and [D-127](#d-127); no code change)*
 - **The rule.** AGENTS.md rule 5: every answer path ends in `AnswerPolicy.finalise`, and no answer path runs an agentic loop. An agentic loop means the model plans sub-queries, retrieves several times, judges the evidence and retrieves again. Examples: Bedrock `AgenticRetrieveStream`, or a custom loop such as Strands.

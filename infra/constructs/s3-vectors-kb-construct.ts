@@ -97,7 +97,12 @@ export class S3VectorsKbConstruct extends Construct {
     // this set. If a future KB feature needs another `s3vectors:` action it will AccessDenied - add it.
     const role = new Role(this, 'KbRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
-        conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
+        // Confused-deputy guard (D-144): our account AND knowledge bases in this Region and account.
+        // A wildcard id: the exact KB id would make the role depend on the KB that uses it (circular).
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': stack.account },
+          ArnLike: { 'aws:SourceArn': stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: '*' }) },
+        },
       }),
     });
     role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN
