@@ -77,17 +77,17 @@ See the [AWS architecture diagram](aws-architecture.html) for the full icon-leve
 
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture:
 
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)).
-- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), tagged spend in Cost Explorer, and the 2026-11-19 changes (follow-up questions, names no longer masked, bundled allowlists: [owner checklist](owner-checklist.md) section 8).
-- ⏳ **Built, not deployed** - the 2 sync machines ExportAll and IngestAll (ticket 69, D-133). They export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run.
+- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-25 (both stacks, the code at `main`; first dated proof: [live proof 2026-11-18](live-proof-2026-11-18.md)). The dev corpus is empty (the GitLab token returns 401).
+- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), tagged spend in Cost Explorer (the `project` cost tag is active since 2026-11-25), and the changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits: [owner checklist](owner-checklist.md) section 8).
+- ⏳ **Deployed to dev, never run on a real source** - the 2 sync machines ExportAll and IngestAll (ticket 69, D-133). They run at 03:00 and 12:00 UTC. They export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run.
 
 ---
 
 ## Live today vs target architecture
 
-*"Live today" = what runs in the dev account after the 2026-11-18 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync and the golden set and its bars (ticket 13). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md).*
+*"Live today" = what runs in the dev account after the 2026-11-25 redeploy. "Target" = the chosen architecture (ADR-0017). The dev account now runs the target; the open gates are a real source sync and the golden set and its bars (ticket 13). The destination-account experimental trial is a separate workstream with its own open slices - see the [decision log](decision-log.md).*
 
-| Area | Live today (dev account, 2026-11-18) | Target architecture (ADR-0017) |
+| Area | Live today (dev account, 2026-11-25) | Target architecture (ADR-0017) |
 |---|---|---|
 | CDK shape | `RagIngestionStack` and `RagRetrievalStack`. The legacy `RagStack` is not deployed. | Separate `RagIngestionStack` and `RagRetrievalStack`. |
 | Sources | The seed sample corpus only. The GitLab exporter runs, but with no token it fails with HTTP 401. | GitLab (`.md`-only, SHA-gated) + custom Confluence→S3 page-text export. There is no Jira tier (D-47). |

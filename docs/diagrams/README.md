@@ -1,7 +1,7 @@
 # AWS architecture diagram
 
 This folder holds 1 slide-ready picture of the rag-system on AWS, in several file formats.
-It shows the system as of 2026-11-19, commit `1a2ba09`. The code in `infra/` is the source of truth.
+It shows the system as of 2026-11-25 (dev deployed, no sync run yet; the file names keep the 2026-11-19 date). The code in `infra/` is the source of truth.
 The other sources are `docs/system/diagrams.md`, `docs/system/services.md`, `docs/system/architecture.md`,
 `docs/system/data-flow-inventory.md` and decisions D-98 to D-106 and D-133 in `docs/decision-log.md`.
 

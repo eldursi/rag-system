@@ -31,7 +31,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
   output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
   questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
-  exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138.
+  exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138;
+  a batch timeout makes only that batch incomplete = D-136; sync schedule 03:00 and 12:00 UTC, freshness alarm 22 h = D-137;
+  Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -139,13 +141,13 @@ as `pnpm run <name>`, because built-ins such as `pnpm deploy` win over same-name
 
 Green checkpoint, all 4, one at a time (the suite is not parallel-safe):
 ```bash
-pnpm run check                                        # tsc, eslint, vitest, eval gate, cdk synth
+pnpm run check                                        # tsc, eslint, mermaid lint, vitest, eval gate, cdk synth
 cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 mkdocs build --strict                                # the only check of documentation links
 ```
 Frontend changes: `cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build`.
-For the Backstage plugins, run `pnpm run backstage:install` once, then `pnpm run backstage:check`.
+For the Backstage plugins, run `pnpm run backstage:install` once in `frontend/`, then `pnpm run backstage:check` there.
 The 2 plugins are their own pnpm roots with their own lock files, so the check fails with
 "Cannot find module '@backstage/backend-plugin-api'" until the install has run. A build folder (`site/`,
 `frontend/apps/standalone/dist`) does not change `cdk synth`: `RagDocsStack` needs

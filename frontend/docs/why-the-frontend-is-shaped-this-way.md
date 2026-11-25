@@ -17,7 +17,7 @@ Could `chat-core` and `chat-ui` be one package? Yes, with no loss of function. T
 
 ## Why the backend plugin exists
 
-The browser must never do three things, so the backend plugin does them:
+The browser must never do three things, so the backend plugin does them (it also limits questions per user and in total, D-139):
 
 1. **Hold the shared secret.** In `apiProtection` mode `secret-header` (ADR-0020, D-95) the API accepts only requests with `x-rag-proxy-secret`. A secret inside a browser bundle is public; the backend plugin keeps it on the server.
 2. **Know who is asking.** Backstage's sign-in gives the backend plugin the user; it forwards a hashed user id (`x-rag-user`) for the audit record. The browser cannot be trusted to say who it is.

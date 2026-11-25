@@ -63,3 +63,8 @@ The ApplyGuardrail call clamps the inputs to these limits. The thresholds are st
 
 **Amendment (2026-11-18, [D-106](../decision-log.md#d-106)): the `[VERIFY]` above is now a fact.**
 CloudFormation's `ContextualGroundingPolicyConfig` has only `FiltersConfig`. It has no tier setting. The Bedrock API has `tierConfig`, but CloudFormation does not. So on `guardrailTier=standard` the grounding filter stays on the Classic tier. Source: `docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md`, section 1.1.
+
+**Update (2026-11-25, D-118, D-125, D-127): 3 statements above changed.**
+- The in-call input-output guardrail now masks 6 PII types: `ADDRESS`, `PASSWORD`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`, `CREDIT_DEBIT_CARD_NUMBER` and `UK_NATIONAL_INSURANCE_NUMBER`. `NAME`, `EMAIL`, `PHONE` and `USERNAME` stay visible. Content filters: `SEXUAL` and `HATE` HIGH, `VIOLENCE`, `INSULTS` and `MISCONDUCT` MEDIUM, prompt attack HIGH (`infra/constructs/query-api-construct.ts`).
+- The grounding threshold is still `0.7` (`DEFAULT_GROUNDING_THRESHOLD`) and still uncalibrated. `guardrailTier` still defaults to `classic`.
+- The `AgenticRetrieveStream` and `BedrockRetrieval` paragraphs above are history. The managed-KB engine is deleted (D-127). Every answer path ends in `AnswerPolicy.finalise` (AGENTS.md rule 5).

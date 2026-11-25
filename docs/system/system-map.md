@@ -1,111 +1,145 @@
 # System map
 
-As of commit 424c97e, 2026-11-25.
+As of 2026-11-25: `main` after the P1 build (D-136 to D-141).
 
-One page to find where things live. The system has 3 parts and a support layer. Paths in backticks are
-repo-relative (the convention of [architecture.md](architecture.md): code is cited by path, not by link).
-Pages under `docs/` are links. Duplicate files named like `engine 2.py` are iCloud copies; ignore them.
+One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
+code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of
+[architecture.md](architecture.md): code is cited by path, not by link). Pages under `docs/` are links.
+Duplicate files named like `engine 2.py` are iCloud copies; ignore them.
+To find a document rather than code, use the [documentation map](../documentation-map.md).
+
+**Where it runs.** Dev account: both stacks deployed on 2026-11-25. IngestAll has not run yet, so the
+dev corpus is empty. The dev daily cap is 40 questions. Production: not deployed; CI has not run.
+
+## Stacks
+
+The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west-1.
+
+| Stack | Owns | Entry point |
+|---|---|---|
+| `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the Source Lock items), Knowledge Base on S3 Vectors, 2 exporter Lambdas, ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
+| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, optional eval schedule | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
+| `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` (D-51) | `infra/web-stack.ts` `buildDocsStack` |
+
+`RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
+table, the freshness table and its sources, and the ops topic.
 
 ## Flow
 
 ```mermaid
 flowchart LR
-  S["Sources<br/>GitLab, Confluence"] --> E["Exporters<br/>2 Python Lambdas"]
-  E --> B["S3 corpus<br/>+ exact table"]
-  B --> K["Bedrock KB<br/>S3 Vectors"]
-  K --> Q["Query Lambda<br/>retrieve + answer gate"]
-  Q --> A["API Gateway<br/>POST /query"]
-  A --> U["UI<br/>Backstage plugins"]
-  Q -.-> C["Cost, feedback, audit<br/>DynamoDB + CloudWatch Logs"]
+  subgraph Query path
+    FP["Backstage frontend plugin"] --> BP["Backstage backend plugin<br/>per-user limits"]
+    BP --> AG["API Gateway<br/>POST /query"]
+    AG --> QL["Query Lambda<br/>freshness, cost guard, generate,<br/>answer policy, audit"]
+  end
+  subgraph Sync path
+    SC["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll"]
+    EA --> EX["Exporters<br/>GitLab, Confluence"]
+    EX --> S3["S3 corpus<br/>+ exact table"]
+    EA --> IA["IngestAll"]
+    IA --> KB["Knowledge Base ingestion job<br/>S3 Vectors"]
+    S3 -.-> KB
+  end
+  QL --> KB
+  subgraph Ops path
+    AL["CloudWatch alarms"] --> SNS["SNS OpsAlerts"]
+    BU["AWS Budgets"] --> CB["Circuit breaker"]
+    CB --> KS["Kill switch item"]
+  end
+  KS -.-> QL
 ```
 
-A question travels right to left: UI, API, query Lambda, KB. IngestAll starts a KB sync from S3.
+## Path 1: Query
 
-## Part 1: UI
+**Purpose.** Show the chat inside Backstage, answer each question from the Knowledge Base, and pass
+every answer through the single answer gate.
 
-**Purpose.** Show the chat to employees inside Backstage and send each question to the API with the right headers.
+| Box | What it does | Entry point |
+|---|---|---|
+| Backstage frontend plugin | Chat widget and page. Keeps the conversation in memory (D-120). Citation cards show only the link (D-119). | `frontend/packages/backstage-plugin-rag/src/plugin.ts` `RagChatWidget`, `RagPage`; UI `frontend/packages/rag-chat-ui/src/RagChat.tsx` `RagChat`; client `frontend/packages/rag-chat-core/src/client.ts` `RagClient` |
+| Backstage backend plugin | Adds the hashed `x-rag-user` (D-93) and, when set, `x-rag-proxy-secret`. On `/query`: 1 question in flight per user, 10 per minute with burst 5 per user, 18 in flight in total (D-139). Retries a gateway 500 once (D-141). | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter`, `callApi`; headers `apiProtection.ts` `protectRequest` |
+| API Gateway (REST) | `POST /query` and `POST /feedback`. Stage throttle 3 rps, burst 10, best effort (D-139, D-141). A `THROTTLED` gateway response returns 429 with a contract body. Protection mode `none` or `secret-header` (ADR-0019, ADR-0020). Dev only: the query console on `GET /`. | `infra/constructs/query-api-construct.ts` `QueryApiConstruct`; `infra/api-protection.ts`; console `infra/ui/` |
+| Query Lambda | Node 24, timeout 25 s, reserved concurrency 20. Reads its env through `contracts/query-lambda-env.contract.json` (D-104). | `src/adapters/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
+| Router, the 1 answer lane | Runs the steps in this order: freshness gate, cost guard, exact lookup, generation, answer policy (D-53). | `src/modules/router/router.ts` `Router.run` |
+| Freshness gate | Reads the Source Watermarks. A watermark older than 48 h adds a stale warning to the answer (D-75). An urgent withdrawal pause blocks every answer. | `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate` |
+| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 10, production 10, dev 40. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
+| Exact lookup | Finds exact identifiers. A failed lookup fails soft (D-98). | `src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
+| Generation | Bedrock `RetrieveAndGenerate` on the Knowledge Base, with the tagged `eu.` model profile (D-107), the input-output guardrail (D-99, D-125) and a Bedrock session for follow-ups (D-120, D-122). The prompt is a bundled file (D-129). Option `generationPath=converse`: Retrieve, optional rerank in eu-central-1, Converse (D-100, off by default). | `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; option `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; prompt `infra/prompts/generation-prompt.txt` |
+| Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Optional answerability judge (context `answerabilityCheck`). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/adapters/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/adapters/bedrock/bedrock-answerability.ts` `BedrockAnswerability` |
+| Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). An answer fails closed when the audit write fails. | `src/modules/serving/handler.ts` `writeAudit`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
+| Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/adapters/dynamo/dynamo-feedback.ts` `DynamoFeedback` |
 
-**AWS resources.** None for the chat itself (it runs inside Backstage). Dev only: static query console
-(`queryConsole` is false in prod). Optional docs site `RagDocsStack` (CloudFront + S3), only with `--context docsStack=true`.
+**Other files.** `src/modules/ports/` (8 AWS-free interfaces); `contracts/query-response.contract.json`
+(the wire contract); `frontend/apps/standalone/` (local dev harness, not deployed).
 
-**Key files.**
+**Docs.** `src/AGENTS.md`; `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;
+[code-tour.md](code-tour.md); [architecture.md](architecture.md) sections 4 and 5;
+[failure-modes.md](failure-modes.md); [ADR-0008](../adr/0008-grounding-graceful-refusal-provisional-threshold.md);
+[ADR-0020](../adr/0020-api-protection-modes-none-and-secret-header.md).
 
-- `frontend/` - own pnpm workspace
-- `frontend/packages/rag-chat-core/` - RagClient, response types, answer view-model
-- `frontend/packages/rag-chat-ui/` - React chat components
-- `frontend/packages/backstage-plugin-rag/` - widget in Backstage
-- `frontend/packages/backstage-plugin-rag-backend/` - backend proxy, adds `x-rag-user` and the proxy secret
-- `frontend/apps/standalone/` - local dev harness, not deployed
-- `infra/ui/` - dev query console
-
-**Docs.** `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;
-`.scratch/architecture-review-2026-11/backstage-host-brief.md`; [code-tour.md](code-tour.md) steps 1 and 2.
-
-**Decision IDs.** [D-60](../decision-log.md#d-60) view-model, [D-93](../decision-log.md#d-93) hashed user header,
-[D-119](../decision-log.md#d-119) citation cards, [D-120](../decision-log.md#d-120) follow-up sessions,
-[D-122](../decision-log.md#d-122) session bound to user.
-
-## Part 2: Knowledge base and answer generation
-
-**Purpose.** Take a question, retrieve passages from the Bedrock knowledge base, generate an answer, and pass it through the single answer gate.
-
-**AWS resources.** Bedrock Knowledge Base on S3 Vectors (2 data sources, semantic chunking). API Gateway REST API and the
-query Lambda (Node 24). Bedrock RetrieveAndGenerate with an `eu.` model profile, a guardrail, a reranker (eu-central-1).
-DynamoDB cost table and feedback table (the exact table and freshness row are read here). CloudWatch Logs audit group.
-Budgets circuit breaker Lambda.
-
-**Key files.**
-
-- `src/compose.ts` - the only place that names adapters
-- `src/adapters/serving/entry.ts` - Lambda entry, `/query` or `/feedback`
-- `src/modules/router/router.ts` - the one answer lane
-- `src/modules/answering/answer-policy.ts` - `AnswerPolicy.finalise`, the grounding gate
-- `src/modules/serving/handler.ts` - `handleQuery`, `statusForError`
-- `src/modules/ports/` - 8 AWS-free interfaces
-- `src/adapters/bedrock/s3-vectors-retrieval.ts` - the RetrieveAndGenerate call
-- `src/adapters/dynamo/` - cost guard, freshness gate, exact lookup
-- `infra/retrieval-stack.ts`, `infra/constructs/query-api-construct.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, `infra/constructs/cost-control-construct.ts`
-- `infra/prompts/generation-prompt.txt`
-- `contracts/query-lambda-env.contract.json`, `contracts/query-response.contract.json`
-
-**Docs.** `src/AGENTS.md`; [code-tour.md](code-tour.md); [architecture.md](architecture.md) sections 4 and 5;
-[failure-modes.md](failure-modes.md); `docs/adr/0021-semantic-chunking-on-both-kb-data-sources.md`;
-`docs/adr/0008-grounding-graceful-refusal-provisional-threshold.md`; `docs/adr/0020-api-protection-modes-none-and-secret-header.md`.
-
-**Decision IDs.** [D-53](../decision-log.md#d-53) one lane, [D-75](../decision-log.md#d-75) stale index warns,
+**Decision IDs.** [D-53](../decision-log.md#d-53) one lane, [D-60](../decision-log.md#d-60) view-model,
+[D-75](../decision-log.md#d-75) stale index warns, [D-93](../decision-log.md#d-93) hashed user header,
 [D-95](../decision-log.md#d-95) secret header, [D-98](../decision-log.md#d-98) soft exact lookup,
-[D-100](../decision-log.md#d-100) Converse adapter, [D-104](../decision-log.md#d-104) env contract,
+[D-100](../decision-log.md#d-100) Converse option, [D-104](../decision-log.md#d-104) env contract,
 [D-107](../decision-log.md#d-107) tagged model profile, [D-118](../decision-log.md#d-118) and
-[D-125](../decision-log.md#d-125) PII lists, [D-122](../decision-log.md#d-122) session binding,
-[D-127](../decision-log.md#d-127) dead code removed, [D-128](../decision-log.md#d-128) semantic chunking.
+[D-125](../decision-log.md#d-125) PII lists, [D-119](../decision-log.md#d-119) citation cards,
+[D-120](../decision-log.md#d-120) follow-up sessions, [D-122](../decision-log.md#d-122) session binding,
+[D-127](../decision-log.md#d-127) dead code removed, [D-129](../decision-log.md#d-129) prompt file,
+[D-138](../decision-log.md#d-138) cost guard without a transaction,
+[D-139](../decision-log.md#d-139) backend limits and stage throttle,
+[D-140](../decision-log.md#d-140) Backstage pins, [D-141](../decision-log.md#d-141) burst 10 and 1 retry.
 
-## Part 3: Ingestion
+## Path 2: Sync
 
-**Purpose.** Copy approved GitLab Markdown and Confluence pages into S3 (only changed content), then sync them into the knowledge base.
+**Purpose.** Copy approved GitLab Markdown and Confluence pages into S3 (only changed content), then
+ingest them into the Knowledge Base. The 2 sync machines exist only when at least 1 source is configured
+(context `gitlabProjects` or `confluenceSpaces`).
 
-**AWS resources.** Corpus S3 bucket and exact-lookup DynamoDB table. 2 Python exporter Lambdas. 2 Step Functions machines:
-ExportAll (with the schedule) and IngestAll. Source lease record, `SyncNoRedrive` managed policy, `OpsAlerts` SNS topic.
+| Box | What it does | Entry point |
+|---|---|---|
+| EventBridge Scheduler | Starts ExportAll at 03:00 and 12:00 UTC (D-137). | `infra/constructs/export-all-construct.ts` `ExportAll` (`CfnSchedule`); times `infra/constructs/sync-timing.ts` `SYNC_SCHEDULE_HOURS_UTC` |
+| ExportAll | 1 parallel branch per source: acquire the Source Lock, export the batches, summarise. A timed-out batch makes the export incomplete, and the later batches still run (D-136). Then it starts IngestAll. | `infra/constructs/export-all-construct.ts` `ExportAll`; steps `infra/constructs/sync-steps.ts` `exportBranch` |
+| Exporters (2 Python Lambdas) | 1 per source. 5 protocol actions: `acquire`, `exportBatch`, `summarise`, `release`, `commit`. | `ingestion/gitlab_export/handler.py` and `ingestion/confluence_export/handler.py` `lambda_handler`; `ingestion/common/handler.py` `run_export`; `ingestion/common/protocol.py` `run_action`; CDK `infra/constructs/ingestion-construct.ts`, `confluence-ingestion-construct.ts`, `python-export-lambda.ts` |
+| Engine and adapters | 1 engine for every source (D-50). SHA-gated writes, Tombstones, a checkpoint every 200 documents. | `ingestion/common/engine.py` `export_batch` (read its docstring first); `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py` |
+| S3 corpus and exact table | Corpus bucket with prefixes `gitlab/` and `confluence/`; the exact-lookup table. The Source Lock and the Source Watermark live in the freshness table. | `infra/ingestion-stack.ts` `IngestionStack`; lock `ingestion/common/lease.py` `DynamoSourceLease` (the only writer, D-70) |
+| IngestAll | Runs 1 Knowledge Base ingestion job at a time, commits the Source Watermark and releases the lock. `GetIngestionJob` retries transient errors 4 times (D-136). | `infra/constructs/ingest-all-construct.ts` `IngestAllConstruct` |
+| Knowledge Base on S3 Vectors | 2 data sources with semantic chunking and the suffix `-sem` (D-128). Titan Text Embeddings V2, 1024 dimensions. | `infra/constructs/s3-vectors-kb-construct.ts` `S3VectorsKbConstruct` |
 
-**Key files.**
-
-- `ingestion/common/engine.py` - start with its docstring, the seam
-- `ingestion/common/protocol.py` - the 5 actions the machines send
-- `ingestion/common/lease.py` - only writer of the source record
-- `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py`
-- `infra/ingestion-stack.ts`
-- `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-timing.ts`
-- `infra/constructs/ingestion-construct.ts` (GitLab), `infra/constructs/confluence-ingestion-construct.ts`, `infra/constructs/python-export-lambda.ts`
-- `contracts/sync-protocol.contract.json`, `contracts/source-record.contract.json`
+**Contracts.** `contracts/sync-protocol.contract.json` (actions, batch plan, pacer rates);
+`contracts/source-record.contract.json`.
 
 **Docs.** `ingestion/AGENTS.md`; [architecture.md](architecture.md) section 5;
 [13_connecting_data_sources.md](../13_connecting_data_sources.md);
-`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`; `docs/diagrams/`.
+`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`; [diagrams](../diagrams/README.md).
 
-**Decision IDs.** [D-133](../decision-log.md#d-133) machines without a time budget, [D-135](../decision-log.md#d-135) dead code removed,
-[D-131](../decision-log.md#d-131) protocol contract, [D-121](../decision-log.md#d-121) allowlist files,
-[D-126](../decision-log.md#d-126) Confluence HTML, [D-70](../decision-log.md#d-70) lease,
-[D-61](../decision-log.md#d-61) retries and pacer, [D-50](../decision-log.md#d-50) one engine,
-[D-71](../decision-log.md#d-71) no attachments, [D-47](../decision-log.md#d-47) no Jira.
+**Decision IDs.** [D-47](../decision-log.md#d-47) no Jira, [D-50](../decision-log.md#d-50) one engine,
+[D-61](../decision-log.md#d-61) retries and pacer, [D-70](../decision-log.md#d-70) Source Lock record,
+[D-71](../decision-log.md#d-71) no attachments, [D-121](../decision-log.md#d-121) Allowlist files,
+[D-126](../decision-log.md#d-126) Confluence HTML, [D-128](../decision-log.md#d-128) semantic chunking,
+[D-131](../decision-log.md#d-131) protocol contract, [D-133](../decision-log.md#d-133) machines without a time budget,
+[D-134](../decision-log.md#d-134) alert and hold, [D-135](../decision-log.md#d-135) dead code removed,
+[D-136](../decision-log.md#d-136) batch timeout and job retries, [D-137](../decision-log.md#d-137) 12:00 run and 22 h alarm.
+
+## Path 3: Ops
+
+**Purpose.** Tell the operator when something breaks, and stop spend when the money limit is reached.
+
+| Box | What it does | Entry point |
+|---|---|---|
+| CloudWatch alarms | Defined in 8 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event (D-94). The freshness alarm fires after 22 h of silence (D-137). | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
+| SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
+| Dashboard | Metrics from the audit record, 1 dashboard. | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
+| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 50 USD) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
+| Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/kill-switch`. | `infra/lambdas/circuit-breaker/index.ts` `handler`, `engageKillSwitch` |
+| Eval schedule (optional) | Runs the eval harness through `/query` on a schedule; only with context `evalSchedule` (D-83). | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
+
+**Docs.** [RUNBOOK.md](../RUNBOOK.md) (1 row per alarm, D-114, D-115); [failure-modes.md](failure-modes.md);
+[architecture.md](architecture.md), "CloudWatch alarms".
+
+**Decision IDs.** [D-76](../decision-log.md#d-76) one ops topic, [D-84](../decision-log.md#d-84) monthly budget trips the kill switch,
+[D-94](../decision-log.md#d-94) alarms on the first event, [D-114](../decision-log.md#d-114) alarm names pinned,
+[D-115](../decision-log.md#d-115) a runbook row per alarm.
 
 ## Support
 
@@ -113,9 +147,8 @@ ExportAll (with the schedule) and IngestAll. Source lease record, `SyncNoRedrive
 |---|---|---|---|
 | Infra and deploy | CDK stacks, deploy scripts, production config | `infra/AGENTS.md`, `infra/app.ts`, `scripts/deploy-dev.sh`, `deployment/production.json`, `DEPLOYER.md`, [ci-pipeline.md](../ci-pipeline.md) | D-51, D-103, D-109 |
 | Tests and fitness | Unit tests and architecture rules that change only with an ADR | `tests/AGENTS.md`, `tests/fitness/` | D-114, D-115 |
-| Eval | Golden set and quality gate | `eval/AGENTS.md`, `eval/golden_set.json`, `eval/bars.json` | D-107 |
+| Eval harness | Golden set and quality bars | `eval/AGENTS.md`, `eval/golden_set.json`, `eval/bars.json` | D-83, D-107 |
 | Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `CONTEXT.md` | all |
-| Operating | Alarms, first actions, failure catalogue | [RUNBOOK.md](../RUNBOOK.md), [failure-modes.md](failure-modes.md), [live-proof-2026-11-18.md](../live-proof-2026-11-18.md) | D-94, D-114 |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) | D-118 |
 | Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` | - |
 | Tickets | Work queue: lowest ready ticket first | `.scratch/architecture-review-2026-11/spec.md`, `.scratch/architecture-review-2026-11/issues/`, [the plan](../plans/architecture-review-2026-11-plan.md) | - |
@@ -125,6 +158,7 @@ ExportAll (with the schedule) and IngestAll. Source lease record, `SyncNoRedrive
 
 | Goal | Open |
 |---|---|
+| Find the right document | [documentation-map.md](../documentation-map.md) |
 | Learn the system fast | [code-tour.md](code-tour.md), then [architecture.md](architecture.md) |
 | Find a word's meaning | `CONTEXT.md` |
 | Pick the next piece of work | `.scratch/architecture-review-2026-11/issues/` |

@@ -64,3 +64,7 @@ source per indexed prefix"): strategy, the 3 values and the names.
   corpus bucket held 0 objects on 2026-11-19 (D-127).
 - Open checks at the first dev ingestion: the job reports 0 failed documents, and 2 adjacent chunks
   of 1 document show no repeated text (research section 2).
+
+## Update - 2026-11-25 - dev deployed
+
+Dev deployed on 2026-11-25 with the `-sem` data sources (`infra/constructs/s3-vectors-kb-construct.ts`). The dev corpus is still empty (the GitLab token returns 401), so the open checks above have not run. The cost figure stays `[VERIFY]`.

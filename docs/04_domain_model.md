@@ -83,9 +83,9 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 - **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
-  (NFR-FRESH-05).
+  (NFR-FRESH-07).
 - **B1 - Budget:** the org-wide daily query cap (default 10 per UTC day, `DEFAULT_DAILY_CAP` in
-  `infra/config.ts`) cannot be exceeded. It is an atomic counter, not a cost estimate per call
+  `infra/config.ts`; the dev deploy sets 40) cannot be exceeded. It is an atomic counter, not a cost estimate per call
   (ADR-0005/0007).
 
 ## What stays ours, and why

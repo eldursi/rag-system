@@ -1,6 +1,6 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 19 questions a principal or
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 20 questions a principal or
 platform engineer, or someone new to RAG, is most likely to ask, each with a short answer and the
 page that backs it.
 Read the page before the talk; quote its numbers, not these.
@@ -34,6 +34,8 @@ Read the page before the talk; quote its numbers, not these.
    About 1 cent of model tokens per question on Haiku 4.5 at list price, which is roughly 77 USD a
    month at 9,000 questions. A DynamoDB counter stops the day at the daily cap (429), a monthly
    budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
+   The Backstage backend also limits each user to 1 question in flight and 10 a minute, and the
+   whole service to 18 in flight (D-139). The cap check is 1 strongly consistent read plus 1 conditional write (D-138).
    Backing: `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
 
 5. **What happens when GitLab or Confluence is down?**
@@ -41,10 +43,11 @@ Read the page before the talk; quote its numbers, not these.
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
    and an alarm pages the on-call. Nothing is deleted on a failure.
-   In the new sync (design 69 Shape C, deck slides 15 and 16; built, not deployed yet), a failed batch stops only
-   its own source; the next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
+   In the new sync (design 69 Shape C, deck slides 15 and 16; deployed to dev on 2026-11-25, no run yet), a batch that
+   times out is marked incomplete and the later batches still run (D-136). Any other failure stops only
+   its own source. The next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
    Knowledge Base job did, it alerts and keeps the lock until it expires (D-134).
-   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6; D-133, D-134.
+   Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6; D-133, D-134, D-136.
 
 6. **Why not fine-tune a model or just use a huge context window?**
    The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
@@ -70,25 +73,25 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/research/managed-services-review-2026-11-18.md`, D-50, D-77, D-101.
 
 9. **How does a withdrawn page disappear from answers?**
-   A deleted page is tombstoned at the next sync (at most 12 hours); a page labelled `deprecated`
+   A deleted page is tombstoned at the next sync (at most 15 hours: the longest gap between the 03:00 and 12:00 UTC runs, D-137); a page labelled `deprecated`
    in Confluence is re-read and hidden by the retrieval filter; a quarantined newer version marks
    the old one deprecated. For an urgent case the runbook's pause returns 503 to every question
    until the operator resumes.
    Backing: `docs/RUNBOOK.md` (withdrawal), D-101, `docs/system/failure-modes.md` section D4.
 
 10. **What is not proven yet?**
-    A full sync against a real company GitLab project and Confluence space (the dev token is a
-    placeholder), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
+    A full sync against a real company GitLab project and Confluence space (the dev GitLab token
+    gets HTTP 401, so the dev corpus is empty), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
     and the 48-hour stale warning. Follow-up questions are built and tested but not run on a deployed
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
-    Tagged spend is not proven either: on 2026-11-18 the `project` cost
-    tag was not active, so both budgets read 0 and the monthly stop cannot fire until someone activates it.
+    Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
+    (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
     Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 23.
 
 11. **What comes next?**
-    Soon: deploy the new sync (design 69 Shape C, built), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
+    Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
     access would need a new design), the first real sync of company GitLab and Confluence, and the
-    cost tag plus the first month of real cost. Later: images and architecture diagrams (a research
+    first month of real cost under the active cost tag (dev since 2026-11-25; the company account is still to do). Later: images and architecture diagrams (a research
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
     removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
     (design 57 v3, a proposal) and the Converse A/B (ticket 21).
@@ -146,7 +149,7 @@ Read the page before the talk; quote its numbers, not these.
 
 17. **What is the system prompt?**
     We send our own prompt. It is 1 file in the query Lambda package, and dev and production use the
-    same file (D-129). It is built but not deployed as of 2026-11-19; until then the live system uses
+    same file (D-129). Dev has run it since the deploys of 2026-11-25; before that the live system used
     Bedrock's built-in knowledge-base prompt. The template must contain `$search_results$` and
     `$output_format_instructions$`, or Bedrock returns no citations.
     Backing: deck slide 21 (consideration 3, note); `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129.

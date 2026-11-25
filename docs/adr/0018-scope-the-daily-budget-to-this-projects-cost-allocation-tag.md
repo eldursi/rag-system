@@ -107,3 +107,4 @@ These points do not change:
   account it also sees the spend of `project-agent`. It only alerts. It never trips the kill-switch.
 - **Open (ticket 02).** The owner must confirm in Cost Explorer that the model spend of the tagged application
   inference profile carries the tag and reaches the budget. This stays `[VERIFY]` until then.
+- **Update (2026-11-25): the `project` cost tag is active** in the Billing console since 2026-11-25 (ticket 63 still shows `ready-for-human`). The model-spend check of ticket 02 stays open `[VERIFY]`. The reserved concurrency of `QueryFn` is still 20 (`QUERY_RESERVED_CONCURRENCY`, `infra/constructs/query-api-construct.ts`).

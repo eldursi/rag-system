@@ -74,7 +74,6 @@ Rules: see the root AGENTS.md.
   the Lambda maximum. The lock (24 h 30 min) must stay at least 10 times that timeout.
 - The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-api-construct.ts` (6 types; no `NAME`, D-118; no `EMAIL`, `PHONE` or `USERNAME`, D-125). Content filter strengths are
   `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`; the version description fingerprints both lists (D-125).
-  D-125 is not deployed as of 2026-11-19.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
 - Never give 1 Lambda function both an `AWS::Lambda::Permission` (CDK `addPermission`, `grantInvoke`, an
@@ -85,5 +84,7 @@ Rules: see the root AGENTS.md.
   each other or fail the deploy. To switch a function from `Permission` to `ResourcePolicy`, remove every
   `Permission` in 1 deploy, then add the `ResourcePolicy` in a later deploy.
 - The query API's CORS preflight allows `x-idempotency-key` and `x-rag-session-id` (follow-up questions, D-120).
+- The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort (D-139, D-141).
+  Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429).
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

@@ -22,7 +22,7 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
-| `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, Step Functions sync | KB id, gitlab/confluence data-source ids |
+| `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, the ExportAll and IngestAll state machines | KB id, gitlab/confluence data-source ids |
 | `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and kill switch, 2 guardrails, audit, query console (dev only) | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
@@ -190,7 +190,7 @@ You must reset the switch by hand to resume.
 > **Engage the switch by hand. Do not wait for the automatic path.** The command above always works,
 > because it writes to a table that this stack owns. The automatic path does not work at first.
 > The budget filters on the tag `user:project$rag-system`. Until someone **activates** the `project`
-> cost-allocation tag in Billing, that filter matches **no spend**. Then the alarm never fires, and
+> cost-allocation tag in Billing, that filter matches **no spend**. In the dev account the tag has been active since 2026-11-25. Check the target account separately. Then the alarm never fires, and
 > the breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
 > `docs/deploy-dev-from-a-laptop.md` Step 14). Activation is not retroactive and takes up to 48 hours (D-84). You cannot
 > activate the tag before the first deploy, because the tag key appears only after a tagged
@@ -346,7 +346,7 @@ destination account. Keep the pause set until a live drill in the destination ac
 
 ## Cost cap
 The system limits the number of questions for the whole organisation each day. The default
-is 10 per UTC day (Coordinated Universal Time). You set it with the `dailyCap` context (ADR-0005/0007).
+is 10 per UTC day (Coordinated Universal Time). The dev account runs with 40 (`DAILY_CAP=40`, `scripts/try-it.sh`). You set it with the `dailyCap` context (ADR-0005/0007).
 This is a hard ceiling that all users share. It is not a fair-use limit per person, so one caller can
 use all of it. Raise it only after you review the measured cost in tokens and the fairness.
 Every question counts against it, including questions that name an identifier: since D-53 an

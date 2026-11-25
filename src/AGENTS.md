@@ -45,6 +45,7 @@ Rules: see the root AGENTS.md.
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
   `../frontend/packages/rag-chat-core/src/types.ts`, in 1 change (D-86).
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
+- The cost guard is 1 strongly consistent kill-switch `GetItem` and 1 conditional counter `UpdateItem`. It uses no transaction (D-138).
 - Only the operator pause blocks; a stale index answers and warns (D-75).
 - Exact-lookup hits are `related` links, never citations (D-53). A lookup fault fails soft: no `related`,
   and the fault goes to `lookupFault` on the audit record only (D-98).

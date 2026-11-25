@@ -1,6 +1,6 @@
 # 63 — Activate the `project` cost-allocation tag (owner or management account)
 
-Status: ready-for-human
+Status: ready-for-agent
 Blocked by: none
 Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 1; rows COST01-BP01 and COST02-BP01
 Spec: ../spec.md (Implementation Decisions, cost)
@@ -24,9 +24,10 @@ Ticket 02 (verify that model spend appears under the tag) needs this ticket firs
 Owner checklist row 4.2 names who activates it in the company account.
 
 ## Done when
-- [ ] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date).
+- [x] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date): Active, `LastUpdatedDate` 2026-11-25T11:48:46Z, account 284455008985.
 - [ ] The same in the company account, or owner checklist row 4.2 names who does it.
 - [ ] The preflight fails while the tag is inactive, with a test; decision-log entry.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check. The daily question cap still bounds spend until this is done.
+- 2026-11-25: the owner activated `project` in dev (the account is its own Organization management account). Read back the same day: `Status: Active`. Remaining: the company account (row 4.2) and the code step (preflight fails while inactive), so the status moves to ready-for-agent.

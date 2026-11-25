@@ -37,8 +37,9 @@ versions; D-77). The cadence is **twice daily, 03:00 and 12:00 UTC** (`SYNC_SCHE
   project 30 calls, a known one 3; a new Confluence space 450 calls, a known one 6. The
   `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
 - Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
-- A batch saves the sync state every 200 documents. A call that times out fails its source for that
-  run (the alarm `ExportDurationAlarm` warns at 80 % of the timeout); the next run goes on from the
+- A batch saves the sync state every 200 documents. A call that times out marks only its own batch
+  incomplete (D-136): the later batches still run, and the source is ingested without a new
+  watermark. The alarm `ExportDurationAlarm` warns at 80 % of the timeout. The next run goes on from the
   last save. There is no in-Lambda time budget (design 69 D5).
 - The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
   (`exportBoundSeconds`, `tests/sync-timing.test.ts`).

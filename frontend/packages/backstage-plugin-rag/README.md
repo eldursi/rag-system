@@ -83,9 +83,9 @@ Sections 3 to 6 then apply unchanged.
    modules. The backend plugin has no suffix. If the host's build fails with `Can't resolve './plugin.js'`,
    remove the `.js` suffix from each relative import in those 3 packages, for example `from './plugin'`.
    Do not change package imports.
-5. Add the plugins to the host apps: `"@internal/plugin-rag": "workspace:^"` in `packages/app/package.json`,
+6. Add the plugins to the host apps: `"@internal/plugin-rag": "workspace:^"` in `packages/app/package.json`,
    and `"@internal/plugin-rag-backend": "workspace:^"` in `packages/backend/package.json`. Run `yarn install`.
-6. Run the host's checks, for example `yarn tsc` and `yarn test`. Worked when: both pass. Then continue with section 3.
+7. Run the host's checks, for example `yarn tsc` and `yarn test`. Worked when: both pass. Then continue with section 3.
 
 The copy is a snapshot. A later change in this repository must be copied again by hand, with steps 2 and 4.
 

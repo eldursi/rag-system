@@ -415,7 +415,7 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
      Replace `svc@you.co` with the email of the Confluence service account. On Linux (and in
      CloudShell) use `shred -u` instead of `rm -P`. Worked when: both `put-secret-value` calls print
      a `VersionId`.
-   - Until the tokens are in, every sync fails with HTTP 401 and the alarm `SyncFailedExecutions`
+   - Until the tokens are in, every sync fails with HTTP 401 and the alarm `ExportAllFailedExecutionsAlarm`
      fires. That is expected.
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody

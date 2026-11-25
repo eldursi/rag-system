@@ -114,3 +114,5 @@ and added limits for each user on the intended route.
 
 Test: `tests/silent-limits.test.ts` pins the stage numbers;
 `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts` pins the limits and the abort.
+
+Update (2026-11-25, D-141): the numbers above are deployed in dev. The burst was lowered to 10 and the Backstage backend retries a gateway 500 once, then returns 503. A `THROTTLED` gateway response returns 429 with a contract body.

@@ -46,6 +46,8 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - Run `pnpm run backstage:install` once before `pnpm run backstage:check`. The 2 Backstage plugins are their own
   pnpm roots with their own lock files (`pnpm-workspace.yaml` says why). Without the install, the check fails with
   "Cannot find module '@backstage/backend-plugin-api'". `backstage:install` also builds chat-core and chat-ui first.
+- The backend plugin limits in `router.ts`: 1 question in flight per user, 10 a minute (burst 5), 18 in total; a refusal is 429 with
+  `Retry-After: 5`. A closed or timed-out question holds its place 30 s. It retries 1 gateway 500, then returns 503 (D-139, D-141).
 - Surfaces only draw: wording and tones come from `answer-view.ts`.
 - A citation card shows its number and its title as a link, nothing else; the answer has no footer chips
   and the trace id is not on screen (D-119). `laneLabel` and `RAG_LANES` stay for the wire contract only.

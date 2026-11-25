@@ -65,7 +65,7 @@ ARN passes through unchanged. Do not create the profile by hand.
 3. Activate `project` as a cost-allocation tag (Billing > Cost allocation tags), or the filter
    matches no spend ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
    "Tag keys not found: project" means the key has not reached Billing yet (up to 24 h after the
-   first tagged resource); try again the next day.
+   first tagged resource); try again the next day. In the dev account the tag has been active since 2026-11-25.
 
 `scripts/deploy-dev.sh` and `pnpm run deploy:review` resolve every model ARN before CDK runs. They
 print each model's destination regions and refuse any region outside `ALLOWED_MODEL_REGIONS`
@@ -83,7 +83,7 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). Shipped as `allowed-spaces.json` (D-121). |
 | `confluenceBaseUrl` | `https://api.atlassian.com/ex/confluence/<cloudId>` for a scoped token (the default). `https://<site>.atlassian.net` only for a classic API token. | with `confluenceSpaces` | The wrong form for the token type gives HTTP 401 on every sync. `DEPLOYER.md` section 2, check 5, shows how to find the `<cloudId>`. |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
-| `dailyCap` | org-wide question cap (default 10 per UTC day; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
+| `dailyCap` | org-wide question cap (default 10 per UTC day; dev runs with 40; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens
 CDK creates each secret with a random placeholder value. Replace it with the real token **after** the deploy. **Never echo a token to a terminal.**

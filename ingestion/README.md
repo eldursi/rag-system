@@ -31,8 +31,8 @@ event `source` against `SOURCE_NAME`.
    `commit` (watermark plus lock removal in 1 transaction) or `release`.
 
 No clock decides anything (design 69 D5): there is no in-Lambda time budget. A batch is planned to
-use half of the 15-minute Lambda timeout; a call that times out fails its source for that run, and
-the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
+use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
+the later batches run, the source gets no watermark, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
 ExportAll runs at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
 `infra/constructs/sync-timing.ts`). There is no webhook (D-77).

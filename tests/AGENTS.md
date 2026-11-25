@@ -26,7 +26,7 @@ Rules: see the root AGENTS.md.
 - Answer gate (rule 5): `fitness/guardrail-version` (also the `guardrailTier` versions, D-99, and the output PII list without NAME
   plus its version-description fingerprint, D-118; the per-filter strengths and a fingerprint over PII list and filters, D-125).
 - Query Lambda env (D-104): `fitness/env-contract` - the synthesised env equals `../contracts/query-lambda-env.contract.json`.
-- Cost (rule 6): `fitness/cost-controls`. Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
+- Cost (rule 6): `fitness/cost-controls`; `silent-limits.test.ts` (stage throttle and its `THROTTLED` body, D-139, D-141). Access (rule 8): `fitness/query-api`, `fitness/query-api-iam`,
   `api-protection.test.ts` (modes `none` and `secret-header`, ADR-0020).
 - Ingestion: `fitness/sync-alarms`, `fitness/sync-cadence`, `fitness/sync-machines` (ExportAll, its schedule and wiring),
   `fitness/source-record`, `ingest-all-construct.test.ts`, `ingestion-engine-synth.test.ts`;

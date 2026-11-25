@@ -352,6 +352,7 @@ sequenceDiagram
             end
             EX->>S3: Tombstone removed documents, save sync state
             EX-->>EA: batch result - complete, quarantined, stale
+            Note over EA,EX: a batch timeout is caught - complete false, later batches run, D-136
         end
         EA->>EX: Summarise-n, then RemoveLock-n - release
     end
@@ -367,7 +368,7 @@ sequenceDiagram
         IA->>KB: StartIngestionJob - ClientToken SHA-256 of owner and source
         loop until terminal - no poll limit
             IA->>IA: wait 60 seconds
-            IA->>KB: GetIngestionJob
+            IA->>KB: GetIngestionJob - 30 s timeout, 4 retries on a timeout or a transient error, D-136
         end
         alt COMPLETE with zero failed documents and export complete
             IA->>EX: CommitSource-n - commit

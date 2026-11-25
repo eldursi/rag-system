@@ -77,7 +77,7 @@ mkdocs build --strict                                 # job: documentation
 ```
 
 The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/golden.json`, `fixtures/bars.json` and `fixtures/observations-below-bar.json`. It expects exit code 1.
-For the frontend jobs, run `cd frontend && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`. Then run `pnpm run backstage:install && pnpm run backstage:check`.
+For the frontend jobs, run `cd frontend && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`. Then, in `frontend/`, run `pnpm run backstage:install && pnpm run backstage:check`.
 
 Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.
 

@@ -35,7 +35,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
 | 4.1 | `dailyCap` and `monthlyBudgetUsd` for the company account | The budget must be at least `dailyCap` x 30 x 0.07 USD, or the monthly stop trips in normal use; list price is about 77 USD a month at 9,000 questions on Haiku 4.5 | | |
-| 4.2 | Who activates the `project` cost-allocation tag in the company account | Only the Organizations management account can; 24 to 48 hours of lead time after the first deploy | | |
+| 4.2 | Who activates the `project` cost-allocation tag in the company account | Only the Organizations management account can; 24 to 48 hours of lead time after the first deploy. Active in the dev account since 2026-11-25 | | |
 | 4.3 | Does the dev account stay deployed after the handover? | The dev stacks cost a little every month; the budget stops them at 50 USD | | |
 | 4.5 | Delete the 30 log groups left behind by deleted dev stacks (`RagStack`, `RagDocsStack`, `RagWebStack`, old custom-resource Lambdas) | They have no retention, so they never expire; about 200 KB in total. Ticket 67 lists the commands; the owner runs them | | |
 
@@ -46,7 +46,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 30 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. Nobody is notified of a new 👎 today; ticket 71 designs an email notice to the alarm inbox, with the comment in the body (D-124) | | |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
-| 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the afternoon run on 2026-11-18, under the old schedule, showed it) | | |
+| 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the afternoon run on 2026-11-18, under the old schedule, showed it). On 2026-11-25 the dev corpus was still empty because of the 401 | | |
 
 ## 6. Feedback notifications (ticket 71)
 

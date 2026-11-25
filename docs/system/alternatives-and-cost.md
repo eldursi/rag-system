@@ -95,9 +95,9 @@ KB stays out of scope because it cannot use S3 Vectors (owner rule). The owner c
 
 | Brake | How it works | Where |
 |---|---|---|
-| **Daily question cap** | 10 questions per UTC day by default; then 429 and `CapReachedAlarm` emails OpsAlerts. 1 atomic DynamoDB transaction counts each question; a conflicting transaction is retried, 3 attempts in all (D-105). It works from minute 1. Dev runs 40 since deploy 8 (dev only). | `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/adapters/dynamo/dynamo-cost-guard.ts`) |
+| **Daily question cap** | 10 questions per UTC day by default; then 429 and `CapReachedAlarm` emails OpsAlerts. 1 strongly consistent kill-switch read and 1 conditional counter update count each question, with no transaction; only a throttled update is retried, at most 2 times (D-138). It works from minute 1. Dev runs 40 (dev only). | `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/adapters/dynamo/dynamo-cost-guard.ts`) |
 | **Kill switch** | 1 DynamoDB item closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAgenticCall` |
-| **Monthly budget that trips the kill switch** | 50 USD per month, filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast; 100 % actual trips the circuit breaker, which engages the kill switch. A daily 20 USD budget and a Cost Anomaly alert at 10 USD only email (D-84). Silent until the `project` cost tag is active. | `infra/constructs/cost-control-construct.ts` |
+| **Monthly budget that trips the kill switch** | 50 USD per month, filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast; 100 % actual trips the circuit breaker, which engages the kill switch. A daily 20 USD budget and a Cost Anomaly alert at 10 USD only email (D-84). The `project` cost tag is active since 2026-11-25. | `infra/constructs/cost-control-construct.ts` |
 
 Other guards: API Gateway allows 3 requests per second (burst 10, D-139, D-141); the query Lambda runs at most 20
 at once; the Backstage backend allows each user 1 question in flight and 10 per minute; a question has at most 4,000 characters; generation uses temperature 0.2 and at most 800
@@ -111,8 +111,8 @@ What is still missing:
   Caller fairness is ticket 55.
 - **Rejected requests still cost a little.** They read the freshness record and write an audit event
   (review H4). Ticket 55.
-- **Tagged spend not yet proven.** On 2026-11-18 the tag activation answered "Tag keys not found:
-  project". Retry the next day, then allow up to 24 hours more (ticket 02).
+- **Tagged spend not yet proven.** The `project` cost tag is active since 2026-11-25. Tagged spend
+  appears in Cost Explorer only for usage after activation (ticket 02). [VERIFY] that it shows.
 - **Budget data lags.** Billing data arrives hours late, so a budget trips after the money is spent.
   The query cap is the real-time brake. INFERRED
 - **Ingestion is not capped.** A large first sync is limited only by the budget.

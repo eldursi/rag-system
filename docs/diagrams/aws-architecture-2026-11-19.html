@@ -28,7 +28,7 @@
 </defs>
 <rect class="bg" x="0" y="0" width="2400" height="1650"/>
 <text class="tt" x="40" y="66">RAG system on AWS: architecture</text>
-<text class="st" x="40" y="106">As of 2026-11-19, commit 1a2ba09. 2 CDK stacks in eu-west-1: RagIngestionStack and RagRetrievalStack.</text>
+<text class="st" x="40" y="106">As of 2026-11-25 (dev deployed, no sync run yet). 2 CDK stacks in eu-west-1: RagIngestionStack and RagRetrievalStack.</text>
 <rect class="l1" x="30" y="140" width="2340" height="510" rx="10"/>
 <text class="lt" x="50" y="174">1  Ask a question</text>
 <rect class="l2" x="30" y="670" width="2340" height="460" rx="10"/>
@@ -101,7 +101,7 @@
 </svg>
 <text class="nt" x="340" y="380.0" text-anchor="middle">Backstage backend</text>
 <text class="ns" x="340" y="402.0" text-anchor="middle">plugin: sign-in,</text>
-<text class="ns" x="340" y="423.0" text-anchor="middle">hashed user id</text>
+<text class="ns" x="340" y="423.0" text-anchor="middle">hashed id, rate limit</text>
 <svg class="ic" x="584.0" y="284.0" width="72" height="72" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g>
 <g>
@@ -113,7 +113,7 @@
 </g>
 </svg>
 <text class="nt" x="620" y="380.0" text-anchor="middle">API Gateway (REST)</text>
-<text class="ns" x="620" y="402.0" text-anchor="middle">POST /query, /feedback</text>
+<text class="ns" x="620" y="402.0" text-anchor="middle">/query, /feedback: 3 rps, burst 10</text>
 <svg class="ic" x="924.0" y="284.0" width="72" height="72" viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
     
     <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
@@ -124,7 +124,7 @@
     </g>
 </svg>
 <text class="nt" x="960" y="249.0" text-anchor="middle">Query Lambda</text>
-<text class="ns" x="960" y="271.0" text-anchor="middle">router, cost guard, audit</text>
+<text class="ns" x="960" y="271.0" text-anchor="middle">router, cost guard, audit, 20 slots, 25 s</text>
 <svg class="ic" x="1194.0" y="509.0" width="72" height="72" viewBox="0 0 48 48" version="1.1" xmlns="http://www.w3.org/2000/svg">
     
     <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">

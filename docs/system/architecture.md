@@ -417,7 +417,7 @@ filter that checks text. On the default path, `S3VectorsRetrieval` sends a secon
 `InputOutputGuardrail`, with the RetrieveAndGenerate call (env `IO_GUARDRAIL_ID`,
 `IO_GUARDRAIL_VERSION`). It blocks prompt attacks and 5 kinds of harmful content in the question,
 and masks 6 types of personal data (not names, D-118; not emails, phones or usernames, D-125) in the answer.
-Violence, insults and misconduct filter at MEDIUM; sexual, hate and prompt attacks at HIGH (D-125, not deployed as of 2026-11-19). It has no grounding filter. `INTERVENED` with the
+Violence, insults and misconduct filter at MEDIUM; sexual, hate and prompt attacks at HIGH (D-125, in dev since 2026-11-25). It has no grounding filter. `INTERVENED` with the
 guardrail's blocked-input message means the question was blocked: the adapter returns an empty Draft
 with trace event `guardrail-intervened/input`, and the Answer policy refuses. Any other `INTERVENED`
 means the answer was masked. With references it goes on to grounding; with none, the trace is
@@ -730,5 +730,5 @@ extension point for new deterministic identifier kinds. There is one lane; addin
 2. **Unverifiable from this repository [unverified].** These items need live AWS state:
     - whether the deployed stacks match this code;
     - the live endpoint IDs in `README.md` and the account number;
-    - **whether the `project` cost-allocation tag is active in the Billing console**. This decides
+    - **whether the `project` cost-allocation tag is active in the Billing console** (CONFIRMED: `aws ce list-cost-allocation-tags` shows `project` Active, `LastUpdatedDate` 2026-11-25T11:48:46Z). This decides
       whether the tag-scoped Budgets (ADR-0018) protect anything or are silently inert.

@@ -40,3 +40,7 @@ A Codex consult recommended the strict reading. The ticket text is explicit, and
 - `08_tickets.md` #3 gets a note that records this exception. #4 (deploy stages), #5 and #6+ stay blocked by #1 and #2.
 - The skeleton must show that it makes zero AWS calls. The no-AWS-in-core fitness test is itself the guardrail.
 - The owner made this decision against a Codex recommendation to the contrary. We revisit it if the measured comparison changes the shape of the architecture.
+
+## Update - 2026-11-25 - the skeleton is long built
+
+The skeleton exists and the gates passed. Two names above are gone: the fitness gate on `maxAgentIteration` was deleted with the managed-KB path (D-127), and `ManagedKbConstruct` was deleted (D-109). The exception was one-time and no longer applies.

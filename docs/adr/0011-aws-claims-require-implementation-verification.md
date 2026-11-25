@@ -31,3 +31,7 @@ One consequence above is no longer true: "latest CDK/CloudFormation still expose
 - So a custom resource that runs in a Lambda function is no longer the only way to get a Managed Knowledge Base. This ADR does not choose a path. [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md) holds the decision on the engine.
 - The installed `aws-cdk-lib` 2.260.0 does not yet have the L1 properties. (L1 constructs are the CDK classes that map one to one onto CloudFormation resources.) We need a CDK upgrade before we can use native CloudFormation. We have not verified which CDK version is the first to have them.
 - **Update (2026-11-18, doc review).** The repo now pins `aws-cdk-lib` `^2.277.0` (`package.json`, D-59), and 2.277.0 is installed. Its generated types have the L1 properties: `CfnKnowledgeBase` has `managedKnowledgeBaseConfiguration`, and `CfnDataSource` has `managedKnowledgeBaseConnectorConfiguration` (`node_modules/aws-cdk-lib/aws-bedrock/lib/bedrock.generated.d.ts`). So no CDK upgrade is needed any more. The first version that has them is still not verified.
+
+## Update - 2026-11-25 - the Managed KB path is deleted (D-109, D-127)
+
+The `ManagedKbConstruct` custom resource of ticket #5, `AgenticRetrieveStream` and the managed-KB adapter no longer exist. The engine is a classic Knowledge Base on S3 Vectors (ADR-0017). A future Managed KB must be a native `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED`, never a custom resource (AGENTS.md rule 12). The rule of this ADR stands: verify an AWS claim live before code relies on it.

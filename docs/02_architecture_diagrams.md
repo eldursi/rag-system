@@ -398,7 +398,7 @@ flowchart TD
     ACQ -->|mine| MAP --> SUM --> OUT
     OUT -->|ok or incomplete| RM --> DONE1
     OUT -->|failed| RLF1
-    MAP -.batch fails.-> RLF1 --> NF1 --> FAIL1
+    MAP -.batch fails, not a timeout.-> RLF1 --> NF1 --> FAIL1
     DONE1 --> USABLE
     SKIP1 --> USABLE
     FAIL1 --> USABLE
@@ -411,7 +411,7 @@ flowchart TD
     ADD2 -->|mine| SJ --> WAIT --> GET --> DONE
     SJ -.KB busy.-> RLKB --> SKIP2
     SJ -.timeout or server error.-> HOLD
-    GET -.timeout or server error.-> HOLD
+    GET -.timeout or server error after 4 retries.-> HOLD
     DONE -->|in progress| WAIT
     DONE -->|COMPLETE, zero failed documents| EC
     DONE -->|FAILED, STOPPED or failed documents| NF2 --> RLF2
@@ -426,7 +426,8 @@ executions and the schedule DLQ. A failed source never stops the other one (D-98
 runs only when at least 1 export is usable; a held lock or a busy Knowledge Base is a skip, not a
 failure (design 69 D27). ExportAll does not wait for IngestAll. A timeout or a server error on
 StartIngestionJob or GetIngestionJob does not prove that the job stopped. So IngestAll sends 1 email
-and keeps the lock until it expires (D-134).
+and keeps the lock until it expires (D-134). GetIngestionJob has a 30 s timeout and retries 4 times first.
+A batch that times out is caught: the later batches run and the source ends incomplete, with no watermark (D-136).
 
 ---
 
@@ -533,8 +534,19 @@ flowchart TB
     T13[13 - golden set and bars]
     T00F[00f - verified dev deploy in a new account]
     T34[34 - production go-live]
+    T02[02 - verify tagged model spend]
+    T14[14 - model choice by measurement]
+    T39[39 - exact-ID metadata filter]
+    T42[42 - answerability judge on evidence]
+    T56[56 - review medium and low backlog]
     T13 --> T21 --> T00F
+    T14 --> T00F
+    T39 --> T00F
+    T42 --> T00F
+    T56 --> T00F
+    T02 --> T34
     T13 --> T34
+    T14 --> T34
 ```
 
 **Justification.** Blockers come from each ticket's `Blocked by` line.

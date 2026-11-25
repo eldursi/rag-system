@@ -6,7 +6,7 @@
 running in an AWS account.** The current branch is locally verified only; it does not authorise a
 deployment. See [`docs/decision-log.md`](decision-log.md) for the exact current status and the
 tickets under `.scratch/` for work remaining. The 2 target stacks run in the dev account; they were
-last redeployed on 2026-11-18 ([live proof](live-proof-2026-11-18.md)). No production account is deployed.
+last redeployed on 2026-11-25 (first dated proof: [live proof](live-proof-2026-11-18.md)). No production account is deployed.
 
 The system is a serverless, `eu-west-1` internal RAG service over approved GitLab Markdown and
 Confluence pages. It accepts a question at `/query` and returns grounded citations or a refusal.
@@ -31,12 +31,12 @@ no chat-app stack.
 | Amazon S3 | Private corpus of GitLab Markdown, Confluence rendered HTML (D-126) and typed metadata sidecars | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
 | AWS Lambda | Node query/API functions and Python source exporters | Fits bounded request/export tasks without an always-on service. Query Lambda is intentionally capped at 25 seconds and reserves time for auditing. |
 | AWS Step Functions Standard | The 2 sync machines (D-133). ExportAll exports every source (1 branch per source); IngestAll then runs the ingestion job, polls to a terminal status and commits each source. The exporter Lambda's `commit`/`release` actions hold the lock and the watermark (D-70) | Durable orchestration and polling for up to 24 hours exceed Express limits. It prevents overlapping source writers; it does not make an incomplete export fresh. |
-| Amazon DynamoDB | Exact identifiers, source watermark/pause/lease control, daily cost guard, and feedback | Pay-per-request state with conditional/transactional operations protects precise lookups, withdrawal pause, overlap exclusion and spend admission. Exact reads are strongly consistent; every question consumes the daily cap (D-53). |
+| Amazon DynamoDB | Exact identifiers, source watermark/pause/lease control, daily cost guard, and feedback | Pay-per-request state with conditional and transactional operations (the cost guard uses no transaction, D-138; the sync lock commit does) protects precise lookups, withdrawal pause, overlap exclusion and spend admission. Exact reads are strongly consistent; every question consumes the daily cap (D-53). |
 | API Gateway REST | `POST /query`, `POST /feedback`, and same-origin `GET /` diagnostic UI (dev only) | One controlled browser boundary. Context `apiProtection` is `none` (default, ADR-0019) or `secret-header` (ADR-0020). Cross-origin browser access is off unless exact trusted origins are configured; this is not SSO. |
 | CloudWatch Logs/metrics + SNS | One-month audit/operational retention and operations notifications | Makes request outcomes and failures observable. The freshness heartbeat is published only after the durable source watermark write. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged monthly cost backstop that latches the DynamoDB kill switch; a daily budget and an anomaly monitor only alert (D-84) | A second, independent spend limit. The topic policy and breaker validate the source; the kill switch requires an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |
-| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the RetrieveAndGenerate call: it blocks prompt attacks and harmful questions, and masks 6 types of personal data in answers, not names, emails, phones or usernames (D-99, D-118, D-125; not deployed as of 2026-11-19) | One grounding check gives a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
+| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the RetrieveAndGenerate call: it blocks prompt attacks and harmful questions, and masks 6 types of personal data in answers, not names, emails, phones or usernames (D-99, D-118, D-125; deployed to dev 2026-11-25) | One grounding check gives a consistent refusal gate across answer paths; threshold calibration still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
 
 ## Current runtime contract
 
