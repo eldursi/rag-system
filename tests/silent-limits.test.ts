@@ -57,6 +57,18 @@ describe('deployed-shape limits', () => {
     expect(reserved.length, 'no Lambda in RagRetrievalStack bounds its concurrency').toBeGreaterThan(0);
     for (const v of reserved) expect(v).toBeGreaterThan(0);
   });
+
+  // KB-3 (D-139, ADR-0019 amendment 2026-11-25): the stage admits no more than the 20 reserved
+  // Lambda slots can hold. Rate = 20 slots / about 6 s per answer = 3 rps; burst = 20 slots. The old
+  // 20 rps / burst 40 let the excess through as Lambda throttles instead of clean 429s.
+  it('throttles the API stage at 3 rps with burst 20, sized to the 20 Lambda slots', () => {
+    templates().retrieval.hasResourceProperties('AWS::ApiGateway::Stage', {
+      StageName: 'prod',
+      MethodSettings: Match.arrayWith([
+        Match.objectLike({ HttpMethod: '*', ResourcePath: '/*', ThrottlingRateLimit: 3, ThrottlingBurstLimit: 20 }),
+      ]),
+    });
+  });
 });
 
 describe('a grounding threshold of zero is refused, not merely discouraged', () => {

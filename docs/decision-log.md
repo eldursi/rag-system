@@ -16,6 +16,20 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-139"></a>
+### D-139 🟡 Per-user limits in the Backstage backend, and a stage throttle sized to the Lambda *(2026-11-25, owner decision (grill Q6); review rows UI-2 and KB-3; amends [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md); built, not deployed)*
+- **UI-2, the Backstage backend plugin** (`frontend/packages/backstage-plugin-rag-backend/src/router.ts`, `createQueryLimiter`). On `/query` only: 1 question in flight per user hash, a token bucket of 10 per minute with burst 5 per user, and 18 in flight in total. Over a limit: 429 with `Retry-After: 5` and a contract body; the API is not called; the log line `rag request limited` holds the hashed user only. A client close before the answer aborts the upstream fetch (`res` `close` before `writableFinished`, joined to the deadline with `AbortSignal.any`), so a closed tab frees its Lambda slot. `/feedback` is not limited.
+- **KB-3, the stage throttle** (`infra/constructs/query-api-construct.ts`): `STAGE_THROTTLE_RATE` 20 → 3, `STAGE_THROTTLE_BURST` 40 → 20. Rate = 20 reserved slots / about 6 s per answer; burst = the slot count.
+- **Why.** The scarce resource is Lambda slots held at the same time. 1 user with 20 tabs filled all 20 slots under the old 20 rps / burst 40, and every other user then got a Lambda throttle, not a clean 429. Only the backend plugin knows the signed-in user and the requests in flight (design: `docs/research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md`, Problem B).
+- **Choices the owner decision does not state.**
+  1. **In memory, per backend process.** No new dependency and no Backstage cache service. With R replicas, the real limits are R times the numbers. `[VERIFY]` the replica count with the Backstage owner.
+  2. **Order of checks:** total in flight, then the user's in flight, then the bucket. A refused request takes no token.
+  3. **The 429 body reuses kind `retrieval/backend-unavailable`.** No contract kind means "slow down", and a new kind changes the wire contract and the client's exhaustive `errorTone`. So the UI title is "Something went wrong" above the plugin's own sentence.
+  4. **The bucket map drops full buckets** on each admission, so it holds only users active in the last 30 s.
+- **Rejected.** AWS WAF rate-based rule (owner: no WAF; it counts requests, not slots, and reacts late). Usage plans and API keys (1 proxy is 1 client; AWS says not to use keys for authorization). A DynamoDB per-user bucket in the query Lambda (it runs inside the slot it protects).
+- **Tests (test first).** `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts`, block "limits on /query (UI-2, D-139)", 6 tests; 4 failed first (no 429, no abort): a 2nd question in flight, the burst and the 6 s refill, the 19th user, the upstream abort on client close. 2 pin what must not change: the slot frees after a deadline, and `/feedback` is not limited. `tests/silent-limits.test.ts`, 1 test: the `prod` stage has rate 3 and burst 20; it failed first on rate 20.
+- **Open.** (a) The `QueryFn` Duration p95 after real use sets the rate (20 / p95). (b) A dedicated "busy" kind with the client mapping (review row UI-1). (c) The Backstage replica count. (d) A `/feedback` method throttle and the missing API 4xx alarm (failure mode Q2.1) are not in this change.
+
 <a id="d-138"></a>
 ### D-138 🟢 Cost guard: strong kill-switch read, 1 conditional counter update, retries by call *(2026-11-25, owner decision grill Q7; review rows KB-5, KB-6; [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md) amendment 2026-11-25)*
 - **The defect.** Every admission put the same 2 items (`killswitch`, `count#<day>`) in 1 `TransactWriteItems`. Overlapping admissions cancel each other with `TransactionConflict`; the guard retried at once with no backoff and returned 502 after 3 attempts.
