@@ -92,9 +92,10 @@ const QUERY_MEMORY_MB = 512;
 // Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
 const QUERY_RESERVED_CONCURRENCY = 20;
 // API Gateway stage throttle, sized to the reserved concurrency (KB-3, D-139, ADR-0019 amendment
-// 2026-11-25). Rate = 20 slots / about 6 s per answer = 3 req/s. Burst = half the 20 slots (D-141):
-// AWS applies throttles on a best-effort basis, and in dev 40 parallel requests passed a burst of 20,
-// so the Lambda throttled and API Gateway returned 500. The Backstage backend retries that 500 once.
+// 2026-11-25). Rate = 20 slots / about 6 s per answer = 3 req/s. Burst = half the 20 slots (D-141).
+// AWS applies throttles on a best-effort basis: in dev, 40 parallel requests passed a burst of 20 AND
+// a burst of 10, so the Lambda throttled and API Gateway returned 500. The stage burst does not stop
+// a sudden parallel burst; the Backstage backend's total of 18 and its 1 retry of that 500 do.
 // [VERIFY] the p95 of QueryFn Duration after real use, then set rate = 20 / p95. Raise rate and burst
 // together with QUERY_RESERVED_CONCURRENCY.
 const STAGE_THROTTLE_RATE = 3;
