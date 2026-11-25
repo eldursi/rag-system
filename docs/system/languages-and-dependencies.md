@@ -57,9 +57,9 @@ through the code, read the [code tour](code-tour.md).
 
 ## Dependencies
 
-The rule for every dependency is AGENTS.md rule 11: no new frameworks; use a library only when it
-removes more code than it adds; no `langchain` (ADR-0014). A new dependency needs the owner's
-approval.
+The rule for every dependency is AGENTS.md rule 11: a library or framework earns its place when it
+removes more code than it adds (ADR-0014; no framework is banned by name since D-151). A new
+dependency needs the owner's approval.
 
 ### Runtime dependencies (`package.json`, `dependencies`)
 

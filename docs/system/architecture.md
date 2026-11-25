@@ -115,8 +115,8 @@ names it ([D-104](../decision-log.md#d-104)).
 **Dependencies.** Five AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb`,
 `lib-dynamodb` (`package.json` — `package.json` is the dev-dependency block). No RAG
-framework: `langchain`/`langgraph` are explicitly rejected because the managed runtime owns
-retrieval orchestration (AGENTS.md rule 11). Adapters share one hand-rolled narrow client shape,
+framework: none removes more code than it adds for a 1-call path (AGENTS.md rule 11; no framework is
+banned by name, D-151). Adapters share one hand-rolled narrow client shape,
 `src/adapters/aws-send-client.ts` (`AwsSendClient.send`), which is what makes them mockable without
 a mocking library.
 

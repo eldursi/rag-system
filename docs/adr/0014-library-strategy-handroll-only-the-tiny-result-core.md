@@ -49,3 +49,15 @@ The ruling stands. The text above stays as written. Its examples name the agenti
 - **The toolchain moved.** The list for the skeleton names tools from the npm era. The repo now uses pnpm 12 (D-46) and current major versions, with TypeScript 6 (D-66). The note about the "spikes/" folder is historical.
 - **Update (2026-11-18, doc review): the Converse experiment.** The default path is still one `RetrieveAndGenerate` call. An experiment behind context `generationPath=converse` (off by default, D-100) makes a fixed sequence instead: `Retrieve`, then an optional `Rerank`, then `Converse`. It is a deterministic workflow with no loop, written in one adapter (`src/adapters/bedrock/converse-generation.ts`). So it needs no framework, and the ruling above does not change.
 - **Update (2026-11-25, D-127): the legacy `AgenticRetrieveStream` path is deleted.** The sentence "The legacy `AgenticRetrieveStream` path stays only until the cutover soak ends" no longer holds. No code calls `AgenticRetrieveStream` (D-109, D-127). The ruling is unchanged.
+
+## Amendment - 2026-11-25 - no framework is banned by name (owner, D-151)
+
+The owner removed the ban on LangChain and LangGraph: "don't explicitly just ban LangChain. If it's going to be
+useful, then it will be good." The text above stays as written; its ban no longer applies.
+
+- **The rule now.** A library or framework earns its place when it removes more code than it adds (AGENTS.md rule 11),
+  with the owner's approval. That test applies to every framework the same way.
+- **The first reason for the ban is gone.** It said the Managed Knowledge Base's agentic runtime owned the orchestration.
+  The Managed KB path was deleted (D-109, D-127) and is closed (D-149).
+- **Today's verdict, by the test.** For the 1-call answer path, LangChain would add packages and remove no code
+  (`docs/research/why-not-x-and-aws-samples-2026-11-25.md`). Strands stays approved in advance for a future loop.

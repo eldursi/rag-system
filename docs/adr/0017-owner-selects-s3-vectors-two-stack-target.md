@@ -100,3 +100,5 @@ That review corrects the reason given under "Why".
 - **Closed (owner, 2026-11-25, [D-149](../decision-log.md#d-149)).** The vector store must be our own S3 vector
   bucket, so a Managed Knowledge Base is not an option and no spike runs. It reopens only if the owner drops
   that requirement.
+- **Update (2026-11-25, D-151):** "no LangChain/LangGraph" under "What stays true" no longer holds. No framework is
+  banned by name; AGENTS.md rule 11 applies its code test to every library.

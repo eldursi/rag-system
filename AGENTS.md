@@ -108,7 +108,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    rules and change only with an ADR.
 10. **Fact-check.** Ground each change in command output, an ADR or official docs. Keep an unproven
     claim marked `[VERIFY]`. An empty grep result is a question: check the pattern and the file set.
-11. **No new frameworks.** Use a library when it removes more code than it adds; no `langchain`.
+11. **Libraries earn their place.** Add a library or framework when it removes more code than it adds, and ask the
+    owner first. No framework is banned by name (D-151).
 12. **No custom-resource KB.** The legacy `RagStack` and its managed-KB custom resource were deleted
     (D-109); its engine code went with D-127. Declare every Bedrock KB as a native CloudFormation resource. A future Managed KB uses
     `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED` (ADR-0011 amendment), never a new custom resource.

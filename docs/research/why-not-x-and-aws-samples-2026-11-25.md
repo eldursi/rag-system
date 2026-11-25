@@ -26,7 +26,7 @@ regional availability API, the Backstage release notes and the dev account. `[VE
 | Option | Verdict | The answer | Source |
 |---|---|---|---|
 | Strands Agents | No now | Strands is for tool-using agents. Our flow is fixed code with 1 model call; a Strands "workflow" is plain code that calls agents, so it would only wrap what we have. TypeScript SDK 1.0 since 2026-04-30. | https://strandsagents.com/docs/user-guide/sdk/multi-agent/workflow/index.md; https://strandsagents.com/blog/strands-agents-typescript-v1/ |
-| LangChain, LangGraph | No | It would wrap 1 Bedrock call in 3 packages (`langchain`, `langchain-aws`, `langgraph`) and still leave the cap, the grounding check and the audit to us. That fails the test in AGENTS.md rule 11: "Use a library when it removes more code than it adds". The rule's explicit `langchain` ban comes from ADR-0014 (agent-written), whose first reason (the Managed KB) no longer applies. | https://docs.langchain.com/oss/python/integrations/providers/aws |
+| LangChain, LangGraph | No | It would wrap 1 Bedrock call in 3 packages (`langchain`, `langchain-aws`, `langgraph`) and still leave the cap, the grounding check and the audit to us. That fails the test in AGENTS.md rule 11: a library earns its place when it removes more code than it adds. The owner removed the explicit ban (D-151): LangChain is judged by that test like any library. | https://docs.langchain.com/oss/python/integrations/providers/aws |
 | LlamaIndex, Haystack | No | Their strength is parsing and retrieval pipelines; the Bedrock KB does that inside our account. Haystack is Python; our query path is TypeScript `[VERIFY]`. | https://developers.llamaindex.ai/llamaparse/general/regions/ |
 | Bedrock Agents (classic) | No | Maintenance mode, closed to new customers; AWS points new agent work to AgentCore. | https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html |
 | AgentCore Harness or Runtime | Not now | An agent loop costs 1.2 to 3.5 times today per question (see the assumptions audit) and makes the cost per question variable. | [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md) |
@@ -65,8 +65,9 @@ docs" as an MCP tool. MCP (Model Context Protocol) is the standard way an agent 
 
 **Risks.**
 - 2 front doors: in mode `none`, the REST API stays open and bypasses every Gateway control.
-- Not proven: injecting our `x-rag-proxy-secret` header and passing the JWT user into `x-rag-user` (an
-  interceptor Lambda may be needed) `[VERIFY]`.
+- Our `x-rag-proxy-secret` header: an HTTP passthrough target's `API_KEY` outbound auth injects a stored key "into
+  outbound requests as a specified request header" (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-http-passthrough.html,
+  **checked** 2026-11-25). Passing the JWT user into `x-rag-user` is still `[VERIFY]` (an interceptor Lambda may be needed).
 - Gateway limits are approximate and fail open (**checked**, release notes); the Backstage limits stay.
 
 **A cheaper alternative.** The Backstage Actions Registry and the `mcp-actions` backend expose a Backstage action
