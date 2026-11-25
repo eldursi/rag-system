@@ -33,3 +33,4 @@ The owner will give more details.
 - [ ] Research note with sources and a recommendation; the owner decides; an ADR-0020 amendment if the mode changes.
 
 ## Comments
+- 2026-11-25 (research): `docs/research/backstage-entra-m2m-auth-2026-11-25.md`. New fact: REST APIs have a native JWT authorizer since 2026-11, so option (b) needs no Lambda. Proposal: a new mode with that authorizer, Entra v2 app-only tokens, claim rules on `azp` and `idtyp`, assignment required in Entra; keep `secret-header` until it runs in dev. Owner details still open: auth module package name, app registrations and an Entra admin, the guest provider flag in production, where the Backstage host runs.

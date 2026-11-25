@@ -26,3 +26,4 @@ read 2026-11-25), and its `docs/ADMINISTRATOR.md` describes a review of the resu
 - [ ] Data-flow inventory names the comment field and its retention.
 
 ## Comments
+- 2026-11-25 (chief check): the comment already exists. `POST /feedback` accepts an optional `comment` of at most 2,000 characters (`src/modules/serving/feedback-handler.ts`), the store keeps it for 30 days, the UI shows a comment box on thumbs-down (`frontend/packages/rag-chat-ui/src/FeedbackControl.tsx`), and the feedback email includes it (D-124). So only `category` is new; steps 2 to 4 shrink to the category. Owner asked: the category list, and whether the category is optional.

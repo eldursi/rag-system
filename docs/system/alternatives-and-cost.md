@@ -32,6 +32,19 @@ customer-managed KB. Data stays in the EU: storage, vectors, embeddings and guar
 eu-west-1, and generation uses an `eu.` profile. The deploy refuses any model whose destination
 Regions leave the EU (D-45, D-56). REPO
 
+**Update 2026-11-25.** The owner closed 2 options and set the load:
+
+- **Managed KB: closed.** The store must be our own S3 vector bucket ([D-149](../decision-log.md#d-149)). The reason
+  is owning the store, not cost ([D-148](../decision-log.md#d-148), ADR-0017 amendment).
+- **Amazon Q Business: closed** ([D-149](../decision-log.md#d-149)).
+- **MCP:** only our own MCP server, later, not MVP ([D-152](../decision-log.md#d-152), ticket 76).
+- **Frameworks:** none is banned by name; AGENTS.md rule 11's code test decides ([D-151](../decision-log.md#d-151)).
+- **Load:** about 25 daily users, production cap 125 questions a day ([D-147](../decision-log.md#d-147)).
+
+The independent reviews of that day: [why not native AWS](../research/why-not-native-aws-2026-11-25.md) and
+[why not X](../research/why-not-x-and-aws-samples-2026-11-25.md). The measured cost of 1 question:
+[cost of 1 request](../research/cost-per-request-2026-11-25.md).
+
 Our policy layer is stronger than any AWS reference design: cite or refuse, the index age on every
 answer, a hard cost cap, an audit record. Our retrieval layer is weaker than the managed option: no
 hybrid search, and the reranker is only on the Converse path, which is off. INFERRED
@@ -45,16 +58,16 @@ each step away from Q Business.
 | Option | What it gives that we lack | Why we did not choose it | Decision |
 |---|---|---|---|
 | **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is semantic only. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
-| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | ADR-0017; the managed-services review |
+| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
 | **KB on OpenSearch Serverless** | Hybrid search through the KB (AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors). The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost whether or not anyone asks a question, which does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30 anyway. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
-| **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users; AWS calls Quick Suite its "next evolution". VERIFIED | Owner 2026-11-18 (cost first); D-45 (models are configuration) |
-| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | It has no cite-or-refuse gate, no freshness gate and no hard query cap. Its default lets anyone with the URL sign up. It defaults Bedrock to us-east-1. AWS support for the Application Builder ends 2027-02-28, and AWS points to native Bedrock KB instead. `aws-genai-llm-chatbot` is archived. VERIFIED | ADR-0014 (no framework, no LangChain); AGENTS.md rule 11 |
+| **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users; AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); D-45 (models are configuration) |
+| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | It has no cite-or-refuse gate, no freshness gate and no hard query cap. Its default lets anyone with the URL sign up. It defaults Bedrock to us-east-1. AWS support for the Application Builder ends 2027-02-28, and AWS points to native Bedrock KB instead. `aws-genai-llm-chatbot` is archived. VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds ([D-151](../decision-log.md#d-151) removed the LangChain ban of ADR-0014) |
 
 Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
-**What would change the decision.** Ask AWS in writing where the Managed KB's own models run; they
-must stay in the EU. Then run the 30-question cutover check as a scored A/B test on the same model.
-The `AnswerGenerationPort` seam ([code tour](code-tour.md)) makes either result a configuration change.
+**What would change the decision.** Only the owner reopens a closed option. The Managed KB reopens only if
+the owner drops the requirement that the store is our own S3 vector bucket ([D-149](../decision-log.md#d-149)).
+An agent loop reopens only with golden-set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
 
 ### Accuracy evidence
 
@@ -68,6 +81,12 @@ The `AnswerGenerationPort` seam ([code tour](code-tour.md)) makes either result 
 
 Monthly cost at 9,000 questions (100 users, 3 questions a day each). Generation plus listed service
 fees, from the pricing research of 2026-11-18. INFERRED
+
+*Update 2026-11-25:* the owner now expects about 25 daily users ([D-147](../decision-log.md#d-147)): about 31 USD a
+month at 2,750 questions, grounding check included (estimate,
+[why not native AWS](../research/why-not-native-aws-2026-11-25.md)). On the sample corpus, 1 question measured about
+0.007 USD ([cost of 1 request](../research/cost-per-request-2026-11-25.md)). The table below keeps the 100-user model
+of 2026-11-18.
 
 | Questions per month | Ours, Claude Haiku 5.5 | Ours, Claude Haiku 4.5 (the dev model) | Managed KB | Q Business Lite |
 |---|---|---|---|---|

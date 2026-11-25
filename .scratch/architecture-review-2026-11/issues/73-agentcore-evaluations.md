@@ -1,6 +1,6 @@
 # 73 — Judge answer quality with AgentCore Evaluations (owner decision 2026-11-25)
 
-Status: ready-for-agent
+Status: needs-info
 Blocked by: none for step 1; step 2 needs a corpus in dev (GitLab token) or the sample corpus
 Plan row: owner decision 2026-11-25 ([D-149](../../../docs/decision-log.md#d-149)); research `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
 Spec: ../spec.md (Evaluation)
@@ -52,3 +52,4 @@ input tokens and 12.00 USD per million output tokens (AWS Price List API, eu-wes
 
 ## Comments
 - 2026-11-25: owner liked 2 aws-samples ideas that land here: separate retrieval and answer scores (step 2) and judge calibration with a sealed holdout (step 3). Owner: the Node.js Lambda can emit OpenTelemetry spans (step 1 now tries that first). D-150.
+- 2026-11-25 (step 1 research): `docs/research/agentcore-evaluations-input-2026-11-25.md`. Findings: the service reads 3 span roles (agent turn, model call, tool call) and skips retriever spans, so retrieval goes in as a tool result; the scope name must start with `opentelemetry.instrumentation.`; Transaction Search is off in dev and is needed for spans from the Lambda (OTLP endpoint) and for online evaluation; the ADOT layer cannot see inside `RetrieveAndGenerate`, so Lambda spans are hand-written in any case; the bundle is CommonJS, so ADOT's ESM limit does not apply; an `eu.` judge profile is `[VERIFY]`. Proposal: path A first (spans built by the eval harness, sent inline to `Evaluate`). Owner input needed before the spike: path A or B, and a yes for (1) `Evaluate` calls with built-in evaluators, (2) 1 `CreateEvaluator`, (3) path B only: Transaction Search on in dev.

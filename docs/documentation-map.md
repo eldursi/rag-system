@@ -205,6 +205,9 @@ The ADRs (architecture decision records):
 | [Live verification 2026-11-18](verification-2026-11-18.md) | What did the live check of deploy 8 show? | dated record |
 | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) | How did the system score against Well-Architected? | dated record |
 | [Open suggestions 2026-11-25](research/scalability-review-2026-11-25.md) | Which scale and stack changes did the review suggest? | dated record |
+| [AgentCore Evaluations input](research/agentcore-evaluations-input-2026-11-25.md) | Which spans, evaluators and AWS settings does AgentCore Evaluations need from our pipeline? (2026-11-25, ticket 73) | dated record |
+| [Cost of 1 request](research/cost-per-request-2026-11-25.md) | Where can the model tokens of 1 request come from, and what text does each way store? (2026-11-25, ticket 75) | dated record |
+| [Backstage to API auth with Entra ID](research/backstage-entra-m2m-auth-2026-11-25.md) | How should the Backstage backend prove itself to our API? (2026-11-25, ticket 77) | dated record |
 | [Sync failure isolation and per-user throttling](research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md) | How to isolate a failed batch and limit each user? (2026-11-25) | dated record |
 | [Cost guard concurrency and retries](research/cost-guard-concurrency-and-retries-2026-11-25.md) | Can the cost guard read strongly and retry safely? (2026-11-25) | dated record |
 | [Modern frontend stack](research/frontend-modern-stack-2026-11-25.md) | Backstage UI or shadcn? Superseded by the owner decision (2026-11-25). | dated record |
