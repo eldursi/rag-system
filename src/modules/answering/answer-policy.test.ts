@@ -138,7 +138,7 @@ describe('AnswerPolicy', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value).toEqual({ text: GUARDRAIL_BLOCK_TEXT, citations: [], refused: true, trace });
-    expect(GUARDRAIL_BLOCK_TEXT).toBe("I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.");
+    expect(GUARDRAIL_BLOCK_TEXT).toBe("I can't help with this request.");
     expect(checks).toEqual([]);
   });
 

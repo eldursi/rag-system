@@ -260,8 +260,7 @@ export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
  * "blocked" field, so `toAnswerView` picks its title by an exact match. Pinned against the backend by
  * `contracts/query-response.contract.json` `guardrailBlockText` - see `test/contract.test.ts`.
  */
-export const GUARDRAIL_BLOCK_TEXT =
-  "I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.";
+export const GUARDRAIL_BLOCK_TEXT = "I can't help with this request.";
 
 /** What the category picker shows for a wire key. */
 export function feedbackCategoryLabel(category: FeedbackCategory): string {

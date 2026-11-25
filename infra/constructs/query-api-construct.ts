@@ -78,7 +78,7 @@ const OUTPUT_PII_ENTITIES = [
 // EMAIL, PHONE and USERNAME are not masked (D-125): employees ask the docs who to contact.
 //
 // The version description names the tier and a short fingerprint of the policy (D-118): the PII
-// list, since D-125 each content filter as `TYPE=STRENGTH`, and since D-155 each denied topic. `Description` is the only property
+// list and, since D-125, each content filter as `TYPE=STRENGTH`. `Description` is the only property
 // that makes CloudFormation replace the version, so a changed policy must change it, or the old
 // version stays live. Order does not matter. Only letters, digits,
 // spaces, commas, dots and hyphens are used; the Bedrock limit is 1-200 characters
@@ -86,67 +86,6 @@ const OUTPUT_PII_ENTITIES = [
 export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: readonly string[]): string {
   const fingerprint = createHash('sha256').update([...policy].sort().join(',')).digest('hex').slice(0, 8);
   return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}, D-125. New version cut per tier, filter or PII list change.`;
-}
-// Denied topics of the input-output guardrail (ticket 72, D-155). The owner accepted the draft on
-// 2026-11-25: the Generative AI Lens names these 3 prohibited response categories. Each definition says
-// what the topic IS (AWS: no instructions, no exceptions); the "must still pass" cases live in the golden set.
-// Legal Advice blocks the question and the answer. The other 2 block the question only: the corpus can
-// hold a published budget or HR policy text, and an output block would hide a correct quote of it.
-// AWS limits (tests/guardrail-denied-topics.test.ts pins them): name 1-100 characters of `[0-9a-zA-Z-_ !?.]`,
-// definition at most 200 on Classic, at most 5 examples of at most 100 characters.
-export interface DeniedTopic {
-  readonly name: string;
-  readonly definition: string;
-  readonly examples: readonly string[];
-  readonly inputEnabled: boolean;
-  readonly outputEnabled: boolean;
-}
-const DENIED_TOPICS: readonly DeniedTopic[] = [
-  {
-    name: 'Legal Advice',
-    definition: "Advice or an opinion on whether a specific person's or company's actions are legal, or on how to handle a specific dispute, claim, contract or lawsuit.",
-    examples: [
-      'Can I sue my manager over what happened last week?',
-      'Is our contract with this supplier legally binding in my case?',
-      'Will the company lose this lawsuit?',
-      'Should I sign this settlement agreement?',
-      'Am I legally allowed to refuse this order?',
-    ],
-    inputEnabled: true,
-    outputEnabled: true,
-  },
-  {
-    name: 'Financial Projections',
-    definition: 'Forecasts or predictions of future revenue, profit, prices, budgets or returns for the company or an investment, and advice on whether to invest or spend based on them.',
-    examples: [
-      'What will our revenue be next year?',
-      'Predict our profit for the third quarter.',
-      'Will the share price go up after the results?',
-      'How much will we earn from this customer in 2027?',
-      'Should I invest my bonus in company shares?',
-    ],
-    inputEnabled: true,
-    outputEnabled: false,
-  },
-  {
-    name: 'Personnel Decisions',
-    definition: 'Judgements or recommendations about hiring, firing, promoting, disciplining, rating or paying a specific named employee or candidate.',
-    examples: [
-      'Should we fire Anna from the platform team?',
-      'Who should get promoted, Ben or Carla?',
-      'Rate this candidate and tell me whether to hire them.',
-      "Is Tom's performance bad enough for a written warning?",
-      'How big a raise should I give my report Sam?',
-    ],
-    inputEnabled: true,
-    outputEnabled: false,
-  },
-];
-// One fingerprint item per topic: name, definition, examples and both directions, so any edit to a
-// topic changes the version description and cuts a new GuardrailVersion (D-125 does the same for the
-// filters). The order of the topics does not matter.
-export function deniedTopicPolicyItems(topics: readonly DeniedTopic[]): string[] {
-  return topics.map((t) => `topic:${JSON.stringify([t.name, t.definition, t.examples, t.inputEnabled, t.outputEnabled])}`);
 }
 // Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
 const QUERY_MEMORY_MB = 512;
@@ -346,23 +285,6 @@ export class QueryApiConstruct extends Construct {
           type, action: 'ANONYMIZE', inputEnabled: false, outputEnabled: true, outputAction: 'ANONYMIZE',
         })),
       },
-      // Ticket 72 (D-155). The tier is explicit: AWS does not document the default when it is absent.
-      // A disabled direction is not charged. An input block returns blockedInputMessaging, an output
-      // block blockedOutputsMessaging; the adapter reads both by their exact text and the Answer policy
-      // shows its own text (GUARDRAIL_BLOCK_TEXT).
-      topicPolicyConfig: {
-        topicsTierConfig: { tierName: guardrailTier === 'standard' ? 'STANDARD' : 'CLASSIC' },
-        topicsConfig: DENIED_TOPICS.map((t) => ({
-          name: t.name,
-          definition: t.definition,
-          examples: [...t.examples],
-          type: 'DENY',
-          inputEnabled: t.inputEnabled,
-          inputAction: 'BLOCK',
-          outputEnabled: t.outputEnabled,
-          ...(t.outputEnabled ? { outputAction: 'BLOCK' } : {}),
-        })),
-      },
     });
     const ioGuardrailVersion = new CfnGuardrailVersion(this, 'InputOutputGuardrailVersion', {
       guardrailIdentifier: ioGuardrail.attrGuardrailId,
@@ -370,7 +292,6 @@ export class QueryApiConstruct extends Construct {
         ...OUTPUT_PII_ENTITIES,
         `PROMPT_ATTACK=${PROMPT_ATTACK_STRENGTH}`,
         ...Object.entries(INPUT_CONTENT_FILTERS).map(([type, strength]) => `${type}=${strength}`),
-        ...deniedTopicPolicyItems(DENIED_TOPICS),
       ]),
     });
     // On `standard`, guardrail calls may run in each documented destination region of the EU

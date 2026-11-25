@@ -14,4 +14,9 @@ describe('guardrail block text contract (backend side)', () => {
   it('GUARDRAIL_BLOCK_TEXT is exactly the contract text', () => {
     expect(GUARDRAIL_BLOCK_TEXT).toBe(contract.guardrailBlockText);
   });
+
+  it('the text is the owner-approved one (D-155)', () => {
+    expect(GUARDRAIL_BLOCK_TEXT).toBe("I can't help with this request.");
+    expect(contract.guardrailBlockText).toBe("I can't help with this request.");
+  });
 });

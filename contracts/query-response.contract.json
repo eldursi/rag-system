@@ -42,7 +42,7 @@
     "missing-source",
     "other"
   ],
-  "guardrailBlockText": "I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.",
+  "guardrailBlockText": "I can't help with this request.",
   "errorKinds": [
     "retrieval/backend-unavailable",
     "retrieval/timeout",

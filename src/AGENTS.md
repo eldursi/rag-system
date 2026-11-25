@@ -51,7 +51,7 @@ Rules: see the root AGENTS.md.
   and the fault goes to `lookupFault` on the audit record only (D-98).
 - `S3VectorsRetrieval` sends the input-output guardrail in-call (D-99). It does no grounding: grounding
   stays the one check in `AnswerPolicy`. `ConverseGeneration` sends no guardrail.
-  A guardrail block (the blocked-input or blocked-output message, read by exact text in `toDraft`) is an empty Draft with
+  A guardrail block (the blocked-input message, read by exact text in `toDraft`) is an empty Draft with
   `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT` (ticket 72, D-155).
 - Module tests can import `adapters/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write (D-33).

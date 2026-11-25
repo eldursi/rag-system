@@ -10,10 +10,9 @@ import type { AnswerabilityPort } from '../ports/answerability-port.js';
 // confident guess.
 export const REFUSAL_TEXT = "I couldn't find a grounded answer in the docs.";
 
-// What the user sees when the input-output guardrail blocks the question or the answer (ticket 72,
+// What the user sees when the input-output guardrail blocks the question (ticket 72,
 // D-155). Still a refusal (`refused: true`), never an error.
-export const GUARDRAIL_BLOCK_TEXT =
-  "I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.";
+export const GUARDRAIL_BLOCK_TEXT = "I can't help with this request.";
 
 // Resolves internal Evidence citations into caller-facing ResponseCitations (the C1 boundary
 // enforcement, done in ONE place so every answer path is consistent). Drops any citation whose

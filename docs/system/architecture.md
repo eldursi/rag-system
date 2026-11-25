@@ -420,13 +420,11 @@ filter that checks text. On the default path, `S3VectorsRetrieval` sends a secon
 `InputOutputGuardrail`, with the RetrieveAndGenerate call (env `IO_GUARDRAIL_ID`,
 `IO_GUARDRAIL_VERSION`). It blocks prompt attacks and 5 kinds of harmful content in the question,
 and masks 6 types of personal data (not names, D-118; not emails, phones or usernames, D-125) in the answer.
-It also denies 3 topics (ticket 72, D-155): `Legal Advice` on the question and the answer, `Financial Projections`
-and `Personnel Decisions` on the question only. The topics are in the version fingerprint, and their tier follows `guardrailTier`.
 Violence, insults and misconduct filter at MEDIUM; sexual, hate and prompt attacks at HIGH (D-125, in dev since 2026-11-25). It has no grounding filter. `INTERVENED` with the
 guardrail's blocked-input message means the question was blocked: the adapter returns an empty Draft
-with trace event `guardrail-intervened/input`, and the Answer policy refuses. A blocked answer (the guardrail's
-blocked-output message) is the same with trace event `guardrail-intervened/output`. Both set `Evidence.guardrailBlocked`,
-and the Answer policy refuses them with `GUARDRAIL_BLOCK_TEXT` instead of `REFUSAL_TEXT` (D-155). Any other `INTERVENED`
+with trace event `guardrail-intervened/input` and `Evidence.guardrailBlocked`, and the Answer policy refuses it with
+`GUARDRAIL_BLOCK_TEXT` instead of `REFUSAL_TEXT` (D-155). The guardrail has no denied topics (removed after the live test, D-155),
+so nothing blocks an answer. Any other `INTERVENED`
 means the answer was masked. With references it goes on to grounding; with none, the trace is
 `guardrail-intervened/output` then `no-evidence`, and the Answer policy refuses (D-108). The Converse path does not apply this guardrail.
 Context `guardrailTier` (`classic` default, or `standard`) sets both guardrails' tier;

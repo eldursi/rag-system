@@ -208,6 +208,7 @@ The ADRs (architecture decision records):
 | [Backstage host sign-in](research/backstage-host-auth-2026-11-25.md) | How does the company Backstage sign users in, and what does it mean for our plugins? Owner-reported (2026-11-25) | dated record |
 | [Scoped Bedrock logging](research/scoped-bedrock-logging-2026-11-25.md) | Can Bedrock logging cover only our Knowledge Base or model? What can? (2026-11-25) | dated record |
 | [Judge trial](research/judge-trial-2026-11-25.md) | How did the 2 AWS judges score the same 5 dev answers? (2026-11-25, ticket 73) | dated record |
+| [Denied topics trial](research/denied-topics-trial-2026-11-25.md) | Can denied topics block advice without blocking process questions? Why the 3 topics were removed (2026-11-25, ticket 72) | dated record |
 | [Proposal checked against Well-Architected](research/well-architected-proposal-2026-11-25.md) | Sign-in, cost per answered question and answer grading: architecture and flow diagrams, and the Well-Architected check (2026-11-25, tickets 73, 75, 77) | dated record |
 | [AgentCore Evaluations input](research/agentcore-evaluations-input-2026-11-25.md) | Which spans, evaluators and AWS settings does AgentCore Evaluations need from our pipeline? (2026-11-25, ticket 73) | dated record |
 | [Cost of 1 request](research/cost-per-request-2026-11-25.md) | Where can the model tokens of 1 request come from, and what text does each way store? (2026-11-25, ticket 75) | dated record |

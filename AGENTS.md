@@ -37,7 +37,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   no agentic loop, why and how to reopen = D-142; Managed KB and Amazon Q Business closed, AgentCore Evaluations
   adopted = D-149; libraries earn their place, no framework banned by name = D-151; only our own MCP server = D-152;
   cost widgets, opt-in invocation logging (off in dev) and the judge trial = D-153; AgentCore Evaluations kept,
-  MCP later (Cursor and Kiro first) = D-154.
+  MCP later (Cursor and Kiro first) = D-154; built-in judges only with the exact `refused` gate, denied topics
+  removed, the block text and its title, lane `answer`, feedback category = D-155.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`

@@ -78,10 +78,6 @@ export function loadBundledGenerationPrompt(dir: string): string {
 // returns no guardrail assessment, so this text is the only field that tells an input block from an
 // output intervention (D-108). tests/fitness/guardrail-version.fitness.test.ts pins the 2 strings equal.
 export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be processed.';
-// The same, for an ANSWER the guardrail blocks (a denied topic with output enabled, ticket 72, D-155).
-// [VERIFY at the dev deploy]: RetrieveAndGenerate returns exactly this text as `output.text` on an
-// output block. The AWS docs do not say. tests/guardrail-denied-topics.test.ts pins the infra literal.
-export const IO_GUARDRAIL_BLOCKED_OUTPUT_MESSAGE = 'This answer cannot be shown.';
 
 export class S3VectorsRetrieval implements AnswerGenerationPort {
   constructor(
@@ -179,9 +175,8 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
   // trace names the reason; the Answer policy carries it into the audit record only (D-108):
   //  1. `guardrail-intervened/input`: the in-call input-output guardrail (ticket 15, D-99) blocked
   //     the question. guardrailAction is INTERVENED and the text is the guardrail's blocked-input
-  //     message. R&G returns no guardrail assessment, so that message is the only evidence. An
-  //     output block (a denied topic on the answer, ticket 72) is told the same way, by the
-  //     blocked-output message, and gives `guardrail-intervened/output`; both set `guardrailBlocked`;
+  //     message. R&G returns no guardrail assessment, so that message is the only evidence. It
+  //     sets `guardrailBlocked` (ticket 72, D-155); nothing blocks an answer, PII is masked;
   //  2. `no-evidence`: the answer cites ZERO retrieved references ("I don't know"-style output), so
   //     it must refuse rather than ship an unsupported answer (C1/R1). When the guardrail also
   //     changed that answer (PII masked), `guardrail-intervened/output` comes first. An INTERVENED
@@ -199,11 +194,6 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
     const intervened = out.guardrailAction !== undefined && out.guardrailAction !== 'NONE';
     if (intervened && out.output?.text === IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE) {
       return ok(withSession(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: String(out.guardrailAction) }], true)));
-    }
-    // An output block (ticket 72, D-155): same trace name as a masked answer (D-108), no `no-evidence`
-    // step, because the reason is the block, not missing evidence.
-    if (intervened && out.output?.text === IO_GUARDRAIL_BLOCKED_OUTPUT_MESSAGE) {
-      return ok(withSession(emptyDraft([{ step: 0, type: 'guardrail-intervened/output', detail: String(out.guardrailAction) }], true)));
     }
     const outputIntervention: TraceEvent[] = intervened
       ? [{ step: 0, type: 'guardrail-intervened/output', detail: String(out.guardrailAction) }]

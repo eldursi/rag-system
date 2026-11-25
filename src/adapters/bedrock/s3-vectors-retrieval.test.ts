@@ -5,7 +5,7 @@
 // shares is in answer-generation-seam.test.ts (ticket 47).
 import { describe, it, expect } from 'vitest';
 import { RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
-import { S3VectorsRetrieval, resolveGenerationPromptTemplate, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE, IO_GUARDRAIL_BLOCKED_OUTPUT_MESSAGE } from './s3-vectors-retrieval.js';
+import { S3VectorsRetrieval, resolveGenerationPromptTemplate, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from './s3-vectors-retrieval.js';
 
 const CONFIG = {
   knowledgeBaseId: 'kb-s3v',
@@ -185,7 +185,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   // D-108: the trace names WHY the Draft is empty, in 3 values. RetrieveAndGenerate returns no
   // guardrail assessment, only `guardrailAction` and the text. When the guardrail blocks the
   // question, the text is the guardrail's blocked-input message; on the answer side it is the
-  // masked (or blocked-output) text instead.
+  // masked text instead.
   it('trace guardrail-intervened/input: the guardrail blocked the question (D-108)', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE }, guardrailAction: 'INTERVENED' }),
@@ -199,10 +199,8 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(result.value.evidence.trace).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }]);
   });
 
-  // Ticket 72 (D-155): an input block and an output block both mark the Evidence as a guardrail block,
-  // so the Answer policy shows the block text. The output block is told by its exact text, like the
-  // input block. [VERIFY at the dev deploy] that RetrieveAndGenerate returns exactly the blocked-output
-  // message as `output.text` when a topic blocks the answer.
+  // Ticket 72 (D-155): an input block marks the Evidence as a guardrail block, so the Answer policy
+  // shows the block text. Only an input block does: nothing blocks an answer (the denied topics were removed).
   it('marks an input block as a guardrail block (ticket 72)', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE }, guardrailAction: 'INTERVENED' }),
@@ -210,25 +208,6 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     );
     const result = await adapter.generate({ text: 'Can I sue my manager?' });
     expect(result.ok && result.value.evidence.guardrailBlocked).toBe(true);
-  });
-
-  it('trace guardrail-intervened/output and a guardrail block: the guardrail blocked the answer (ticket 72)', async () => {
-    const adapter = new S3VectorsRetrieval(
-      clientReturning({
-        sessionId: 's',
-        output: { text: IO_GUARDRAIL_BLOCKED_OUTPUT_MESSAGE },
-        citations: [{ generatedResponsePart: { textResponsePart: { text: 'x', span: { start: 0, end: 1 } } }, retrievedReferences: [{ content: { text: 'Contract text.' }, location: { type: 'S3', s3Location: { uri: 's3://b/k.md' } } }] }],
-        guardrailAction: 'INTERVENED',
-      }),
-      { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL },
-    );
-    const result = await adapter.generate({ text: 'What does the supplier contract say?' });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.text).toBe(''); // never ship a blocked answer
-    expect(result.value.evidence.passages).toEqual([]);
-    expect(result.value.evidence.guardrailBlocked).toBe(true);
-    expect(result.value.evidence.trace).toEqual([{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }]);
   });
 
   it('does not mark a masked answer or a plain no-evidence reply as a guardrail block (ticket 72)', async () => {
