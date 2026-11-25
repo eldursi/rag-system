@@ -154,6 +154,8 @@ nav:
       - The cost of 1 request, where the model tokens come from (2026-11-25): research/cost-per-request-2026-11-25.md
       - Backstage to the API, Entra ID authentication (2026-11-25): research/backstage-entra-m2m-auth-2026-11-25.md
       - Proposal with diagrams, checked against Well-Architected (2026-11-25): research/well-architected-proposal-2026-11-25.md
+      - Judge trial, Bedrock RAG evaluation and AgentCore Evaluations (2026-11-25): research/judge-trial-2026-11-25.md
+      - Logging only our app's Bedrock prompts, what is possible (2026-11-25): research/scoped-bedrock-logging-2026-11-25.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

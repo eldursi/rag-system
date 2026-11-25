@@ -107,14 +107,18 @@ def run_bedrock_job(cases: list[dict[str, Any]], observations: Mapping[str, Mapp
 
 
 def run_agentcore(cases: list[dict[str, Any]], observations: Mapping[str, Mapping[str, Any]], *, agentcore: Any,
-                  judge_arn: str) -> dict[str, dict[str, float]]:
-    """Judge B: Evaluate per case and per judge; a failed call is printed and skipped."""
+                  judge_arn: str, details: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, float]]:
+    """Judge B: Evaluate per case and per judge; a failed call is printed and skipped.
+
+    `details`, when given, receives each call's explanation and token usage by case and judge name."""
     out: dict[str, dict[str, float]] = {}
     for case in cases:
         spans = agentcore_spans(case, observations[case["id"]], session_id=_session_id(case["id"]), start_ns=time.time_ns())
         scores: dict[str, float] = {}
         for evaluator in [*AGENTCORE_BUILTINS, judge_arn]:
-            name = evaluator.rsplit("/", 1)[-1]
+            # Evaluate takes the evaluator id, not the ARN (its evaluatorId pattern rejects "arn:...").
+            evaluator = evaluator.rsplit("/", 1)[-1]
+            name = evaluator
             try:
                 response = agentcore.evaluate(evaluatorId=evaluator, evaluationInput={"sessionSpans": spans})
             except Exception as error:  # noqa: BLE001 - the trial records every failure and goes on
@@ -123,6 +127,9 @@ def run_agentcore(cases: list[dict[str, Any]], observations: Mapping[str, Mappin
             for result in response.get("evaluationResults", []):
                 if isinstance(result.get("value"), (int, float)):
                     scores[name] = float(result["value"])
+                    if details is not None:
+                        details.setdefault(case["id"], {})[name] = {
+                            "explanation": result.get("explanation"), "tokenUsage": result.get("tokenUsage")}
                 elif result.get("errorMessage"):
                     print(f"Judge B: {case['id']} {name}: {result['errorMessage']}", file=sys.stderr)
         out[case["id"]] = scores
@@ -158,12 +165,13 @@ def main(argv: Iterable[str] | None = None) -> int:
                         bedrock=boto3.client("bedrock", region_name=args.region), bucket=args.bucket,
                         role_arn=args.job_role_arn, judge_model=args.judge_model, run_id=run_id,
                         with_citations=args.with_citations)
+    b_details: dict[str, dict[str, Any]] = {}
     b = run_agentcore(cases, observed, agentcore=boto3.client("bedrock-agentcore", region_name=args.region),
-                      judge_arn=args.judge_arn)
+                      judge_arn=args.judge_arn, details=b_details)
     for case_id in results:
         results[case_id] = {"A": a.get(case_id, {}), "B": b.get(case_id, {})}
     with open(args.out, "w", encoding="utf-8") as f:
-        json.dump({"runId": run_id, "results": results}, f, indent=2)
+        json.dump({"runId": run_id, "results": results, "judgeBDetails": b_details}, f, indent=2)
     print(comparison_table(results))
     return 0
 
