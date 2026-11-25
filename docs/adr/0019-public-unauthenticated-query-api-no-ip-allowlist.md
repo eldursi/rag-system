@@ -97,7 +97,7 @@ Mode `secret-header` (ADR-0020) binds each session to the signed-in Backstage us
 The decision stands. The owner decided on 2026-11-25 how the stage throttle in "These controls stay" is sized,
 and added limits for each user on the intended route.
 
-1. **Stage throttle: 3 requests per second, burst 20** (was 20 and 40). The query Lambda has 20 reserved slots
+1. **Stage throttle: 3 requests per second, burst 10** (was 20 and 40; burst 20 on 2026-11-25 until the live check, D-141). The query Lambda has 20 reserved slots
    (ADR-0007). An answer holds a slot for about 6 s, so 20 slots serve about 20 / 6 = 3 questions per second.
    The burst equals the slot count, so the stage cannot admit more than the Lambda can hold. The excess gets
    a clean API Gateway 429, not a Lambda throttle. AWS calls stage throttles targets, not guaranteed ceilings.
@@ -106,7 +106,7 @@ and added limits for each user on the intended route.
 2. **Per-user limits in the Backstage backend plugin**, on `/query` only: 1 question in flight per user,
    a token bucket of 10 per minute with burst 5 per user, and 18 in flight in total (2 slots stay for other
    callers). Over a limit: 429 with `Retry-After: 5`, and the API is not called. A closed browser tab aborts
-   the upstream call. The counts are in memory, per backend process. In mode `none` a caller who skips
+   the upstream call. API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 until `rag.timeoutMs` has passed (D-141). The counts are in memory, per backend process. In mode `none` a caller who skips
    Backstage skips these limits; only the stage throttle, the reserved concurrency and the daily cap remain.
 3. **No WAF.** The owner rejected a WAF rate-based rule for now: it counts requests, not slots, and reacts late.
 

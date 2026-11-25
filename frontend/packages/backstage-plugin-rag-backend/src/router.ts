@@ -29,6 +29,8 @@ interface Outcome {
   status: number;
   body: string;
   traceId?: string;
+  /** Set when the API Gateway answered for a throttled Lambda (see `isGatewayThrottle`). */
+  gatewayThrottle?: boolean;
 }
 
 // The plugin's own failures reuse contract error kinds (contracts/query-response.contract.json).
@@ -60,6 +62,25 @@ const USER_BUSY = limited('You already have a question in progress. Wait for its
 const USER_RATE = limited('You asked many questions in a short time. Wait a few seconds, then ask again.');
 const ALL_BUSY = limited('Ask the docs is busy. Try again in a few seconds.');
 
+// D-141. When the Lambda's reserved concurrency is full, API Gateway answers for it with HTTP 500 and
+// its own body `{"message": "Internal server error"}` (AWS Knowledge Center, api-gateway-internal-server-error).
+// The Lambda never ran, so the cost guard counted nothing and 1 retry is safe. The Lambda's own errors
+// carry a contract `kind`, and a crashed Lambda gives 502, so neither matches.
+const GATEWAY_THROTTLE_BODY = 'Internal server error';
+const THROTTLE_RETRY_MIN_MS = 1_000;
+const THROTTLE_RETRY_JITTER_MS = 1_000;
+const STILL_BUSY: Outcome = {
+  status: 503,
+  body: JSON.stringify({ error: 'Ask the docs is busy. Try again in a few seconds.', kind: 'retrieval/backend-unavailable' }),
+};
+
+function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
 /**
  * In-memory limits for 1 backend process. With several Backstage replicas, each replica keeps its
  * own counts, so the real limits are the numbers above times the replica count. The maps hold only
@@ -76,7 +97,7 @@ function createQueryLimiter() {
   }
 
   return {
-    /** Takes a slot and a token, or returns the 429 outcome. Call `release` once after an admit. */
+    /** Takes a slot and a token, or returns the 429 outcome. Call `releaseUser` and `releaseTotal` once each after an admit. */
     admit(user: string): Outcome | undefined {
       if (total >= MAX_IN_FLIGHT_TOTAL) return ALL_BUSY;
       if ((inFlight.get(user) ?? 0) >= MAX_IN_FLIGHT_PER_USER) return USER_BUSY;
@@ -91,10 +112,12 @@ function createQueryLimiter() {
       total += 1;
       return undefined;
     },
-    release(user: string): void {
+    releaseUser(user: string): void {
       const n = (inFlight.get(user) ?? 1) - 1;
       if (n > 0) inFlight.set(user, n);
       else inFlight.delete(user);
+    },
+    releaseTotal(): void {
       total -= 1;
     },
   };
@@ -115,11 +138,17 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
   const limiter = createQueryLimiter();
 
   async function forward(route: Route, req: express.Request, res: express.Response): Promise<void> {
-    // A closed tab stops the upstream call, so it no longer holds a Lambda slot or spends Bedrock
-    // cost (UI-2). `res` closes after every response; only a close before the end is the client's.
+    // A closed tab aborts the upstream fetch (UI-2). API Gateway does not stop a Lambda that is
+    // already running, so that Lambda still holds a slot and still spends Bedrock cost (D-141).
+    // `res` closes after every response; only a close before the end is the client's.
     const clientGone = new AbortController();
+    let user = '';
+    let userHeld = false; // this request's place in its user's in-flight count
     res.on('close', () => {
-      if (!res.writableFinished) clientGone.abort();
+      if (res.writableFinished) return;
+      clientGone.abort();
+      // Free the user at once: the chat client aborts the old question when the user asks a new one.
+      if (userHeld) { limiter.releaseUser(user); userHeld = false; }
     });
 
     const credentials = await httpAuth.credentials(req, { allow: ['user'] });
@@ -127,12 +156,14 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
 
     // A fresh header set: the caller's Origin, Cookie and Authorization are never forwarded.
     // x-rag-user is correlation only, never trust (D-93); the hash keeps names out of API logs.
-    const user = createHash('sha256').update(userEntityRef).digest('hex');
+    user = createHash('sha256').update(userEntityRef).digest('hex');
     let headers: Record<string, string> = { 'content-type': 'application/json', 'x-rag-user': user };
     const idempotencyKey = req.header('x-idempotency-key');
     if (route === '/query' && idempotencyKey !== undefined) headers['x-idempotency-key'] = idempotencyKey;
     if (route === '/query') headers = withSessionHeader(headers, req.header(SESSION_HEADER));
 
+    // Closed during the sign-in check: nothing was sent, so take no slot.
+    if (clientGone.signal.aborted) return;
     if (route === '/query') {
       const refused = limiter.admit(user);
       if (refused) {
@@ -140,13 +171,26 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
         res.status(refused.status).set('Retry-After', RETRY_AFTER_SECONDS).type('application/json').send(refused.body);
         return;
       }
+      userHeld = true;
     }
 
+    const sent = protectRequest(protection, headers, proxySecret);
     let outcome: Outcome;
     try {
-      outcome = await callApi(route, protectRequest(protection, headers, proxySecret), req.body, clientGone.signal);
+      outcome = await callApi(route, sent, req.body, clientGone.signal);
+      if (outcome.gatewayThrottle) {
+        await waitOrAbort(THROTTLE_RETRY_MIN_MS + Math.random() * THROTTLE_RETRY_JITTER_MS, clientGone.signal);
+        if (!clientGone.signal.aborted) outcome = await callApi(route, sent, req.body, clientGone.signal);
+        if (outcome.gatewayThrottle) outcome = STILL_BUSY;
+      }
     } finally {
-      if (route === '/query') limiter.release(user);
+      if (route === '/query') {
+        if (userHeld) { limiter.releaseUser(user); userHeld = false; }
+        // A closed question may still run in the Lambda: keep its place in the total until the
+        // longest wait this plugin allows has passed (D-141). Otherwise free it now.
+        if (clientGone.signal.aborted) setTimeout(() => limiter.releaseTotal(), timeoutMs).unref();
+        else limiter.releaseTotal();
+      }
     }
     // Never the question text and never the entity ref in clear.
     logger.info('rag request forwarded', {
@@ -156,7 +200,9 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       ...(clientGone.signal.aborted ? { clientClosed: true } : {}),
       ...(outcome.traceId ? { traceId: outcome.traceId } : {}),
     });
-    if (!clientGone.signal.aborted) res.status(outcome.status).type('application/json').send(outcome.body);
+    if (clientGone.signal.aborted) return;
+    if (outcome === STILL_BUSY) res.set('Retry-After', RETRY_AFTER_SECONDS);
+    res.status(outcome.status).type('application/json').send(outcome.body);
   }
 
   /** Calls the RAG API. Its status and JSON body pass through unchanged; failures map to contract kinds. */
@@ -180,7 +226,14 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       // A non-JSON body (for example an HTML gateway page) is not the contract: JSON.parse throws.
       const parsed: unknown = JSON.parse(text);
       const traceId = (parsed as { traceId?: unknown } | null)?.traceId;
-      return { status: response.status, body: text, traceId: typeof traceId === 'string' ? traceId : undefined };
+      const gatewayThrottle =
+        response.status === 500 && (parsed as { message?: unknown } | null)?.message === GATEWAY_THROTTLE_BODY;
+      return {
+        status: response.status,
+        body: text,
+        traceId: typeof traceId === 'string' ? traceId : undefined,
+        ...(gatewayThrottle ? { gatewayThrottle } : {}),
+      };
     } catch {
       return deadline.aborted ? TIMED_OUT : UNREACHABLE;
     }

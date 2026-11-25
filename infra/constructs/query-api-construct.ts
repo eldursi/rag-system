@@ -10,7 +10,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -92,11 +92,13 @@ const QUERY_MEMORY_MB = 512;
 // Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
 const QUERY_RESERVED_CONCURRENCY = 20;
 // API Gateway stage throttle, sized to the reserved concurrency (KB-3, D-139, ADR-0019 amendment
-// 2026-11-25). Rate = 20 slots / about 6 s per answer = 3 req/s; burst = the 20 slots. The excess
-// gets a clean API Gateway 429, not a Lambda throttle. [VERIFY] the p95 of QueryFn Duration after
-// real use, then set rate = 20 / p95. Raise rate and burst together with QUERY_RESERVED_CONCURRENCY.
+// 2026-11-25). Rate = 20 slots / about 6 s per answer = 3 req/s. Burst = half the 20 slots (D-141):
+// AWS applies throttles on a best-effort basis, and in dev 40 parallel requests passed a burst of 20,
+// so the Lambda throttled and API Gateway returned 500. The Backstage backend retries that 500 once.
+// [VERIFY] the p95 of QueryFn Duration after real use, then set rate = 20 / p95. Raise rate and burst
+// together with QUERY_RESERVED_CONCURRENCY.
 const STAGE_THROTTLE_RATE = 3;
-const STAGE_THROTTLE_BURST = 20;
+const STAGE_THROTTLE_BURST = 10;
 // Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
 // [VERIFY] against the first weeks of real traffic.
 const ERROR_ALARM_THRESHOLD = 5;
@@ -445,6 +447,20 @@ export class QueryApiConstruct extends Construct {
     });
     this.api = api;
     this.queryFn = queryFn;
+    // A stage-throttle 429 gets a contract body (D-141). API Gateway's default body has no `kind`, so
+    // the chat client showed "Request failed with status 429" as an unknown error. No CORS headers:
+    // the intended caller is the Backstage backend, server to server.
+    api.addGatewayResponse('Throttled', {
+      type: ResponseType.THROTTLED,
+      statusCode: '429',
+      responseHeaders: { 'Retry-After': "'5'" },
+      templates: {
+        'application/json': JSON.stringify({
+          error: 'Ask the docs is busy. Try again in a few seconds.',
+          kind: 'retrieval/backend-unavailable',
+        }),
+      },
+    });
     // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
     // a browser request. No configured origin means no preflight route and no direct browser use.
     const cors = props.allowedOrigins?.length ? {

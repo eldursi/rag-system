@@ -58,15 +58,32 @@ describe('deployed-shape limits', () => {
     for (const v of reserved) expect(v).toBeGreaterThan(0);
   });
 
-  // KB-3 (D-139, ADR-0019 amendment 2026-11-25): the stage admits no more than the 20 reserved
-  // Lambda slots can hold. Rate = 20 slots / about 6 s per answer = 3 rps; burst = 20 slots. The old
-  // 20 rps / burst 40 let the excess through as Lambda throttles instead of clean 429s.
-  it('throttles the API stage at 3 rps with burst 20, sized to the 20 Lambda slots', () => {
+  // KB-3 (D-139, ADR-0019 amendment 2026-11-25) and D-141: the stage admits less than the 20 reserved
+  // Lambda slots can hold. Rate = 20 slots / about 6 s per answer = 3 rps. Burst = half the slots,
+  // because AWS applies the burst on a best-effort basis: in dev, 40 parallel requests passed a
+  // burst of 20 and the Lambda throttled (D-139 live check).
+  it('throttles the API stage at 3 rps with burst 10, below the 20 Lambda slots', () => {
     templates().retrieval.hasResourceProperties('AWS::ApiGateway::Stage', {
       StageName: 'prod',
       MethodSettings: Match.arrayWith([
-        Match.objectLike({ HttpMethod: '*', ResourcePath: '/*', ThrottlingRateLimit: 3, ThrottlingBurstLimit: 20 }),
+        Match.objectLike({ HttpMethod: '*', ResourcePath: '/*', ThrottlingRateLimit: 3, ThrottlingBurstLimit: 10 }),
       ]),
+    });
+  });
+
+  // D-141: a stage-throttle 429 carries a contract body, so the chat client shows a "busy" message
+  // and not "Request failed with status 429" (unknown_error).
+  it('answers a stage-throttle 429 with a contract error body and Retry-After 5', () => {
+    templates().retrieval.hasResourceProperties('AWS::ApiGateway::GatewayResponse', {
+      ResponseType: 'THROTTLED',
+      StatusCode: '429',
+      ResponseParameters: Match.objectLike({ 'gatewayresponse.header.Retry-After': "'5'" }),
+      ResponseTemplates: {
+        'application/json': JSON.stringify({
+          error: 'Ask the docs is busy. Try again in a few seconds.',
+          kind: 'retrieval/backend-unavailable',
+        }),
+      },
     });
   });
 });

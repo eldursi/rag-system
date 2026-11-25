@@ -341,6 +341,69 @@ describe('API errors pass through unchanged', () => {
   }
 });
 
+// API Gateway's own 500 body: the Lambda was throttled and never ran, so nothing was counted (D-141).
+const GATEWAY_500 = '{"message": "Internal server error"}';
+
+describe('a throttled Lambda behind API Gateway (D-141)', () => {
+  it('retries a gateway 500 once with the same idempotency key and returns the answer', async () => {
+    let calls = 0;
+    const { api, host } = await withApi(() => (++calls === 1 ? { status: 500, body: GATEWAY_500 } : { status: 200, body: ANSWER }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(ANSWER);
+    expect(api.seen).toHaveLength(2);
+    expect(api.seen.map((s) => s.headers['x-idempotency-key'])).toEqual(['key-1', 'key-1']);
+  });
+
+  it('a second gateway 500: 503 with Retry-After 5 and a contract kind', async () => {
+    const { api, host } = await withApi(() => ({ status: 500, body: GATEWAY_500 }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'Ask the docs is busy. Try again in a few seconds.',
+      kind: 'retrieval/backend-unavailable',
+    });
+    expect(api.seen).toHaveLength(2);
+  });
+
+  it('a 500 with a contract body comes from the Lambda: no retry, passed through', async () => {
+    const body = '{"error":"Something went wrong.","kind":"serving/unexpected"}';
+    const { api, host } = await withApi(() => ({ status: 500, body }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe(body);
+    expect(api.seen).toHaveLength(1);
+  });
+
+  it('a gateway 502 (the Lambda ran and crashed) is not retried', async () => {
+    const { api, host } = await withApi(() => ({ status: 502, body: GATEWAY_500 }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(502);
+    expect(api.seen).toHaveLength(1);
+  });
+});
+
 describe('failures of the plugin itself use contract kinds', () => {
   const UNREACHABLE = {
     error: 'Backstage could not reach Ask the docs. Try again in a few minutes.',
@@ -575,6 +638,26 @@ describe('limits on /query (UI-2, D-139)', () => {
     await until(() => api.closedEarly() === 1, 2_000);
 
     expect((await ask(host, USER_REF)).status).toBe(200);
+  });
+
+  // D-141 (code review): API Gateway does not stop a running Lambda when its caller goes away, so a
+  // closed question still holds 1 of the 20 Lambda slots. The user may ask again at once, but the
+  // total count keeps the slot until rag.timeoutMs has passed.
+  it('keeps a closed question in the total of 18 until rag.timeoutMs, but frees its user at once', async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 5_000 });
+    const closed = startHanging(host, 'user:default/a');
+    await until(() => api.seen.length === 1);
+    closed.abort();
+    await until(() => api.closedEarly() === 1);
+
+    const again = startHanging(host, 'user:default/a'); // the same user, at once: admitted
+    const others = Array.from({ length: 16 }, (_, i) => startHanging(host, `user:default/u${i}`));
+    await until(() => api.seen.length === 18);
+
+    // 17 live questions + 1 closed one still running in the Lambda = 18.
+    await expectLimited(await ask(host, 'user:default/u16'));
+    expect(api.seen).toHaveLength(18);
+    for (const h of [again, ...others]) h.abort();
   });
 
   it('does not limit /feedback', async () => {

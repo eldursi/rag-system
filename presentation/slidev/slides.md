@@ -290,7 +290,7 @@ The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 Sources:
 POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
 1 Lambda (D-53). Cap (D-138): 1 strongly consistent GetItem on the pause switch, then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
-Limits (D-139, built; [VERIFY whether dev runs them]): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call. Stage throttle 3 requests a second, burst 20. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
+Limits (D-139, built; [VERIFY whether dev runs them]): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call. Stage throttle 3 requests a second, burst 10 (D-141); the Backstage backend retries a gateway 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
 
 ---

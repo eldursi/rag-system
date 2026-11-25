@@ -427,7 +427,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   (`FRESHNESS_ALARM_WINDOW_HOURS`). The code derives this value from the longest gap between scheduled runs (15 h, D-137),
   a healthy run (`HEALTHY_RUN_HOURS`, 4 h) and a margin (D-40, design 69 section 6.3). It is not a number written down by hand. The delay is
   deliberate. Answers start carrying `index.stale: true` at 48 hours (`indexWarnAfterHours`,
-  [D-75](decision-log.md#d-75)). So an alarm at about 18 hours gives roughly 30 hours of warning.
+  [D-75](decision-log.md#d-75)). So an alarm at about 22 hours gives roughly 26 hours of warning.
   The alarm clears itself on the first completed sync. The `opsAlarm` helper also sets an OK action,
   so the recovery email arrives in the same channel. If you investigate this alarm before any sync
   has completed, you investigate an alarm that works correctly.
@@ -446,7 +446,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
   Note also that API Gateway can refuse a request itself (for example by throttling, or through a
   future protection layer). Then no Lambda runs, so the system writes no audit record at all. Look
-  in the API Gateway execution logs, not here. The stage throttle is 3 requests per second, burst 20
+  in the API Gateway execution logs, not here. The stage throttle is 3 requests per second, burst 10 (D-141)
   (D-139). The Backstage backend plugin can also refuse a `/query` with 429 and `Retry-After: 5`
   before the API sees it: 1 question in flight per user, 10 per minute per user (burst 5), 18 in
   flight in total. Look for `rag request limited` in the Backstage backend log (hashed user only).
