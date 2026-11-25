@@ -9,7 +9,7 @@ import type {
   LoggerService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, type RagRouterConfig } from '../src/router';
 
 // --- A fake RAG API: a real HTTP server on port 0, under the `/prod` stage path. ---------------
@@ -24,6 +24,8 @@ interface Seen {
 interface FakeApi {
   baseUrl: string;
   seen: Seen[];
+  /** How many hanging calls the plugin closed before the API answered. */
+  closedEarly(): number;
   close(): Promise<void>;
 }
 
@@ -31,6 +33,7 @@ type Reply = { status: number; body: string; contentType?: string } | 'hang';
 
 async function startFakeApi(reply: (seen: Seen) => Reply): Promise<FakeApi> {
   const seen: Seen[] = [];
+  let closedEarly = 0;
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
@@ -38,7 +41,11 @@ async function startFakeApi(reply: (seen: Seen) => Reply): Promise<FakeApi> {
       const entry = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body };
       seen.push(entry);
       const r = reply(entry);
-      if (r === 'hang') return; // never answers; the plugin must time out
+      if (r === 'hang') {
+        // Never answers; the plugin must time out or abort.
+        res.on('close', () => (closedEarly += 1));
+        return;
+      }
       res.writeHead(r.status, { 'content-type': r.contentType ?? 'application/json' });
       res.end(r.body);
     });
@@ -48,6 +55,7 @@ async function startFakeApi(reply: (seen: Seen) => Reply): Promise<FakeApi> {
   return {
     baseUrl: `http://127.0.0.1:${port}/prod`,
     seen,
+    closedEarly: () => closedEarly,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
@@ -464,5 +472,117 @@ describe('logging', () => {
     const everything = JSON.stringify(host.logs);
     expect(everything).not.toContain(QUESTION);
     expect(everything).not.toContain('jane.doe');
+  });
+});
+
+// --- UI-2 (D-139): per-user and global limits on /query, and abort on client close. ---------------
+// 1 question in flight per user, a token bucket of 10/min with burst 5 per user, 18 in flight in
+// total. Over a limit: 429 with Retry-After: 5, and the RAG API is not called.
+
+async function until(check: () => boolean, ms = 3_000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!check()) {
+    if (performance.now() > end) throw new Error('condition not met in time');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+const HANG = 'hang please';
+const replyOrHang = (seen: Seen): Reply => (seen.body.includes(HANG) ? 'hang' : { status: 200, body: ANSWER });
+
+/** Starts a question that the fake API never answers; returns its abort handle. */
+function startHanging(host: Host, userRef: string): AbortController {
+  const controller = new AbortController();
+  fetch(`${host.url}/query`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-principal': `user:${userRef}` },
+    body: JSON.stringify({ text: HANG }),
+    signal: controller.signal,
+  }).catch(() => undefined);
+  return controller;
+}
+
+async function expectLimited(res: Response): Promise<void> {
+  expect(res.status).toBe(429);
+  expect(res.headers.get('retry-after')).toBe('5');
+  expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+  const body = (await res.json()) as { error?: unknown; kind?: unknown };
+  expect(typeof body.error).toBe('string');
+  expect(body.kind).toBe('retrieval/backend-unavailable');
+}
+
+const ask = (host: Host, userRef: string) =>
+  post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${userRef}` });
+
+describe('limits on /query (UI-2, D-139)', () => {
+  it('allows 1 question in flight per user: a 2nd gets 429 with Retry-After: 5; another user still passes', async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 10_000 });
+    const first = startHanging(host, USER_REF);
+    await until(() => api.seen.length === 1);
+
+    await expectLimited(await ask(host, USER_REF));
+    expect(api.seen).toHaveLength(1);
+
+    expect((await ask(host, 'user:default/john.roe')).status).toBe(200);
+    first.abort();
+  });
+
+  it("frees the user's slot when the question ends", async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 200 });
+    startHanging(host, USER_REF);
+    await until(() => api.seen.length === 1);
+    await until(() => api.closedEarly() === 1); // the 200 ms deadline ended it
+
+    expect((await ask(host, USER_REF)).status).toBe(200);
+  });
+
+  it('allows a burst of 5 per user, then 429; 1 more token every 6 s (10/min)', async () => {
+    const { api, host } = await withApi(replyOrHang);
+    let t = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => t);
+    try {
+      for (let i = 0; i < 5; i += 1) expect((await ask(host, USER_REF)).status).toBe(200);
+      await expectLimited(await ask(host, USER_REF));
+      expect(api.seen).toHaveLength(5);
+      expect((await ask(host, 'user:default/john.roe')).status).toBe(200);
+
+      t += 5_900;
+      await expectLimited(await ask(host, USER_REF));
+      t += 100;
+      expect((await ask(host, USER_REF)).status).toBe(200);
+      await expectLimited(await ask(host, USER_REF));
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('caps the questions in flight at 18 in total: the 19th user gets 429', async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 10_000 });
+    const hanging = Array.from({ length: 18 }, (_, i) => startHanging(host, `user:default/u${i}`));
+    await until(() => api.seen.length === 18);
+
+    await expectLimited(await ask(host, 'user:default/u18'));
+    expect(api.seen).toHaveLength(18);
+    for (const h of hanging) h.abort();
+  });
+
+  it('aborts the upstream call when the client closes the connection, and frees the slot', async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 30_000 });
+    const first = startHanging(host, USER_REF);
+    await until(() => api.seen.length === 1);
+
+    first.abort();
+    await until(() => api.closedEarly() === 1, 2_000);
+
+    expect((await ask(host, USER_REF)).status).toBe(200);
+  });
+
+  it('does not limit /feedback', async () => {
+    const { api, host } = await withApi(() => ({ status: 202, body: JSON.stringify({ ok: true }) }));
+    for (let i = 0; i < 7; i += 1) {
+      const res = await post(host, '/feedback', { traceId: 't', verdict: 'up' }, { 'x-test-principal': `user:${USER_REF}` });
+      expect(res.status).toBe(202);
+    }
+    expect(api.seen).toHaveLength(7);
   });
 });

@@ -91,3 +91,24 @@ So in mode `none` per-user session privacy is impossible. Whoever holds a sessio
 conversation and read its answers. This adds to the accepted risk above. The owner confirmed the addition on 2026-11-19 (D-124).
 The audit record keeps only a SHA-256 of the session id (D-122). So an audit reader cannot continue a conversation.
 Mode `secret-header` (ADR-0020) binds each session to the signed-in Backstage user.
+
+## Amendment - 2026-11-25 - stage throttle sized to the Lambda, per-user limits in Backstage (D-139)
+
+The decision stands. The owner decided on 2026-11-25 how the stage throttle in "These controls stay" is sized,
+and added limits for each user on the intended route.
+
+1. **Stage throttle: 3 requests per second, burst 20** (was 20 and 40). The query Lambda has 20 reserved slots
+   (ADR-0007). An answer holds a slot for about 6 s, so 20 slots serve about 20 / 6 = 3 questions per second.
+   The burst equals the slot count, so the stage cannot admit more than the Lambda can hold. The excess gets
+   a clean API Gateway 429, not a Lambda throttle. AWS calls stage throttles targets, not guaranteed ceilings.
+   `[VERIFY]` the `QueryFn` Duration p95 after real use, then set the rate to 20 / p95. Raise the rate,
+   the burst and the reserved concurrency together.
+2. **Per-user limits in the Backstage backend plugin**, on `/query` only: 1 question in flight per user,
+   a token bucket of 10 per minute with burst 5 per user, and 18 in flight in total (2 slots stay for other
+   callers). Over a limit: 429 with `Retry-After: 5`, and the API is not called. A closed browser tab aborts
+   the upstream call. The counts are in memory, per backend process. In mode `none` a caller who skips
+   Backstage skips these limits; only the stage throttle, the reserved concurrency and the daily cap remain.
+3. **No WAF.** The owner rejected a WAF rate-based rule for now: it counts requests, not slots, and reacts late.
+
+Test: `tests/silent-limits.test.ts` pins the stage numbers;
+`frontend/packages/backstage-plugin-rag-backend/test/router.test.ts` pins the limits and the abort.

@@ -204,6 +204,7 @@ Connect a source before this test.
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
 | 429, "Daily limit reached" | The daily cost cap is reached, or the RAG owner engaged the cost kill switch. | Wait for the next UTC day, or ask the RAG owner. |
+| 429 with `Retry-After: 5`, "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy" | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total (D-139). The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
 | An error on a follow-up after a long pause | Bedrock no longer knows the conversation, and its error did not name the session (D-122, `docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |

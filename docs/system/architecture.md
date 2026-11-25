@@ -211,6 +211,9 @@ stacks cheaply without a full synth.
   `x-rag-proxy-secret` for the API's `secret-header` mode (`src/apiProtection.ts`, D-92, D-95).
   On `/query` only it forwards `x-rag-session-id` (`withSessionHeader`, D-120).
   In that mode the API binds a conversation session to `x-rag-user` (D-122).
+  On `/query` only it also limits each user to 1 question in flight and 10 per minute (burst 5),
+  and all users to 18 in flight; over a limit it returns 429 with `Retry-After: 5`. The counts are
+  in memory, per backend process. A closed browser tab aborts the upstream call (D-139).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.
 
@@ -466,9 +469,9 @@ Step Functions, or a browser. Stated explicitly because the deliverable asked.
 |---|---|---|
 | **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
+| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95); limits `/query` per user and in total (D-139) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **Browser (dev only)** | Built-in query console at `GET /` of the REST API itself — served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both. The production template has no `GET /` and no `UiFn` (`tests/query-console.test.ts`) | `infra/constructs/query-api-construct.ts` |
-| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 20 rps / 40 burst. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
+| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 3 rps / 20 burst (sized to the 20 Lambda slots, D-139). CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | None. The API is public and unauthenticated; there is no IP allowlist (ADR-0019, [D-48](../decision-log.md#d-48)). `apiProtection` context has 2 modes (D-63): `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020, D-95) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` — composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` — stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |

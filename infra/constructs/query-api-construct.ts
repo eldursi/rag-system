@@ -91,9 +91,12 @@ export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: reado
 const QUERY_MEMORY_MB = 512;
 // Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
 const QUERY_RESERVED_CONCURRENCY = 20;
-// API Gateway stage throttle: a modest steady rate (req/s) and burst, in front of the paid path.
-const STAGE_THROTTLE_RATE = 20;
-const STAGE_THROTTLE_BURST = 40;
+// API Gateway stage throttle, sized to the reserved concurrency (KB-3, D-139, ADR-0019 amendment
+// 2026-11-25). Rate = 20 slots / about 6 s per answer = 3 req/s; burst = the 20 slots. The excess
+// gets a clean API Gateway 429, not a Lambda throttle. [VERIFY] the p95 of QueryFn Duration after
+// real use, then set rate = 20 / p95. Raise rate and burst together with QUERY_RESERVED_CONCURRENCY.
+const STAGE_THROTTLE_RATE = 3;
+const STAGE_THROTTLE_BURST = 20;
 // Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
 // [VERIFY] against the first weeks of real traffic.
 const ERROR_ALARM_THRESHOLD = 5;
@@ -427,8 +430,8 @@ export class QueryApiConstruct extends Construct {
       // CloudWatch keys API metrics on ApiName. The suffix dates from the 2-engine split (D-109,
       // D-127) and stays: renaming the API changes its metrics and dashboard.
       restApiName: 'rag-query-api-s3-vectors',
-      // Stage throttle: a modest steady rate + burst caps abusive/runaway traffic before it reaches
-      // the (paid) Bedrock calls - defence in depth with the Lambda reserved concurrency + cost cap.
+      // Stage throttle: a rate and burst sized to the Lambda slots cap abusive/runaway traffic before
+      // it reaches the (paid) Bedrock calls - defence in depth with the reserved concurrency + cost cap.
       deployOptions: {
         stageName: 'prod',
         throttlingRateLimit: STAGE_THROTTLE_RATE,

@@ -121,7 +121,7 @@ construct, deliberately — so logical IDs of the stateful log groups never move
 ### 8. Amazon API Gateway (REST)
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` — `RestApi` named
 `rag-query-api-s3-vectors`, stage `prod`,
-throttling 20 req/s steady / 40 burst. Routes: `POST /query`, `POST /feedback` (only when a feedback
+throttling 3 req/s steady / 20 burst, sized to the 20 Lambda slots (D-139). Routes: `POST /query`, `POST /feedback` (only when a feedback
 table is supplied), `GET /` (console, dev only: not in the production template). CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
 enforces the same origin list. The preflight allows the headers `x-idempotency-key` and

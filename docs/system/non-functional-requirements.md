@@ -67,7 +67,7 @@ invented, inferred, or borrowed from industry practice.
 
 | ID | Requirement | Stated target | Status | Source |
 |---|---|---|---|---|
-| NFR-SCALE-01 | The API must throttle abusive/runaway traffic before it reaches a paid path. | **20 req/s** steady, **40** burst (API Gateway stage throttle) | Implemented | `infra/constructs/query-api-construct.ts` (`STAGE_THROTTLE_RATE = 20`, `STAGE_THROTTLE_BURST = 40`) |
+| NFR-SCALE-01 | The API must throttle abusive/runaway traffic before it reaches a paid path. | **3 req/s** steady, **20** burst (API Gateway stage throttle, sized to the 20 Lambda slots, D-139) | Implemented | `infra/constructs/query-api-construct.ts` (`STAGE_THROTTLE_RATE = 3`, `STAGE_THROTTLE_BURST = 20`) |
 | NFR-SCALE-02 | Query-Lambda concurrency must be bounded to cap blast radius and downstream load. | **20** reserved concurrent executions | Implemented | `infra/constructs/query-api-construct.ts` (`QUERY_RESERVED_CONCURRENCY = 20`) |
 | NFR-SCALE-03 | Total org-wide question volume must be capped daily. | Day-one cap default **10/UTC day**. It is deliberately conservative while token cost is measured, and is a shared hard ceiling rather than per-caller fairness. | Implemented | `infra/config.ts` (`DEFAULT_DAILY_CAP = 10`), ADR-0007 |
 | NFR-SCALE-04 | Request inputs must be bounded. | query `text` **≤ 4000 chars** at the edge (the contextual-grounding check sees at most the first **1 000**, clamped in the adapter - [D-32](../decision-log.md#d-32)); idempotency key **≤ 256 chars**; feedback `comment` **≤ 2000 chars**; feedback `traceId` **≤ 256 chars** | Implemented | `src/adapters/serving/lambda-handler.ts` (`MAX_QUERY_CHARS`), `src/modules/serving/feedback-handler.ts` (`MAX_COMMENT_CHARS`, `MAX_TRACE_ID_CHARS`) |
