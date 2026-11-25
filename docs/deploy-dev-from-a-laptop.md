@@ -178,7 +178,9 @@ export OPS_ALERT_EMAIL=<alert address from the human>
 ```
 
 Use the same values in every later command. The script reads these variables when you pass no
-`--context` argument.
+`--context` argument. It passes `OPS_ALERT_EMAIL` on to CDK as `--context opsAlertEmail=...`, because CDK
+ignores the variable. If you also pass `--context opsAlertEmail=...` with a different value, the script stops
+before CDK and names both settings. It never prints the address.
 
 **Worked when:** `echo "$EXPECTED_ACCOUNT_ID $OPS_ALERT_EMAIL"` prints both values.
 

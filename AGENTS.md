@@ -34,7 +34,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138;
   a batch timeout makes only that batch incomplete = D-136; sync schedule 03:00 and 12:00 UTC, freshness alarm 22 h = D-137;
   Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140;
-  no agentic loop, why and how to reopen = D-142.
+  no agentic loop, why and how to reopen = D-142; Managed KB and Amazon Q Business closed, AgentCore Evaluations
+  adopted = D-149; libraries earn their place, no framework banned by name = D-151; only our own MCP server = D-152;
+  cost widgets, opt-in invocation logging (off in dev) and the judge trial = D-153; AgentCore Evaluations kept,
+  MCP later (Cursor and Kiro first) = D-154.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`

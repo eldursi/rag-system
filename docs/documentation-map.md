@@ -205,6 +205,7 @@ The ADRs (architecture decision records):
 | [Live verification 2026-11-18](verification-2026-11-18.md) | What did the live check of deploy 8 show? | dated record |
 | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) | How did the system score against Well-Architected? | dated record |
 | [Open suggestions 2026-11-25](research/scalability-review-2026-11-25.md) | Which scale and stack changes did the review suggest? | dated record |
+| [Backstage host sign-in](research/backstage-host-auth-2026-11-25.md) | How does the company Backstage sign users in, and what does it mean for our plugins? Owner-reported (2026-11-25) | dated record |
 | [Scoped Bedrock logging](research/scoped-bedrock-logging-2026-11-25.md) | Can Bedrock logging cover only our Knowledge Base or model? What can? (2026-11-25) | dated record |
 | [Judge trial](research/judge-trial-2026-11-25.md) | How did the 2 AWS judges score the same 5 dev answers? (2026-11-25, ticket 73) | dated record |
 | [Proposal checked against Well-Architected](research/well-architected-proposal-2026-11-25.md) | Sign-in, cost per answered question and answer grading: architecture and flow diagrams, and the Well-Architected check (2026-11-25, tickets 73, 75, 77) | dated record |

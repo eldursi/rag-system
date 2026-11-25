@@ -16,6 +16,17 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-154"></a>
+### D-154 🟢 AgentCore Evaluations is the judge to keep; the MCP server is later (Cursor and Kiro first); owner answers of 2026-11-25 late evening *(2026-11-25, owner; tickets 13, 72, 73, 74, 76, 77; follows [D-153](#d-153))*
+- **Judge (ticket 73).** Owner, after the trial ([judge-trial-2026-11-25.md](research/judge-trial-2026-11-25.md)): "Okay, so I think agent core is good." AgentCore Evaluations stays; the Bedrock RAG evaluation job (Judge A) and `eval/judge.py` go (D-153: "after the comparison"). Owner: "I like AWS built-in things if possible." Open, with the plan in the handoff of 2026-11-25 18:14 (section 6): gate on built-in Faithfulness, Correctness and ResponseRelevance plus the exact `refused` flag; the built-in Refusal judge informs but does not gate (AWS: "Reporting inability due to ... missing data is NOT a refusal", so it scored our correct refusal 0); our custom judge stays only if a fault test shows the built-ins miss a fault. Not built yet.
+- **MCP server (ticket 76).** Owner: the next piece of work after this is an MCP server that agents connect to; "the MCP isn't MVP right now". First clients: Cursor and Kiro. AgentCore Gateway or our own code with the MCP TypeScript SDK: undecided ("I'm not sure").
+- **Feedback category (ticket 74).** Owner: "Accept them and Optional." Categories "Not factually correct", "Outdated", "Missing source", "Other"; the category is optional on thumbs-down. Ready to build test-first.
+- **Denied topics (ticket 72).** Owner: "You draft them, I correct." A draft is in the ticket.
+- **Golden set (ticket 13).** Owner: ignore it for now. The pass bars wait.
+- **Backstage auth (ticket 77).** Owner: the auth module package name and the Backstage auth details are a to-do, not now. The owner described the company Backstage auth setup; recorded in [backstage-host-auth-2026-11-25.md](research/backstage-host-auth-2026-11-25.md) with the points that matter for our plugins.
+- **Cleanup.** Owner: "do the items from the handoffs cleanup list". Done: the `deploy-dev.sh` alert-email trap (the script now passes `OPS_ALERT_EMAIL` to CDK), and the AGENTS.md why-index (D-149, D-151 to D-154). Not done, by the earlier proposal: the `lane: "agentic"` rename (it changes the API contract; the owner can still ask for it).
+- **Push.** Owner: "Push main".
+
 <a id="d-153"></a>
 ### D-153 🟡 Cost widget built; Bedrock invocation logging built, opt-in; both AWS judges built for a side-by-side trial; Entra ID sign-in shelved *(2026-11-25 evening, owner; tickets 73, 75, 77; [well-architected-proposal-2026-11-25.md](research/well-architected-proposal-2026-11-25.md); built, not deployed)*
 - **Owner.** "Maybe shelve the Enter ID token chain. Okay, add the widget and keep invocation logging. I still need logging. For the grading, I don't want our own judge script ... Do both sides and then I can decide which one to remove and which one to keep." Clarified the same evening: turn Bedrock invocation logging on (it was off); remove `eval/judge.py` after the comparison; create the trial resources in dev.

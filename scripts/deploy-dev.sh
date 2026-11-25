@@ -16,6 +16,10 @@
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
 # --yes skips the interactive IAM-change confirmation (needed when no terminal is attached, for
 # example a coding agent); the diff you must read is the preview run you did before.
+# OPS_ALERT_EMAIL: CDK reads the email only from --context opsAlertEmail, so when the variable is set
+# and you pass no --context opsAlertEmail=..., the script passes the variable to CDK as that context.
+# Without it the diff would delete the ops alert email subscription. When both are given and differ,
+# the script stops before any AWS call. It never prints the address.
 # --preflight runs read-only account checks (identity, region, bootstrap, models, alert email and its
 # confirmed subscription) and
 # prints a fix per failure; --deploy runs the same checks first and stops on a failure.
@@ -254,6 +258,14 @@ preflight_deploy() {
   printf 'preflight: all checks passed\n'
 }
 
+# The operator email must reach CDK as --context opsAlertEmail (CDK ignores the variable). Fail on a
+# conflict before any AWS call. The message names the settings, never the values.
+ctx_email="$(pf_context opsAlertEmail "" "$@")"
+if [[ -n "${OPS_ALERT_EMAIL:-}" && -n "$ctx_email" && "$ctx_email" != "$OPS_ALERT_EMAIL" ]]; then
+  echo "ERROR: OPS_ALERT_EMAIL and --context opsAlertEmail differ. Set one of them, or make them equal." >&2
+  exit 1
+fi
+
 # --preflight runs the checks and stops; --deploy runs them first and refuses to continue on a FAIL.
 for pf_arg in "$@"; do
   if [[ "$pf_arg" == "--preflight" ]]; then
@@ -303,6 +315,10 @@ check_model_residency "modelArn=$MODEL_ARN" ${ANSWERABILITY_MODEL_ARN:+"answerab
 echo
 
 CTX=(--context env=dev --context "modelArn=$MODEL_ARN")
+if [[ -n "${OPS_ALERT_EMAIL:-}" && -z "$ctx_email" ]]; then
+  echo "Alert email:  OPS_ALERT_EMAIL passed to CDK as --context opsAlertEmail"
+  CTX+=(--context "opsAlertEmail=$OPS_ALERT_EMAIL")
+fi
 if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then
   echo "Judge model:  $ANSWERABILITY_MODEL_ARN"
   CTX+=(--context "answerabilityModelArn=$ANSWERABILITY_MODEL_ARN")

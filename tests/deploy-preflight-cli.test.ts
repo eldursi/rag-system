@@ -3,7 +3,7 @@
 // JSON per call and logs every call, so nothing here reaches AWS.
 // Own file with a 30 s timeout: the residency check spawns tsx (see tests/deploy-script-cli.test.ts).
 import { describe, it, expect, vi } from 'vitest';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -82,7 +82,7 @@ async function preflight(args: string[], env: Record<string, string> = {}) {
   try {
     const { stdout, stderr } = await run('bash', [SCRIPT, ...args], {
       cwd: REPO,
-      env: { ...process.env, PATH, FAKE_AWS_LOG: log, MODEL_ARN: '', ANSWERABILITY_MODEL_ARN: '', MODEL_PROFILE_ID: '', ...env },
+      env: { ...process.env, PATH, FAKE_AWS_LOG: log, MODEL_ARN: '', ANSWERABILITY_MODEL_ARN: '', MODEL_PROFILE_ID: '', OPS_ALERT_EMAIL: '', ...env },
     });
     return { code: 0, stdout, stderr, calls: readFileSync(log, 'utf8') };
   } catch (error) {
@@ -295,5 +295,94 @@ describe('deploy-dev.sh --preflight', () => {
     expect(stderr).toContain('preflight failed');
     expect(stdout).not.toContain('cdk deploy');
     expect(stdout).not.toContain('Model ARN:');
+  });
+});
+
+// Bug seen 2026-11-25: the script read OPS_ALERT_EMAIL only in the preflight, while CDK reads the email
+// only from `--context opsAlertEmail`. A run with the variable alone passed the preflight, and the CDK diff
+// then deleted the ops alert email subscription. Now the script passes the variable on to CDK, and it fails
+// before CDK when the variable and a --context value differ. The tests never print or log the email to the
+// operator: the script output must not contain it.
+// A fake `pnpm` records the `exec cdk ...` call and runs every other pnpm call for real (the residency check).
+describe('deploy-dev.sh passes opsAlertEmail to CDK', () => {
+  const REAL_PNPM = execFileSync('sh', ['-c', 'command -v pnpm']).toString().trim();
+  const ENV_EMAIL = 'from-env@example.com';
+  const FLAG_EMAIL = 'from-flag@example.com';
+
+  async function diff(args: string[], env: Record<string, string> = {}) {
+    const { PATH, log } = setup();
+    const dir = dirname(log);
+    const cdkLog = join(dir, 'cdk.log');
+    writeFileSync(log, '');
+    writeFileSync(cdkLog, '');
+    writeFileSync(join(dir, 'pnpm'), `#!/usr/bin/env bash
+if [ "$1 $2" = "exec cdk" ]; then shift 2; echo "$*" >> "$FAKE_CDK_LOG"; exit 0; fi
+exec "${REAL_PNPM}" "$@"
+`);
+    chmodSync(join(dir, 'pnpm'), 0o755);
+    let result: { code: number; stdout: string; stderr: string };
+    try {
+      const { stdout, stderr } = await run('bash', [SCRIPT, ...args], {
+        cwd: REPO,
+        env: { ...process.env, PATH, FAKE_AWS_LOG: log, FAKE_CDK_LOG: cdkLog, MODEL_ARN: PROFILE_ARN, ANSWERABILITY_MODEL_ARN: '', MODEL_PROFILE_ID: '', OPS_ALERT_EMAIL: '', ...env },
+      });
+      result = { code: 0, stdout, stderr };
+    } catch (error) {
+      const e = error as { code?: number; stdout?: string; stderr?: string };
+      result = { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
+    return { ...result, cdk: readFileSync(cdkLog, 'utf8'), calls: readFileSync(log, 'utf8') };
+  }
+  const count = (text: string, needle: string) => text.split(needle).length - 1;
+
+  it('passes OPS_ALERT_EMAIL to CDK as --context opsAlertEmail when no --context is given', async () => {
+    const { code, stdout, stderr, cdk } = await diff([], { OPS_ALERT_EMAIL: ENV_EMAIL });
+    expect(code).toBe(0);
+    expect(cdk).toContain('diff RagIngestionStack RagRetrievalStack');
+    expect(count(cdk, 'opsAlertEmail=')).toBe(1);
+    expect(cdk).toContain(`--context opsAlertEmail=${ENV_EMAIL}`);
+    expect(stdout + stderr).not.toContain(ENV_EMAIL);
+  });
+
+  it('passes the --context value through once when the variable is not set', async () => {
+    const { code, cdk } = await diff(['--context', `opsAlertEmail=${FLAG_EMAIL}`]);
+    expect(code).toBe(0);
+    expect(count(cdk, 'opsAlertEmail=')).toBe(1);
+    expect(cdk).toContain(`opsAlertEmail=${FLAG_EMAIL}`);
+  });
+
+  it('adds no opsAlertEmail context when neither the variable nor the flag is set', async () => {
+    const { code, cdk } = await diff([]);
+    expect(code).toBe(0);
+    expect(cdk).toContain('diff RagIngestionStack RagRetrievalStack');
+    expect(cdk).not.toContain('opsAlertEmail');
+  });
+
+  it('does not repeat the context when the variable and --context agree', async () => {
+    for (const flag of [['--context', `opsAlertEmail=${ENV_EMAIL}`], [`--context=opsAlertEmail=${ENV_EMAIL}`]]) {
+      const { code, cdk } = await diff(flag, { OPS_ALERT_EMAIL: ENV_EMAIL });
+      expect(code).toBe(0);
+      expect(count(cdk, 'opsAlertEmail=')).toBe(1);
+    }
+  });
+
+  it('fails before CDK, without printing either value, when the variable and --context differ', async () => {
+    for (const flag of [['--context', `opsAlertEmail=${FLAG_EMAIL}`], [`--context=opsAlertEmail=${FLAG_EMAIL}`]]) {
+      const { code, stdout, stderr, cdk } = await diff(flag, { OPS_ALERT_EMAIL: ENV_EMAIL });
+      expect(code).not.toBe(0);
+      expect(stderr).toContain('OPS_ALERT_EMAIL');
+      expect(stderr).toContain('opsAlertEmail');
+      expect(stderr).toContain('differ');
+      expect(stdout + stderr).not.toContain(ENV_EMAIL);
+      expect(stdout + stderr).not.toContain(FLAG_EMAIL);
+      expect(cdk).toBe('');
+    }
+  });
+
+  it('also fails on a difference in --preflight mode, before any AWS call', async () => {
+    const { code, stderr, calls } = await diff(['--preflight', '--context', `opsAlertEmail=${FLAG_EMAIL}`], { OPS_ALERT_EMAIL: ENV_EMAIL });
+    expect(code).not.toBe(0);
+    expect(stderr).toContain('differ');
+    expect(calls).toBe('');
   });
 });
