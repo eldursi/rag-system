@@ -7,7 +7,7 @@
 // it against the client's copy of the same list - and the client had widened `lane` to `string`,
 // silently discarding the union at the HTTP seam. Deriving `Tier` from `TIERS` keeps one source
 // of truth here, and `contracts/query-response.contract.json` pins it against the client's.
-export const TIERS = ['simple', 'exact', 'agentic', 'live'] as const;
+export const TIERS = ['simple', 'exact', 'answer', 'live'] as const;
 export type Tier = (typeof TIERS)[number];
 // Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
 // becomes a `related` link on the answer (D-53).

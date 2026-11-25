@@ -156,7 +156,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
   it('says the deploy works when the endpoint answered and chose to refuse', async () => {
     await withStub(
       // 200 with refused:true - the grounding gate declined, which means everything upstream worked.
-      { query: { status: 200, body: { refused: true, citations: [], lane: 'agentic', latencyMs: 90, traceId: 't-9' } } },
+      { query: { status: 200, body: { refused: true, citations: [], lane: 'answer', latencyMs: 90, traceId: 't-9' } } },
       async (baseUrl) => {
         const { code, out } = await runSmoke(baseUrl);
 

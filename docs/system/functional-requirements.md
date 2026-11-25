@@ -54,10 +54,10 @@ applies.
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-RET-01 | Classify each query deterministically and attach any **identifiers** it contains (`jira-key`, `feature-flag`, `route`, `service-repo`). Every query takes the one `agentic` lane (D-53). | Implemented | `src/modules/router/classifier.ts`, `src/modules/router/classifier.test.ts`, `contracts/query-response.contract.json` (`reachableLanes`), `tests/lane-reachability.test.ts` |
+| FR-RET-01 | Classify each query deterministically and attach any **identifiers** it contains (`jira-key`, `feature-flag`, `route`, `service-repo`). Every query takes the one `answer` lane (D-53, D-155). | Implemented | `src/modules/router/classifier.ts`, `src/modules/router/classifier.test.ts`, `contracts/query-response.contract.json` (`reachableLanes`), `tests/lane-reachability.test.ts` |
 | FR-RET-02 | Run the **exact-identifier lookup** only when the classifier finds identifiers. A lookup fault fails soft: the answer ships without `related` links, and the audit record keeps the fault in `lookupFault` (D-98). | Implemented | `src/modules/router/router.ts` (`steps`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 | FR-RET-03 | Return an exact hit that the answer does not cite as a `related` link (`{ title, url }`), never as a citation (D-53). | Implemented | `src/modules/router/router.ts` (`relatedLinks`), `src/modules/router/router.test.ts`, `contracts/query-response.contract.json` (`relatedLinkFields`) |
-| FR-RET-04 | On the agentic tier, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (default) or `Retrieve` and `Converse` (`generationPath=converse`, D-100). | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts` + their `.test.ts` |
+| FR-RET-04 | On the answer lane, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (default) or `Retrieve` and `Converse` (`generationPath=converse`, D-100). | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts` + their `.test.ts` |
 | FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`S3VectorsRetrieval`, `ConverseGeneration`) chosen by `GENERATION_PATH`; both pass one seam suite (D-68, D-100). | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/fitness/stack-ownership.fitness.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`notEquals {key:'deprecated', value:true}`), `src/adapters/bedrock/knowledge-base-retrieval.test.ts` |
@@ -155,7 +155,7 @@ The requirements whose failure would most directly break the product charter
 
 ### FR-RET-01 — Deterministic classification
 - A query containing `PROJ-1234`, `*_flag`, `/api/route`, or `group/repo` carries the matched identifiers.
-- Every query classifies as `agentic` with `mode: 'answer'` (D-53).
+- Every query classifies as `answer` with `mode: 'answer'` (D-53).
 - Classification never calls AWS.
 - *Verified by:* `src/modules/router/classifier.test.ts`.
 

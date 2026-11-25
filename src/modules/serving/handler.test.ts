@@ -62,7 +62,7 @@ describe('handleQuery (on fakes)', () => {
 
   // Verifies normal answers are serialized as HTTP-style 200 responses, because the Lambda
   // adapter should only translate this shape to API Gateway.
-  it('returns 200 with an answer for an agentic query', async () => {
+  it('returns 200 with an answer for a question', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, {
       text: 'how do our services depend on each other?',
@@ -83,7 +83,7 @@ describe('handleQuery (on fakes)', () => {
     });
     expect(res.status).toBe(200);
     if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.lane).toBe('agentic');
+    expect(res.body.lane).toBe('answer');
     expect(res.body.degraded).toBe(false);
     expect(res.body.traceId).toBe('trace-xyz'); // echoed for log correlation
     expect(typeof res.body.latencyMs).toBe('number');
@@ -127,7 +127,7 @@ describe('handleQuery (on fakes)', () => {
     expect(res.status).toBe(429);
     if (!('kind' in res.body)) throw new Error('expected an error body');
     expect(res.body.traceId).toBe('t-err');
-    expect(res.body.lane).toBe('agentic');
+    expect(res.body.lane).toBe('answer');
     expect(typeof res.body.latencyMs).toBe('number');
   });
 
@@ -296,7 +296,7 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // Verifies cost-cap errors map to 429, because callers should see a throttling/budget style
-  // response when the org-wide cap blocks agentic work.
+  // response when the org-wide cap blocks answer work.
   it('returns 429 with cost/over-cap when the org-wide cap is exhausted', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), audit, {
@@ -365,12 +365,12 @@ describe('handleQuery (on fakes)', () => {
       idempotencyKey: 'd',
     });
     expect(res.status).toBe(200);
-    expect(res.body.lane).toBe('agentic');
+    expect(res.body.lane).toBe('answer');
     expect(audit.events).toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
       sourceIp: '203.0.113.10',
       queryText: 'status of PROJ-1234',
-      tier: 'agentic',
+      tier: 'answer',
       outcome: 'answered',
       status: 200,
       idempotencyKey: 'd',
@@ -390,7 +390,7 @@ describe('handleQuery (on fakes)', () => {
     for (const text of questions) {
       const res = await handleQuery(router, new FakeAuditLog(), { text, idempotencyKey: text });
       expect(res.status, text).toBe(200);
-      expect(res.body, text).toMatchObject({ lane: 'agentic', refused: false });
+      expect(res.body, text).toMatchObject({ lane: 'answer', refused: false });
     }
     // Each answered question took one unit, so the cap is now spent.
     const over = await handleQuery(router, new FakeAuditLog(), { text: 'status of PROJ-1234', idempotencyKey: 'over' });

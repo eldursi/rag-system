@@ -121,7 +121,7 @@ If the check fails, fix the prompt file and redeploy; production runs the same f
 
 ## Emergency stop - kill switch (blocks all `/query` spend)
 The cost guard is the code that limits spending. On every question (since D-53 every question takes
-the one answer lane, still named `agentic` in the code), it checks a DynamoDB item with
+the one answer lane, `answer` in the code), it checks a DynamoDB item with
 `pk=killswitch, engaged=true`. DynamoDB is the AWS key-value database.
 ```bash
 COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \

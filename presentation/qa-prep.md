@@ -122,7 +122,7 @@ Read the page before the talk; quote its numbers, not these.
     passes `AnswerPolicy.finalise` or becomes a refusal. AWS describes an agent as a model with tools
     "orchestrated in a loop", where the model selects the tool (Generative AI Lens, "Agentic AI",
     read 2026-11-25). In our system the code fixes the order of steps, retrieval always runs, and the
-    model chooses nothing. The API's `lane: "agentic"` value is a leftover name from before D-53. That is the owner's choice of cost and
+    model chooses nothing. The API's `lane` value was `agentic`, a leftover name from before D-53; D-155 renamed it to `answer`. That is the owner's choice of cost and
     control over the highest accuracy (ADR-0017), not a technical limit. Agentic RAG, where the model
     plans sub-queries and searches several times, reopens only with evidence that multi-part
     questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit

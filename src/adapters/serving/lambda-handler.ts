@@ -97,7 +97,7 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 
 // Upper bound on a query (chars). Defence-in-depth on the no-auth, public endpoint
 // (ADR-0019 accepts no per-user throttling): an unbounded body would flow straight into a paid
-// agentic call. Generous for real questions; well under the API Gateway 10 MB payload limit (D-32).
+// answer-lane call. Generous for real questions; well under the API Gateway 10 MB payload limit (D-32).
 const MAX_QUERY_CHARS = 4000;
 // Upper bound on the caller's correlation key, so a huge header cannot bloat the audit record.
 const MAX_IDEMPOTENCY_KEY_CHARS = 256;

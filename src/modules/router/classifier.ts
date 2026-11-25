@@ -30,5 +30,5 @@ export function detectIdentifiers(text: string): Identifier[] {
 // are loose ("read/write" matches as a repo), which is harmless now: a false match costs one
 // lookup that misses, not an ungenerated answer.
 export function classify(query: Query): QueryClassification {
-  return { tier: 'agentic', identifiers: detectIdentifiers(query.text) };
+  return { tier: 'answer', identifiers: detectIdentifiers(query.text) };
 }

@@ -131,7 +131,7 @@ export class CostControlConstruct extends Construct {
       }),
     );
 
-    // ENGAGING THE KILL-SWITCH IS NOT SILENT. Writing the item takes every agentic call offline
+    // ENGAGING THE KILL-SWITCH IS NOT SILENT. Writing the item takes every answer-lane call offline
     // until someone manually resets it; before this, the breaker told nobody, and the only alarm in
     // this construct fires when the breaker ERRORS - so a clean, successful trip made the whole
     // system go dark with zero notification. The breaker logs KILL_SWITCH_ENGAGED_LOG_EVENT on
@@ -155,7 +155,7 @@ export class CostControlConstruct extends Construct {
         metric: engaged.metric({ statistic: 'Sum', period: Duration.minutes(1) }),
         threshold: 1,
         alarmDescription:
-          'Cost kill-switch ENGAGED - every agentic /query call is now refused until it is manually reset',
+          'Cost kill-switch ENGAGED - every answer-lane /query call is now refused until it is manually reset',
       });
 
       // A delivery the breaker cannot parse returns success: the errors alarm below stays OK and the

@@ -9,7 +9,7 @@ const CFG = { logGroupName: '/rag/audit', logStreamName: 'stream-1' };
 const EVENT: QueryAuditEvent = {
   timestamp: '2026-06-22T10:00:00.000Z',
   queryText: 'how does billing work?',
-  tier: 'agentic',
+  tier: 'answer',
   outcome: 'answered',
   status: 200,
   idempotencyKey: 'k1',

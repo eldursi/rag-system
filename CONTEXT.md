@@ -25,7 +25,7 @@ The retrieval core that Bedrock manages. It reads the documents, cuts them into 
 _Avoid_: vector store, index, KB (in prose)
 
 **Answer lane**:
-The one retrieval path that every Query takes. The code names it `agentic`, but no answer path runs a multi-step loop (D-127). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
+The one retrieval path that every Query takes. The code names it `answer` (renamed from `agentic`, D-155), because no answer path runs a multi-step loop (D-127). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
 _Avoid_: agentic retrieval, multi-hop search, agent loop
 
 **Evidence**:
@@ -49,7 +49,7 @@ The decision about which Tier a Query takes, plus any Identifiers that the syste
 _Avoid_: routing decision, intent
 
 **Tier**:
-A retrieval path that the system sends a Query to. Every Query takes the one Agentic (answer) lane (D-53). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
+A retrieval path that the system sends a Query to. Every Query takes the one answer lane, the value `answer` (D-53, D-155). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
 _Avoid_: lane, route, mode
 
 **Exact Match**:

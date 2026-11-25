@@ -71,27 +71,27 @@ export interface RagAnswer {
  * Pinned against the backend by `contracts/query-response.contract.json` - see
  * `test/contract.test.ts` here and `tests/fitness/query-response-contract.fitness.test.ts` there.
  */
-export const RAG_LANES = ['simple', 'exact', 'agentic', 'live'] as const;
+export const RAG_LANES = ['simple', 'exact', 'answer', 'live'] as const;
 export type RagLane = (typeof RAG_LANES)[number] | 'unknown';
 
 /**
  * What to show a colleague for a given lane.
  *
- * The raw value was rendered into the badge as-is, so the UI showed `agentic` - operator
+ * The raw value was rendered into the badge as-is, so the UI showed the lane id - operator
  * vocabulary that means nothing to the person reading it, and a word CONTEXT.md explicitly lists
  * as one to avoid. `null` hides the badge entirely, which is the honest thing to do for a tier
  * this build has no name for.
  */
 export function laneLabel(lane: RagLane): string | null {
   switch (lane) {
-    // Only 'agentic' is reachable (D-53, contracts/query-response.contract.json `reachableLanes`);
+    // Only 'answer' is reachable (D-53, contracts/query-response.contract.json `reachableLanes`);
     // the other arms keep the switch exhaustive over the closed union.
     case 'simple':
       return 'Doc search';
     case 'exact':
       return 'Exact match';
-    case 'agentic':
-      return 'Multi-step search';
+    case 'answer':
+      return 'Answer';
     // 'live' is declared only: D-47 deleted the Jira tier, so the label names no source.
     case 'live':
       return 'Live data';

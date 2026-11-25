@@ -68,7 +68,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     ]) {
       const res = await ask(router, text);
       expect(res.status, text).toBe(200);
-      expect(res.body, text).toMatchObject({ lane: 'agentic', answer: 'Generated answer.', refused: false });
+      expect(res.body, text).toMatchObject({ lane: 'answer', answer: 'Generated answer.', refused: false });
     }
     expect(generations).toBe(4);
   });

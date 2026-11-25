@@ -87,6 +87,14 @@ describe('/query response contract (client side)', () => {
     }
   });
 
+  // D-155: the one reachable lane is named `answer` (the glossary's "Answer lane"), and its badge
+  // copy says so. `agentic` is gone from the contract with no compatibility value.
+  it('names the reachable lane "answer" and labels it "Answer"', () => {
+    expect(contract.lanes).toContain('answer');
+    expect(contract.lanes).not.toContain('agentic');
+    expect(laneLabel('answer')).toBe('Answer');
+  });
+
   // 'unknown' is deliberately not in the contract: it is the client's own "this build does not
   // recognise what the backend sent", and it must hide the badge rather than show a bare word.
   it('an unrecognised lane hides the badge instead of rendering it', () => {

@@ -1,7 +1,7 @@
 // Circuit-breaker Lambda (ticket #14, ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic;
 // when the daily cost budget is breached it ENGAGES the kill-switch by writing the kill-switch item
 // in the cost table (pk='killswitch', engaged=true). DynamoCostGuard's strongly consistent GetItem
-// on that item then blocks every subsequent agentic call (D-138).
+// on that item then blocks every subsequent answer-lane call (D-138).
 //
 // The kill-switch substrate is DynamoDB, not SSM (ADR-0007 update 2026-06-22) - so the breaker just
 // flips one item, and the cost guard's read before every call enforces it.
@@ -162,7 +162,7 @@ export async function handleBudgetEvent(
       budgetName: check.budgetName,
       accountId: config.expected.accountId,
       engagedAt: config.killSwitch.nowIso,
-      note: 'all agentic calls are now refused until the kill-switch item is manually reset',
+      note: 'all answer-lane calls are now refused until the kill-switch item is manually reset',
     })}`,
   );
   return { engaged: true, budgetName: check.budgetName };

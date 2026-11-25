@@ -33,7 +33,7 @@ export interface QueryRequest {
 // Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
 // lane, round-trip time, and a correlation id without a second call.
 export interface ResponseDiagnostics {
-  readonly lane: Tier; // always 'agentic' since D-53; the type is the declared union
+  readonly lane: Tier; // always 'answer' since D-53 (renamed from 'agentic', D-155); the type is the declared union
   readonly latencyMs: number; // server-measured routing time
   readonly traceId: string; // correlation id for support / log lookup
 }

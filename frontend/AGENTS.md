@@ -52,6 +52,6 @@ Own pnpm workspace (`pnpm-workspace.yaml` here). Rules: see the root AGENTS.md.
 - A citation card shows its number and its title as a link, nothing else; the answer has no footer chips
   and the trace id is not on screen (D-119). `laneLabel` and `RAG_LANES` stay for the wire contract only.
   The wire type `RagCitation` still carries `snippet` and `modifiedAt`.
-- `degraded` is always false and only the `agentic` lane is reachable (D-53).
+- `degraded` is always false and only the `answer` lane is reachable (D-53).
 - Copy and comments name no Jira tier (D-47) and no IP allowlist (D-48).
 - Why 4 packages, why the backend plugin exists, shadcn, which repo, context management: `docs/why-the-frontend-is-shaped-this-way.md`.

@@ -237,11 +237,11 @@ ingestion/     # Python: common/ (engine.py, protocol.py, handler.py, lease.py, 
 
 ## 7. Query routing
 
-Every question takes **one lane** (D-53): it is generated, grounded by `AnswerPolicy`, and counted by the cost guard. Identifier hits become `related` links on the answer. The `Tier` union in `src/core/entities/entities.ts` names `simple`, `exact`, `agentic` and `live`, but the classifier always returns `agentic`. No answer path runs a multi-step loop (D-127).
+Every question takes **one lane** (D-53): it is generated, grounded by `AnswerPolicy`, and counted by the cost guard. Identifier hits become `related` links on the answer. The `Tier` union in `src/core/entities/entities.ts` names `simple`, `exact`, `answer` and `live`, but the classifier always returns `answer`. No answer path runs a multi-step loop (D-127).
 
 | Lane | Trigger | Path |
 |---|---|---|
-| **Agentic (answer)** | Every question | Generation through `AnswerGenerationPort` |
+| **Answer** (`answer`) | Every question | Generation through `AnswerGenerationPort` |
 
 **Classification** happens before invocation: deterministic identifier rules in `src/modules/router/classifier.ts`. Don't over-engineer the classifier. The identifiers only drive the exact lookup for `related` links; they do not choose a lane.
 

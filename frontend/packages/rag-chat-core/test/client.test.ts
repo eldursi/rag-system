@@ -36,7 +36,7 @@ const sampleAnswer: RagAnswer = {
   refused: false,
   degraded: false,
   contextUsagePercent: 42,
-  lane: 'agentic',
+  lane: 'answer',
   latencyMs: 250,
   traceId: 'trace-1',
 };

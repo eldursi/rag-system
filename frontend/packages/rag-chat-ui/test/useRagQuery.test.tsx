@@ -21,7 +21,7 @@ function answer(text: string, traceId: string): RagAnswer {
     refused: false,
     degraded: false,
     contextUsagePercent: 1,
-    lane: 'agentic',
+    lane: 'answer',
     latencyMs: 10,
     traceId,
   };

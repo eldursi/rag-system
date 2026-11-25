@@ -22,7 +22,7 @@ function answer(traceId: string, sessionId?: string): RagAnswer {
     refused: false,
     degraded: false,
     contextUsagePercent: 0,
-    lane: 'agentic',
+    lane: 'answer',
     latencyMs: 1,
     traceId,
     ...(sessionId ? { sessionId } : {}),

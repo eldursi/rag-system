@@ -11,7 +11,7 @@ const answer = (over: Partial<RagAnswer> = {}): RagAnswer => ({
   refused: false,
   degraded: false,
   contextUsagePercent: 12,
-  lane: 'agentic',
+  lane: 'answer',
   latencyMs: 840,
   traceId: 'trace-1',
   ...over,

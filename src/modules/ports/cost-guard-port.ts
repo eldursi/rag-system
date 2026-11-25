@@ -10,12 +10,12 @@ export type Authorization =
   | { readonly decision: 'blocked'; readonly reason: string; readonly cause: 'cap' | 'kill-switch' };
 
 // External-boundary port (ADR-0012): DynamoDB adapter + fake. ONE domain method
-// (ADR-0007/0012): an atomic check-and-increment against the org-wide daily agentic query-count
+// (ADR-0007/0012): an atomic check-and-increment against the org-wide daily answer-lane query-count
 // cap (day-one default 10 per UTC day). NOT reserve/reconcile: the cap is a query count, not a cost
 // estimate (AGENTS.md rule 6). Each call is a fresh paid-attempt admission;
 // client request keys remain correlation data, not a replay/deduplication mechanism.
 export interface CostGuardPort {
-  // Atomically authorizes and records one fresh agentic execution. A retry may represent work
+  // Atomically authorizes and records one fresh answer-lane execution. A retry may represent work
   // already sent to the model, so it must obtain—and consume—another allowance (ADR-0007).
   authorizeAgenticCall(): Promise<Result<Authorization, CostGuardError>>;
 }

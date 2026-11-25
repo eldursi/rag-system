@@ -29,7 +29,7 @@ describe('an error code is indistinguishable from a Jira key (documented v1 limi
     // AUTH-4031 is an error code in the seeded corpus, not an identifier any document declares.
     // The regex cannot tell it from PROJ-1234, so it becomes a jira-key.
     const c = classify(q('what does error code AUTH-4031 mean?'));
-    expect(c.tier).toBe('agentic');
+    expect(c.tier).toBe('answer');
     expect(c.identifiers).toEqual([{ kind: 'jira-key', value: 'AUTH-4031' }]);
   });
 
@@ -110,7 +110,7 @@ describe('the parts that are unambiguous still work', () => {
   // is owner task E1 (ADR-0002): this goes red if bare snake_case flags become detectable.
   it('golden case e3 detects no identifier, despite its exact-identifier label', () => {
     const c = classify(q('what is the feature flag new_checkout_v2?'));
-    expect(c.tier).toBe('agentic');
+    expect(c.tier).toBe('answer');
     expect(c.identifiers).toEqual([]);
   });
 
@@ -124,9 +124,9 @@ describe('the parts that are unambiguous still work', () => {
     ]);
   });
 
-  it('a question with no identifier goes to the agentic lane', () => {
+  it('a question with no identifier goes to the answer lane', () => {
     const c = classify(q('how do I roll back a deploy?'));
-    expect(c.tier).toBe('agentic');
+    expect(c.tier).toBe('answer');
     expect(c.identifiers).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 // Pins which lanes /query can emit (D-53): `reachableLanes` in
 // `contracts/query-response.contract.json` must equal the tiers `src/modules/router/classifier.ts`
-// returns. Today that is 'agentic' only. 'live' stays declared, with no adapter behind it (D-47).
+// returns. Today that is 'answer' only. 'live' stays declared, with no adapter behind it (D-47).
 // The other lanes stay declared so `laneLabel()` keeps an exhaustive switch; they are not traffic.
 // The set is read from the classifier source, not typed in: only the source proves the classifier
 // cannot emit a lane. Wiring a lane must update `reachableLanes` in the same change.
@@ -29,6 +29,11 @@ describe('the contract distinguishes declared lanes from reachable ones', () => 
       'classifier.ts emits a different tier set than contracts/query-response.contract.json ' +
         'declares reachable - update reachableLanes in the same change.',
     ).toEqual([...contract.reachableLanes].sort());
+  });
+
+  it('names the one reachable lane "answer" (D-155)', () => {
+    expect(contract.reachableLanes).toEqual(['answer']);
+    expect(contract.lanes).not.toContain('agentic');
   });
 
   it('names the unreachable lanes rather than leaving them to be inferred', () => {

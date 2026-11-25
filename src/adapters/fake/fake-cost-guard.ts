@@ -16,7 +16,7 @@ export class FakeCostGuard implements CostGuardPort {
     private readonly killed = false,
   ) {}
 
-  // Authorizes a fake agentic execution and blocks once the org-wide cap is reached.
+  // Authorizes a fake answer-lane execution and blocks once the org-wide cap is reached.
   async authorizeAgenticCall(): Promise<Result<Authorization, CostGuardError>> {
     if (this.killed) return ok({ decision: 'blocked', reason: 'kill-switch engaged', cause: 'kill-switch' });
     if (this.count >= this.dailyCap) {

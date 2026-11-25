@@ -9,7 +9,7 @@ describe('classifier', () => {
   // lane: identifiers produce `related` links, they do not choose a lane (D-53).
   it('detects a Jira identifier and keeps the answer lane', () => {
     const c = classify({ text: 'What is the status of PROJ-1234?' });
-    expect(c.tier).toBe('agentic');
+    expect(c.tier).toBe('answer');
     expect(c.identifiers.some((i) => i.kind === 'jira-key' && i.value === 'PROJ-1234')).toBe(true);
   });
 
@@ -21,9 +21,9 @@ describe('classifier', () => {
   });
 
   // Verifies a plain question takes the one answer lane and detects no identifiers (D-53).
-  it('defaults a plain question to the agentic tier with no identifiers', () => {
+  it('defaults a plain question to the answer tier with no identifiers', () => {
     const c = classify({ text: 'How do our services depend on each other?' });
-    expect(c.tier).toBe('agentic');
+    expect(c.tier).toBe('answer');
     expect(c.identifiers).toHaveLength(0);
   });
 });

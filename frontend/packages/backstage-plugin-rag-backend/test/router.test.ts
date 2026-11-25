@@ -180,7 +180,7 @@ async function withApi(reply: (seen: Seen) => Reply, extraConfig: Record<string,
 const USER_REF = 'user:default/jane.doe';
 const USER_HASH = createHash('sha256').update(USER_REF).digest('hex');
 const QUESTION = 'How do I rotate the payments-api TLS certificate?';
-const ANSWER = JSON.stringify({ answer: 'Use the runbook.', citations: [], lane: 'agentic', traceId: 'trace-123' });
+const ANSWER = JSON.stringify({ answer: 'Use the runbook.', citations: [], lane: 'answer', traceId: 'trace-123' });
 
 function post(host: Host, path: string, body: unknown, headers: Record<string, string>) {
   return fetch(`${host.url}${path}`, {

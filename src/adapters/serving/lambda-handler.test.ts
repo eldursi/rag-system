@@ -128,7 +128,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  // Oversized text is rejected at the edge as 400, not passed through to a paid agentic call.
+  // Oversized text is rejected at the edge as 400, not passed through to a paid answer-lane call.
   it('rejects text over the max length with 400', async () => {
     const res = await handlerWith()(event(JSON.stringify({ text: 'x'.repeat(5000) }), { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(400);

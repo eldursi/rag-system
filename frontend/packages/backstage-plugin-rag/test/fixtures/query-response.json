@@ -16,7 +16,7 @@
   "refused": false,
   "degraded": false,
   "contextUsagePercent": 42,
-  "lane": "agentic",
+  "lane": "answer",
   "latencyMs": 120,
   "traceId": "trace-fixture-1"
 }

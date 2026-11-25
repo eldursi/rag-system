@@ -107,7 +107,7 @@ lane with a hit.** The other two pass, but not the way the label implies:
 |---|---|---|---|
 | `e1` | `/api/payments` | **exact** ✅ | a declared `route:` identifier — plus a spurious `service-repo:api/payments` the route text also matches |
 | `e2` | error code `AUTH-4031` | exact, then **misses** | the regex cannot tell an error code from a Jira key, and no document declares `jira-key:AUTH-4031`, so the answer comes from the semantic fallback |
-| `e3` | feature flag `new_checkout_v2` | **agentic** | the classifier's feature-flag pattern requires a trailing `_flag`; the corpus declares `new_checkout_v2` without one, so no identifier is detected at all |
+| `e3` | feature flag `new_checkout_v2` | **answer** | the classifier's feature-flag pattern requires a trailing `_flag`; the corpus declares `new_checkout_v2` without one, so no identifier is detected at all |
 
 None of that is a bug. `classifier.ts` says outright that precise error-code detection is
 "deliberately left out of v1", and docs/01 §7 says not to over-build the classifier ahead of the
@@ -115,6 +115,6 @@ eval-gated router scope (ADR-0002). The behaviour is pinned by
 `src/modules/router/classifier-ambiguity.test.ts` so that changing it is a decision.
 
 **What it means for the numbers:** a per-category accuracy for `exact-identifier` is not a
-measurement of the exact lane. Two of its three cases are answered agentically. Read the overall
+measurement of the exact lane. Two of its three cases take the answer lane, like every other case. Read the overall
 rate, not that category, until the golden set is curated — which is **E1**, an owner task. The
 labels have not been changed here: re-categorising cases silently would move a recorded baseline.
