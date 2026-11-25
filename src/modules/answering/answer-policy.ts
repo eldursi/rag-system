@@ -10,6 +10,11 @@ import type { AnswerabilityPort } from '../ports/answerability-port.js';
 // confident guess.
 export const REFUSAL_TEXT = "I couldn't find a grounded answer in the docs.";
 
+// What the user sees when the input-output guardrail blocks the question or the answer (ticket 72,
+// D-155). Still a refusal (`refused: true`), never an error.
+export const GUARDRAIL_BLOCK_TEXT =
+  "I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.";
+
 // Resolves internal Evidence citations into caller-facing ResponseCitations (the C1 boundary
 // enforcement, done in ONE place so every answer path is consistent). Drops any citation whose
 // passageRef does not resolve to a real passage (no dangling refs ship), and dedupes by passage so
@@ -65,7 +70,8 @@ export class AnswerPolicy {
     // input guardrail blocked the question) is carried on the refusal, so the audit records its kind.
     const citations = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
-      return ok({ text: REFUSAL_TEXT, citations: [], refused: true, ...(evidence.trace ? { trace: evidence.trace } : {}) });
+      const text = evidence.guardrailBlocked ? GUARDRAIL_BLOCK_TEXT : REFUSAL_TEXT;
+      return ok({ text, citations: [], refused: true, ...(evidence.trace ? { trace: evidence.trace } : {}) });
     }
 
     const evidenceText = evidence.passages.map((p) => p.text).join('\n');

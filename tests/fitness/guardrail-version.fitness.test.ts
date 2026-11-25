@@ -19,7 +19,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
-import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
+import { deniedTopicPolicyItems, ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
 import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 
 type CfnProps = Record<string, unknown>;
@@ -222,8 +222,9 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
   });
 
   // D-125: a filter strength change alone must also cut a new version, so the fingerprint covers
-  // the content filters as well as the PII list.
-  it('fingerprints the synthesized PII list and filter strengths together', () => {
+  // the content filters as well as the PII list. D-155 (ticket 72, ADR-0008 amendment, owner-approved
+  // 2026-11-25): it covers each denied topic too.
+  it('fingerprints the synthesized PII list, filter strengths and denied topics together', () => {
     const app = new App();
     const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
     const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
@@ -233,7 +234,14 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
       .PiiEntitiesConfig.map((e) => e.Type);
     const filterItems = (io.ContentPolicyConfig as { FiltersConfig: { Type: string; InputStrength: string }[] })
       .FiltersConfig.map((f) => `${f.Type}=${f.InputStrength}`);
-    expect(ioVersionDescription()).toEqual(ioGuardrailVersionDescription('classic', [...pii, ...filterItems]));
+    type CfnTopic = { Name: string; Definition: string; Examples?: string[]; InputEnabled?: boolean; OutputEnabled?: boolean };
+    const topics = (io.TopicPolicyConfig as { TopicsConfig: CfnTopic[] }).TopicsConfig.map((t) => ({
+      name: t.Name, definition: t.Definition, examples: t.Examples ?? [],
+      inputEnabled: t.InputEnabled === true, outputEnabled: t.OutputEnabled === true,
+    }));
+    expect(ioVersionDescription()).toEqual(
+      ioGuardrailVersionDescription('classic', [...pii, ...filterItems, ...deniedTopicPolicyItems(topics)]),
+    );
     expect(ioGuardrailVersionDescription('classic', ['EMAIL', 'VIOLENCE=HIGH']))
       .not.toEqual(ioGuardrailVersionDescription('classic', ['EMAIL', 'VIOLENCE=MEDIUM']));
   });

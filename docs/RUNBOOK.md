@@ -464,6 +464,14 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `contextUsagePercent` very low | the answer leant on a fraction of what was retrieved — often a breadth or ranking problem |
   | `citedUris` empty on an answer | it answered without citing anything; check `AnswerPolicy` and the refusal path |
 
+  **A refusal with the block text (D-155).** A user who sees "I can't help with this request. For legal, financial or
+  personnel questions, ask the legal, finance or HR team." met a guardrail block, not a missing answer. The audit record
+  has `outcome: refused` and a trace of `guardrail-intervened/input` (the question was blocked: a denied topic, a prompt
+  attack or harmful content) or `guardrail-intervened/output` (the answer was blocked: only the `Legal Advice` topic).
+  A fair question that was blocked is a false positive. Read the `queryText`, then change the topic definition in
+  `DENIED_TOPICS` (`infra/constructs/query-api-construct.ts`); a deploy cuts a new guardrail version. No alarm fires for
+  one block; `ObservabilityRefusalRateAlarm` fires when many questions are refused.
+
   The record deliberately does **not** hold text snippets. The URI identifies the document. Copying
   document text into a second store would give that text a second retention policy.
 

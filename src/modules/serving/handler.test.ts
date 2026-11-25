@@ -13,7 +13,7 @@ import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
-import { AnswerPolicy, REFUSAL_TEXT } from '../answering/answer-policy.js';
+import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
 import { S3VectorsRetrieval } from '../../adapters/bedrock/s3-vectors-retrieval.js';
 import type { AuditLogPort } from '../ports/audit-log-port.js';
 
@@ -219,9 +219,41 @@ describe('handleQuery (on fakes)', () => {
 
     expect(res.status).toBe(200);
     expect('answer' in res.body && res.body.refused).toBe(true);
-    expect('answer' in res.body && res.body.answer).toBe(REFUSAL_TEXT);
+    expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT); // ticket 72, D-155
     expect(checks).toEqual([]);
     expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'INTERVENED' }] });
+  });
+
+  // Ticket 72 (D-155): a denied topic that blocks the ANSWER is also a refusal with the block text,
+  // not an error, and the audit record names the output stage.
+  it('refuses a question whose answer the output guardrail blocked, with the block text (ticket 72)', async () => {
+    const checks: string[] = [];
+    const blocked = { send: async () => ({ sessionId: 's', output: { text: 'This answer cannot be shown.' }, guardrailAction: 'INTERVENED' }) };
+    const router = new Router({
+      freshnessGate: new FakeFreshnessGate(),
+      generation: new S3VectorsRetrieval(blocked, {
+        knowledgeBaseId: 'kb',
+        modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
+        inputOutputGuardrail: { guardrailId: 'gr-io', guardrailVersion: '1' },
+      }),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy({
+        async check(_query, answerText) {
+          checks.push(answerText);
+          return ok({ grounded: true });
+        },
+      }),
+    });
+    const audit = new FakeAuditLog();
+
+    const res = await handleQuery(router, audit, { text: 'What does the supplier contract mean for me?', idempotencyKey: 't72' });
+
+    expect(res.status).toBe(200);
+    expect('answer' in res.body && res.body.refused).toBe(true);
+    expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT);
+    expect(checks).toEqual([]);
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/output', detail: 'INTERVENED' }] });
   });
 
   // D-108: an off-topic question whose uncited reply the PII filter masked is not an input block.

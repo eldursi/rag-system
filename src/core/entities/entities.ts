@@ -91,6 +91,9 @@ export interface Evidence {
   readonly passages: readonly Passage[];
   readonly citations: readonly Citation[];
   readonly trace?: readonly TraceEvent[];
+  // True when the input-output guardrail blocked the question or the answer (ticket 72, D-155). The
+  // Answer policy refuses it with its own user text. A masked answer is not a block.
+  readonly guardrailBlocked?: boolean;
 }
 
 // One retrieved source as the audit log will record it (ticket 22 reads it): its key, its score

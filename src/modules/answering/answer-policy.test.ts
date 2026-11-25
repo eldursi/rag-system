@@ -1,7 +1,7 @@
 // AnswerPolicy tests: prove grounding/refusal behavior is centralized and independent of
 // Bedrock Guardrails (AGENTS.md rule 5).
 import { describe, it, expect } from 'vitest';
-import { AnswerPolicy, REFUSAL_TEXT } from './answer-policy.js';
+import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { err, ok } from '../../core/result/result.js';
@@ -126,6 +126,25 @@ describe('AnswerPolicy', () => {
     const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('the user question','answer', dangling);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
+  });
+
+  // Ticket 72 (D-155): a guardrail block is still a refusal (200, refused: true), with its own user
+  // text. Only the Answer policy chooses the text; it never calls grounding on a block.
+  it('refuses a guardrail block with the block text, runs no grounding check, and keeps the trace', async () => {
+    const trace = [{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }];
+    const checks: string[] = [];
+    const policy = new AnswerPolicy({ async check(_q, answer) { checks.push(answer); return ok({ grounded: true }); } });
+    const res = await policy.finalise('Can I sue my manager?', '', { passages: [], citations: [], trace, guardrailBlocked: true });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value).toEqual({ text: GUARDRAIL_BLOCK_TEXT, citations: [], refused: true, trace });
+    expect(GUARDRAIL_BLOCK_TEXT).toBe("I can't help with this request. For legal, financial or personnel questions, ask the legal, finance or HR team.");
+    expect(checks).toEqual([]);
+  });
+
+  it('keeps REFUSAL_TEXT for an empty draft that is not a guardrail block', async () => {
+    const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('q', '', { passages: [], citations: [] });
+    expect(res.ok && res.value.text).toBe(REFUSAL_TEXT);
   });
 
   // Verifies refusal traces are preserved for audit logging, because ADR-0008 requires every

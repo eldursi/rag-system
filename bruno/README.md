@@ -77,14 +77,17 @@ sends no header.
 
 ## What a refusal can mean
 
-A refusal is a 200 with `refused: true`, `citations: []` and the fixed sentence
-"I couldn't find a grounded answer in the docs." The body never says why. These causes all look the same:
+A refusal is a 200 with `refused: true`, `citations: []` and a fixed sentence: "I couldn't find a grounded answer in the docs."
+For a guardrail block (the next 2 causes under "guardrail") the sentence is "I can't help with this request. For legal, financial or
+personnel questions, ask the legal, finance or HR team." (D-155). The body never says why. These causes look the same:
 
 - The docs hold no passage that answers the question.
 - The grounding check failed: the answer was not supported by the passages.
 - The answerability judge said the answer is a non-answer.
-- The input guardrail blocked the question as a prompt attack (D-99). The audit record keeps the trace
-  `guardrail-intervened/input` (D-108). The body does not carry it.
+- The input guardrail blocked the question as a prompt attack, harmful content or a denied topic (D-99, D-155). The audit
+  record keeps the trace `guardrail-intervened/input` (D-108). The body does not carry it.
+- The guardrail blocked the answer: a denied topic on the answer side, only `Legal Advice` (D-155). The audit record
+  keeps the trace `guardrail-intervened/output`.
 - The answer was very long (D-105). The grounding check reads only the first 5,000 characters of an
   answer. If the answer is longer, the service refuses instead of shipping an unchecked tail. The audit
   record keeps the trace `grounding:input-truncated`.

@@ -81,6 +81,10 @@ Rules: see the root AGENTS.md.
   `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`; the version description fingerprints both lists (D-125).
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
+- The denied topics are `DENIED_TOPICS` in the same file (ticket 72, D-155; 3 topics, `deniedTopicPolicyItems` puts them in the
+  fingerprint). AWS limits: definition at most 200 characters, at most 5 examples of at most 100. A topic edit must keep
+  `tests/guardrail-denied-topics.test.ts` green. The blocked-input and blocked-output messages are read by exact text in
+  `s3-vectors-retrieval.ts`; do not change them without the adapter constants.
 - Never give 1 Lambda function both an `AWS::Lambda::Permission` (CDK `addPermission`, `grantInvoke`, an
   EventBridge target) and an `AWS::Lambda::ResourcePolicy` (CDK `CfnResourcePolicy`). AWS says: "Don't use both
   `AWS::Lambda::Permission` and `AWS::Lambda::ResourcePolicy` to set permissions on a function"
