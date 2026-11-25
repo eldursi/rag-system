@@ -30,3 +30,40 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
 - 2026-11-25 (D-152): owner: "If it's a custom MCP that I write, it should be fine." Unblocked. Option 2 is our own MCP server with `modelcontextprotocol/typescript-sdk` (v2.4.0, 2026-10-23).
 - 2026-11-25 (D-151): owner asked whether Backstage should call the Gateway too, long term. Answer: yes, once MCP is allowed, 1 Gateway can front both (Backstage through an HTTP passthrough target, agents through MCP), with 1 Entra ID token check. API Gateway must then accept only the Gateway (IAM), or there are 2 doors. Not before MCP is allowed.
 - 2026-11-25 (late evening, D-154): owner: not MVP ("the MCP isn't MVP right now"); first clients Cursor and Kiro; AgentCore Gateway or our own code with the MCP TypeScript SDK: undecided. The identity provider for MCP clients is part of the shelved Entra work (ticket 77), a to-do. Plan and diagrams: the handoff of 2026-11-25 18:14, sections 3.3, 7 and 8 (Phase B).
+- 2026-11-25 (night, D-155): the plan for when this ticket starts (moved here from the session handoff of 2026-11-25
+  18:14, so it lives in the repo). Facts with links: `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
+  (Gateway case), `docs/research/well-architected-proposal-2026-11-25.md` (diagrams, SEC02-BP02, SEC09-BP03),
+  `docs/research/backstage-entra-m2m-auth-2026-11-25.md` (Entra token claims).
+  - B0, owner gate (1 batch): the first client (Cursor or Kiro, D-154); the identity provider (Entra ID, which needs
+    2 app registrations and an Entra admin; Cognito; or IAM); "one way in": production API mode `secret-header`, with
+    the Gateway sending the secret (and dev too?); the company policy owner confirms the Gateway counts as our own
+    MCP (D-152); option 1 (AgentCore Gateway) or option 2 (our own server, MCP TypeScript SDK).
+  - B1, research refresh (subagent, medium effort): API Gateway stage target versus HTTP passthrough for 1 tool
+    `ask_the_docs`; the outbound `API_KEY` header for `x-rag-proxy-secret`; putting the token's `sub` into
+    `x-rag-user` (interceptor Lambda?); MCP client sign-in with the chosen identity provider (OAuth 2.1 with PKCE; Entra
+    has no dynamic client registration `[VERIFY]`); `CfnGateway` and `CfnGatewayTarget` in aws-cdk-lib 2.277 or later
+    `[VERIFY]`; per-user rate limits; how the tool result carries citations.
+  - B2, ADR for the new front door: 2 ways in, limits, identity, audit; amend ADR-0020 if the API mode changes.
+  - B3, build (opt-in context such as `mcpGateway=on`, test-first): the Gateway with an inbound JWT or IAM
+    authorizer, a target for `POST /query`, the outbound secret header, a rate limit; synth tests; a fitness test
+    that allows the Gateway only with API mode `secret-header`.
+  - B4, dev pilot (owner yes): deploy, connect the first client, ask 20 golden-set questions through MCP and compare
+    them with REST (the "Done when" above).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Coding agent (Cursor or Kiro)
+    participant I as Identity provider
+    participant G as AgentCore Gateway
+    participant Q as API Gateway /query
+    participant L as Query Lambda
+    A->>I: sign in (OAuth)
+    I-->>A: access token
+    A->>G: tools/call ask_the_docs(question) + token
+    G->>G: check token, per-user limit
+    G->>Q: POST /query + x-rag-proxy-secret + x-rag-user
+    Q->>L: request
+    L-->>G: answer, citations, refused flag
+    G-->>A: tool result: answer + source links
+```
