@@ -20,6 +20,12 @@ On `/query` it also forwards the `x-rag-session-id` header. That header keeps a 
 It never forwards `Origin`, `Cookie` or `Authorization`.
 ADR-0019 says Backstage is the intended route to the API. It is not a barrier that the API enforces.
 
+> **Compatibility.** Read these values from `package.json` of this package.
+>
+> - Backstage packages: `@backstage/core-components` `^0.18.10` and `@backstage/core-plugin-api` `^1.12.6`.
+> - Legacy frontend system only. The plugin has no `createFrontendPlugin` entry, so a host on the new frontend system cannot use the install steps below.
+> - React: the code is tested with React 18.3 (`^18.3.1` in `devDependencies`). The peer range also allows React 17.
+
 ## 1. Build the 2 tarballs
 
 Run these steps in the RAG repository, in the `frontend/` folder.

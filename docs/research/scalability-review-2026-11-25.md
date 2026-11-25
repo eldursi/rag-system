@@ -15,6 +15,9 @@
   OpsAlerts email of 2026-11-24 (section 1).
 - **Live update (2026-11-25):** a later read of the dev account set the rows marked "(live 2026-11-25)". No timeout
   occurred in dev in 14 days; every sync failed on the GitLab 401. HEAD `fc1f4bf` is now deployed to dev.
+- **Code update (2026-11-25, 21:30 UTC, read against `d89fb5d`):** KB-1 needs no change (its row explains why).
+  The production daily cap is 125, not 10 (D-147). Questions 4, 5 and 6 are answered (D-147, D-138, D-137).
+  X-2 now counts 223 duplicate files.
 
 **Status values.** CONFIRMED means the code or config at `424c97e` shows it. UNVERIFIED means it needs a live run,
 a browser check or an owner fact. Priority: P0 = now; P1 = before the deployer hand-off; P2 = later.
@@ -23,7 +26,7 @@ Effort: S = under 1 day; M = 1 to 3 days; L = 1 week or more.
 ## Executive summary: what bites first
 
 1. **Ingestion:** the dev sync of 2026-11-24 failed on a GitLab 401, not a timeout, and dev still runs the old machine. In code, 1 batch timeout fails the whole source run.
-2. **Knowledge base and generation:** the daily cap of 10 bites first; after that, no `maxTokens` limits throughput near 1 question/s.
+2. **Knowledge base and generation:** the daily cap bites first (10 at review time; 125 since D-147). The `maxTokens` concern is void: CDK defaults it to 800 (KB-1).
 3. **UI scalability:** a gateway 429 shows "Request failed with status 429", and 1 user can take all 20 Lambda slots.
 4. **UI docs and stack:** the frontend plugin supports only the legacy Backstage frontend system, and no doc says so.
 5. **Slides:** the deck shows a "live" demo and a test count that are stale, and hides first-import size and timeout facts.
@@ -68,11 +71,11 @@ So the capacity estimates differ too: 2 to 3.3 questions/s (KB) against 0.8 to 2
 
 | ID | Suggestion | Why | Priority | Effort | Evidence | Status |
 |---|---|---|---|---|---|---|
-| KB-1 | Set `"generationMaxTokens": 800` in `deployment/production.json` (dev already uses 800). | Bedrock reserves `input + max_tokens` per request against TPM. Without a limit the system may top out near 1 question/s. 800 gives about 8 times more headroom and bounds cost. | P0 | S (config, deployer-safe) | `deployment/production.json` (no `generationMaxTokens`); https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html | CONFIRMED (config); dev value CONFIRMED (live 2026-11-25): query Lambda `GENERATION_MAX_TOKENS` = 800; default `max_tokens` of `RetrieveAndGenerate` UNVERIFIED |
+| KB-1 | ~~Set `"generationMaxTokens": 800` in `deployment/production.json` (dev already uses 800).~~ No change needed (see Status). | Bedrock reserves `input + max_tokens` per request against TPM. Without a limit the system may top out near 1 question/s. 800 gives about 8 times more headroom and bounds cost. | P0 | S (config, deployer-safe) | `deployment/production.json` (no `generationMaxTokens`); https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html | CONFIRMED (config); dev value CONFIRMED (live 2026-11-25): query Lambda `GENERATION_MAX_TOKENS` = 800; default `max_tokens` of `RetrieveAndGenerate` UNVERIFIED. **NO CHANGE NEEDED (code, 2026-11-25):** without the context, CDK sets 800 for every environment, production too (`DEFAULT_GENERATION_MAX_TOKENS`, `infra/config.ts:147`, `:162`; read in `infra/retrieval-stack.ts:75`; since `d1cd457`, D-57). The `production.json` key is `generationMaxOutput`, not `generationMaxTokens` (`infra/deployment-config.ts:43-45`) |
 | KB-2 | Run 1 dev load test before the cap goes up: 5, 10 and 20 questions/s for 5 min each, through the Backstage backend. Record p50/p95 per stage, throttles and `TransactionConflict`. Then read the applied quotas with Service Quotas. | Every quota and latency number here is a published default or an estimate. The account is shared with another project (D-21). Also merges the UI report's load-test item. | P1 | M | No load test recorded (earlier genai-lens finding 8) | Quotas read (live 2026-11-25): Haiku 4.5 cross-region 5,000,000 TPM and 10,000 RPM; load test UNVERIFIED |
 | KB-3 | Align the stage throttle with function capacity: rate about concurrency / p95 (about 3 rps), burst about 20. Raise both together later. | The stage admits 20 rps and burst 40, but reserved concurrency 20 serves only about 1 to 3 questions/s. The excess becomes Lambda throttles, not clean 429s (failure-modes Q2.2). See also UI-2. | P1 | S (constant + fitness test) | `infra/constructs/query-api-construct.ts:93-96`, `:322`, `:434-435` | CONFIRMED (live 2026-11-25): stage `prod` rate 20, burst 40; reserved concurrency 20; latency UNVERIFIED under load (77 dev invocations in 14 days: max 4.9 s); **BUILT 2026-11-25** on `feat/scale-and-context` (D-139, D-141); deployed to dev 2026-11-25; the stage burst does not stop a parallel burst (D-141 live check) |
 | KB-4 | Deduplicate passages (by source and text) before you build `evidenceText` for the grounding check. | `RetrieveAndGenerate` repeats references. Duplicates raise grounding text units: about 30 % of the cost, and a quota of 106 units/s. | P1 | S (run the eval gate) | `src/modules/answering/answer-policy.ts:71` (joins every passage), `:73` | CONFIRMED (code); quota CONFIRMED (live 2026-11-25): L-086556D1 = 106 text units/s |
-| KB-5 | Cost guard: replace the 2-item transaction with 1 conditional `UpdateItem` on the counter. Read the kill switch with a 5 to 10 s cache. Add jittered backoff. | Every request contends on 2 hot items. About 10 simultaneous admissions can cancel each other and give 502s. | P1 | M (ADR-0007 amendment; owner decision) | `src/adapters/dynamo/dynamo-cost-guard.ts:67-73`, `:81-107` | CONFIRMED (code); burst level UNVERIFIED; **BUILT 2026-11-25** on `feat/scale-and-context` (D-138); deployed to dev 2026-11-25 |
+| KB-5 | Cost guard: replace the 2-item transaction with 1 conditional `UpdateItem` on the counter. Read the kill switch with a 5 to 10 s cache. Add jittered backoff. (Built differently: a strongly consistent kill-switch read, no cache, D-138.) | Every request contends on 2 hot items. About 10 simultaneous admissions can cancel each other and give 502s. | P1 | M (ADR-0007 amendment; owner decision) | `src/adapters/dynamo/dynamo-cost-guard.ts:67-73`, `:81-107` | CONFIRMED (code); burst level UNVERIFIED; **BUILT 2026-11-25** on `feat/scale-and-context` (D-138); deployed to dev 2026-11-25 |
 | KB-6 | Allow 2 to 3 SDK attempts on calls that add no model spend: freshness `BatchGetItem`, `ApplyGuardrail`, the judge and `PutLogEvents`. Keep 1 attempt on `RetrieveAndGenerate`. | A short throttle after the paid generation now becomes a 502. | P1 | S (ADR-0007 amendment) | `src/adapters/aws-client-config.ts:10` | CONFIRMED (code); **BUILT 2026-11-25** on `feat/scale-and-context` (D-138 (owner: no extra retries on the judge or ApplyGuardrail)); deployed to dev 2026-11-25 |
 | KB-7 | Run the grounding check and the answerability judge in parallel. Keep the same decision rule. | Saves about 0.3 to 0.6 s per answer. `AnswerPolicy.finalise` stays the only gate (rule 5). | P2 | S | `src/modules/answering/answer-policy.ts:73`, `:90` | CONFIRMED (sequence); saving UNVERIFIED |
 | KB-8 | Move the 15:00 UTC sync to 12:00 UTC, at lunchtime when query traffic is lower (owner decision 2026-11-25: 03:00 + 12:00 UTC). | Titan V2 is 300,000 TPM, not adjustable. Semantic chunking embeds every changed sentence. | P2 | S (`sync-timing.ts`, fitness tests) | `infra/constructs/sync-timing.ts:43` | Quota CONFIRMED (live 2026-11-25): L-DE641971 = 300,000 TPM, not adjustable; KB embeds with `amazon.titan-embed-text-v2:0`; effect on queries UNVERIFIED; **BUILT 2026-11-25** on `feat/scale-and-context` (D-137); deployed to dev 2026-11-25 |
@@ -80,8 +83,8 @@ So the capacity estimates differ too: 2 to 3.3 questions/s (KB) against 0.8 to 2
 | KB-10 | Streaming of progress events (`retrieving`, `checking`), with the answer sent only after `AnswerPolicy` passes. Do not stream raw tokens. Also answers UI-4. | The user sees nothing for the whole answer time. Streaming also removes the 29 s ceiling. | P2 | L | REST API `BUFFERED` default; https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode.html | CONFIRMED (no streaming) |
 | KB-11 | Past about 15 questions/s: use `GENERATION_PATH=converse`, or an answer cache keyed on normalised text and index watermark. | `RetrieveAndGenerate` is 20/s per Region and cannot be raised. The Converse path loses sessions (D-120). | P2 | L (ADR) | https://docs.aws.amazon.com/general/latest/gr/bedrock.html | CONFIRMED (live 2026-11-25): L-AFA1CDAB = 20/s, not adjustable |
 
-Not a suggestion, a fact: the daily cap of 10 (`deployment/production.json:9`, ADR-0007) bites at the 11th question.
-Every other row matters only after the owner raises it.
+Not a suggestion, a fact: the daily cap bites first. At review time it was 10 (ADR-0007). Since D-147 (2026-11-25) it is 125
+(`deployment/production.json:9`), for about 25 expected daily users.
 
 ## 3 UI: scalability
 
@@ -142,7 +145,7 @@ The iCloud copy `presentation/slidev/slides 2.md` is older and still shows the v
 | ID | Suggestion | Why | Priority | Effort | Evidence | Status |
 |---|---|---|---|---|---|---|
 | X-1 | Fix Mermaid diagrams in the dark (slate) palette, site-wide. Likely fix: remove the fixed white canvas, or give it a per-scheme colour. Check in a browser in both palettes. | The diagrams are nearly unreadable in dark mode (for example `docs/02_architecture_diagrams.md`, `docs/system/system-map.md`). The first guess blamed `mermaid-init.js`, but it passes no theme: Material applies the dark Mermaid theme. `extra.css` then forces a white background, so light dark-theme text sits on white. | P1 | S | `docs/stylesheets/extra.css:428-433`; `docs/javascripts/mermaid-init.js:4-7`, `:12-13` | FIXED 2026-11-25: cause CONFIRMED as `docs/stylesheets/extra.css:433` (`background: #ffffff` for all schemes); now `var(--rag-surface)`. Checked in Chrome in both themes on 4 pages; `mkdocs build --strict` exit 0. |
-| X-2 | Delete the iCloud duplicate files ("* 2.*", "* 3.*"). Compare each with its original first; keep the newer content. Then add a local check that fails on new ones, in `./scripts/doctor.sh` and at the start of `pnpm run check`. | 456 such files exist (outside `.git`, `node_modules`, `cdk.out`, `site`): 198 in `presentation`, 95 in `ingestion`. `.gitignore` hides them, so a CI test cannot see them. `ASSET_EXCLUDE` does not exclude them, so a `* 2.py` can enter the exporter zip. | P0 | S | `.gitignore:30`; `mkdocs.yml` `exclude_docs`; `infra/constructs/python-export-lambda.ts:34` | CONFIRMED (find count, 2026-11-25) |
+| X-2 | Delete the iCloud duplicate files ("* 2.*", "* 3.*"). Compare each with its original first; keep the newer content. Then add a local check that fails on new ones, in `./scripts/doctor.sh` and at the start of `pnpm run check`. | 456 such files exist (outside `.git`, `node_modules`, `cdk.out`, `site`): 198 in `presentation`, 95 in `ingestion`. `.gitignore` hides them, so a CI test cannot see them. `ASSET_EXCLUDE` does not exclude them, so a `* 2.py` can enter the exporter zip. | P0 | S | `.gitignore:30`; `mkdocs.yml` `exclude_docs`; `infra/constructs/python-export-lambda.ts:34` | CONFIRMED (find count, 2026-11-25); 223 at 21:30 UTC (same `find` exclusions). Owner, 2026-11-25: do not delete now |
 | X-3 | Run `aws login`, then repeat the live reads: Step Functions executions, Lambda `Duration`/`Errors`/`Throttles`, ingestion job statistics, Service Quotas. | The AWS session expired during the review. No finding here is confirmed from live data. | P0 | S | `aws sts get-caller-identity` error in all 3 scalability reports | CONFIRMED (the error); live reads done (live 2026-11-25), see `.claude/reports/live-verify-and-deploy-2026-11-25.md` |
 | X-4 | Watch item only: Zensical. The owner decided not to migrate. Recheck only if Material for MkDocs support ends. | No action now. | P2 | none | Owner decision, 2026-11-25 | n/a |
 
@@ -153,7 +156,7 @@ Ordered. None of these 10 items crosses a one-way door.
 1. **ING-13, X-3 and ING-4:** fix the dev GitLab token (401), log in to AWS, deploy HEAD to dev (69e), and run 1 real-size sync. This replaces the stale `SyncWorkflow` and turns most UNVERIFIED rows into facts.
 2. **ING-1:** treat an export batch timeout as `incomplete`, so the run still ingests what it exported.
 3. **ING-2:** retry `GetIngestionJob` and raise its timeout to 30 s, so 1 slow read does not hold the lock for 24 h 30 min.
-4. **KB-1:** set `generationMaxTokens: 800` in `deployment/production.json` (config only).
+4. ~~**KB-1:** set `generationMaxTokens: 800` in `deployment/production.json` (config only).~~ Not needed: CDK defaults to 800 (KB-1 row).
 5. **ING-3:** lower the guessed batch weights in the contract until ING-7 measures them.
 6. **X-2:** delete the iCloud duplicates and add the local check.
 7. **SL-1 to SL-5:** make the deck honest about the dev state and the sync size, before the next talk.
@@ -177,9 +180,9 @@ Webhooks (a later option after ING-8) add a public endpoint; that is a security 
 1. Have you seen a real timeout, or was the failure this 401 (dev sync, 2026-11-24 15:00 UTC, `meridian/handbook`)? If a real timeout: which Lambda or state machine, in dev or in local tests? Dev still runs the old `SyncWorkflow`, not Shape C (D-133, D-135).
 2. Which GitLab plan does the company use? It sets the real rate limit (ING-6).
 3. What are the largest GitLab repository (file count) and the largest Confluence space (page count)? They set ING-5 and ING-10.
-4. When will the daily cap of 10 go up, and to what? How many users and what peak questions per minute do you expect?
-5. Do you accept a kill switch that is eventually consistent by a few seconds (KB-5)? Do you accept SDK retries on cheap calls (KB-6)? Both amend ADR-0007.
-6. Is a 19:00 UTC second sync acceptable instead of 15:00 (KB-8)?
+4. ~~When will the daily cap of 10 go up, and to what?~~ Answered: 125 a day for about 25 users (D-147). Open: the peak questions per minute.
+5. ~~Do you accept a kill switch that is eventually consistent by a few seconds (KB-5)? Do you accept SDK retries on cheap calls (KB-6)?~~ Answered: strong kill-switch read, retries by call (D-138).
+6. ~~Is a 19:00 UTC second sync acceptable instead of 15:00 (KB-8)?~~ Answered: 03:00 and 12:00 UTC (D-137).
 7. Will the company Backstage host move to the new frontend system, and which Backstage release does it run (FE-1, FE-4)?
 8. When is the next talk? It sets the priority of SL-1 to SL-10.
 9. May the builder delete all iCloud duplicates after a content check, including the 198 under `presentation/` (X-2)?

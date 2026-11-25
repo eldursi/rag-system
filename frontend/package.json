@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "description": "Frontend workspace for the RAG chat UIs (Backstage plugin + standalone app), built on the shared headless @rag/chat-core package. Separate from the CDK backend workspace at repo root.",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "backstage:check": "pnpm --filter @rag/chat-core --filter @rag/chat-ui run build && (cd packages/backstage-plugin-rag && pnpm run typecheck && pnpm run test && pnpm run pack:check) && (cd packages/backstage-plugin-rag-backend && pnpm run typecheck && pnpm run test && pnpm run pack:check) && pnpm run backstage:portability",

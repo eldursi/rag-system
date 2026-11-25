@@ -114,8 +114,8 @@ frontend:
     - pnpm run typecheck
     - pnpm run test
 
-# F7: the Backstage plugin is deliberately EXCLUDED from the frontend npm workspaces (its
-# Material-UI v4 peer ranges would force --legacy-peer-deps on the whole workspace), so the
+# F7: the Backstage plugin is deliberately EXCLUDED from the frontend pnpm workspace (its
+# Material-UI v4 peer ranges and `file:` dependencies need an isolated install), so the
 # `frontend` job above never builds or typechecks it. Required launch UI code could therefore fail
 # while the pipeline stayed green. This job installs it from its own lockfile and runs the same
 # isolated gate developers run, including the F6 portability regression - which packs the real

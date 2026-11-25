@@ -56,7 +56,7 @@ function resolveClient(props: RagChatProps): RagClient {
 /**
  * The standalone surface's chat component: a query box, loading state, and the
  * answer view (Markdown answer, numbered citations, refusal surface,
- * footer metadata, and the feedback/report control). Consumes
+ * and the feedback/report control). Consumes
  * `@rag/chat-core` only — no host-specific styling assumptions.
  */
 export function RagChat(props: RagChatProps): React.JSX.Element {

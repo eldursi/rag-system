@@ -40,6 +40,29 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.citations[0].modifiedAt).toBe(1717200000);
   });
 
+  // KB-4: RetrieveAndGenerate repeats a reference once per citation span. Grounding bills text
+  // units, so identical passage text goes to the check once, in first-seen order.
+  it('sends each distinct passage text to the grounding check once', async () => {
+    let seen = '';
+    const spy: GroundingPort = {
+      async check(_q, _a, evidenceText) {
+        seen = evidenceText;
+        return ok({ grounded: true, trace: [] });
+      },
+    };
+    const repeated: Evidence = {
+      passages: [{ text: 'p0', sourceUri: 's3://a' }, { text: 'p1', sourceUri: 's3://b' }, { text: 'p0', sourceUri: 's3://a' }],
+      citations: [
+        { startIndex: 0, endIndex: 1, passageRef: 0 },
+        { startIndex: 2, endIndex: 3, passageRef: 1 },
+        { startIndex: 4, endIndex: 5, passageRef: 2 },
+      ],
+    };
+    const res = await new AnswerPolicy(spy).finalise('q', 'an answer', repeated);
+    expect(res.ok).toBe(true);
+    expect(seen).toBe('p0\np1');
+  });
+
   // C1: a citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to
   // the same passage collapse to one source.
   it('drops dangling citation refs and dedupes by passage (C1)', async () => {

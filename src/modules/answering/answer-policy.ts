@@ -73,7 +73,9 @@ export class AnswerPolicy {
       return ok({ text, citations: [], refused: true, ...(evidence.trace ? { trace: evidence.trace } : {}) });
     }
 
-    const evidenceText = evidence.passages.map((p) => p.text).join('\n');
+    // KB-4: RetrieveAndGenerate repeats a reference once per citation span; each repeat would
+    // bill grounding text units again. The check reads text only, so identical text counts once.
+    const evidenceText = [...new Set(evidence.passages.map((p) => p.text))].join('\n');
     // The query is required by the live contextual-grounding policy (found via deploy test).
     const checked = await this.grounding.check(query, answerText, evidenceText);
     if (!checked.ok) return checked; // backend failure -> surface as a typed error

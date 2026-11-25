@@ -11,6 +11,12 @@ The rules and entry points are in `frontend/AGENTS.md`.
 - `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). On `/query` it also forwards the `x-rag-session-id` header of a follow-up (D-120). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
 
+## Prerequisites
+
+- Node 24 (the version in `.nvmrc` at the repo root).
+- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with the standalone installer, not Corepack.
+- Run `pnpm install --frozen-lockfile` in `frontend/` before the first build.
+
 To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then
 run `pnpm run backstage:install && pnpm run backstage:check` for the plugins.
 Run `build` first. The packages resolve through `dist/`, which is not committed, so on a clean checkout

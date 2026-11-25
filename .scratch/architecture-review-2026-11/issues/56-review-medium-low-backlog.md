@@ -13,8 +13,8 @@ Every box is ticked, or struck through with the D- entry that declines it.
 
 ### Medium
 - [ ] **M4** A truncated GitLab compare loses changes and deletions `[VERIFY]` (does GitLab set `compare_timeout` on truncation?). `ingestion/gitlab_export/gitlab_client.py:117-144`, `adapter.py:76`, `97-109`. Fix: walk the tree when `len(diffs)` reaches the diff limit; test a truncated list without the flag (`test_change_only_sync.py:367-370` covers only the flag).
-- [ ] **M5** `index.updatedAt` is fresh while 1 scope is stale. `src/adapters/dynamo/dynamo-freshness-gate.ts:99-121`, `ingestion/common/lease.py:98-108`, D-74. Fix: write `oldestStaleSince` (minimum `lastGoodSync` of stale scopes) into the watermark and use it in `updatedAt` and `stale`; test that joins a stale scope with `updatedAt`.
-- [ ] **M7** The money backstop cannot see model spend on a system inference profile. `infra/deployment-config.ts:15` accepts `inference-profile/`; `deploy-dev.sh:176-180` only warns. Fix: in `assertDeployableProductionConfig` require `application-inference-profile` for `modelArn` and `answerabilityModelArn`; fail the production review when the `project` tag is not `Active`.
+- [x] ~~**M5**~~ (closed as designed, D-157) `index.updatedAt` is fresh while 1 scope is stale. `src/adapters/dynamo/dynamo-freshness-gate.ts:99-121`, `ingestion/common/lease.py:98-108`, D-74. Fix: write `oldestStaleSince` (minimum `lastGoodSync` of stale scopes) into the watermark and use it in `updatedAt` and `stale`; test that joins a stale scope with `updatedAt`.
+- [x] **M7** (covered by D-107 and D-146, D-157) The money backstop cannot see model spend on a system inference profile. `infra/deployment-config.ts:15` accepts `inference-profile/`; `deploy-dev.sh:176-180` only warns. Fix: in `assertDeployableProductionConfig` require `application-inference-profile` for `modelArn` and `answerabilityModelArn`; fail the production review when the `project` tag is not `Active`.
 - [ ] **M8** Production CI gaps. (a) `.gitlab-ci.yml:24` pipes the pnpm installer to `sh` in jobs that hold production credentials: use a pinned image or Corepack with a checksum (failure-modes P9). (b) The deploy jobs gate only on `$DEPLOYMENT_ENABLED`: add `$CI_COMMIT_REF_PROTECTED == "true"` (D-87 open owner decision; `scripts/deploy-production.ts:94`). (c) The review artifact does not bind the synthesized template or the `cdk diff` (`deploy-production.ts:112`).
 - [ ] **M9** Ingestion does not enforce "employee-readable". `visibility` and `archived` are read but unused (D-77). Fix: skip and Tombstone a project whose `visibility` is `private` unless the config allows it; document that the Confluence service account must have an ordinary employee's rights (ADR-0010; S5).
 
@@ -31,3 +31,13 @@ Not in this ticket, because they are not Medium or Low: B1 (secret header, D-95,
 ## Comments
 - 2026-11-19: open items, checked against the code: M4, M5 (no `oldestStaleSince` in `src/`, `ingestion/`, `infra/`), M7 (`infra/deployment-config.ts` still accepts `inference-profile/`), M8 (a)-(c), M9, L1 (`contextUsagePercent` still in `src/modules/serving/handler.ts`), L6 (ticket 55).
 - Owner decisions needed: M8 (a) the pnpm installer (conflicts with the recorded "no Corepack" choice), (b) the protected-ref rule (D-87), (c) binding the template or `cdk diff` into the review artifact; L1 (`contextUsagePercent` is a public contract field).
+- 2026-11-25 (orchestrator, read against `d89fb5d`): **M7 covered, no build.** CDK wraps `modelArn` and
+  `answerabilityModelArn` in a tagged `CfnApplicationInferenceProfile` (`infra/retrieval-stack.ts:61-63`, D-107), so a
+  system profile ARN in `production.json` still gets spend tagged `project`. `pnpm run deploy:review` refuses while the
+  `project` cost tag is not Active (D-146). **M5 still open as behaviour, but designed:** a stale scope sets only
+  `partial: true` (`ingestion/common/lease.py:107`); `updatedAt` and `stale` ignore its age, as `docs/RUNBOOK.md:221-223`
+  and D-74 state. The fix changes `contracts/source-record.contract.json` and `contracts/query-response.contract.json`
+  (`updatedAt`, `stale`), so it needs an owner decision: close as designed, build the contract change, or set
+  `stale` from `partial`. **M9** waits for the owner: a default skip of `private` GitLab projects can tombstone real
+  company content.
+- 2026-11-25 (owner): M5 "Close as designed"; M9 "Warn only" (keep indexing, warning event and alarm). Both in D-157.
