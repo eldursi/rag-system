@@ -153,6 +153,7 @@ nav:
       - AgentCore Evaluations, the input it needs (2026-11-25): research/agentcore-evaluations-input-2026-11-25.md
       - The cost of 1 request, where the model tokens come from (2026-11-25): research/cost-per-request-2026-11-25.md
       - Backstage to the API, Entra ID authentication (2026-11-25): research/backstage-entra-m2m-auth-2026-11-25.md
+      - Proposal with diagrams, checked against Well-Architected (2026-11-25): research/well-architected-proposal-2026-11-25.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
