@@ -5,7 +5,9 @@ headers {
 docs {
   rag-system query API. Base URL is {{baseUrl}} and ends with a slash.
   1. POST {{baseUrl}}query takes { "text": string, "idempotencyKey": string }.
-  2. POST {{baseUrl}}feedback takes { "traceId": string, "verdict": "up" | "down" }.
+  2. POST {{baseUrl}}feedback takes { "traceId": string, "verdict": "up" | "down" } and, optionally, "comment" (at most 2000
+     characters) and "category": one of not-factually-correct, outdated, missing-source, other. A category with verdict
+     "up", or any other value, is a 400.
   3. GET {{baseUrl}} serves the diagnostic console (dev only, D-51 amendment).
   4. Mode none (default): no auth, the API is public (ADR-0019). Mode secret-header (ADR-0020, D-95): every
      request must send x-rag-proxy-secret. The collection sends it from the environment variable proxySecret

@@ -7,10 +7,17 @@ import type { FeedbackError } from '../../core/errors/errors.js';
 
 export type FeedbackVerdict = 'up' | 'down';
 
+// The wire keys of the optional thumbs-down category (D-154). The UI maps each key to its label.
+// Pinned to `contracts/query-response.contract.json` `feedbackCategories` by
+// `tests/feedback-category-contract.test.ts`.
+export const FEEDBACK_CATEGORIES = ['not-factually-correct', 'outdated', 'missing-source', 'other'] as const;
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+
 export interface FeedbackEvent {
   // The answer's correlation id (response v2 `traceId`) - links the verdict to the audited query.
   readonly traceId: string;
   readonly verdict: FeedbackVerdict;
+  readonly category?: FeedbackCategory; // optional, thumbs-down only (validated by the handler)
   readonly comment?: string; // optional free text (bounded by the handler)
   readonly sourceIp?: string; // best-effort, for the same audit posture as /query (ADR-0019)
   readonly timestamp: string; // ISO 8601, set by the handler

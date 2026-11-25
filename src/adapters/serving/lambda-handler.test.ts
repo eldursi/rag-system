@@ -199,6 +199,22 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('passes a feedback category from the JSON body to the store', async () => {
+    const feedback = new FakeFeedback();
+    const handler = makeFeedbackHandler(feedback);
+    const res = await handler(event(JSON.stringify({ traceId: 'trace-1', verdict: 'down', category: 'missing-source' })));
+    expect(res.statusCode).toBe(200);
+    expect(feedback.recorded[0]).toMatchObject({ verdict: 'down', category: 'missing-source' });
+  });
+
+  it.each([['"wrong"'], ['5'], ['null']])('400s a feedback category of %s without writing', async (category) => {
+    const feedback = new FakeFeedback();
+    const handler = makeFeedbackHandler(feedback);
+    const res = await handler(event(`{"traceId":"trace-1","verdict":"down","category":${category}}`));
+    expect(res.statusCode).toBe(400);
+    expect(feedback.recorded).toHaveLength(0);
+  });
+
   it('rejects an untrusted browser origin before writing feedback', async () => {
     const feedback = new FakeFeedback();
     const handler = makeFeedbackHandler(feedback, { trustedOrigins: ['https://backstage.example.test'] });

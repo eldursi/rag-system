@@ -141,6 +141,54 @@ describe('<RagChat>', () => {
     });
   });
 
+  it('reports a problem: the category is optional and lists the 4 owner labels', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(200, { ok: true })
+    );
+
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /report a problem/i }));
+
+    const select = screen.getByLabelText(/category/i) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    const options = Array.from(select.options).filter((o) => o.value !== '');
+    expect(options.map((o) => o.textContent)).toEqual([
+      'Not factually correct',
+      'Outdated',
+      'Missing source',
+      'Other',
+    ]);
+    expect(options.map((o) => o.value)).toEqual(['not-factually-correct', 'outdated', 'missing-source', 'other']);
+  });
+
+  it('reports a problem: a chosen category goes into the feedback payload', async () => {
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/query')) return jsonResponse(200, groundedAnswer);
+      return jsonResponse(200, { ok: true });
+    });
+
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /report a problem/i }));
+    await user.selectOptions(screen.getByLabelText(/category/i), 'Outdated');
+    await user.click(screen.getByRole('button', { name: /^submit$/i }));
+
+    expect(await screen.findByText(/thanks.+reported/i)).toBeInTheDocument();
+    const feedbackCall = calls.find((c) => c.url.endsWith('/feedback'));
+    expect(JSON.parse(String(feedbackCall?.init?.body))).toEqual({
+      traceId: 'trace-grounded-1',
+      verdict: 'down',
+      category: 'outdated',
+    });
+  });
+
   it('reports a problem: thumbs-up submits verdict "up" immediately', async () => {
     const { client, calls } = makeClient((call) => {
       if (call.url.endsWith('/query')) return jsonResponse(200, groundedAnswer);

@@ -173,6 +173,15 @@ describe('RagClient.submitFeedback', () => {
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ traceId: 't-1', verdict: 'up' }));
   });
 
+  it('sends the optional category in the /feedback body', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => new Response('{"ok":true}', { status: 200 }));
+    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
+
+    await client.submitFeedback({ traceId: 't-1', verdict: 'down', category: 'outdated' });
+
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ traceId: 't-1', verdict: 'down', category: 'outdated' }));
+  });
+
   it('returns ok:false on a 502 response', async () => {
     const { fetchImpl } = fakeFetch(() => new Response('bad gateway', { status: 502 }));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });

@@ -26,6 +26,19 @@ describe('DynamoFeedback (mock client, no AWS calls)', () => {
     });
   });
 
+  it('stores the category beside the comment, and omits it when there is none', async () => {
+    const doc = client();
+    const feedback = new DynamoFeedback(doc, { tableName: 'feedback' });
+
+    await feedback.record({
+      traceId: 'trace-1', verdict: 'down', category: 'outdated', comment: 'old version', timestamp: '2026-09-23T12:00:00Z',
+    });
+    await feedback.record({ traceId: 'trace-2', verdict: 'down', timestamp: '2026-09-23T12:00:00Z' });
+
+    expect(doc.inputs[0].Item).toMatchObject({ category: 'outdated', comment: 'old version' });
+    expect(doc.inputs[1].Item).not.toHaveProperty('category');
+  });
+
   it('rejects an invalid retention configuration at construction', () => {
     expect(() => new DynamoFeedback(client(), { tableName: 'feedback', retentionDays: 0 })).toThrow(/retentionDays/);
   });

@@ -20,6 +20,38 @@ describe('handleFeedback', () => {
     expect(feedback.recorded[0]).toMatchObject({ verdict: 'down', comment: 'wrong service' });
   });
 
+  it.each(['not-factually-correct', 'outdated', 'missing-source', 'other'] as const)(
+    'records a down-vote with category %s',
+    async (category) => {
+      const feedback = new FakeFeedback();
+      const res = await handleFeedback({ traceId: 't-3', verdict: 'down', category, comment: 'details' }, feedback);
+      expect(res.status).toBe(200);
+      expect(feedback.recorded[0]).toMatchObject({ verdict: 'down', category, comment: 'details' });
+    },
+  );
+
+  it('records a down-vote without a category (the category is optional)', async () => {
+    const feedback = new FakeFeedback();
+    const res = await handleFeedback({ traceId: 't-4', verdict: 'down' }, feedback);
+    expect(res.status).toBe(200);
+    expect(feedback.recorded[0]).not.toHaveProperty('category');
+  });
+
+  it.each(['wrong', '', 'Outdated', 5, null])('400s the category %j, which is not one of the 4 keys', async (category) => {
+    const feedback = new FakeFeedback();
+    // @ts-expect-error - exercising runtime validation of a bad category
+    const res = await handleFeedback({ traceId: 't', verdict: 'down', category }, feedback);
+    expect(res.status).toBe(400);
+    expect(feedback.recorded).toHaveLength(0);
+  });
+
+  it('400s a category on an up-vote, even a valid one', async () => {
+    const feedback = new FakeFeedback();
+    const res = await handleFeedback({ traceId: 't', verdict: 'up', category: 'outdated' }, feedback);
+    expect(res.status).toBe(400);
+    expect(feedback.recorded).toHaveLength(0);
+  });
+
   it('400s a missing traceId', async () => {
     const res = await handleFeedback({ traceId: '', verdict: 'up' }, new FakeFeedback());
     expect(res.status).toBe(400);

@@ -248,9 +248,32 @@ export type RagResult =
 
 export type FeedbackVerdict = 'up' | 'down';
 
+/**
+ * The wire keys of the optional thumbs-down category (ticket 74, D-154). Pinned against the backend
+ * by `contracts/query-response.contract.json` `feedbackCategories` - see `test/contract.test.ts`.
+ */
+export const FEEDBACK_CATEGORIES = ['not-factually-correct', 'outdated', 'missing-source', 'other'] as const;
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+
+/** What the category picker shows for a wire key. */
+export function feedbackCategoryLabel(category: FeedbackCategory): string {
+  switch (category) {
+    case 'not-factually-correct':
+      return 'Not factually correct';
+    case 'outdated':
+      return 'Outdated';
+    case 'missing-source':
+      return 'Missing source';
+    case 'other':
+      return 'Other';
+  }
+}
+
 export interface RagFeedbackInput {
   traceId: string;
   verdict: FeedbackVerdict;
+  /** Optional, only with verdict 'down'; the API answers 400 for a category on 'up'. */
+  category?: FeedbackCategory;
   comment?: string;
 }
 

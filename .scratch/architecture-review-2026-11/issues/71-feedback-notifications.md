@@ -232,3 +232,6 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
   contains" and the first "Done when" test changed to match.
 - 2026-11-19: owner answered questions 2 and 3 (D-124): reuse the alarm inbox (`OpsAlerts`); no SMS
   for now. Question 4 (the cap of 10 a day) stays open.
+- 2026-11-25 (night, D-155): ticket 74 added an optional `category` to each feedback item (1 of 4 keys:
+  `not-factually-correct`, `outdated`, `missing-source`, `other`; thumbs-down only). The email design must
+  show it next to the comment.

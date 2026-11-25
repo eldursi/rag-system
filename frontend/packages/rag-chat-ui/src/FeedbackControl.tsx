@@ -1,7 +1,7 @@
 // The thumbs-up / report-a-problem control under an answer, on `useRagFeedback`.
 // The only copy: the Backstage plugin renders this one too (ticket 19).
 import { useState, type FormEvent } from 'react';
-import type { RagClient } from '@rag/chat-core';
+import { FEEDBACK_CATEGORIES, feedbackCategoryLabel, type FeedbackCategory, type RagClient } from '@rag/chat-core';
 import { useRagFeedback } from '@rag/chat-core/react';
 
 export interface FeedbackControlProps {
@@ -11,13 +11,14 @@ export interface FeedbackControlProps {
 
 /**
  * The "report a problem" control. 👍 submits verdict
- * 'up' immediately; 👎 / "Report a problem" reveals a short comment
- * textarea whose Submit posts verdict 'down' with the comment. Either path
+ * 'up' immediately; 👎 / "Report a problem" reveals an optional category
+ * picker and a short comment textarea whose Submit posts verdict 'down' with both. Either path
  * ends in a "Thanks — reported" confirmation.
  */
 export function FeedbackControl({ client, traceId }: FeedbackControlProps): React.JSX.Element {
   const { submit, state } = useRagFeedback(client);
   const [reportOpen, setReportOpen] = useState(false);
+  const [category, setCategory] = useState<FeedbackCategory | ''>('');
   const [comment, setComment] = useState('');
 
   const handleUp = (): void => {
@@ -26,7 +27,12 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
 
   const handleReportSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    void submit({ traceId, verdict: 'down', comment: comment.trim() || undefined });
+    void submit({
+      traceId,
+      verdict: 'down',
+      category: category || undefined,
+      comment: comment.trim() || undefined,
+    });
   };
 
   if (state === 'sent') {
@@ -63,6 +69,20 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
       )}
       {reportOpen && (
         <form className="rag-chat__feedback-report" onSubmit={handleReportSubmit}>
+          <label htmlFor={`rag-chat-feedback-category-${traceId}`}>Category (optional)</label>
+          <select
+            id={`rag-chat-feedback-category-${traceId}`}
+            className="rag-chat__feedback-select"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as FeedbackCategory | '')}
+          >
+            <option value="">Choose a category</option>
+            {FEEDBACK_CATEGORIES.map((key) => (
+              <option key={key} value={key}>
+                {feedbackCategoryLabel(key)}
+              </option>
+            ))}
+          </select>
           <label htmlFor={`rag-chat-feedback-comment-${traceId}`}>What went wrong?</label>
           <textarea
             id={`rag-chat-feedback-comment-${traceId}`}

@@ -11,18 +11,42 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  FEEDBACK_CATEGORIES,
   RAG_BACKEND_ERROR_KINDS,
   RAG_INDEX_FIELDS,
   RAG_LANES,
   RAG_RELATED_LINK_FIELDS,
   errorTitle,
   errorTone,
+  feedbackCategoryLabel,
   laneLabel,
 } from '../src/types.js';
 
 const contract = JSON.parse(
   readFileSync(new URL('../../../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
-) as { lanes: string[]; errorKinds: string[]; relatedLinkFields: string[]; indexFields: string[] };
+) as {
+  lanes: string[];
+  errorKinds: string[];
+  relatedLinkFields: string[];
+  indexFields: string[];
+  feedbackCategories: string[];
+};
+
+// Ticket 74 (D-154): the optional category on a thumbs-down. The wire carries the key; the UI shows the label.
+describe('/feedback category contract (client side)', () => {
+  it('FEEDBACK_CATEGORIES is exactly the contract category set', () => {
+    expect([...FEEDBACK_CATEGORIES].sort()).toEqual([...contract.feedbackCategories].sort());
+  });
+
+  it('every category key has its owner-approved label', () => {
+    expect(contract.feedbackCategories.map((key) => feedbackCategoryLabel(key as (typeof FEEDBACK_CATEGORIES)[number]))).toEqual([
+      'Not factually correct',
+      'Outdated',
+      'Missing source',
+      'Other',
+    ]);
+  });
+});
 
 describe('/query related-link contract (client side)', () => {
   it('RAG_RELATED_LINK_FIELDS is exactly the contract related-link fields', () => {

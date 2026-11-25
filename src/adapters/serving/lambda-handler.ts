@@ -11,7 +11,7 @@ import { auditRejected, handleQuery, type QueryRequest } from '../../modules/ser
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
 import type { Router } from '../../modules/router/router.js';
 import type { AuditLogPort } from '../../modules/ports/audit-log-port.js';
-import type { FeedbackPort, FeedbackVerdict } from '../../modules/ports/feedback-port.js';
+import type { FeedbackCategory, FeedbackPort, FeedbackVerdict } from '../../modules/ports/feedback-port.js';
 import { err, ok, type Result } from '../../core/result/result.js';
 
 // Minimal shape of the API Gateway REST proxy event (only the fields we read).
@@ -235,11 +235,13 @@ export function makeFeedbackHandler(
     }
     const body = parseJsonObjectBody(event);
     if (!body.ok) return json(400, { error: body.error.message }, origin, browserPolicy);
-    const f = body.value as { traceId?: unknown; verdict?: unknown; comment?: unknown };
+    const f = body.value as { traceId?: unknown; verdict?: unknown; category?: unknown; comment?: unknown };
     const response = await handleFeedback(
       {
         traceId: typeof f.traceId === 'string' ? f.traceId : '',
         verdict: f.verdict as FeedbackVerdict, // handler validates the value
+        // Any present value goes through, so the handler can 400 a non-string category.
+        ...(f.category !== undefined ? { category: f.category as FeedbackCategory } : {}),
         ...(typeof f.comment === 'string' ? { comment: f.comment } : {}),
         ...(sourceIp ? { sourceIp } : {}),
       },

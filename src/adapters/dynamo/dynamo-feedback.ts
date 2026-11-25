@@ -50,6 +50,7 @@ export class DynamoFeedback implements FeedbackPort {
             verdict: event.verdict,
             timestamp: event.timestamp,
             ttl: this.nowSec() + this.retentionSeconds,
+            ...(event.category ? { category: event.category } : {}),
             ...(event.comment ? { comment: event.comment } : {}),
             ...(event.sourceIp ? { sourceIp: event.sourceIp } : {}),
           },

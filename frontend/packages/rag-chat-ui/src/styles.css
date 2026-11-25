@@ -344,6 +344,16 @@ a.rag-chat__citation-title {
   font-weight: 600;
 }
 
+.rag-chat__feedback-select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.5rem;
+  color: var(--rag-chat-fg);
+  background: var(--rag-chat-surface);
+  border: 1px solid var(--rag-chat-border);
+  border-radius: var(--rag-chat-radius);
+}
+
 .rag-chat__feedback-textarea {
   font: inherit;
   font-size: 0.85rem;
