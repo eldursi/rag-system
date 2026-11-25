@@ -112,7 +112,7 @@ class GitLabHttpSource:
         except READ_ERRORS as exc:
             log.error("cannot read the head of %s after retries: %s", project, exc)
             raise ProjectUnreadable(str(exc)) from exc
-        return ProjectHead(branch, sha, str(info.get("web_url", "")), str(info.get("visibility", "")))
+        return ProjectHead(branch, sha, str(info.get("web_url", "")))
 
     def compare(self, project: str, from_sha: str, to_sha: str) -> tuple[Diff, ...] | None:
         """The paths changed between the two commits, or ``None`` when the tree must be walked:

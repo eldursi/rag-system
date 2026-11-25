@@ -18,17 +18,11 @@ fetch the same paths again on every run; the tree walk skips each file already s
 """
 from __future__ import annotations
 
-import json
-import logging
-
 from common.engine import Changes, Document, SyncState, fail_closed_when_every_scope_is_stale, stored_keys_under
 
 from . import content, manifest
 from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable
 from .ports import GitLabSource
-
-log = logging.getLogger(__name__)
-PRIVATE_LOG_EVENT = "RAG_INGEST_PROJECT_PRIVATE"  # log only, no alarm (finding M9, owner, D-157)
 
 # 500 paths at the 80 a minute pacer take 375 s, under 1 exporter call (900 s).
 COMPARE_MAX_PATHS = 500
@@ -72,10 +66,6 @@ class GitLabAdapter:
             prior = state.cursors.get(prefix)
             try:
                 head = self._source.head(project)
-                if head.visibility == "private":
-                    # Warn only: the project stays indexed; a person confirms it is fine to index.
-                    log.warning("%s %s", PRIVATE_LOG_EVENT, json.dumps(
-                        {"source": self.name, "scope": project, "visibility": head.visibility}))
                 diffs = None
                 if prior and prior["defaultBranch"] == head.branch:
                     if prior["sha"] == head.sha:
