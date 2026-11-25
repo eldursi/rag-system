@@ -16,6 +16,15 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-138"></a>
+### D-138 🟢 Cost guard: strong kill-switch read, 1 conditional counter update, retries by call *(2026-11-25, owner decision grill Q7; review rows KB-5, KB-6; [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md) amendment 2026-11-25)*
+- **The defect.** Every admission put the same 2 items (`killswitch`, `count#<day>`) in 1 `TransactWriteItems`. Overlapping admissions cancel each other with `TransactionConflict`; the guard retried at once with no backoff and returned 502 after 3 attempts.
+- **Changed.** `DynamoCostGuard` sends a strongly consistent `GetItem` on the kill switch (no cache), then 1 conditional `UpdateItem` on the day counter. No transaction; the conflict loop is deleted. Engaged → 429 `cost/kill-switch` without touching the counter; `ConditionalCheckFailedException` → 429 `cost/over-cap`.
+- **Retries.** The counter update: 1 SDK attempt, plus a code retry on throttling only (`ThrottlingException`, `ProvisionedThroughputExceededException`, `RequestLimitExceeded`), full jitter from 50 ms, at most 2 retries. A 500 or a timeout is not retried. The kill-switch read and the freshness `BatchGetItem`: a separate client, `makeDynamoReadClient`, 3 SDK attempts. Judge (`Converse`), `ApplyGuardrail` and `RetrieveAndGenerate`: 1 attempt (the owner declined the KB-6 retries on the judge and `ApplyGuardrail`).
+- **IAM.** The query role loses `dynamodb:TransactWriteItems`; `grantReadWriteData` covers `GetItem` and `UpdateItem`.
+- **Cost of the choice.** 1 more round trip and 1 read request unit per question. A kill-switch flip can miss the questions already between the read and the update (1 round trip).
+- **Tests (test first).** `dynamo-cost-guard.test.ts` (rewritten), `aws-client-retry-policy.test.ts` (read client 3 attempts), `tests/fitness/query-api-iam.fitness.test.ts` (no transaction grant).
+
 <a id="d-135"></a>
 ### D-135 🟢 Delete the code that only tests reached after the Shape C cutover *(2026-11-19, owner approved; follows item 2 of [D-133](#d-133))*
 - **Deleted.** `engine.run_sync`, `engine.export_summary`, `SyncResult.ingest_triggered` and the counters only `run_sync` set, `KbSync`, `kb_sync`, `BedrockKbSync`, `NoopKbSync`, the `Wiring.kb` field, the env `TRIGGER_INGESTION`, the `triggerIngestion` props, the exporters' `bedrock:StartIngestionJob` grant, and the 2 exporter SQS DLQs (`IngestionDlq`, `ConfluenceDlq`; stateful, 2 resource deletions). The exporters' `KNOWLEDGE_BASE_ID` and `DATA_SOURCE_ID` env vars and the matching `knowledgeBaseId` and `dataSourceId` props went too: only `kb_sync` read them.

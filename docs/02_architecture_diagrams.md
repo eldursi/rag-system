@@ -472,8 +472,8 @@ org-wide daily cap (D-53). There is no cheap lane.
 
 ```mermaid
 flowchart TB
-    Q[Question] --> GATE[Cost guard: one TransactWrite<br/>kill-switch check + idempotency + counter]
-    KS[(Kill-switch item: engaged)] -.checked in the same transaction.-> GATE
+    Q[Question] --> GATE[Cost guard: strong read of the kill switch<br/>then 1 conditional counter update]
+    KS[(Kill-switch item: engaged)] -.strongly consistent GetItem.-> GATE
     GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
     GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
     PROF[application inference profile<br/>CDK copy of modelArn, tagged project=rag-system] -.model spend.-> BUD
@@ -486,8 +486,8 @@ flowchart TB
 ```
 
 **Justification.** **Org-wide cap only - no per-team breakdown (ADR-0005).** The kill switch is a
-DynamoDB item checked in the same atomic transaction as the counter increment, so "switch off
-AND under cap THEN increment" is race-free (ADR-0007). Model spend reaches the tag-scoped budget
+DynamoDB item read with a strongly consistent `GetItem` before the conditional counter update. The
+cap stays exact; the gap between the read and the update is 1 round trip (ADR-0007 amendment 2026-11-25, D-138). Model spend reaches the tag-scoped budget
 because each model is called through an application inference profile that CDK creates,
 tagged `project=rag-system` (D-56, D-107, ADR-0018). The monthly budget trips the kill switch; the daily budget
 and the anomaly monitor only alert (D-84). `CapReachedAlarm` pages on the first over-cap
