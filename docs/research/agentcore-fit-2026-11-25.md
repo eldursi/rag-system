@@ -9,6 +9,10 @@ calls tools in a loop. AgentCore has these parts: Harness (a managed agent loop 
 Runtime (hosts agent code you write), Memory, Gateway (exposes APIs as agent tools), Identity, Policy,
 Observability and Evaluations (judges answer quality).
 
+> **Under independent review (owner, 2026-11-25).** This page judges AgentCore against our current design and the
+> agent-written ADR-0017 and D-127. The owner asked for an independent assessment that questions those records and answers
+> "why not native AWS?". Read the verdict below as provisional.
+
 ## Verdict: no, not so far
 
 Our system is 1 search and 1 answer per question, with no agent loop (D-142). AgentCore's main value is
