@@ -1,6 +1,6 @@
 # System map
 
-As of 2026-11-25: `main` after the P1 build (D-136 to D-141).
+As of 2026-11-25: `main` with decisions up to D-161.
 
 One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
 code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of
@@ -37,7 +37,7 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 | Stack | Owns | Entry point |
 |---|---|---|
 | `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the Source Lock items), Knowledge Base on S3 Vectors, 2 exporter Lambdas, ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
-| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, optional eval schedule | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
+| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, optional eval schedule, optional `InvocationLogging` (context `invocationLogging`, D-153) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` (D-51) | `infra/web-stack.ts` `buildDocsStack` |
 
 `RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
@@ -45,28 +45,39 @@ table, the freshness table and its sources, and the ops topic.
 
 ## Flow
 
+The query path and the ops path. The query Lambda reads 2 DynamoDB tables and writes 3 stores.
+
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph Query path
     FP["Backstage frontend plugin"] --> BP["Backstage backend plugin<br/>per-user limits"]
     BP --> AG["API Gateway<br/>POST /query"]
-    AG --> QL["Query Lambda<br/>freshness, cost guard, generate,<br/>answer policy, audit"]
+    AG --> QL["Query Lambda<br/>freshness, cost guard, exact lookup,<br/>generate, answer policy, audit"]
   end
-  subgraph Sync path
-    SC["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll"]
-    EA --> EX["Exporters<br/>GitLab, Confluence"]
-    EX --> S3["S3 corpus<br/>+ exact table"]
-    EA --> IA["IngestAll"]
-    IA --> KB["Knowledge Base ingestion job<br/>S3 Vectors"]
-    S3 -.-> KB
-  end
-  QL --> KB
+  QL -->|"RetrieveAndGenerate"| KB["Knowledge Base<br/>S3 Vectors"]
+  QL -->|"reads"| RD["Exact table,<br/>freshness and control table"]
+  QL -->|"writes"| WR["Cost table, feedback table,<br/>audit log group"]
   subgraph Ops path
     AL["CloudWatch alarms"] --> SNS["SNS OpsAlerts"]
     BU["AWS Budgets"] --> CB["Circuit breaker"]
     CB --> KS["Kill switch item"]
   end
   KS -.-> QL
+```
+
+The sync path. IngestAll calls the exporters too: `commit` writes the Source Watermark.
+
+```mermaid
+flowchart TD
+  GL["GitLab Markdown"] --> EX
+  CF["Confluence pages"] --> EX
+  SC["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll"]
+  EA --> EX["Exporters<br/>GitLab, Confluence"]
+  EX --> S3["S3 corpus<br/>+ exact table"]
+  EA --> IA["IngestAll"]
+  IA -->|"acquire, commit, release"| EX
+  IA --> KB["Knowledge Base ingestion job<br/>S3 Vectors"]
+  S3 -.-> KB
 ```
 
 ## Path 1: Query
@@ -76,7 +87,7 @@ every answer through the single answer gate.
 
 | Box | What it does | Entry point |
 |---|---|---|
-| Backstage frontend plugin | Chat widget and page. Keeps the conversation in memory (D-120). Citation cards show only the link (D-119). | `frontend/packages/backstage-plugin-rag/src/plugin.ts` `RagChatWidget`, `RagPage`; UI `frontend/packages/rag-chat-ui/src/RagChat.tsx` `RagChat`; client `frontend/packages/rag-chat-core/src/client.ts` `RagClient` |
+| Backstage frontend plugin | Chat widget and page. Keeps the conversation in memory (D-120). Citation cards show only the link (D-119). A "Related pages" list shows the exact-lookup links (D-160). | `frontend/packages/backstage-plugin-rag/src/plugin.ts` `RagChatWidget`, `RagPage`; UI `frontend/packages/rag-chat-ui/src/RagChat.tsx` `RagChat`; client `frontend/packages/rag-chat-core/src/client.ts` `RagClient` |
 | Backstage backend plugin | Adds the hashed `x-rag-user` (D-93) and, when set, `x-rag-proxy-secret`. On `/query`: 1 question in flight per user, 10 per minute with burst 5 per user, 18 in flight in total (D-139). Retries a gateway 500 once (D-141). | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter`, `callApi`; headers `apiProtection.ts` `protectRequest` |
 | API Gateway (REST) | `POST /query` and `POST /feedback`. Stage throttle 3 rps, burst 10, best effort (D-139, D-141). A `THROTTLED` gateway response returns 429 with a contract body, kind `request/rate-limited` (D-143). Protection mode `none` or `secret-header` (ADR-0019, ADR-0020). Dev only: the query console on `GET /`. | `infra/constructs/query-api-construct.ts` `QueryApiConstruct`; `infra/api-protection.ts`; console `infra/ui/` |
 | Query Lambda | Node 24, timeout 25 s, reserved concurrency 20. Reads its env through `contracts/query-lambda-env.contract.json` (D-104). | `src/adapters/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
@@ -148,10 +159,10 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 |---|---|---|
 | CloudWatch alarms | Defined in 8 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event (D-94). The freshness alarm fires after 22 h of silence (D-137). | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
 | SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
-| Dashboard | Metrics from the audit record, 1 dashboard. | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
-| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 50 USD) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
-| Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/kill-switch`. | `infra/lambdas/circuit-breaker/index.ts` `handler`, `engageKillSwitch` |
-| Eval schedule (optional) | Runs the eval harness through `/query` on a schedule; only with context `evalSchedule` (D-83). | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
+| Dashboard | 1 dashboard: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price (D-153). | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
+| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 50 USD) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
+| Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/kill-switch`. The chat shows the title "Service paused" (D-159). | `infra/lambdas/circuit-breaker/index.ts` `handler`, `engageKillSwitch` |
+| Eval schedule (optional) | Runs the eval harness through `/query` on a schedule; only with context `evalSchedule` (D-83). Scoring can use the AgentCore Evaluations built-in judges, opt-in and offline: `eval/score.py --judge agentcore` (D-154, D-155). | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
 
 **Docs.** [RUNBOOK.md](../RUNBOOK.md) (1 row per alarm, D-114, D-115); [failure-modes.md](failure-modes.md);
 [architecture.md](architecture.md), "CloudWatch alarms".
@@ -166,7 +177,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 |---|---|---|---|
 | Infra and deploy | CDK stacks, deploy scripts, production config | `infra/AGENTS.md`, `infra/app.ts`, `scripts/deploy-dev.sh`, `deployment/production.json`, `DEPLOYER.md`, [ci-pipeline.md](../ci-pipeline.md) | D-51, D-103, D-109 |
 | Tests and fitness | Unit tests and architecture rules that change only with an ADR | `tests/AGENTS.md`, `tests/fitness/` | D-114, D-115 |
-| Eval harness | Golden set and quality bars | `eval/AGENTS.md`, `eval/golden_set.json`, `eval/bars.json` | D-83, D-107 |
+| Eval harness | Golden set and quality bars; opt-in scoring with the AgentCore built-in judges (`eval/score.py --judge agentcore`) | `eval/AGENTS.md`, `eval/golden_set.json`, `eval/bars.json` | D-83, D-107, D-155 |
 | Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `CONTEXT.md` | all |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) | D-118 |
 | Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` | - |

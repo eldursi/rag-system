@@ -160,6 +160,8 @@ graph TD
 
     subgraph modules["Application - src/modules, no AWS"]
         SRV["serving/handler.ts - toResponse, toAuditRecord"]
+        FBH["serving/feedback-handler.ts - /feedback"]
+        SB["serving/session-binding.ts - binds a session to x-rag-user, D-122"]
         RTR["router/router.ts - Query pipeline, QueryOutcome"]
         CLS["router/classifier.ts - identifiers"]
         POL["answering/answer-policy.ts - finalise"]
@@ -168,6 +170,8 @@ graph TD
     ENTRY --> CMP
     ENTRY --> LH
     LH --> SRV
+    LH --> FBH
+    SRV --> SB
     CMP --> ENVC
     CMP --> RTR
     CMP --> POL
@@ -187,6 +191,7 @@ graph LR
 
     subgraph modules["Application - src/modules, no AWS"]
         SRV["serving/handler.ts - toResponse, toAuditRecord"]
+        FBH["serving/feedback-handler.ts - /feedback"]
         RTR["router/router.ts - Query pipeline, QueryOutcome"]
         POL["answering/answer-policy.ts - finalise"]
     end
@@ -204,7 +209,8 @@ graph LR
 
     CORE["core/ - Result, entities, errors"]
 
-    LH --> PF
+    LH --> PAU
+    FBH --> PF
     SRV --> PAU
     RTR --> PFG
     RTR --> PC
@@ -481,16 +487,16 @@ graph TD
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
+        APIGW["API Gateway REST"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
-        COST["DynamoDB CostTable - daily counter, kill switch"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
         OBS["ObservabilityConstruct - metric filters, dashboard, 5 alarms incl. CapReached, PermanentRetrievalErrors"]
     end
 
     AUD -->|"metric filters"| OBS
     OBS -.->|"5 alarms"| OPS
-    QFN -.->|"API 5xx, errors,<br/>throttles, p95<br/>duration"| OPS
-    COST -.->|"kill switch<br/>engaged"| OPS
+    APIGW -.->|"API 5xx"| OPS
+    QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
 **Part 9 of 10 - the budget breaker.**
@@ -504,34 +510,47 @@ graph TD
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
-        BRK["Lambda circuit breaker - BreakerUnrecognised alarm"]
-        BUDG["AWS Budgets monthly - 100 percent trips the breaker, tag-scoped - also 50, 80 and forecast 100 percent to OpsAlerts"]
+        BRK["Lambda circuit breaker - its log group and errors feed 3 alarms"]
+        BUDG["AWS Budgets monthly - 100 percent trips the breaker, tag-scoped"]
         BSNS["SNS BudgetAlarmTopic - budget breaker topic"]
+        DBUD["AWS Budgets daily - alert only, tag-scoped"]
+        ANOM["Cost Anomaly Detection - monitor and subscription, 10 USD or more, IMMEDIATE"]
     end
 
     BUDG --> BSNS --> BRK
     BRK -->|"engage kill<br/>switch item"| COST
-    BRK -.->|"unrecognised<br/>message, breaker<br/>errors"| OPS
+    BRK -.->|"kill switch engaged,<br/>unrecognised message,<br/>breaker errors"| OPS
+    BUDG -.->|"50 and 80 percent,<br/>forecast 100 percent"| OPS
+    DBUD -.->|"100 percent"| OPS
+    ANOM -.->|"anomaly"| OPS
 ```
 
-**Part 10 of 10 - the opt-in parts and the docs stack.**
+**Part 10 of 10 - the opt-in parts and the docs stack.** AgentCore Evaluations deploys nothing: a laptop runs it
+offline, opt-in, on the eval runner's output (D-154, D-155).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph LR
+graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
         APIGW["API Gateway REST - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
         ILC["InvocationLoggingConstruct - opt-in, context invocationLogging=on, D-153 - KMS key, log group /rag/bedrock-invocations, 1 AwsCustomResource"]
         EVS["EvaluationScheduleConstruct - opt-in, context evalSchedule, D-83 - scheduled run through /query"]
+        AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
     subgraph web["RagDocsStack - only by context flag"]
         CFD["CloudFront plus private S3 - MkDocs site"]
     end
 
+    subgraph laptop["Laptop - offline, deploys nothing"]
+        AGC["eval/score.py --judge agentcore - AgentCore Evaluations built-in judges, opt-in, D-154, D-155"]
+    end
+
     ILC -.->|"logs Bedrock<br/>model calls in<br/>the account and<br/>Region"| MOD
     EVS -.->|"scheduled POST<br/>/query"| APIGW
+    EVS -.->|"reads audit<br/>records by traceId"| AUD
+    AGC -.->|"scores the eval<br/>runner output"| EVS
 ```
 
 ---
@@ -890,6 +909,7 @@ flowchart TD
     BODY["S3 object - gitlab/repo/docs/guide.md"]
     SIDE["S3 sidecar - .metadata.json, typed attributes"]
     STATE["Sync state - ingestion-state/gitlab/"]
+    IA["IngestAll machine - after ExportAll"]
     JOB["StartIngestionJob on the prefix data source"]
 
     GATE -->|"unchanged"| SKIP
@@ -897,7 +917,7 @@ flowchart TD
     GATE -->|"changed"| SIDE
     BODY --> STATE
     SIDE --> STATE
-    STATE --> JOB
+    IA --> JOB
 ```
 
 **Part 3 of 3 - Bedrock indexes the file and a question can cite it.**

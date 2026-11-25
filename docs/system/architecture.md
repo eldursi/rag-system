@@ -54,7 +54,7 @@ confined to `src/adapters/**` - `src/adapters/bedrock/`, `dynamo/`, `cloudwatch/
 
 **b. A single composition root.** `src/compose.ts` `createProductionApp(env)` is the one place
 that names concrete adapters. It reads configuration from environment variables. It returns
-`{ router, auditLog, feedback }`. The same file declares the `ProductionApp` shape.
+`{ router, auditLog, feedback }`, plus `proxySecret` in mode `secret-header` (D-95). The same file declares the `ProductionApp` shape.
 `createFakeRouter()` in the same file builds the same object graph entirely on fakes, so the whole query path runs
 with zero AWS.
 
@@ -97,20 +97,21 @@ adapters, `S3VectorsRetrieval` and `ConverseGeneration` (D-100).
 | Ports | `src/modules/ports/` | The eight AWS-free contracts |
 | Router | `src/modules/router/` | `classifier.ts` (deterministic identifier detection), `router.ts` (the one answer lane: freshness gate, cost guard, exact lookup for `related` links, retrieve, Answer policy) |
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
-| Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`) |
+| Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`), `session-binding.ts` (binds a follow-up session to `x-rag-user`, [D-122](../decision-log.md#d-122)), `request-deadline.ts` (the per-request deadline) |
 | Adapters | `src/adapters/` | `bedrock/` (2 answer-generation adapters: `s3-vectors-retrieval.ts` and `converse-generation.ts` (D-100); grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
 **Public surface.** Three exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` - the Lambda export, dispatching `/feedback` vs
 `/query` on `event.resource`), `src/compose.ts` (`createProductionApp` and
 `createFakeRouter`). Everything else is internal to the layer. `compose.ts` reads
-the environment only through `readConfig`, which is built from
+the environment through `readConfig`, which is built from
 `contracts/query-lambda-env.contract.json`. A missing required variable fails at cold start and
-names it ([D-104](../decision-log.md#d-104)).
+names it ([D-104](../decision-log.md#d-104)). It also reads the Lambda platform variable
+`LAMBDA_TASK_ROOT` to find the bundled generation prompt.
 
 **Dependencies.** Five AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb`,
-`lib-dynamodb` (`package.json` - `package.json` is the dev-dependency block). No RAG
+`lib-dynamodb` (the `"dependencies"` block of `package.json`). No RAG
 framework: none removes more code than it adds for a 1-call path (AGENTS.md rule 11; no framework is
 banned by name, D-151). Adapters share one hand-rolled narrow client shape,
 `src/adapters/aws-send-client.ts` (`AwsSendClient.send`), which is what makes them mockable without
@@ -167,12 +168,17 @@ split of §2d and one optional docs-site stack (see the stack-count table in §2
    two exporters, the 2 Step Functions sync machines (ExportAll, IngestAll) with their schedule,
    the `SyncNoRedrive` managed policy and the shared `OpsAlerts` SNS topic.
 2. `RagRetrievalStack` (`infra/retrieval-stack.ts`) - cost table, feedback table, audit log
-   group, `QueryApiConstruct` pinned to `backend: 's3-vectors'`, cost control.
+   group, `QueryApiConstruct`, `ObservabilityConstruct` (dashboard and query alarms), cost control.
+   2 opt-in constructs: `InvocationLoggingConstruct` (context `invocationLogging`,
+   [D-153](../decision-log.md#d-153)) and `EvaluationScheduleConstruct` (context `evalSchedule`).
 3. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`) - CloudFront + private S3 static docs
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
    changes `cdk synth`. There is no chat-app stack.
 
 `infra/constructs/` holds 11 constructs and 5 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`, `sync-steps.ts`, `sync-timing.ts`).
+`invocation-logging-construct.ts` turns on Bedrock model invocation logging (D-153). It makes a KMS key,
+the log group `/rag/bedrock-invocations` (30 days, with a data-protection policy that masks personal data),
+the role that Bedrock uses to write, and 1 `AwsCustomResource`. CloudFormation has no resource type for this setting.
 `infra/lambdas/` holds 2 Lambdas: the Budgets circuit breaker and the opt-in `eval-runner`.
 `infra/ui/` holds the static query console (dev only: `queryConsole` is false in prod).
 `infra/config.ts` holds the shared, validating context parsers plus `CORPUS_PREFIX = 'gitlab/'` and
@@ -198,7 +204,8 @@ stacks cheaply without a full synth.
   conversation and a "New conversation" button. `useRagConversation` (`@rag/chat-core/react`) keeps the
   turns and the session id in memory only ([D-120](../decision-log.md#d-120)). A `CitationCard` shows
   only its number and its title as a link. The answer has no footer chips. It does not show the trace
-  id ([D-119](../decision-log.md#d-119)).
+  id ([D-119](../decision-log.md#d-119)). Below the citations, `AnswerView` shows a "Related pages" list
+  from `view.related` ([D-160](../decision-log.md#d-160)).
 - `packages/backstage-plugin-rag` - `@internal/plugin-rag`: the `RagChatWidget` (a global button and
   drawer) and the optional `RagPage`, both rendering `@rag/chat-ui` through a MUI v4 theme bridge
   ([D-90](../decision-log.md#d-90)).
@@ -247,8 +254,9 @@ of stage 8 throughout. This repository owns everything on either side of that bo
 
 Every source runs on one shared engine (`ingestion/common/engine.py` `export_batch(adapter, store,
 exact, scopes, ...)`, [D-50](../decision-log.md#d-50)): **list changes → fetch → plan → execute → save sync
-state → trigger sync**. Each source is an adapter with two operations, `list_changes(state)` and
-`fetch(ref)` (`ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py`).
+state → trigger sync**. Each source is an adapter (`SourceAdapter` in `ingestion/common/engine.py`). It has 5 operations:
+`list_changes(state, scopes=None)`, `fetch(ref)`, `scope_prefix(scope)`, `decode_state(raw)` and
+`encode_state(state)` (`ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py`).
 Four invariants are encoded in the engine:
 
 - **I1, SHA-gated writes.** Text is normalized first (CRLF/trailing-whitespace canonicalization,
@@ -403,11 +411,12 @@ Only `eu.` profiles pass `assertEuModelArn` (`infra/config.ts`). Read any "`eu.`
 in a code comment as intent, not as a deployed value. `MODEL_ARN` is required configuration and the
 owner supplies it.
 
-The generation prompt uses **Bedrock's own default template**. A custom `promptTemplate` without
-`$output_format_instructions$` returns citations with empty `retrievedReferences`. The app requires a citable reference per answer. So every grounded query then refuses. A custom
-template must contain both `$search_results$` and `$output_format_instructions$`
-([D-58](../decision-log.md#d-58)), and the default stays `off`
-(`src/adapters/bedrock/s3-vectors-retrieval.ts`).
+The generation prompt is the checked-in file `infra/prompts/generation-prompt.txt`. The stack always
+bundles it into the query Lambda, and the Lambda reads it once at cold start ([D-129](../decision-log.md#d-129)).
+A prompt without `$output_format_instructions$` returns citations with empty `retrievedReferences`. The app requires a citable reference per answer. So every grounded query then refuses. The
+file must contain both `$search_results$` and `$output_format_instructions$`
+([D-58](../decision-log.md#d-58)). Synth checks both. A missing file or placeholder fails the cold start
+(`infra/constructs/query-api-construct.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts`).
 
 **The in-call input-output guardrail ([D-99](../decision-log.md#d-99)).** A guardrail is a Bedrock
 filter that checks text. On the default path, `S3VectorsRetrieval` sends a second guardrail,
@@ -478,15 +487,19 @@ Step Functions or a browser. The deliverable asked for this statement.
 | **Lambda (Node 24)** | `QueryFn` - composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` - stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker - validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
+| **Lambda (Node 24, opt-in)** | `eval-runner` - a scheduled evaluation run through `/query`, 15 minutes; it also reads `/rag/audit-retrieval`. An EventBridge `Rule` starts it. Only with context `evalSchedule` (D-83) | `infra/constructs/evaluation-schedule-construct.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a bounded-retention log group and no DLQ (D-135) | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
 | **EventBridge Scheduler** | 1 schedule, `cron(0 3,12 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
 | **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) - audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
+| **CloudWatch Logs + KMS (opt-in)** | `/rag/bedrock-invocations` (30 days, KMS key, data-protection policy), a Bedrock delivery role and 1 `AwsCustomResource` that sets model invocation logging. Only with context `invocationLogging=on` (D-153) | `infra/constructs/invocation-logging-construct.ts` |
+| **CloudWatch dashboard** | 1 `Dashboard`: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price (D-153) | `infra/constructs/observability-construct.ts` |
 | **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event (D-94). Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message, D-97). Ingestion, per exporter: `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout, design 69 D23); per sync machine: `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm`, `AbortedExecutionsAlarm`; plus `ExportAllScheduleDlqAlarm`, `SourceFreshnessAlarm-<source>` (IngestAll) and `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
-| **AWS Budgets (global)** | Monthly 50 USD ACTUAL-cost budget whose 100 % notification trips the kill-switch, plus a daily 20 USD budget that only alerts OpsAlerts (D-84). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
+| **AWS Budgets (global)** | Monthly ACTUAL-cost budget whose 100 % notification trips the kill-switch. It also notifies OpsAlerts at 50 % and 80 % ACTUAL and at 100 % FORECASTED. A daily budget only alerts OpsAlerts (D-84). The code defaults are 50 USD monthly and 20 USD daily; production sets `monthlyBudgetUsd` 263 in `deployment/production.json` ([D-147](../decision-log.md#d-147)). Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
+| **Cost Anomaly Detection (global)** | A `CfnAnomalyMonitor` (or the existing one from context `anomalyMonitorArn`) and a `CfnAnomalySubscription`: IMMEDIATE, total impact 10 USD or more, to OpsAlerts | `infra/constructs/cost-control-construct.ts` |
 | **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`, D-99), the embedding model from `embeddingModelArn` (default Titan V2, D-104), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). Rerank in eu-central-1 on the Converse path only (D-100) | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
 | **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py` | `package.json` |
 
@@ -682,18 +695,15 @@ one-file change plus one line in the composition root: `ExactLookupPort`, `CostG
 `FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. Only
 `RagRetrievalStack` has a feedback table.
 
-**Feature flags, all env-driven and all read in one place (`src/compose.ts`).**
-The flags are `MODEL_ARN`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`,
-`QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK`,
-`GENERATION_PATH` and `RERANKER_MODEL_ARN` (D-100), `IO_GUARDRAIL_ID` and `IO_GUARDRAIL_VERSION` (D-99),
-`FEEDBACK_TABLE_NAME`, and `API_PROTECTION` with `API_PROTECTION_SECRET_ARN` (D-95). The file
-`contracts/query-lambda-env.contract.json` lists every variable with its context key (D-104). The construct
-writes from that list, and `readConfig` reads through it. Two tiers:
+**Feature flags, all env-driven.** `src/compose.ts` reads them, except `TRUSTED_ORIGINS`, which
+`src/adapters/serving/entry.ts` reads (D-86). The file
+`contracts/query-lambda-env.contract.json` lists all 27 variables with their context keys (D-104). The construct
+writes from that list, and `readConfig` reads through it. 18 variables have a context key, and 9 are fixed by the stack. Two tiers:
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); the guardrail versions, re-cut by context `guardrailTier` (D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value - no code change |
-| Fixed by the stack | `FEEDBACK_TABLE_NAME`, derived from the feedback table rather than tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
+| `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `ANSWERABILITY_MODEL_ARN` (`answerabilityModelArn`), `QUERY_DECOMPOSITION`, `ANSWERABILITY_CHECK` (context `answerabilityCheck`, D-104), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `GENERATION_PATH` and `RERANKER_MODEL_ARN` (contexts `generationPath`, `rerankerModelArn`, D-100); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`, D-99); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door (D-104) | A deploy with a context value - no code change |
+| Fixed by the stack | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `FRESHNESS_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM` (`contextKey: null`): derived from the resources the stack makes, not tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.
 
@@ -737,5 +747,6 @@ extension point for new deterministic identifier kinds. There is one lane. A sec
 2. **Unverifiable from this repository [unverified].** These items need live AWS state:
     - whether the deployed stacks match this code;
     - the live endpoint IDs in `README.md` and the account number;
-    - **whether the `project` cost-allocation tag is active in the Billing console** (CONFIRMED: `aws ce list-cost-allocation-tags` shows `project` Active, `LastUpdatedDate` 2026-11-25T11:48:46Z). This decides
-      whether the tag-scoped Budgets (ADR-0018) protect anything or are silently inert.
+3. **Checked live, not from this repository.** The `project` cost-allocation tag is Active in the dev account's
+   Billing console. `aws ce list-cost-allocation-tags` showed it, with `LastUpdatedDate` 2026-11-25T11:48:46Z
+   (read 2026-11-25). Without it, the tag-scoped Budgets (ADR-0018) protect nothing.

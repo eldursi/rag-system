@@ -179,7 +179,7 @@ That page is marked deprecated, which means withdrawn. The search filter drops i
 Click 3: the model gets the question, the numbered passages, and a rule: use only these passages and cite them.
 The model is Claude Haiku 4.5, a small and fast model from Anthropic.
 Click 4: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
-Click 5: all of this is 1 call to Amazon Bedrock. Bedrock is the AWS service that runs the model.
+Click 5: retrieve and generate is 1 call to Amazon Bedrock. 2 more Bedrock calls check the answer: grounding and the answerability judge. Bedrock is the AWS service that runs the model.
 
 Sources:
 The live check: docs/verification-2026-11-18.md, check 2.2. The answer is quoted word for word with 2 cuts.
@@ -284,7 +284,7 @@ It sends only a hash of the user, not the name. Bad input gets an error before a
 The backend also limits each user: 1 question at a time and 10 a minute. API Gateway adds a limit of 3 requests a second.
 Click 2: 1 Lambda function handles every question.
 Click 3: before any paid call, the Lambda reads 2 things in DynamoDB.
-Is the service paused by an operator? Then the answer is 503.
+Is answering paused while the index is updated? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
 The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 
@@ -532,8 +532,8 @@ Open point: we have not calibrated 0.7 yet. That needs the golden set.
 
 Sources:
 infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
-Guardrail 1: rag-input-output-guardrail, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
-Guardrail 2: rag-grounding-guardrail, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
+Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
+Guardrail 2: rag-grounding-guardrail-s3-vectors, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
 Both READY in the live check (deploy 9 addendum, check 3). Calibration: ADR-0008.
 -->
 
@@ -654,7 +654,7 @@ clicks: 4
 [min 21] 4 clicks.
 Say:
 2 numbers. Today the cap allows 40 questions a day for the whole company. That costs at most about 10 USD a month. With no traffic it is near 0.
-The slide shows dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40). The code default and the production value are 10.
+The slide shows dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40). The code default is 10. Production is 125, with a monthly budget of 263 USD (D-147).
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
 Click 1: the daily cap. After 40 questions, the answer is 429 until midnight UTC. Live, it blocked at the cap (10 on 18 Nov; 40 on 25 Nov).
 Click 2: a 50 USD monthly budget turns answering off.

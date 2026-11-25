@@ -300,9 +300,8 @@ flowchart TB
     BUD[Budgets monthly - user:project rag-system filter<br/>100 percent trips the breaker] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
     BUD -.50 percent, 80 percent,<br/>forecast 100 percent.-> OPS
     DAY[Budgets daily and<br/>anomaly monitor - alert only] -.-> OPS
-    CB -.BreakerUnrecognised and<br/>CircuitBreakerErrorsAlarm.-> OPS
+    CB -.KillSwitchEngaged, BreakerUnrecognised<br/>and CircuitBreakerErrors alarms.-> OPS[OpsAlerts]
     CB -.sets engaged=true.-> KS
-    KS -.KillSwitchEngaged alarm.-> OPS[OpsAlerts]
 ```
 
 **Justification.**

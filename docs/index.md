@@ -7,7 +7,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
     <strong>🔎 Ask the docs</strong>
-    <span>A chat UI that queries the live <code>/query</code> API and renders answers, numbered citation links, and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
+    <span>A chat UI that queries the live <code>/query</code> API and renders answers, numbered citation links, related links (D-160), and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
   </div>
   <div class="rag-status-item">
     <strong>🧩 Drop-in or Backstage</strong>
@@ -15,7 +15,7 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. Nobody is notified of a new report yet: ticket 71 plans an email to the alarm inbox, with no SMS (D-124).</span>
+    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category (D-155). Nobody is notified of a new report yet: ticket 71 plans an email to the alarm inbox, with no SMS (D-124).</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>

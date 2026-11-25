@@ -29,6 +29,7 @@ flowchart TD
     end
 
     SRC --> SPINE --> KB --> ROUTER
+    SPINE -.exact rows, freshness.-> ROUTER
     API -->|query| ROUTER
     ROUTER -->|one QueryOutcome -<br/>answer or Refusal +<br/>index| API
     CTRL[Cross-cutting · CDK · eval · alarms · budgets · access] -.governs.-> P1
@@ -92,7 +93,7 @@ A stack is 1 group of AWS resources that deploys together.
 | `RagIngestionStack` (owns the evidence) | Exporters, S3 corpus, metadata, exact index, source-freshness controls, Bedrock Knowledge Base and the 2 sync machines | 1 and 2 | Source writes, deletes and indexing must move together. Query traffic must not change them. |
 | `RagRetrievalStack` (owns the judgment) | `/query`, retrieval and grounding, cost controls, audit and feedback | 3 and 4 | Failures and spend controls that users see deploy apart from ingestion. |
 | Clients | Backstage plugin, standalone SPA, or the same-origin diagnostic console | 4 | All clients use the controlled API. None gets direct Bedrock or datastore access. |
-| Quality and operations | Tests, CloudWatch audit and alarms, SNS operations topic, runbooks, and the evaluation through `/query` (D-83; its bars are not set yet, ticket 13) | All | A cited answer alone does not prove safe operation or useful quality. |
+| Quality and operations | Tests, CloudWatch audit and alarms, SNS operations topic, runbooks, and the evaluation through `/query` (D-83; its bars are not set yet, ticket 13). Scoring can use the AgentCore built-in judges, opt-in (`eval/score.py --judge agentcore`, D-155) | All | A cited answer alone does not prove safe operation or useful quality. |
 
 A bare `cdk synth` creates the 2 stacks `RagIngestionStack` and `RagRetrievalStack` (S3 Vectors engine,
 ADR-0016, ADR-0017). `RagDocsStack` appears only with `--context docsStack=true` (D-51). There is no chat-app
@@ -130,6 +131,10 @@ The service accepts a question at `/query`. It returns grounded citations or a r
 | CloudWatch Logs and metrics + SNS | 1-month audit and operational retention, and operations notices | Makes request outcomes and failures visible. The freshness heartbeat is sent only after the durable watermark write. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged monthly cost backstop that latches the DynamoDB kill switch. A daily budget and an anomaly monitor only alert (D-84). | A second, independent spend limit. The topic policy and the breaker check the source. The kill switch needs an explicit reset. |
 | Secrets Manager | GitLab PAT and Confluence credentials | Keeps source credentials out of CDK context and source control. |
+| EventBridge Scheduler | 1 schedule starts ExportAll at 03:00 and 12:00 UTC (D-137) | No always-on scheduler. Retries go to a dead-letter queue. |
+| Amazon Bedrock AgentCore Evaluations | Offline, opt-in judge: `eval/score.py --judge agentcore` runs 4 built-in judges on a run's output (D-154, D-155) | A managed judge, with no code to keep. It deploys no infrastructure. |
+| AWS KMS + Bedrock invocation logging | Opt-in (context `invocationLogging=on`, D-153): Bedrock logs each model call to `/rag/bedrock-invocations`, encrypted with its own KMS key | The records hold prompts and answers, so they get a KMS key, 30-day retention and masking. Off by default. |
+| CloudFront | Serves this docs site from a private S3 bucket, only in `RagDocsStack` (`--context docsStack=true`, D-51) | No public bucket. Not part of the query path. |
 | Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the `RetrieveAndGenerate` call. It blocks prompt attacks and harmful questions. It masks 6 types of personal data in answers, not names, emails, phones or usernames (D-99, D-118, D-125; deployed to dev 2026-11-25). | 1 grounding check gives the same refusal gate on every answer path. Its threshold still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
 
 ## 6. Current runtime contract
@@ -235,7 +240,7 @@ Never write a custom resource for it.
 | Exact-identifier lookup | DynamoDB exact index, because vector retrieval is weak on exact IDs, flags, routes and error codes. Hits become `related` links (D-53). |
 | Jira | No Jira source ([D-47](decision-log.md#d-47)). |
 | Cost cap | Org-wide cap, kill switch, and a check against the measured bill. Every question counts against the cap (D-53). |
-| Evaluation harness | Every case runs through `/query` (D-83). It gates the **org-wide rollout** once the owner sets the golden set and bars (ticket 13). |
+| Evaluation harness | Every case runs through `/query` (D-83). Scoring can use the AgentCore built-in judges, opt-in (`eval/score.py --judge agentcore`, D-155). It gates the **org-wide rollout** once the owner sets the golden set and bars (ticket 13). |
 | Grounding check | 1 `AnswerPolicy` on every path. No in-call grounding guardrail ([D-49](decision-log.md#d-49)). The in-call input-output guardrail does no grounding (D-99). |
 | Document-level access control | None. All indexed docs are employee-readable (ADR-0010). Keep restricted content out of the index until per-user identity and document-level filters are designed and proven. |
 
@@ -305,6 +310,7 @@ src/
   adapters/    bedrock/ (S3VectorsRetrieval, ConverseGeneration, guardrails, answerability)
                dynamo/ (exact, cost, freshness, feedback) cloudwatch/ serving/ secrets/
                fake/ + aws-send-client.ts (the shared `send(command)` shape)
+               + aws-client-config.ts (Region, retry budget) + request-deadline.ts
   compose.ts   # composition root (fake + production wiring)
 infra/         app.ts, ingestion-stack.ts, retrieval-stack.ts, web-stack.ts + constructs/ (one per
                concern; python-export-lambda.ts is the shared exporter helper) + lambdas/
