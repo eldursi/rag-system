@@ -637,30 +637,30 @@ clicks: 4
 
 # Consideration 4: cost
 
-<p class="chose">At most about 3 USD a month today. At 9,000 questions: about 77 USD.</p>
+<p class="chose">At most about 10 USD a month today. At 9,000 questions: about 77 USD.</p>
 
 <div class="opts tight four">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Then HTTP 429 until midnight UTC</span><em>10</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Then HTTP 429 until midnight UTC</span><em>40</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Monthly budget</b><span>Turns answering off</span><em>$50</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Alerts</b><span>Daily budget, cost anomaly</span><em>$20 · $10</em></div>
-  <div v-click class="opt risk"><b>Cost tag</b><span>Not active in Billing: the budget stop cannot fire</span><em>Open risk</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active since 25 Nov: the budget stop can fire</span><em>Active</em></div>
 </div>
 
 <!--
 [min 21] 4 clicks.
 Say:
-2 numbers. Today the cap allows 10 questions a day for the whole company. That costs at most about 3 USD a month. With no traffic it is near 0.
-Dev runs DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25); the default and the production value are 10.
+2 numbers. Today the cap allows 40 questions a day for the whole company. That costs at most about 10 USD a month. With no traffic it is near 0.
+The slide shows dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40). The code default and the production value are 10.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
-Click 1: the daily cap. After 10 questions, the answer is 429 until midnight UTC. Live, it blocked past 10.
+Click 1: the daily cap. After 40 questions, the answer is 429 until midnight UTC. Live, it blocked at the cap (10 on 18 Nov; 40 on 25 Nov).
 Click 2: a 50 USD monthly budget turns answering off.
 Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
-Click 4, the open risk: the budgets count only spend with our project tag.
-That tag was not active in Billing, so both budgets read 0. Until someone activates it, the 50 USD stop cannot fire.
+Click 4, the cost tag: the budgets count only spend with our project tag.
+That tag was not active in Billing until 25 November, so both budgets read 0. It is active now; spend appears under it within 24 hours, not for earlier days.
 
 Sources:
-docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 10 a day: about 2.55 USD a month. The Bedrock EU price is not yet confirmed.
-Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. Cost tag: ticket 63 (2026-11-18).
+docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 40 a day: 40 x 30 x 0.0085 USD = about 10.2 USD a month (2.55 USD at the default of 10). The Bedrock EU price is not yet confirmed.
+Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. Cost tag: ticket 63; activated 2026-11-25T11:48:46Z in dev account 284455008985 (list-cost-allocation-tags), and the deploy preflight reports "cost-allocation tag project is Active".
 -->
 
 ---
@@ -668,7 +668,7 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 # What we proved in a dev account
 
 <div class="stats compact">
-  <div class="stat"><strong>945</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
+  <div class="stat"><strong>946</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
   <div class="stat"><strong>111</strong><span>failure modes listed</span><small>each with a probe</small></div>
   <div class="stat"><strong>10</strong><span>live checks passed</span><small>18 Nov, 0 failed, 4 not run</small></div>
   <div class="stat"><strong>11/11</strong><span>seed pages indexed</span><small>before the chunking change</small></div>
@@ -685,7 +685,7 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 [min 22.25]
 Say:
 4 numbers, each with its date and source.
-945 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
+946 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
 Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run. All 11 seed pages were indexed, before the chunking change. Dev is empty today.
 This is a dev account. The corpus is 11 seed pages. The API has no authentication yet, which the owner accepted.
 Proven live: cited answers, refusals, the cap, the pause, the audit log, and a failed sync that cleans up.
@@ -693,7 +693,7 @@ Not proven yet: a real GitLab or Confluence sync, how long it takes at company s
 And 1 honest line: we have not measured answer quality yet. The golden set needs approved answers first.
 
 Sources:
-945: pnpm run check on feat/scale-and-context after the P1 merge, "Tests 945 passed (945)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: docs/live-proof-2026-11-18.md, old fixed-size chunks; after deploy 12 the dev corpus has 0 objects.
+946: pnpm run check at 3205b1b, "Tests 946 passed (946)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: docs/live-proof-2026-11-18.md, old fixed-size chunks; after deploy 12 the dev corpus has 0 objects.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
 Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2, 8.3). Also not proven: the Bedrock session lifetime, the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend.
 -->
