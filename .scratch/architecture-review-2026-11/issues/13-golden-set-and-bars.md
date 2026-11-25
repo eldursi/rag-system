@@ -20,3 +20,4 @@ Quality (eval).
 Needs: case owners, approval, retention rule.
 
 ## Comments
+- 2026-11-25: added 2 comparison cases (m6, m7) to `golden-set-draft.md`. They are the evidence that D-142 needs before any agentic loop: if multi-part questions fail, a new ADR may reopen it. m6 has 6 parts; the runner scores 1 `expectSource`, so score its parts by hand in the first run.

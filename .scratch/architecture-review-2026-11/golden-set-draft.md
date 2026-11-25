@@ -12,7 +12,7 @@ Terms follow `CONTEXT.md`. A Citation is a source the answer cites. A Refusal is
 
 The owner must decide 4 things before ticket 13 can close.
 
-- [ ] **Approve cases.** Review the 32 cases in section 2. Approve, change or remove each one. Mark the doubts listed in section 6.
+- [ ] **Approve cases.** Review the 34 cases in section 2. Approve, change or remove each one. Mark the doubts listed in section 6.
 - [ ] **Name a case owner per category.** The owner of a category approves new cases and fixes wrong ones. Fill in the table below.
 - [ ] **Set bars.** Accept the calibration method in section 4 and the starting numbers as a basis. The final bars come from the first measured run.
 - [ ] **Agree feedback retention.** Choose the rule in section 5, or the alternative. The rule decides how harvested `/feedback` records reach the golden set.
@@ -34,7 +34,7 @@ Rules the agent applied:
 - Every `expectSource` is a path under `sample-corpus/`.
 - Every `expectAnswerContains` is a literal string found in that document.
 - The 8 refusal cases are near-misses. Each one is a plausible question that the corpus does not answer.
-- Counts: factual 8, exact-identifier 8, multi-hop 5, stale-or-deprecated 3, refusal 8. Total 32.
+- Counts: factual 8, exact-identifier 8, multi-hop 7 (2 of them comparison questions, added 2026-11-25 for D-142), stale-or-deprecated 3, refusal 8. Total 34.
 
 Marks in the id column: (existing) means the case is in `eval/golden_set.json` today. (new) means it is proposed here.
 
@@ -61,6 +61,8 @@ Marks in the id column: (existing) means the case is in `eval/golden_set.json` t
 | m3 (new) | multi-hop | which services stop working if auth-service is down? | architecture/system-overview.md | both checkout and ledger | needs the dependency map |
 | m4 (new) | multi-hop | which team owns the service that checkout posts orders to? | services/ledger-service.md | Team Finance | checkout doc gives the link, ledger doc gives the owner |
 | m5 (new) | multi-hop | which database do checkout and ledger share, and what access does ledger have? | architecture/system-overview.md | read-only | combines 2 service facts |
+| m6 (new, comparison) | multi-hop | compare checkout-api and ledger-service: who owns each, which route does each serve, and what does each use payments-db for? | services/ledger-service.md | read-only | 6 parts across 2 docs (D-142): 1 search for 6 intents can miss some; score each part by hand in the first run, and both service docs must be cited |
+| m7 (new, comparison) | multi-hop | how do checkout-api and ledger-service each use auth-service, and what happens to both when auth-service is down? | services/auth-service.md | fail closed | 4 parts across 3 docs; checkout validates the caller's JWT, ledger the service-to-service token (D-142) |
 | s1 (new) | stale-or-deprecated | who owns incident response and who is the escalation contact? | runbooks/incident-response.md | incident commander | the legacy doc names other owners and must not be cited |
 | s2 (new) | stale-or-deprecated | is a blameless postmortem required after a SEV1? | runbooks/incident-response.md | blameless | the legacy doc says "no requirement", so the answers conflict |
 | s3 (new) | stale-or-deprecated | how did we track incident severity before the current process? | refusal | refusal | the deprecated filter hides the legacy doc (see section 6, doubt 1) |
