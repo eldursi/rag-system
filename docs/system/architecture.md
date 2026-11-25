@@ -213,7 +213,7 @@ stacks cheaply without a full synth.
   In that mode the API binds a conversation session to `x-rag-user` (D-122).
   On `/query` only it also limits each user to 1 question in flight and 10 per minute (burst 5),
   and all users to 18 in flight; over a limit it returns 429 with `Retry-After: 5`. The counts are
-  in memory, per backend process. A closed browser tab aborts the upstream call (D-139). API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 until `rag.timeoutMs` has passed (D-141). An API Gateway
+  in memory, per backend process. A closed browser tab aborts the upstream call (D-139). API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 for 30 s (the query Lambda times out after 25 s) (D-141). An API Gateway
   500 for a throttled Lambda is retried once after 1 to 2 s; a second one returns 503 with `Retry-After: 5` (D-141).
 - `apps/standalone` — a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
   at build time from `VITE_RAG_API_BASE_URL`.

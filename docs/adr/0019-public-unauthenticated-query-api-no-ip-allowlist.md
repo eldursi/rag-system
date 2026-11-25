@@ -108,7 +108,7 @@ and added limits for each user on the intended route.
 2. **Per-user limits in the Backstage backend plugin**, on `/query` only: 1 question in flight per user,
    a token bucket of 10 per minute with burst 5 per user, and 18 in flight in total (2 slots stay for other
    callers). Over a limit: 429 with `Retry-After: 5`, and the API is not called. A closed browser tab aborts
-   the upstream call. API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 until `rag.timeoutMs` has passed (D-141). The counts are in memory, per backend process. In mode `none` a caller who skips
+   the upstream call. API Gateway does not stop a Lambda that is already running, so a closed question frees its user at once but keeps its place in the total of 18 for 30 s (the query Lambda times out after 25 s) (D-141). The counts are in memory, per backend process. In mode `none` a caller who skips
    Backstage skips these limits; only the stage throttle, the reserved concurrency and the daily cap remain.
 3. **No WAF.** The owner rejected a WAF rate-based rule for now: it counts requests, not slots, and reacts late.
 

@@ -3,7 +3,7 @@
 > Visual companion to `01_architecture.md`. Every diagram on this page shows the ADR-0017 **S3
 > Vectors engine**, split into `RagIngestionStack` and `RagRetrievalStack`. Planned work is labelled
 > planned. These diagrams describe repository architecture. The 2 stacks also run in the dev
-> account (last redeployed 2026-11-18). The code-grounded sequence diagrams are in
+> account (last redeployed 2026-11-25, D-136 to D-141). The code-grounded sequence diagrams are in
 > [`system/diagrams.md`](system/diagrams.md).
 
 ---

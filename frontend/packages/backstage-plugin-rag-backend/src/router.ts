@@ -53,6 +53,10 @@ const MAX_IN_FLIGHT_TOTAL = 18; // leaves 2 of the 20 Lambda slots for other cal
 const BUCKET_BURST = 5;
 const BUCKET_REFILL_PER_MS = 10 / 60_000; // 10 questions per minute
 const RETRY_AFTER_SECONDS = '5';
+// A question that ended without its answer (tab closed, or this plugin's deadline) may still run in
+// the Lambda: API Gateway does not stop it. The query Lambda times out after 25 s, so its place in
+// the total comes back after 30 s (D-141).
+const LAMBDA_MAY_RUN_MS = 30_000;
 
 // No contract kind means "slow down" yet, so the 429 reuses the closest one (open item in D-139).
 function limited(error: string): Outcome {
@@ -175,7 +179,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     }
 
     const sent = protectRequest(protection, headers, proxySecret);
-    let outcome: Outcome;
+    let outcome: Outcome | undefined;
     try {
       outcome = await callApi(route, sent, req.body, clientGone.signal);
       if (outcome.gatewayThrottle) {
@@ -186,9 +190,8 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     } finally {
       if (route === '/query') {
         if (userHeld) { limiter.releaseUser(user); userHeld = false; }
-        // A closed question may still run in the Lambda: keep its place in the total until the
-        // longest wait this plugin allows has passed (D-141). Otherwise free it now.
-        if (clientGone.signal.aborted) setTimeout(() => limiter.releaseTotal(), timeoutMs).unref();
+        // Closed or timed out: the Lambda may still run, so keep its place in the total (D-141).
+        if (clientGone.signal.aborted || outcome === TIMED_OUT) setTimeout(() => limiter.releaseTotal(), LAMBDA_MAY_RUN_MS).unref();
         else limiter.releaseTotal();
       }
     }
@@ -226,8 +229,11 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       // A non-JSON body (for example an HTML gateway page) is not the contract: JSON.parse throws.
       const parsed: unknown = JSON.parse(text);
       const traceId = (parsed as { traceId?: unknown } | null)?.traceId;
+      // Only API Gateway's exact body: an object whose single field is that message (D-141).
       const gatewayThrottle =
-        response.status === 500 && (parsed as { message?: unknown } | null)?.message === GATEWAY_THROTTLE_BODY;
+        response.status === 500 &&
+        typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) &&
+        Object.keys(parsed).length === 1 && (parsed as { message?: unknown }).message === GATEWAY_THROTTLE_BODY;
       return {
         status: response.status,
         body: text,

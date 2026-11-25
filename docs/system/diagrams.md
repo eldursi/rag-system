@@ -5,8 +5,8 @@ Six views of the same system, each drawn from the code cited in
 plus `RagRetrievalStack`.
 
 > **Status boundary:** these are the current CDK and runtime design, not proof of deployed
-> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-18
-> ([live proof](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
+> resources. The 2 target stacks were last redeployed to the dev account on 2026-11-25
+> (D-136 to D-141; the first dated live proof is [live proof 2026-11-18](../live-proof-2026-11-18.md)). The sources are GitLab Markdown and Confluence
 > pages as rendered HTML (D-126).
 
 > These diagrams are checked by `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`), which fails the
@@ -216,7 +216,7 @@ graph TD
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, throttle 20 per s, X-Ray, access logs"]
+        APIGW["API Gateway REST - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
         ENVC["contracts/query-lambda-env.contract.json - the only source of QueryFn env vars, D-104"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
         SEC["Secrets Manager ProxySecret - secret-header mode only"]

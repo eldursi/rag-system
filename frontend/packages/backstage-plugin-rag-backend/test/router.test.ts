@@ -391,6 +391,20 @@ describe('a throttled Lambda behind API Gateway (D-141)', () => {
     expect(api.seen).toHaveLength(1);
   });
 
+  it('a 500 whose body has the gateway message AND other fields is not retried', async () => {
+    const body = '{"message":"Internal server error","kind":"serving/unexpected"}';
+    const { api, host } = await withApi(() => ({ status: 500, body }));
+
+    const res = await post(host, '/query', { text: QUESTION }, {
+      'x-test-principal': `user:${USER_REF}`,
+      'x-idempotency-key': 'key-1',
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe(body);
+    expect(api.seen).toHaveLength(1);
+  });
+
   it('a gateway 502 (the Lambda ran and crashed) is not retried', async () => {
     const { api, host } = await withApi(() => ({ status: 502, body: GATEWAY_500 }));
 
@@ -642,8 +656,8 @@ describe('limits on /query (UI-2, D-139)', () => {
 
   // D-141 (code review): API Gateway does not stop a running Lambda when its caller goes away, so a
   // closed question still holds 1 of the 20 Lambda slots. The user may ask again at once, but the
-  // total count keeps the slot until rag.timeoutMs has passed.
-  it('keeps a closed question in the total of 18 until rag.timeoutMs, but frees its user at once', async () => {
+  // total count keeps the slot for 30 s (the query Lambda times out after 25 s).
+  it('keeps a closed question in the total of 18 for 30 s, but frees its user at once', async () => {
     const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 5_000 });
     const closed = startHanging(host, 'user:default/a');
     await until(() => api.seen.length === 1);
@@ -658,6 +672,16 @@ describe('limits on /query (UI-2, D-139)', () => {
     await expectLimited(await ask(host, 'user:default/u16'));
     expect(api.seen).toHaveLength(18);
     for (const h of [again, ...others]) h.abort();
+  });
+
+  // Codex review: the plugin deadline can end before the Lambda (25 s timeout) does, so a timed-out
+  // question also keeps its place in the total.
+  it('keeps a timed-out question in the total of 18: the Lambda may still run', async () => {
+    const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 100 });
+    for (let i = 0; i < 18; i += 1) startHanging(host, `user:default/t${i}`);
+    await until(() => api.closedEarly() === 18); // all 18 deadlines ended them
+
+    await expectLimited(await ask(host, 'user:default/t18'));
   });
 
   it('does not limit /feedback', async () => {
