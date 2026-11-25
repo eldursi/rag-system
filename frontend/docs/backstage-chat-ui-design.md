@@ -134,12 +134,12 @@ Each question stays above its answer, so the result region shows the whole conve
 "New conversation" button follows the last turn. It stops any request in flight and forgets the
 turns and the session (D-120). Driven by: `useRagConversation().conversation.turns`.
 
-### 3.4 Related links (not built)
+### 3.4 Related links (built, D-160)
 
 The contract fixes `relatedLinkFields` (`title`, `url`, D-53).
-`@rag/chat-core` does not read `related` yet, and the view-model has no field for it.
-A chat-core change must come first. It must read `related` and add a related-links field in `toAnswerView` (D-60).
-When built, the links go in a list after the citations.
+`toRagAnswer` keeps each entry with a string `title` and `url`; `toAnswerView` returns `related: {label, href}[]`.
+`AnswerView` shows a plain "Related pages" list of links after the citations, only when the list is not empty.
+It has no snippet, date or chip (D-119). It shows on a grounded answer only, not on a refusal.
 They look like plain links, not numbered cards. A related link is never a citation.
 The proposed heading is "Related pages".
 
@@ -161,10 +161,11 @@ The proposed heading is "Related pages".
 
 Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tokens and a bold title.
 
-### 3.7 Daily cap reached
+### 3.7 Daily cap reached, or service paused
 
-- Driven by: `toErrorView(error)`, tone `budget` (`cost/over-cap`, `cost/kill-switch`, HTTP 429).
-- Title: "Daily limit reached". Message: the API's sentence, shown as sent.
+- Daily cap: `toErrorView(error)`, tone `budget` (`cost/over-cap`, HTTP 429). Title: "Daily limit reached".
+- Kill switch: tone `paused` (`cost/kill-switch`, HTTP 429). Title: "Service paused" (D-159). It stays on until an operator resets it.
+- Message: the API's sentence, shown as sent.
 
 ### 3.8 Paused by operator
 

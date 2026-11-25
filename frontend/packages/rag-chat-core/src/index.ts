@@ -9,6 +9,7 @@ export type {
   GroundedAnswerView,
   IndexView,
   RefusalView,
+  RelatedLinkView,
 } from './answer-view.js';
 export { isHttpUrl } from './citation-view.js';
 export { RagClient } from './client.js';

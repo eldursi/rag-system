@@ -248,10 +248,20 @@ export function assertDeployableProductionConfig(config: DeploymentConfig): void
   const problems: string[] = [];
   if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) problems.push('expectedAccountId is still the destination-account placeholder');
   if (config.context.modelArn.includes('replace-me')) problems.push('context.modelArn is still a placeholder');
-  if (config.context.gitlabProjects.length === 0 || config.context.gitlabBaseUrl.includes('example.invalid')) {
+  // At least 1 text source (owner decision 2026-11-25). A source is configured (list and real URL),
+  // unset (empty list and placeholder URL) or half-configured. Half-configured is always an error;
+  // with no configured source, both are reported.
+  const gitlabListed = config.context.gitlabProjects.length > 0;
+  const gitlabRealUrl = !config.context.gitlabBaseUrl.includes('example.invalid');
+  const confluenceListed = config.context.confluenceSpaces.length > 0;
+  const confluenceRealUrl = !config.context.confluenceBaseUrl.includes('example.atlassian.net');
+  const gitlabConfigured = gitlabListed && gitlabRealUrl;
+  const confluenceConfigured = confluenceListed && confluenceRealUrl;
+  const noSource = !gitlabConfigured && !confluenceConfigured;
+  if (!gitlabConfigured && (noSource || gitlabListed || gitlabRealUrl)) {
     problems.push('GitLab text-source scope is not configured');
   }
-  if (config.context.confluenceSpaces.length === 0 || config.context.confluenceBaseUrl.includes('example.atlassian.net')) {
+  if (!confluenceConfigured && (noSource || confluenceListed || confluenceRealUrl)) {
     problems.push('Confluence text-source scope is not configured');
   }
   if (config.context.opsAlertEmail.endsWith('.invalid') || config.context.opsAlertEmail.includes('replace-me')) {

@@ -135,7 +135,9 @@ describe('/query error-kind contract (client side)', () => {
     expect(errorTone('request/rate-limited')).toBe('paused');
     expect(errorTitle('request/rate-limited')).toBe('Ask the docs is busy');
     expect(errorTone('cost/over-cap')).toBe('budget');
-    expect(errorTone('cost/kill-switch')).toBe('budget');
+    expect(errorTone('cost/kill-switch')).toBe('paused');
+    expect(errorTitle('cost/kill-switch')).toBe('Service paused');
+    expect(errorTitle('cost/over-cap')).toBe('Daily limit reached');
   });
 
   // Exhaustiveness is enforced by the compiler, but only for kinds the compiler knows about.

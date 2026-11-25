@@ -157,8 +157,10 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
   switch (kind) {
     // A budget, not a fault. The user needs to know it resets, not that something failed.
     case 'cost/over-cap':
-    case 'cost/kill-switch':
       return 'budget';
+    // Temporary and deliberate. The kill switch is an operator stop: it does not reset by itself,
+    // so it is a pause, not a daily allowance.
+    case 'cost/kill-switch':
     // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
     case 'freshness/paused':
     case 'freshness/backend-unavailable':
@@ -214,6 +216,8 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
 export function errorTitle(kind: RagErrorKind): string {
   // Same tone as a pause, but the reader must not think answering was switched off (D-143).
   if (kind === 'request/rate-limited') return 'Ask the docs is busy';
+  // The kill switch stays on until an operator resets it (it is not the daily cap).
+  if (kind === 'cost/kill-switch') return 'Service paused';
   switch (errorTone(kind)) {
     case 'budget':
       return 'Daily limit reached';

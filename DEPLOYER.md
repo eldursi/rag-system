@@ -51,9 +51,10 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
      and report (section 8). This repository has no third mode.
 2. **GitLab projects** (`gitlabProjects`). "Which GitLab projects may the system index? Give each full
-   path, for example `acme/platform/handbook`." A group is not enough.
+   path, for example `acme/platform/handbook`." A group is not enough. The system needs at least 1
+   source: GitLab, Confluence or both (D-158). A source you do not use stays unset.
 3. **Confluence spaces** (`confluenceSpaces`). "Which Confluence space keys may the system index?
-   What is the site name (the part before `.atlassian.net`)?"
+   What is the site name (the part before `.atlassian.net`)?" Skip this item if the company uses GitLab only.
 4. **The 2 tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
    AWS after the deploy?" Item 5 below lists what each token needs. Also ask:
    - "Is the Confluence token a scoped API token or a classic API token?" The default is scoped. The
@@ -241,6 +242,8 @@ Replace each `<…>` by the rule below the block.
   project's web address and cut everything after the host. Do not add `/api/v4`: the code adds it.
   It is `https://gitlab.com` for projects on gitlab.com.
 - `confluenceSpaces`: owner answer 3.
+- 1 source only: leave the other pair unset: an empty list and the placeholder URL. Fill each pair
+  completely: a list with a placeholder URL, or a real URL with an empty list, fails the review (D-158).
 - `confluenceBaseUrl`: the gateway form with the cloud id from section 2, item 5. Use the site form
   `https://<site>.atlassian.net` only for a classic API token. The wrong form for the token type
   gives HTTP 401 in every Confluence sync.
@@ -472,7 +475,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      and the second, with that ARN, prints `rag-system`.
 
 2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
-   state machines: ExportAll exports both sources at the same time, then starts IngestAll with the
+   state machines: ExportAll exports each configured source at the same time, then starts IngestAll with the
    same execution name, which indexes them 1 at a time. Start ExportAll once, after the tokens are
    in. A first import of about 960 GitLab projects takes about 6 hours to export, plus the indexing.
 

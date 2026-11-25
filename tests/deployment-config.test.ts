@@ -257,4 +257,40 @@ describe('production deployment configuration', () => {
       expect(message).toContain('GitLab text-source scope is not configured');
     });
   });
+
+  // Owner decision 2026-11-25: production needs at least 1 text source, not both. A source is
+  // either fully configured (list and real URL) or fully unset (empty list and placeholder URL).
+  describe('production needs at least 1 text source', () => {
+    const gitlabUnset = { gitlabProjects: [], gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me' };
+    const confluenceUnset = { confluenceSpaces: [], confluenceBaseUrl: 'https://example.atlassian.net' };
+    const withContext = (extra: Record<string, unknown>) => parseDeploymentConfig({ ...valid, context: { ...valid.context, ...extra } });
+    const messageOf = (extra: Record<string, unknown>) => {
+      try { assertDeployableProductionConfig(withContext(extra)); } catch (error) { return (error as Error).message; }
+      return '';
+    };
+
+    it('accepts GitLab only', () => {
+      expect(() => assertDeployableProductionConfig(withContext(confluenceUnset))).not.toThrow();
+    });
+
+    it('accepts Confluence only', () => {
+      expect(() => assertDeployableProductionConfig(withContext(gitlabUnset))).not.toThrow();
+    });
+
+    it('refuses no source and names both', () => {
+      const message = messageOf({ ...gitlabUnset, ...confluenceUnset });
+      expect(message).toContain('GitLab text-source scope is not configured');
+      expect(message).toContain('Confluence text-source scope is not configured');
+    });
+
+    it('refuses a placeholder URL with a non-empty list, even when the other source is fine', () => {
+      expect(messageOf({ gitlabBaseUrl: 'https://gitlab.example.invalid/replace-me' })).toBe('GitLab text-source scope is not configured');
+      expect(messageOf({ confluenceBaseUrl: 'https://example.atlassian.net' })).toBe('Confluence text-source scope is not configured');
+    });
+
+    it('refuses a real URL with an empty list, even when the other source is fine', () => {
+      expect(messageOf({ gitlabProjects: [] })).toBe('GitLab text-source scope is not configured');
+      expect(messageOf({ confluenceSpaces: [] })).toBe('Confluence text-source scope is not configured');
+    });
+  });
 });

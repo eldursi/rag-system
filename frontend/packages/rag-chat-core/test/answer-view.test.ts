@@ -89,6 +89,27 @@ describe('toAnswerView: guardrail block (D-155)', () => {
   });
 });
 
+describe('toAnswerView: related links', () => {
+  it('maps related to label and href; a non-http URL stays text; none gives an empty list', () => {
+    const view = toAnswerView(
+      answer({
+        related: [
+          { title: ' SRE-204 ', url: 'https://wiki.example.com/a' },
+          { title: 'Local', url: 's3://corpus/x.md' },
+        ],
+      }),
+    );
+    if (view.kind !== 'answer') throw new Error('expected an answer view');
+    expect(view.related).toEqual([
+      { label: 'SRE-204', href: 'https://wiki.example.com/a' },
+      { label: 'Local', href: null },
+    ]);
+    const none = toAnswerView(answer());
+    if (none.kind !== 'answer') throw new Error('expected an answer view');
+    expect(none.related).toEqual([]);
+  });
+});
+
 describe('toErrorView', () => {
   const err = (kind: RagError['kind'], message = 'backend text'): RagError => ({ error: message, kind });
 
@@ -97,6 +118,14 @@ describe('toErrorView', () => {
       tone: 'budget',
       title: 'Daily limit reached',
       message: 'Limit hit.',
+    });
+  });
+
+  it('the kill switch has its own title, not the daily-limit one', () => {
+    expect(toErrorView(err('cost/kill-switch', 'Paused by an operator.'))).toEqual({
+      tone: 'paused',
+      title: 'Service paused',
+      message: 'Paused by an operator.',
     });
   });
 

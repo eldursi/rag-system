@@ -305,6 +305,23 @@ a.rag-chat__citation-title {
   text-decoration: underline;
 }
 
+.rag-chat__related-title {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.rag-chat__related ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.rag-chat__related a {
+  color: var(--rag-chat-accent);
+  text-decoration: underline;
+  word-break: break-word;
+}
+
 .rag-chat__feedback {
   display: flex;
   flex-direction: column;

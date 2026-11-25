@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GUARDRAIL_BLOCK_TEXT, RagClient, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
@@ -98,6 +98,28 @@ describe('<RagChat>', () => {
       'href',
       'https://docs.example.com/sky'
     );
+  });
+
+  it('shows related pages as plain links under a labelled list, and nothing when there are none', async () => {
+    const withRelated: RagAnswer = {
+      ...groundedAnswer,
+      related: [{ title: 'SRE-204', url: 'https://wiki.example.com/sre-204' }],
+    };
+    const { client } = makeClient(() => jsonResponse(200, withRelated));
+    const { unmount } = render(<RagChat client={client} />);
+    await askQuestion('SRE-204?');
+
+    const list = await screen.findByRole('list', { name: 'Related pages' });
+    const link = within(list).getByRole('link', { name: 'SRE-204' });
+    expect(link.getAttribute('href')).toBe('https://wiki.example.com/sre-204');
+    expect(list.textContent).toBe('SRE-204');
+    unmount();
+
+    const { client: plain } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={plain} />);
+    await askQuestion('why?');
+    await screen.findByText(/Rayleigh scattering/);
+    expect(screen.queryByText('Related pages')).toBeNull();
   });
 
   it('shows the title "Outside what I can answer" for a guardrail block, in the refusal surface', async () => {

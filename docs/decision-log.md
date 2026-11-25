@@ -16,6 +16,25 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-160"></a>
+### D-160 🟢 The chat shows the related links *(2026-11-25 late, owner: "Show them"; closes the open item of [D-53](#d-53))*
+- **Change.** `toRagAnswer` (`frontend/packages/rag-chat-core/src/client.ts`) keeps `related` entries with a string `title` and `url` and drops malformed ones. `toAnswerView` returns `related: {label, href}[]`, with `href` only for an http(s) URL. `AnswerView` (`rag-chat-ui`) shows a plain "Related pages" list of links after the citations, only when it is not empty, on grounded answers only. Both UIs use `AnswerView`; the Backstage plugin vendors it at install.
+- **Why.** The API returns `related` (`src/modules/serving/handler.ts`, contract `relatedLinkFields`), but no chat screen showed it, so the GitLab front-matter `identifiers` that authors add had no visible effect (found while mapping the journeys, `docs/system/journeys.md`).
+- **Style.** Plain links, no snippet, date or chip, as citation cards ([D-119](#d-119)). Not shown on refusals: a later option.
+- **Tests.** chat-core, chat-ui and Backstage widget tests; the core and UI tests failed first. Frontend 109 + 36, Backstage 39 + 35.
+
+<a id="d-159"></a>
+### D-159 🟢 The kill switch has its own title, "Service paused" *(2026-11-25 late, owner: "Own title")*
+- **Change.** `errorTitle` (`frontend/packages/rag-chat-core/src/types.ts`) returns "Service paused" for `cost/kill-switch`; `errorTone` moves it from `budget` to `paused`. "Daily limit reached" stays for `cost/over-cap` only.
+- **Why.** The UI showed "Daily limit reached" above the API message "This service has been paused by an operator..." (`src/modules/serving/handler.ts`). The kill switch does not reset at midnight: an operator, or the budget breaker at 100 % of the monthly budget, turns it on, and it stays on until an operator resets it. The `budget` tone means "it resets", which is false here.
+- **Test change.** `contract.test.ts` expected tone `budget` for the kill switch; that assertion encoded the old choice and now expects `paused`. New tests failed first.
+
+<a id="d-158"></a>
+### D-158 🟢 Production needs at least 1 text source, not both *(2026-11-25 late, owner: "At least 1 source")*
+- **Change.** `assertDeployableProductionConfig` (`infra/deployment-config.ts`) accepts GitLab only, Confluence only, or both. A source is configured (list and real URL) or unset (empty list and placeholder URL). A half-configured source still fails; with no source, both messages are reported.
+- **Evidence that 1 source works.** `infra/ingestion-stack.ts` derives `freshnessSources` and the sync branches from the non-empty lists only. A dev-context synth of each case gave `FRESHNESS_REQUIRED_SOURCES` `gitlab`, `confluence` or `gitlab,confluence` on the query Lambda, so an unset source never makes the index read stale. The unset source keeps its idle exporter, data source and alarms (missing data reads as not breaching, `infra/constructs/ops-alarm.ts`). A production-context synth was not run: the local guard allows it only in CI.
+- **Tests.** `tests/deployment-config.test.ts`, "production needs at least 1 text source": 5 tests; GitLab only and Confluence only failed first. **Docs.** `DEPLOYER.md` section 2 items 2 and 3, the settings list, and the sync step.
+
 <a id="d-157"></a>
 ### D-157 🟢 Review follow-ups without AWS: M5 closed as designed, M7 already covered, KB-1 needs no change, M9 declined, frontend doc fixes *(2026-11-25 late, owner; ticket 56, review rows KB-1, FE-1 to FE-3; amends nothing)*
 - **M5 closed as designed (owner: "Close as designed").** A scope that cannot be listed keeps its documents and sets only `partial: true` on the source watermark (`ingestion/common/lease.py:107`). `updatedAt` and `stale` ignore the scope's age (`src/adapters/dynamo/dynamo-freshness-gate.ts:99-121`), as [D-74](#d-74) and `docs/RUNBOOK.md` ("Its old text keeps answering with `stale: false`") state. The signals are `index.partial` and the `StaleProjects-<source>` alarm. Alternatives declined: an `oldestStaleSince` watermark field (changes `contracts/source-record.contract.json` and the `updatedAt`/`stale` definitions in `contracts/query-response.contract.json`), and `stale` set from `partial` (every quarantine would read stale, and the age is lost).

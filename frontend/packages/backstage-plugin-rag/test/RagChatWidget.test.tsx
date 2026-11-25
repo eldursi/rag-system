@@ -151,6 +151,26 @@ describe('RagChatWidget: conversation', () => {
   });
 });
 
+describe('RagChatWidget: related pages', () => {
+  const related = [
+    { title: 'SRE-204', url: 'https://wiki.example.com/sre-204' },
+    { title: 'Runbook 7', url: 'https://wiki.example.com/rb-7' },
+  ];
+
+  it('lists related pages as links under a labelled list', async () => {
+    const { panel } = await ask(() => json(200, { ...fixture, related }));
+
+    const list = within(panel).getByRole('list', { name: 'Related pages' });
+    expect(within(list).getByRole('link', { name: 'SRE-204' }).getAttribute('href')).toBe(related[0]!.url);
+    expect(within(list).getByRole('link', { name: 'Runbook 7' }).getAttribute('href')).toBe(related[1]!.url);
+  });
+
+  it('shows no related section when there are none', async () => {
+    const { panel } = await ask(() => json(200, { ...fixture, related: [] }));
+    expect(within(panel).queryByText('Related pages')).toBeNull();
+  });
+});
+
 describe('RagChatWidget: errors in Backstage words', () => {
   it('shows a spent daily cap (429 cost/over-cap) as a limit, with the API sentence', async () => {
     const body = { error: 'The daily question limit is reached. Try again tomorrow.', kind: 'cost/over-cap' };
@@ -158,6 +178,19 @@ describe('RagChatWidget: errors in Backstage words', () => {
 
     const alert = within(panel).getByRole('alert');
     expect(within(alert).getByText('Daily limit reached')).toBeTruthy();
+    expect(within(alert).getByText(body.error)).toBeTruthy();
+  });
+
+  it('shows the kill switch (429 cost/kill-switch) as "Service paused", not as the daily limit', async () => {
+    const body = {
+      error: 'This service has been paused by an operator and is not answering questions right now.',
+      kind: 'cost/kill-switch',
+    };
+    const { panel } = await ask(() => json(429, body));
+
+    const alert = within(panel).getByRole('alert');
+    expect(within(alert).getByText('Service paused')).toBeTruthy();
+    expect(within(alert).queryByText('Daily limit reached')).toBeNull();
     expect(within(alert).getByText(body.error)).toBeTruthy();
   });
 

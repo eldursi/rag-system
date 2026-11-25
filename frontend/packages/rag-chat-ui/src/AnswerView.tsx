@@ -59,6 +59,27 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
         </ol>
       )}
 
+      {view.related.length > 0 && (
+        <div className="rag-chat__related">
+          <p className="rag-chat__related-title" id={`${view.traceId}-related`}>
+            Related pages
+          </p>
+          <ul aria-labelledby={`${view.traceId}-related`}>
+            {view.related.map((link) => (
+              <li key={`${view.traceId}-${link.label}-${link.href}`}>
+                {link.href ? (
+                  <a href={link.href} target="_blank" rel="noopener noreferrer">
+                    {link.label}
+                  </a>
+                ) : (
+                  link.label
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <IndexNotice index={view.index} />
 
       <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />

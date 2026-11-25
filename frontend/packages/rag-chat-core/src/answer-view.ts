@@ -21,6 +21,12 @@ export interface CitationView {
   href: string | null;
 }
 
+/** One related link: a label and, for an http(s) URL, a link. Plain, never numbered (D-53, D-119). */
+export interface RelatedLinkView {
+  label: string;
+  href: string | null;
+}
+
 /**
  * How old the index behind a response is, and what the reader must be warned about (D-75).
  * `age` is always shown. `warnings` is empty for a fresh, complete index.
@@ -42,6 +48,7 @@ export interface GroundedAnswerView {
   kind: 'answer';
   body: string;
   citations: CitationView[];
+  related: RelatedLinkView[];
   index?: IndexView;
   traceId: string;
 }
@@ -117,6 +124,10 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
     kind: 'answer',
     body: answer.answer,
     citations: answer.citations.map((citation, i) => toCitationView(citation, i + 1)),
+    related: (answer.related ?? []).map((link) => ({
+      label: link.title.trim() || link.url,
+      href: isHttpUrl(link.url) ? link.url : null,
+    })),
     ...indexField(answer.index, now),
     traceId: answer.traceId,
   };
