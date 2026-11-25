@@ -50,6 +50,7 @@ class ProjectHead:
     branch: str
     sha: str
     web_url: str = ""
+    visibility: str = ""  # GitLab `visibility` of the project, from the same GET /projects/:id
 
 
 @dataclass(frozen=True)
