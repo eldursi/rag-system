@@ -1,7 +1,7 @@
 # 73 — Judge answer quality with AgentCore Evaluations (owner decision 2026-11-25)
 
 Status: needs-info
-Blocked by: none for step 1; step 2 needs a corpus in dev (GitLab token) or the sample corpus
+Blocked by: 13 (step 3, calibration, needs the owner's golden set); steps 1, 2 and 4 are done (D-155)
 Plan row: owner decision 2026-11-25 ([D-149](../../../docs/decision-log.md#d-149)); research `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
 Spec: ../spec.md (Evaluation)
 
@@ -55,3 +55,12 @@ input tokens and 12.00 USD per million output tokens (AWS Price List API, eu-wes
 - 2026-11-25 (step 1 research): `docs/research/agentcore-evaluations-input-2026-11-25.md`. Findings: the service reads 3 span roles (agent turn, model call, tool call) and skips retriever spans, so retrieval goes in as a tool result; the scope name must start with `opentelemetry.instrumentation.`; Transaction Search is off in dev and is needed for spans from the Lambda (OTLP endpoint) and for online evaluation; the ADOT layer cannot see inside `RetrieveAndGenerate`, so Lambda spans are hand-written in any case; the bundle is CommonJS, so ADOT's ESM limit does not apply; an `eu.` judge profile is `[VERIFY]`. Proposal: path A first (spans built by the eval harness, sent inline to `Evaluate`). Owner input needed before the spike: path A or B, and a yes for (1) `Evaluate` calls with built-in evaluators, (2) 1 `CreateEvaluator`, (3) path B only: Transaction Search on in dev.
 - 2026-11-25 (evening, D-153): owner: "Do both sides and then I can decide which one to remove and which one to keep"; our own judge script goes after the comparison. Built: `evalTrial=on` resources, `eval/aws_judges.py`, `eval/compare_judges.py` (Bedrock RAG evaluation job with our own answers next to AgentCore Evaluate). Next: dev deploy and sample corpus (owner yes), then the 5-case run (f1, f2, m1, m2, r1).
 - 2026-11-25 (step A2, D-155): built the AgentCore judge path in the offline scorer. `eval/builtin_judges.py` calls the 4 built-in judges per answered case through an injected `bedrock-agentcore` client (boto3 only when the judge runs); `score.py --judge agentcore` (env `EVAL_JUDGE`) replaces `--judge-model-arn`. Faithfulness 0.75 or lower fails a case; Correctness (with the expected answer, session and trace ids) and relevance are reported and gate only with a `judge` bar; the Refusal label is information only; a judge error makes the run inconclusive. Deleted: our own judge, the trial runner, the Bedrock job input builder, the trial construct and its test. Docs updated; AWS retention of an on-demand `Evaluate` is `[VERIFY]` in `docs/system/data-flow-inventory.md` (the results page covers online evaluation only).
+- 2026-11-25 (night, D-155, status): done: step 1 (spans built by the harness, `Evaluate` accepted), step 2 (the
+  offline run: `python3 eval/score.py --judge agentcore`; live in dev 2026-11-25 19:30 UTC the 9 golden cases passed,
+  Faithfulness 1.0 on all 7 answered cases), step 4 (owner decided: built-in judges only, `judge.py` and the custom
+  judge removed, the exact `refused` flag gates refusals). Fault test A1 is in
+  `docs/research/judge-trial-2026-11-25.md`. Done-when notes: the built-in judges need no CDK resource (only the
+  dropped custom judge did); the side-by-side with `judge.py` is replaced by the owner's decision; the data-flow
+  inventory names the judge data, with 1 `[VERIFY]` (what AWS keeps after an on-demand `Evaluate`). Left: step 3,
+  calibration against about 30 hand labels with a sealed holdout, after ticket 13. Later, a separate ticket: online
+  evaluation of live traffic (spans from the Lambda, Transaction Search on, account-wide).
