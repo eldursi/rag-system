@@ -1,5 +1,14 @@
 # A modern frontend stack for the RAG chat UI (2026-11-25)
 
+!!! warning "Owner decision, later on 2026-11-25: this page's recommendation does not apply"
+    The owner's Backstage app is **1.51.0** on the **legacy** frontend system (`@backstage/app-defaults`),
+    not 1.57.0 on the new system. The owner's goal is simplicity. Decision: keep the legacy plugin entry
+    point and the MUI v4 widgets (the 1.51 host already loads MUI v4 through `core-components` 0.18.10).
+    Pin the plugins to the 1.51.0 versions: `core-components` 0.18.10, `core-plugin-api` 1.12.6,
+    `backend-plugin-api` 1.9.1 (release manifest `github.com/backstage/versions`, `v1/releases/1.51.0`).
+    Move to BUI in 1 step when the host app moves to the new frontend system. No shadcn, no chat kit.
+    The analysis below stays as the record for that later move.
+
 - **Date:** 2026-11-25.
 - **Commit:** `424c97e` on `feat/scale-and-context`.
 - **Type:** proposal only. This page changes no code and adds no dependency.

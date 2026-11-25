@@ -230,14 +230,14 @@ requests per window. A concurrency limit counts requests in flight. Only the 2nd
 ### B.3 Recommended layered design
 
 1. **Backstage backend, per user (UI-2).** In `router.ts`, before `callApi` for `/query`:
-    - at most **2** questions in flight per user hash; the 3rd gets 429 with `Retry-After: 5`;
+    - at most **1** question in flight per user hash (owner decision, 2026-11-25); the 2nd gets 429 with `Retry-After: 5`;
     - a token bucket of **10 questions per minute** per user, burst **5**;
     - a global cap of **18** questions in flight per Backstage instance, so 2 slots stay free for other
       callers (for example the dev harness and the eval runs);
     - abort the upstream fetch when the client closes the connection (`req.on('close')` with an `AbortController`).
 
-    With 2 in flight each, at least 9 users share the 18 slots. An in-memory limiter is per Backstage replica.
-    With R replicas, the per-user cap is 2 x R. [VERIFY] the replica count with the Backstage owner. Use the
+    With 1 in flight each, at least 18 users share the 18 slots. An in-memory limiter is per Backstage replica.
+    With R replicas, the per-user cap is 1 x R. [VERIFY] the replica count with the Backstage owner. Use the
     Backstage cache service if R > 1.
 2. **API Gateway, total (KB-3).** Size the stage and the `POST /query` method by Little's law.
     - Rate = 20 slots / p95 duration. With p95 at 6 s: **3 rps**. [VERIFY] p95 from the

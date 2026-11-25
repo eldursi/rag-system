@@ -233,7 +233,8 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
 - `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5.
+- `dailyCap`: owner answer 5. The value 10 in `deployment/production.json` is a pilot placeholder.
+  Do not launch with it. If the owner has no number, use expected daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
@@ -422,7 +423,9 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
 
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
-    there. In a standalone account, the administrator does it.
+    there. In a standalone account, the administrator does it. **This step blocks launch.** Without
+    it the budget sees $0 and the monthly kill switch can never trip. The dev account had this gap
+    until 2026-11-25.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
     2. Run:

@@ -144,6 +144,7 @@ nav:
       - A modern frontend stack for the chat UI, Backstage UI or shadcn (2026-11-25): research/frontend-modern-stack-2026-11-25.md
       - AWS blogs sweep (2026-11-25): research/aws-blogs-sweep-2026-11-25.md
       - Sync failure isolation and per-user throttling (2026-11-25): research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
+      - Cost guard concurrency and retries (2026-11-25): research/cost-guard-concurrency-and-retries-2026-11-25.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

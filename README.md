@@ -92,8 +92,8 @@ The docs are an MkDocs site with search, a menu and rendered diagrams. To open i
    [Code tour](docs/system/code-tour.md), and the
    [open suggestions](docs/research/scalability-review-2026-11-25.md) (by part and priority).
 
-Port 8000 busy? Run `mkdocs serve -a 127.0.0.1:8001`. Diagrams are easier to read in the light theme
-(the sun/moon icon, top right); suggestion X-1 tracks the dark-theme fix. `mkdocs build --strict` is the link check.
+Port 8000 busy? Run `mkdocs serve -a 127.0.0.1:8001`. The sun/moon icon (top right) switches between the
+light and dark themes. `mkdocs build --strict` is the link check.
 
 ### Where to read
 
