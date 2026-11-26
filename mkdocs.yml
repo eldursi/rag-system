@@ -126,6 +126,7 @@ nav:
       - RAG quality roadmap: 14_rag_quality_roadmap.md
       - How to write a feature plan: plans/README.md
   - Dated records:
+      - Test scenarios 2026-11-26 (not yet run): test-scenarios-2026-11-26.md
       - Live seam tests 2026-11-26: live-proof-2026-11-26.md
       - Live proof 2026-11-18: live-proof-2026-11-18.md
       - Deploy 8 verification 2026-11-18: verification-2026-11-18.md

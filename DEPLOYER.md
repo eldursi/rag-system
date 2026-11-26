@@ -575,6 +575,15 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
    - Worked when: the human confirms that the policy is attached to the operator roles.
 
+6. **The 2026-11-26 release checks.** Run the scenarios in
+   [docs/test-scenarios-2026-11-26.md](docs/test-scenarios-2026-11-26.md). These 4 must pass:
+   - **64, TLS and URL.** `apiStatus` is `AVAILABLE`, the policy is `SecurityPolicy_TLS13_1_2_2021_06`, TLS 1.1 fails, TLS 1.2 answers.
+   - **71, email.** 1 thumbs-down gives 1 email in about 6 minutes.
+   - **39, ingestion.** After the next sync, `S3VectorsKbKbIngestionFailureAlarm` is `OK` and 0 documents failed.
+   - **68, answer.** 1 `/query` returns a cited answer.
+
+   - Worked when: the 4 checks pass. The page holds the commands and the expected output.
+
 Optional, mode `none` only: the Bruno collection, by [bruno/README.md](bruno/README.md), "Against
 production".
 
@@ -596,6 +605,10 @@ Report every command and its output.
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, item 7) |
 | `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
+| The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
+| `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md](docs/RUNBOOK.md). An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
+| `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change (D-166). |
+| No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---
 

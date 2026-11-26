@@ -42,7 +42,10 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   distinct passage text once = D-156; review follow-ups (M5 as designed, M7 covered, M9 declined: all company repos are
   private) = D-157; production needs at least 1 source = D-158; the kill switch titled "Service paused" = D-159;
   the chat shows related links = D-160; docs reading path, user journeys, readable diagrams, no grey = D-161;
-  the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163.
+  the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
+  the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` sidecar attribute = D-166;
+  a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 = D-169;
+  `contextUsagePercent` kept = D-170.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
