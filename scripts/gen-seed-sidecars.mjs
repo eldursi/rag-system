@@ -40,6 +40,30 @@ function parseFrontMatter(md) {
   return out;
 }
 
+// Same rules as ingestion/gitlab_export/content.py parse_identifiers + Identifier.key: a
+// comma-separated list of `kind:value`; unknown kinds and empty values dropped; deduped in order;
+// each element is `kind#value`. IDENTIFIER_KINDS mirrors ingestion/gitlab_export/models.py.
+const IDENTIFIER_KINDS = new Set(['jira-key', 'feature-flag', 'route', 'service-repo']);
+// ticket 39 / D-166: a STRING_LIST holds 1 to 10 items; the sidecar must stay within
+// ingestion/common/engine.py SIDECAR_MAX_BYTES (1024 * 9 // 10 = 921).
+const MAX_SIDECAR_IDENTIFIERS = 10;
+const SIDECAR_MAX_BYTES = 921;
+
+function parseIdentifierKeys(value) {
+  const out = [];
+  for (let token of value.split(',')) {
+    token = token.trim();
+    const i = token.indexOf(':');
+    if (i === -1) continue;
+    const kind = token.slice(0, i).trim();
+    const ident = token.slice(i + 1).trim();
+    if (!IDENTIFIER_KINDS.has(kind) || !ident) continue;
+    const key = `${kind}#${ident}`;
+    if (!out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
 // Deterministic modified_at per file so recency ordering + in-context dates are demonstrable and
 // stable (same file → same date, never destabilises a re-ingest). Spread across ~2024-2026.
 function seededModifiedAt(relPath) {
@@ -50,7 +74,8 @@ function seededModifiedAt(relPath) {
 }
 
 // Typed metadataAttributes envelope, byte-identical to common/metadata.py serialize_sidecar
-// (sorted keys, no spaces; None/undefined dropped; bool→BOOLEAN, number→NUMBER, else STRING).
+// (sorted keys, no spaces; None/undefined dropped; bool→BOOLEAN, number→NUMBER, array→STRING_LIST,
+// else STRING).
 //
 // "Sorted keys" means EVERY level, as Python's json.dumps(sort_keys=True) does: the sidecar SHA
 // gates re-embedding, so the bytes must match, not only the JSON.
@@ -68,6 +93,7 @@ export function serializeSidecar(attrs) {
     if (v === undefined || v === null) continue;
     if (typeof v === 'boolean') typed[k] = { value: { type: 'BOOLEAN', booleanValue: v } };
     else if (typeof v === 'number') typed[k] = { value: { type: 'NUMBER', numberValue: v } };
+    else if (Array.isArray(v)) typed[k] = { value: { type: 'STRING_LIST', stringListValue: v.map(String) } };
     else typed[k] = { value: { type: 'STRING', stringValue: String(v) } };
   }
   return JSON.stringify(sortDeep({ metadataAttributes: typed }));
@@ -79,8 +105,8 @@ export function serializeSidecar(attrs) {
  * This is a SECOND implementation of a shape `ingestion/gitlab_export/content.py::build_sidecar`
  * also owns, and the two have drifted before: when D-44 dropped `repo` and `path` from the Python
  * builder, regenerating the seed corpus here silently reproduced the OLD shape, because nothing
- * compared them. `ingestion/tests/test_sidecar_size_budget.py` now asserts the seeded key set
- * equals what the real builder emits, so the next divergence fails instead of shipping.
+ * compared them. `ingestion/tests/test_sidecar_size_budget.py` now asserts every seeded sidecar
+ * equals what the real builder emits (except the seeded `modified_at`), so the next divergence fails instead of shipping.
  *
  * `repo` and `path` are absent by D-44: both are already inside `url`, nothing reads them, and the
  * 1 KB per-vector cap fails the whole ingestion job rather than one document.
@@ -95,7 +121,23 @@ export function sidecarAttributes(relPath, md) {
     deprecated:
       (fm.deprecated ?? '').toLowerCase() === 'true' || (fm.status ?? '').toLowerCase() === 'deprecated',
     modified_at: seededModifiedAt(relPath),
+    // `identifiers` is added by `fitIdentifiers` in main(): it needs the serialized size.
+    identifiers: parseIdentifierKeys(fm.identifiers ?? '').slice(0, MAX_SIDECAR_IDENTIFIERS),
   };
+}
+
+/**
+ * Serialize like build_sidecar: `identifiers` is absent when empty, and dropped from the end until
+ * the sidecar is at most SIDECAR_MAX_BYTES (identifiers never quarantine a document).
+ */
+export function buildSidecar(relPath, md) {
+  const { identifiers, ...rest } = sidecarAttributes(relPath, md);
+  const ids = [...identifiers];
+  for (;;) {
+    const sidecar = serializeSidecar({ ...rest, identifiers: ids.length ? ids : null });
+    if (!ids.length || Buffer.byteLength(sidecar, 'utf8') <= SIDECAR_MAX_BYTES) return sidecar;
+    ids.pop();
+  }
 }
 
 function main() {
@@ -103,8 +145,7 @@ function main() {
   for (const file of walk(CORPUS)) {
     if (!file.endsWith('.md')) continue;
     const relPath = relative(CORPUS, file);
-    const attrs = sidecarAttributes(relPath, readFileSync(file, 'utf8'));
-    writeFileSync(`${file}.metadata.json`, serializeSidecar(attrs));
+    writeFileSync(`${file}.metadata.json`, buildSidecar(relPath, readFileSync(file, 'utf8')));
     count += 1;
   }
   console.log(`wrote ${count} sidecars under sample-corpus/`);

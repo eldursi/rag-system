@@ -24,5 +24,5 @@ Adding the identifier attribute changes sidecars, so documents re-embed once. On
 - 2026-11-26 (owner): build the code part now (identifiers as a filterable attribute). The live test over
   10 identifier fixtures waits for real GitLab data from the deployer's sync.
 - 2026-11-26: code part built (D-166): `identifiers` `STRING_LIST` in the GitLab sidecar, at most 10, budget wins.
-  Open: the live test (needs real GitLab data and `GetIndex`), then the switch or the close. Follow-up: the seed
-  corpus generator `scripts/gen-seed-sidecars.mjs` does not emit `identifiers` yet.
+  Open: the live test (needs real GitLab data and `GetIndex`), then the switch or the close. The seed corpus generator
+  now emits `identifiers` too; a test compares each seed sidecar with `build_sidecar`.
