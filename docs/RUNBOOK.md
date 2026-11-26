@@ -109,7 +109,7 @@ citations, so the API refuses it. For each call, read `refused` and `citations.l
 1. Confirm that dev runs the prompt: the query Lambda package holds `generation-prompt.txt` with the checked-in
    text (it contains `$search_results$` and `$output_format_instructions$`). No env var carries it.
 2. Ask these 5 questions. Questions 1, 2, 4 and 5 are grounded, so each must pass the bar below.
-   Each question counts against the daily cap (default 10; raise `dailyCap` for a dev run if needed, D-53).
+   Each question counts against the daily cap (default 40, D-177; raise `dailyCap` for a dev run if needed, D-53).
 
    | # | Question | What it tests | Expected |
    |---|---|---|---|
@@ -412,7 +412,7 @@ The system limits the number of questions for the whole organisation each day (U
 
 | Setting | Default | Dev | Production | Where you set it |
 |---|---|---|---|---|
-| `dailyCap` | 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) | 10 by default; 40 only when the operator passes `--context dailyCap=40` by hand (the live dev account runs 40, read 2026-11-26; `scripts/try-it.sh` assumes `DAILY_CAP=40`) | 125 (`deployment/production.json`, D-147) | Context `dailyCap` (ADR-0005/0007) |
+| `dailyCap` | 40 (`DEFAULT_DAILY_CAP`, `infra/config.ts`, D-177) | 40 (the default; the live dev account runs 40, read 2026-11-26) | 125 (`deployment/production.json`, D-147) | Context `dailyCap` (ADR-0005/0007) |
 
 - **Shared, not per user.** It is a hard ceiling that all users share, not a fair-use limit per person.
   One caller can use all of it. Raise it only after you review the measured cost in tokens and the fairness.

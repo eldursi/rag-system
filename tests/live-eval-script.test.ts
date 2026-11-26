@@ -12,7 +12,7 @@
 //      cited" - recording an OUTAGE as a retrieval regression, in exactly the artefact whose
 //      numbers get believed.
 //
-// The second one compounds: the golden set is 9 cases and the daily answer cap defaults to 10,
+// The second one compounds: the golden set is 9 cases and the daily answer cap defaults to 40 (D-177),
 // so a run can exhaust the budget partway and then score its own budget exhaustion as a quality
 // drop. These tests assert the runner refuses to publish a rate it cannot stand behind.
 import { describe, it, expect, vi } from 'vitest';

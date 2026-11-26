@@ -11,7 +11,7 @@ export type Authorization =
 
 // External-boundary port (ADR-0012): DynamoDB adapter + fake. ONE domain method
 // (ADR-0007/0012): an atomic check-and-increment against the org-wide daily answer-lane query-count
-// cap (day-one default 10 per UTC day). NOT reserve/reconcile: the cap is a query count, not a cost
+// cap (default 40 per UTC day, D-177). NOT reserve/reconcile: the cap is a query count, not a cost
 // estimate (AGENTS.md rule 6). Each call is a fresh paid-attempt admission;
 // client request keys remain correlation data, not a replay/deduplication mechanism.
 export interface CostGuardPort {

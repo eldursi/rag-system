@@ -84,8 +84,8 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
   (NFR-FRESH-07).
-- **B1 - Budget:** the org-wide daily query cap (default 10 per UTC day, `DEFAULT_DAILY_CAP` in
-  `infra/config.ts`; the dev deploy sets 40) cannot be exceeded. It is an atomic counter, not a cost estimate per call
+- **B1 - Budget:** the org-wide daily query cap (default 40 per UTC day, `DEFAULT_DAILY_CAP` in
+  `infra/config.ts`, D-177; production sets 125) cannot be exceeded. It is an atomic counter, not a cost estimate per call
   (ADR-0005/0007).
 
 ## What stays ours, and why

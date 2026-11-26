@@ -241,8 +241,10 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
   // GUARD 4. 2000 was calibrated for flat MANAGED pricing; the path is now token-metered on a more
   // expensive model. Both the code default and the checked-in production contract must carry the
   // conservative number, or a deploy silently restores the old ceiling.
-  it('DEFAULT_DAILY_CAP is the conservative day-one value', () => {
-    expect(DEFAULT_DAILY_CAP).toBe(10);
+  // D-177 (ADR-0007 amendment 2026-11-26): the owner set the default, which only dev deploys use
+  // (production must set dailyCap in deployment/production.json), to the dev value of 40.
+  it('DEFAULT_DAILY_CAP is the dev value, 40 (D-177)', () => {
+    expect(DEFAULT_DAILY_CAP).toBe(40);
   });
 
   // D-147: the owner set the production cap from the expected users (25 × 5 = 125, 2026-11-25), so

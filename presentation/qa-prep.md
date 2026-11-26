@@ -35,7 +35,7 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
 
 4. **What does a question cost, and what limits the spending?**
-   About 1 cent per question on Haiku 4.5 (about 0.011 USD, D-147). Dev caps at 40 a day (set by hand with `--context dailyCap=40`; the code default is 10, D-173), about
+   About 1 cent per question on Haiku 4.5 (about 0.011 USD, D-147). Dev caps at 40 a day (the code default, D-177), about
    10 USD a month. Production caps at 125 a day with a 263 USD monthly budget: about 31 USD a month
    expected, 43 USD at the cap every day (D-147). We count questions because AWS Budgets data comes
    8 to 12 hours late (ADR-0007). A DynamoDB counter stops the day at the daily cap (429), a monthly

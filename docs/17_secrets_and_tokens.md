@@ -83,7 +83,7 @@ Passed as `--context key=value` on `cdk deploy` (re-supply every deploy - contex
 | `confluenceSpaces` | CSV of Confluence **space keys** | only for Confluence | Empty = Confluence off. It does not change the seed: only `gitlabProjects` does (`infra/ingestion-stack.ts`). Shipped as `allowed-spaces.json` (D-121). |
 | `confluenceBaseUrl` | `https://api.atlassian.com/ex/confluence/<cloudId>` for a scoped token (the default). `https://<site>.atlassian.net` only for a classic API token. | with `confluenceSpaces` | The wrong form for the token type gives HTTP 401 on every sync. `DEPLOYER.md` section 2, check 5, shows how to find the `<cloudId>`. |
 | `gitlabBaseUrl` | self-managed GitLab base URL | if not gitlab.com | |
-| `dailyCap` | org-wide question cap (default 10 per UTC day; dev runs with 40; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
+| `dailyCap` | org-wide question cap (default 40 per UTC day, D-177; production 125; every question counts, D-53) | no | Cost guard (ADR-0007); raise only after measured token-cost and fairness review. |
 
 ## 4. Secrets (Secrets Manager) - the actual tokens
 CDK creates each secret with a random placeholder value. Replace it with the real token **after** the deploy. **Never echo a token to a terminal.**

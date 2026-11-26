@@ -43,7 +43,7 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
 | Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
 | Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy ([D-107](decision-log.md#d-107)). | Nothing to do (Step 7). |
-| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts (D-53). Default 10. | Leave unset unless the human gives a number. |
+| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts (D-53). Default 40 (D-177). | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
@@ -326,7 +326,7 @@ aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint==
 
 ### Step 13: Run the smoke test
 
-Each run asks 2 questions that count against the daily cap, which defaults to 10. Run it once.
+Each run asks 2 questions that count against the daily cap, which defaults to 40. Run it once.
 
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
@@ -346,7 +346,7 @@ FAIL  response v2 envelope present (lane/latencyMs/traceId) - lane=undefined lat
 FAIL  out-of-corpus /query is honestly refused - refused=undefined status=502 - a backend failure - check the query Lambda logs and the traceId
 FAIL  missing idempotency key -> 400 - status=502 - a backend failure - check the query Lambda logs and the traceId
 SKIP  POST /feedback accepts a verdict - no traceId, because the grounded query did not succeed
-Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 10)
+Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
 Checks skipped: 1
 SMOKE FAILED (6 check(s))
 ```

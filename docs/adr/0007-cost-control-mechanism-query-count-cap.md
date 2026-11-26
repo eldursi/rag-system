@@ -75,3 +75,9 @@ This amendment replaces the 2026-06-22 update's "checks the item with a `Conditi
 **Rejected.** A 5 to 10 s kill-switch cache: it breaks "agentic calls stop at once" for a manual engage. A kill-switch flag on the counter item: the counter key changes each UTC day, so the flag would reset at midnight. Jittered backoff around the transaction: it keeps both hot items in every transaction.
 
 **Tests.** `src/adapters/dynamo/dynamo-cost-guard.test.ts` (the 2 calls, the read client, throttle retries, no retry on 500 or timeout), `src/adapters/aws-client-retry-policy.test.ts` (3 attempts on the read client) and `tests/fitness/query-api-iam.fitness.test.ts` (no `dynamodb:TransactWriteItems` grant).
+
+## Amendment - the default cap is 40, the dev value (accepted 2026-11-26, D-177)
+
+The owner set the dev cap to 40 everywhere. `DEFAULT_DAILY_CAP` (`infra/config.ts`) is now 40, not 10. Only dev
+deploys use the default: production must set `dailyCap` in `deployment/production.json` (125, D-147), and
+`parseDeploymentConfig` refuses a production config without it. `tests/fitness/cost-controls.fitness.test.ts` pins 40.

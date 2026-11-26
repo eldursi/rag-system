@@ -155,7 +155,7 @@ These steps are outside CloudFormation. Do them once, in the production account,
      --query "inferenceProfileSummaries[?contains(inferenceProfileId,'haiku') || contains(inferenceProfileId,'sonnet')].[inferenceProfileId,inferenceProfileArn]" --output table
    ```
 
-The daily query cap defaults to 10 per UTC day (`DEFAULT_DAILY_CAP`). Raise `dailyCap` only after
+The daily query cap defaults to 40 per UTC day (`DEFAULT_DAILY_CAP`, D-177); production sets its own value. Raise `dailyCap` only after
 you have measured the real cost.
 
 ### What `env=prod` changes

@@ -1,6 +1,6 @@
 # System map
 
-As of 2026-11-26: `main` with decisions up to D-176.
+As of 2026-11-26: `main` with decisions up to D-177.
 
 One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
 code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of
@@ -20,9 +20,8 @@ Live, read 2026-11-26. This is the only dev status block. Other pages link here 
   semantic chunking. It has 0 exact-lookup rows. The index watermark is 2026-11-18, so answers show "stale".
 - Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26, D-163).
   IngestAll has not run.
-- Dev daily cap: 40 questions. The operator passed `--context dailyCap=40` by hand; the query Lambda reads
-  `DAILY_CAP` = 40. The code default is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`). `scripts/deploy-dev.sh`
-  never sets the cap, so a plain redeploy sets 10. `scripts/try-it.sh` assumes 40.
+- Dev daily cap: 40 questions. The query Lambda reads `DAILY_CAP` = 40. It is also the code default
+  (`DEFAULT_DAILY_CAP`, `infra/config.ts`, D-177), so a plain redeploy keeps 40.
 - Production: not deployed; CI has not run. Production cap: 125 (D-147).
 
 ## Planes, paths and stages
@@ -113,7 +112,7 @@ every answer through the single answer gate.
 | Query Lambda | Node 24, timeout 25 s, reserved concurrency 20. Reads its env through `contracts/query-lambda-env.contract.json` (D-104). | `src/adapters/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
 | Router, the 1 answer lane | Runs the steps in this order: freshness gate, cost guard, exact lookup, generation, answer policy (D-53). | `src/modules/router/router.ts` `Router.run` |
 | Freshness gate | Reads the Source Watermarks. A watermark older than 48 h adds a stale warning to the answer (D-75). An urgent withdrawal pause blocks every answer. | `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate` |
-| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 10 (`DEFAULT_DAILY_CAP`), production 125 (D-147). Dev runs at 40 only because the operator passed it by hand (see [Where it runs](#where-it-runs)). | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
+| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 40 (`DEFAULT_DAILY_CAP`, the dev value, D-177), production 125 (D-147). | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
 | Exact lookup | Finds exact identifiers. A failed lookup fails soft (D-98). | `src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
 | Generation | Bedrock `RetrieveAndGenerate` on the Knowledge Base, with the tagged `eu.` model profile (D-107), the input-output guardrail (D-99, D-125) and a Bedrock session for follow-ups (D-120, D-122). The prompt is a bundled file (D-129). Option `generationPath=converse`: Retrieve, optional rerank in eu-central-1, Converse (D-100, off by default). | `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; option `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; prompt `infra/prompts/generation-prompt.txt` |
 | Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Optional answerability judge (context `answerabilityCheck`). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/adapters/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/adapters/bedrock/bedrock-answerability.ts` `BedrockAnswerability` |

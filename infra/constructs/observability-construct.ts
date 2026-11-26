@@ -25,7 +25,7 @@ const REFUSAL_RATE_ALARM_PERCENT = 50;
 // Bedrock throttles per 5-minute period before ops is paged. Not calibrated: [VERIFY] after the
 // first weeks of real traffic.
 const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
-// D-94: these error kinds stop every question, and at a cap of 10 questions a day the 5xx alarm
+// D-94: these error kinds stop every question, and at a cap of 40 questions a day the 5xx alarm
 // (5 per 5 min) rarely fires, so one audit record in 5 minutes pages ops.
 const STOP_EVERY_QUESTION_ALARM_THRESHOLD = 1;
 

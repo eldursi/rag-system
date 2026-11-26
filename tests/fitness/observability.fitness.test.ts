@@ -144,7 +144,7 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
       });
     });
 
-    // D-94: at a cap of 10 questions a day the 5-per-5-min 5xx alarm rarely fires, so the two
+    // D-94: at a cap of 40 questions a day the 5-per-5-min 5xx alarm rarely fires, so the two
     // error kinds that stop every question page on the first occurrence. `CapReached`: the
     // org-wide allowance is spent and every user gets 429 until 00:00 UTC. `PermanentRetrievalErrors`:
     // a Legacy or revoked model or a wrong KB id makes every question a 502.

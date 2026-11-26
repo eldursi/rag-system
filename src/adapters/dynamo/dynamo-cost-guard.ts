@@ -31,7 +31,7 @@ const THROTTLING_ERRORS = new Set(['ThrottlingException', 'ProvisionedThroughput
 export interface DynamoCostGuardConfig {
   readonly tableName: string;
   // The org-wide daily cap. Required (no silent default): a cost control must be set explicitly.
-  // The real number is reconciled against measured usage/billing (ADR-0007; day-one default is 10).
+  // The real number is reconciled against measured usage/billing (ADR-0007; the default is 40, D-177).
   readonly dailyCap: number;
   readonly partitionKeyName?: string; // default 'pk'
   readonly killSwitchKey?: string; // default 'killswitch'

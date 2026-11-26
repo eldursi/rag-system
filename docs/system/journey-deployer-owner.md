@@ -145,7 +145,7 @@ flowchart TD
 
 | Key | Rule | Default without the key |
 |---|---|---|
-| `dailyCap` | A positive integer | 10 questions a day |
+| `dailyCap` | A positive integer | 40 questions a day (D-177) |
 | `monthlyBudgetUsd` | At least `dailyCap` x 30 x 0.07 (`DEPLOYER.md`) | 50 USD a month |
 | `dailyBudgetUsd` | `dailyCap` x 0.07, rounded up, when over 20 (`DEPLOYER.md`) | 20 USD a day, alert only (D-84) |
 | `modelArn` | An `eu.` inference profile; a non-EU model is refused | None: production must set it |

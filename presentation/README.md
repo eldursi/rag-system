@@ -48,7 +48,7 @@ an internal-docs assistant).
 
 `docs/requirements.md`, `docs/system/architecture.md`, `docs/system/failure-modes.md` (row count),
 `docs/archive/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
-`docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-176), the ADRs in `docs/adr/` and
+`docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-177), the ADRs in `docs/adr/` and
 `docs/diagrams/aws-architecture-2026-11-19.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
 `docs/archive/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (14, 15) draw design 69 Shape C (D-133), deployed to dev on 2026-11-25 and not yet run on real data; ExportAll ran once on 2026-11-26 and took the failure path (GitLab token 401; `docs/live-proof-2026-11-26.md`, section 6; D-163). The feedback-email backup slide (32) draws D-167 and `docs/RUNBOOK.md` "Feedback emails"; it is built, not deployed, and the slide says so. The agent-loop backup slide (33) draws D-142 as amended by D-148. The refusal example (12) draws 1 dev audit record of 2026-11-26 in `/rag/audit-retrieval` (quoted in its note). The access slide (13) draws ADR-0010, ADR-0019, ADR-0020 and `docs/system/data-flow-inventory.md`. The cost slide (18) shows dev and production values (`deployment/production.json`, D-147). No slide shows the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`): only the note of slide 24

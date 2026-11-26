@@ -9,7 +9,7 @@
 
 ## Context
 
-The cost cap is org-wide (ADR-0005, ADR-0007). By default it allows 10 questions a day. In mode `none`, the
+The cost cap is org-wide (ADR-0005, ADR-0007). By default it allows 10 questions a day (40 since D-177). In mode `none`, the
 API is public (ADR-0019). So 10 anonymous requests use up the cap, and every employee gets a 429
 `cost/over-cap` until 00:00 UTC. The adversarial system review of 2026-11-18 rates this as its only
 Blocker (B1). The smallest fix is the secret header that ADR-0019 already names. The same header

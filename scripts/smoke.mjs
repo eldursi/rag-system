@@ -151,7 +151,7 @@ if (typeof grounded.body.traceId === 'string') {
 // Always print what this run COST, pass or fail. The daily cap defaults to ten, so a couple of
 // debug runs can exhaust it - and the next failure then looks like a broken deployment rather
 // than a spent budget.
-console.log(`\nGuarded attempts consumed by this run: ${guardedAttempts} (org-wide daily cap defaults to 10)`);
+console.log(`\nGuarded attempts consumed by this run: ${guardedAttempts} (org-wide daily cap defaults to 40)`);
 if (skipped > 0) console.log(`Checks skipped: ${skipped}`);
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures} check(s))`);
 process.exit(failures === 0 ? 0 : 1);

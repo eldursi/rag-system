@@ -16,6 +16,13 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-177"></a>
+### D-177 🟢 The dev daily cap is 40 everywhere: `DEFAULT_DAILY_CAP` is 40 *(2026-11-26, owner decision: "Just have the dev cap be 40 all around")*
+- **Problem.** The code default was 10, but the live dev account ran 40 because the operator passed `--context dailyCap=40` by hand (D-173). The docs had to explain "10 by default, 40 only by hand" in about 25 places, and a plain redeploy would have dropped dev to 10.
+- **Change.** `DEFAULT_DAILY_CAP` (`infra/config.ts`) is 40. Production is unchanged: `deployment/production.json` must set `dailyCap` (125, D-147). The fitness test `tests/fitness/cost-controls.fitness.test.ts` now pins 40 (it failed at 10 first), with the ADR-0007 amendment of 2026-11-26.
+- **Docs and comments.** Every current doc, slide, the Q&A, script and code comment now says dev 40, the default. The "set by hand" wording is gone. Dated records (live proofs, research notes, this log) keep the old numbers. `src/adapters/fake/fake-cost-guard.ts` keeps its own local default of 10: it is a test double, not a deploy setting.
+- **Open.** The default monthly budget is 50 USD (`cost-control-construct.ts`). The `DEPLOYER.md` sizing rule (`dailyCap` x 30 x 0.07) gives 84 USD for 40 a day. The rule is checked only on `deployment/production.json`; dev spend at 40 a day is about 10 USD a month (D-147 price). Owner to decide whether the dev default budget changes.
+
 <a id="d-176"></a>
 ### D-176 🟢 Stale-files sweep: requirements in 1 home, 6 pages archived, dead console and eval code removed, about 70 stale lines fixed *(2026-11-26, owner decisions after a read-only sweep by 8 agents)*
 - **Problem.** The owner asked for a sweep of every doc, diagram, script and verification file for old, stale and unneeded content. 8 read-only agents read separate file sets (the large files line by line); a 9th checked 106 Mermaid blocks, the drawio labels and the slide components against the code. Claude spot-checked each group. Working report (not in git): `.claude/reports/stale-files-sweep-2026-11-26.md`.

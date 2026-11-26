@@ -49,7 +49,9 @@ export const ACCOUNT_ID = /^\d{12}$/;
 // one loop, consumes the whole day's allowance and every other caller gets refused until midnight
 // UTC. Announcing the service to everyone while the cap is both low and unfair turns a cost control
 // into a self-inflicted outage. Raise it (and revisit fairness) first.
-export const DEFAULT_DAILY_CAP = 10;
+// D-177: 40 a day, the dev value. Only dev deploys use this default: production must set dailyCap
+// (deployment/production.json, 125, D-147).
+export const DEFAULT_DAILY_CAP = 40;
 
 // Term the circuit-breaker Lambda logs when it ENGAGES the kill-switch, and the term the
 // CloudWatch metric filter in CostControlConstruct greps its log group for. Shared here so both

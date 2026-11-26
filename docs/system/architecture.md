@@ -690,7 +690,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    contextual grounding, and a `200`-with-`refused:true` response shape. The threshold is
    *uncalibrated*, and the ADR says so (ADR-0008, D-08).
 6. **Org-wide cost cap only, never per-team (ADR-0005/0007).** Three layers: an atomic
-   question-count cap (day-one default 10 per UTC day), a kill-switch item, and a monthly Budgets alarm → circuit-breaker Lambda that flips
+   question-count cap (default 40 per UTC day, D-177; production 125), a kill-switch item, and a monthly Budgets alarm → circuit-breaker Lambda that flips
    that item (D-84). The daily budget only alerts. *Rationale:* per-team attribution is infeasible on flat managed pricing
    (ADR-0005, AGENTS.md rule 6). **"Org-wide" means this project, not the whole account (ADR-0018).** Both
    `CfnBudget`s are filtered to `user:project$rag-system`

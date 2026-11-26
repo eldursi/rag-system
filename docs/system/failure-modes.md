@@ -446,15 +446,15 @@ flowchart TD
 
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| Q5.1 | The daily counter reaches the cap. The counter `UpdateItem` condition fails (`dynamo-cost-guard.ts` `countOne`). The default cap is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) and `deployment/production.json` sets 125 (`dailyCap`, D-147). (more in the notes) | Every user gets 429 `cost/over-cap`, title "Daily limit reached", text "The daily query allowance ... resets tomorrow", until 00:00 UTC. LIVE (2026-11-18, dev then at the default 10): 429 at 10. | `ObservabilityCapReachedAlarm`: 1 audit record with `errorKind = cost/over-cap` in 5 min pages OpsAlerts (`observability-construct.ts`, D-94). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | design | - | the cap value is an owner decision (ADR-0007, ticket 34). Ticket 55. |
+| Q5.1 | The daily counter reaches the cap. The counter `UpdateItem` condition fails (`dynamo-cost-guard.ts` `countOne`). The default cap is 40 (`DEFAULT_DAILY_CAP`, `infra/config.ts`, D-177) and `deployment/production.json` sets 125 (`dailyCap`, D-147). (more in the notes) | Every user gets 429 `cost/over-cap`, title "Daily limit reached", text "The daily query allowance ... resets tomorrow", until 00:00 UTC. LIVE (2026-11-18, dev then at the default 10): 429 at 10. | `ObservabilityCapReachedAlarm`: 1 audit record with `errorKind = cost/over-cap` in 5 min pages OpsAlerts (`observability-construct.ts`, D-94). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | design | - | the cap value is an owner decision (ADR-0007, ticket 34). Ticket 55. |
 | Q5.2 | The kill-switch item is engaged. The strongly consistent `GetItem` finds `engaged` present and not exactly `false`; an absent item or field, or exactly `false`, means off (`dynamo-cost-guard.ts` `readKillSwitch`). The counter is not touched. | Every user gets 429 `cost/kill-switch`, title "Service paused" (D-159), text "paused by an operator". | `CostControlKillSwitchEngagedAlarm` when the breaker engaged it (C2); none for a manual engage. | R3. | none | - | - |
 | Q5.3 | The cost table call fails for any other reason. The kill-switch read fails after 3 SDK attempts (`aws-client-config.ts` `MAX_ATTEMPTS_FOR_DYNAMO_READS`). (more in the notes) | 502 `cost/backend-unavailable`. | `QueryApiApi5xxAlarm` at 5 per 5 min. | No safe trigger. | none | - | (deliberate, ADR-0007) |
-| Q5.4 | A replayed idempotency key is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts` `makeApiGatewayHandler`, `dynamo-cost-guard.ts` `authorizeAgenticCall`). | A user retry after a 502 or 504 costs 1 more of the deployed `dailyCap` (production 125; default 10; dev 40 only when set by hand, Q5.1). | Tests: `dynamo-cost-guard.test.ts`. | R9 (idempotency replay). | none | - | (deliberate, ADR-0007) |
+| Q5.4 | A replayed idempotency key is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts` `makeApiGatewayHandler`, `dynamo-cost-guard.ts` `authorizeAgenticCall`). | A user retry after a 502 or 504 costs 1 more of the deployed `dailyCap` (production 125; dev 40, the default, Q5.1). | Tests: `dynamo-cost-guard.test.ts`. | R9 (idempotency replay). | none | - | (deliberate, ADR-0007) |
 | Q5.5 | The allowance is spent before the work that can still fail: exact lookup, generation, grounding, timeout and the audit write all run after the increment (`router.ts` `Router.steps`, `src/modules/serving/handler.ts` `handleQuery`). | 3 failed retries use 3 of the day's allowance: 30 % at the default cap of 10, about 2 % at the production cap of 125 (D-147) (inferred). | none | R10, then count the counter item. | design | **Medium** | ADR-0007 (refund or count only answered requests). |
 
 Notes:
 
-- **Q5.1, Failure.** The dev default is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`); `scripts/deploy-dev.sh` never sets `dailyCap`. The live dev account runs with 40 because the operator passed `--context dailyCap=40` by hand, so live tests could continue after the 429 proof; `scripts/try-it.sh` assumes 40 (see [Where it runs](system-map.md#where-it-runs)). The day is the UTC day (`DynamoCostGuard` `today`).
+- **Q5.1, Failure.** The dev cap is 40, the code default (`DEFAULT_DAILY_CAP`, `infra/config.ts`, D-177); `scripts/deploy-dev.sh` never sets `dailyCap` (see [Where it runs](system-map.md#where-it-runs)). The day is the UTC day (`DynamoCostGuard` `today`).
 - **Q5.3, Failure.** The counter update makes 1 SDK attempt; the code retries only a throttle, at most 2 times with full jitter. A 500 or a timeout on the update may have written, so it is not retried (`dynamo-cost-guard.ts` `countOne`, D-138).
 
 ### Q6. Exact lookup (`src/adapters/dynamo/dynamo-exact-lookup.ts`)
@@ -579,7 +579,7 @@ Notes:
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
 | S1 | The API is public and unauthenticated. Anyone who learns the URL can read the approved corpus through answers and citations (ADR-0019, D-48). | Corpus exposed to non-employees. The URL is in Backstage config, browser traffic and logs. | none (owner-accepted). | `curl` the endpoint from outside the company network without `Origin`; in secret-header mode expect 403 `request/forbidden`. | design | **High** | (accepted): mitigated by secret-header mode, D-95, when enabled (`apiProtection: secret-header`, ADR-0020). Default mode `none` keeps the risk. |
-| S2 | Anyone can use up the organisation's daily allowance. Requests from any caller up to the deployed `dailyCap` (production 125; default 10; dev 40 only when set by hand; Q5.1) block everyone until 00:00 UTC. | Denial of service for all employees. | `ObservabilityCapReachedAlarm` (Q5.1, D-94). | R1 (100-question burst); in secret-header mode a burst without the header gets 403 `request/forbidden` and the counter does not move. | design | **High** | mitigated by secret-header mode, D-95, when enabled: the edge rejects a request without `x-rag-proxy-secret` before the cost guard (ADR-0020). Default mode `none` keeps the risk. |
+| S2 | Anyone can use up the organisation's daily allowance. Requests from any caller up to the deployed `dailyCap` (production 125; dev 40, the default; Q5.1) block everyone until 00:00 UTC. | Denial of service for all employees. | `ObservabilityCapReachedAlarm` (Q5.1, D-94). | R1 (100-question burst); in secret-header mode a burst without the header gets 403 `request/forbidden` and the counter does not move. | design | **High** | mitigated by secret-header mode, D-95, when enabled: the edge rejects a request without `x-rag-proxy-secret` before the cost guard (ADR-0020). Default mode `none` keeps the risk. |
 | S3 | The `Origin` check is not access control: a caller that omits `Origin` passes (`lambda-handler.ts` `makeApiGatewayHandler`, D-86). | None beyond S1. | Tests. | R9. | none | - | (documented) |
 | S4 | Prompt injection through an indexed document. Anyone who can commit to an allowlisted project or edit an allowlisted space can place instructions in retrieved text. Grounding checks support, not intent (inferred). (more in the notes) | Steered answers with real citations. | none | Commit a test page with an instruction sentence; ask a question that retrieves it. | design | **Medium** | the question filter is D-99; the 20 prompt-injection golden-set cases are not written yet. |
 | S5 | No document-level ACL. A page readable by the Confluence service account but restricted for most employees is still indexed (AGENTS.md rule 7, ADR-0010). | Restricted text reaches every caller. | none | Restrict a test page for a group but not for the service account; run R5; ask about it. | design | **Medium** | process control on the service account's access (ADR-0010). |
@@ -617,7 +617,7 @@ Row numbers stay stable so links hold: Q7.11 (denied topics) went with D-155, an
 
 ## Top 10 most likely real-world failures
 
-The order is an inference from today's live facts, the daily cap (default 10; dev 40 only when set by hand; production 125), and the public URL.
+The order is an inference from today's live facts, the daily cap (dev 40, the default; production 125), and the public URL.
 
 | Rank | Failure | What users see | Alarm | Probe | Rows |
 |---|---|---|---|---|---|
@@ -670,7 +670,7 @@ seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${A
   -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
 ```
 
-Expected: `200` until the day's count reaches the deployed `dailyCap` (dev 10 by default, 40 only if set by hand, 125 in production, D-173), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
+Expected: `200` until the day's count reaches the deployed `dailyCap` (dev 40, the default, D-177; 125 in production), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
 
 **R2. DynamoDB conditional failure on a seeded counter.**
 

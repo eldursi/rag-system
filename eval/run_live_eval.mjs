@@ -10,7 +10,7 @@
 //
 // API mode: this runner works against mode `none` only; in `secret-header` it gets 403 (ADR-0020).
 //
-// COST: every case is a real /query and counts against the org-wide daily cap (default 10), so a
+// COST: every case is a real /query and counts against the org-wide daily cap (default 40), so a
 // run can consume most of the day; once the cap is gone the remaining cases come back 429, which
 // is reported as INCONCLUSIVE, never as a retrieval regression.
 //

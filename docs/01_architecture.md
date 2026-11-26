@@ -276,8 +276,8 @@ AWS specifics. 2 adapters can deploy:
   authentication.
 - `ExactLookupPort.lookup(identifiers) -> Result<ExactMatch[], LookupError>`: DynamoDB adapter.
 - `CostGuardPort.authorizeAgenticCall() -> Result<Authorization, CostGuardError>`: **1 domain-specific method
-  (ADR-0007, ADR-0012).** It checks and counts against the org-wide daily question cap (default 10 per UTC
-  day; every question counts, D-53). It is **not** `reserve` and `reconcile`. Every fresh execution, a client
+  (ADR-0007, ADR-0012).** It checks and counts against the org-wide daily question cap (default 40 per UTC
+  day, D-177; every question counts, D-53). It is **not** `reserve` and `reconcile`. Every fresh execution, a client
   retry too, uses 1 allowance. Request keys stay audit correlation, outside this port. It has a DynamoDB
   adapter and a fake (external-boundary port). The kill switch and the Budgets alarm sit beside it.
 - `AuditLogPort.recordQuery(event) -> Result<void, AuditLogError>`: **external-boundary port (ADR-0012).** It

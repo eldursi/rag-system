@@ -573,7 +573,7 @@ clicks: 4
 
 # A count cap acts at once; budgets come hours late
 
-<p class="chose">Dev: 40 a day (set by hand), about 10 USD a month. Production: 125 a day, at most about 43 USD.</p>
+<p class="chose">Dev: 40 a day, about 10 USD a month. Production: 125 a day, at most about 43 USD.</p>
 
 <p class="small pair-head">dev / production</p>
 <div class="opts tight four pair">
@@ -599,11 +599,11 @@ Click 4, the cost tag: the budgets count only spend with our project tag. It bec
 
 Sources:
 Title and the dev and production values: owner decision B2 (2026-11-26; slides content review, change 3).
-Dev: DAILY_CAP 40, set by hand with --context dailyCap=40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 50 USD and daily budget 20 USD, the defaults (infra/constructs/cost-control-construct.ts:39-44). The code default cap is 10 (DEFAULT_DAILY_CAP, infra/config.ts; D-173).
+Dev: DAILY_CAP 40, the code default since D-177 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 50 USD and daily budget 20 USD, the defaults (infra/constructs/cost-control-construct.ts:39-44). The code default cap is 10 (DEFAULT_DAILY_CAP, infra/config.ts; D-173).
 Production: deployment/production.json, dailyCap 125 and monthlyBudgetUsd 263 (D-147: about 25 daily users x 5; 125 x 30 x 0.07, rounded up). dailyBudgetUsd is not set, so it stays 20 USD. Expected spend: about 0.011 USD a question, about 31 USD a month at 125 questions on 22 working days, 43 USD at the cap every day (D-147; docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The budget rule (0.07 USD a question) is about 6 times the expected cost, so the kill switch is a backstop (D-147).
 Why a count cap: AWS says Budgets data is "updated up to three times a day ... typically 8-12 hours after the previous update" (ADR-0007, "Why"; budgets-managing-costs.html). The count cap is the hard limit in real time; the monthly budget is the backstop (ADR-0007).
 Dev cost: docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 40 a day: 40 x 30 x 0.0085 USD = about 10.2 USD a month (2.55 USD at the default of 10). The EU price is confirmed: the AWS Price List API gives the eu. profile in eu-west-1 at 1.10 USD in and 5.50 USD out per million tokens, 10 % above list (docs/research/cost-per-request-2026-11-25.md, "Measured cost of 1 question"). That gives about 11 USD a month at the cap of 40, so "about 10" holds. A measured question on the sample corpus cost about 0.007 USD, grounding and judge included (same file).
-If asked: live, the cap blocked at the cap (10 on 18 Nov, the code default; 40 on 25 Nov, set by hand).
+If asked: live, the cap blocked at the cap (10 on 18 Nov; 40 on 25 Nov).
 Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. Cost tag: ticket 63; activated 2026-11-25T11:48:46Z in dev account 284455008985 (list-cost-allocation-tags), and the deploy preflight reports "cost-allocation tag project is Active". The company account still needs the tag activated.
 The old line "9,000 questions a month, about 77 USD" was the old 100-user model (alternatives-and-cost.md, row "9,000 (old model)"); replaced on 2026-11-26.
 -->
@@ -861,7 +861,7 @@ We need service accounts for GitLab and Confluence, and a company AWS account, f
 Thank you. Which of these decisions would you challenge?
 
 Sources:
-Point 1 and 2: "Proven live" on the slide "Proven live in dev" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the slide "2 paths, no servers"); about 10 USD at the dev cap of 40 a day (set by hand), at most about 43 USD at the production cap of 125 (D-147; the cost slide). The ask: the slide "8 gaps, and what unblocks each", items 1, 2 and 7 (DEPLOYER.md).
+Point 1 and 2: "Proven live" on the slide "Proven live in dev" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the slide "2 paths, no servers"); about 10 USD at the dev cap of 40 a day, at most about 43 USD at the production cap of 125 (D-147; the cost slide). The ask: the slide "8 gaps, and what unblocks each", items 1, 2 and 7 (DEPLOYER.md).
 Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (fine-tuning, exporters, Sonnet to Haiku, ExportAll, IngestAll, the feedback email, no agent loop) follow; show 1 only on request.
 -->
 
