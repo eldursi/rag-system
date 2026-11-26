@@ -20,20 +20,20 @@ const props = withDefaults(defineProps<{ scene: string, step?: number }>(), { st
 type Node = { id: string, x: number, y: number, name: string, sub: string, name2?: string, above?: string, icon?: string, w: number, ext?: boolean, small?: boolean, lock?: boolean }
 const nodes: Node[] = [
   { id: 'backstage', x: 110, y: 180, name: 'Backstage', sub: 'employee asks', icon: 'backstage', w: 216, ext: true },
-  { id: 'apigw', x: 360, y: 180, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 210 },
-  { id: 'lambda', x: 600, y: 180, name: 'Query Lambda', sub: 'each question', icon: 'lambda', w: 230 },
-  { id: 'bedrock', x: 1130, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'searches our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 300 },
-  { id: 'vectors', x: 1440, y: 180, name: 'S3 Vectors', sub: 'vector store', icon: 's3vectors', w: 210 },
-  { id: 'dynamo', x: 760, y: 370, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 250 },
-  { id: 'guard', x: 985, y: 370, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 210 },
-  { id: 'sfn', x: 370, y: 370, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 240 },
-  { id: 'ingest', x: 1400, y: 370, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', w: 240 },
-  { id: 'sources', x: 110, y: 560, name: 'GitLab,', sub: 'Confluence', w: 190, ext: true },
-  { id: 'export', x: 370, y: 560, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 240 },
-  { id: 'sched', x: 555, y: 330, name: 'Scheduler', sub: '', icon: 'eventbridge', w: 180, small: true },
-  { id: 'cw', x: 850, y: 234, name: 'CloudWatch', sub: 'audit log', icon: 'logs', w: 180, small: true },
-  { id: 'secrets', x: 640, y: 620, name: 'Secrets Manager', sub: '', w: 262, small: true, lock: true },
-  { id: 'corpus', x: 1130, y: 560, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 270 },
+  { id: 'apigw', x: 376, y: 180, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 204 },
+  { id: 'lambda', x: 650, y: 180, name: 'Query Lambda', sub: 'each question', icon: 'lambda', w: 233 },
+  { id: 'bedrock', x: 1186, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'searches our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 279 },
+  { id: 'vectors', x: 1469, y: 180, name: 'S3 Vectors', sub: 'vector store', icon: 's3vectors', w: 174 },
+  { id: 'dynamo', x: 819, y: 395, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 248 },
+  { id: 'guard', x: 1040, y: 395, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 173 },
+  { id: 'sfn', x: 577, y: 395, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 216 },
+  { id: 'ingest', x: 1420, y: 395, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', w: 216 },
+  { id: 'sources', x: 110, y: 578, name: 'GitLab,', sub: 'Confluence', w: 179, ext: true },
+  { id: 'export', x: 450, y: 578, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 241 },
+  { id: 'sched', x: 333, y: 395, name: 'Scheduler', sub: '', icon: 'eventbridge', w: 161, small: true },
+  { id: 'cw', x: 880, y: 242, name: 'CloudWatch', sub: 'audit log', icon: 'logs', w: 190, small: true },
+  { id: 'secrets', x: 720, y: 626, name: 'Secrets Manager', sub: '', w: 256, small: true, lock: true },
+  { id: 'corpus', x: 1150, y: 578, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 257 },
 ]
 const SYNC_NODES = new Set(['sfn', 'ingest', 'sources', 'export', 'sched', 'secrets', 'corpus'])
 
@@ -42,24 +42,24 @@ const SYNC_NODES = new Set(['sfn', 'ingest', 'sources', 'export', 'sched', 'secr
 // `at` is where it sits. An arrow with no `at` belongs to the step of the arrow next to it.
 type Edge = { id: string, d: string, path: 'q' | 's', n: string, at?: [number, number] }
 const edges: Edge[] = [
-  { id: 'q1', path: 'q', n: '1', d: 'M162,180 L306,180', at: [212, 180] },
-  { id: 'q2', path: 'q', n: '2', d: 'M412,180 L546,180', at: [478, 180] },
-  { id: 'q3', path: 'q', n: '3', d: 'M740,298 L740,328', at: [704, 318] },
-  { id: 'q4', path: 'q', n: '4', d: 'M652,166 L1076,166', at: [900, 166] },
-  { id: 'q5', path: 'q', n: '5', d: 'M1182,164 L1386,164', at: [1260, 164] },
-  { id: 'q6', path: 'q', n: '6', d: 'M652,196 L965,196 L965,326', at: [965, 236] },
-  { id: 'q7', path: 'q', n: '7', d: 'M620,142 L620,124 L110,124 L110,142', at: [580, 124] },
-  { id: 'qA', path: 'q', n: '', d: 'M712,228 L816,228' },
-  { id: 'sA', path: 's', n: 'A', d: 'M370,492 L370,520', at: [330, 506] },
-  { id: 'sB', path: 's', n: 'B', d: 'M162,560 L316,560', at: [212, 560] },
-  { id: 'sC', path: 's', n: 'C', d: 'M424,584 L1076,584', at: [800, 584] },
-  { id: 'sD', path: 's', n: 'D', d: 'M1364,370 L1210,370 L1210,334', at: [1290, 370] },
-  { id: 'sDjob', path: 's', n: 'D', d: 'M1130,520 L1130,334' },
-  { id: 'sE', path: 's', n: 'E', d: 'M1182,206 L1386,206', at: [1310, 206] },
-  { id: 'sS', path: 's', n: 'A', d: 'M525,340 L416,340' },
-  { id: 'sSec', path: 's', n: 'B', d: 'M600,630 L456,630' },
-  { id: 'sStart', path: 's', n: 'D', d: 'M440,492 L440,508 L1540,508 L1540,370 L1442,370' },
-  { id: 'sF', path: 's', n: 'F', d: 'M424,548 L760,548 L760,490', at: [580, 548] },
+  { id: 'q1', path: 'q', n: '1', d: 'M162,180 L322,180', at: [246, 180] },
+  { id: 'q2', path: 'q', n: '2', d: 'M428,180 L596,180', at: [506, 180] },
+  { id: 'q3', path: 'q', n: '3', d: 'M732,300 L732,357', at: [700, 326] },
+  { id: 'q4', path: 'q', n: '4', d: 'M702,160 L1132,160', at: [880, 160] },
+  { id: 'q5', path: 'q', n: '5', d: 'M1238,160 L1415,160', at: [1354, 160] },
+  { id: 'q6', path: 'q', n: '6', d: 'M702,196 L1010,196 L1010,357', at: [1010, 280] },
+  { id: 'q7', path: 'q', n: '7', d: 'M580,300 L580,325 L110,325 L110,302', at: [180, 325] },
+  { id: 'qA', path: 'q', n: '', d: 'M764,236 L848,236' },
+  { id: 'sA', path: 's', n: 'A', d: 'M520,515 L520,540' },
+  { id: 'sB', path: 's', n: 'B', d: 'M162,578 L396,578', at: [296, 578] },
+  { id: 'sC', path: 's', n: 'C', d: 'M504,584 L1096,584', at: [950, 584] },
+  { id: 'sD', path: 's', n: 'D', d: 'M1384,410 L1210,410 L1210,336', at: [1270, 410] },
+  { id: 'sDjob', path: 's', n: 'D', d: 'M1150,540 L1150,336' },
+  { id: 'sE', path: 's', n: 'E', d: 'M1238,210 L1415,210', at: [1354, 210] },
+  { id: 'sS', path: 's', n: 'A', d: 'M365,395 L523,395', at: [441, 395] },
+  { id: 'sSec', path: 's', n: 'B', d: 'M694,640 L578,640' },
+  { id: 'sStart', path: 's', n: 'D', d: 'M660,515 L660,525 L1545,525 L1545,395 L1456,395' },
+  { id: 'sF', path: 's', n: 'F', d: 'M504,556 L770,556 L770,517', at: [630, 556] },
 ]
 
 // Open arrowhead (the AWS preset arrow) at the end of the last segment.
@@ -136,10 +136,10 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
       <rect x="0" y="0" width="1600" height="710" fill="#ffffff" />
 
       <!-- groups: AWS Cloud (solid) and the Region (dashed), thin lines, label in the corner -->
-      <rect x="220" y="26" width="1370" height="676" fill="none" stroke="#232F3E" stroke-width="2" />
+      <rect x="220" y="26" width="1370" height="680" fill="none" stroke="#232F3E" stroke-width="2" />
       <rect x="220" y="26" width="34" height="34" fill="#232F3E" />
       <text x="266" y="54" style="font-size: 30px" font-weight="600" fill="#232F3E">AWS Cloud</text>
-      <rect x="244" y="72" width="1322" height="618" fill="none" stroke="#00A4A6" stroke-width="2" stroke-dasharray="10 7" />
+      <rect x="244" y="72" width="1322" height="628" fill="none" stroke="#00A4A6" stroke-width="2" stroke-dasharray="10 7" />
       <text x="262" y="104" style="font-size: 30px" font-weight="600" fill="#00838F">Region eu-west-1</text>
 
       <!-- legend, in every scene: blue solid = the question path, green dashed = the sync path -->

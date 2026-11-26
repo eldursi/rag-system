@@ -58,10 +58,14 @@ pnpm run build         # static site in dist/ (open it through a web server)
 The PDF export needs the `playwright-chromium` package. It is a dev dependency here, so
 `pnpm install` brings it. Each PDF page shows the last step of its slide.
 
-The docs embed 4 animated GIFs made from these slides, in the light theme, in `docs/assets/animations/`:
-`architecture-full.gif` (slide 8), `question-path.gif` (slides 9 and 10), `sync-path.gif` (slides 13 and 14)
-and `feedback-email.gif` (slide 31). Each has 1 frame per click, cropped to the diagram and its caption. When
-one of these slides changes, make its GIF again. Open each step at `http://localhost:3030/#/<slide>?clicks=<n>`.
+The docs embed 6 animated GIFs made from these slides, in the light theme, in `docs/assets/animations/`:
+`architecture-full.gif` (slide 8, the whole diagram), `question-path.gif` (slide 9 and the last step of slide 10:
+steps 1 to 3 and 7), `question-path-2.gif` (slide 10, steps 4 to 6), `sync-path.gif` (slide 13, steps A to C),
+`sync-path-2.gif` (slide 14, steps D to F) and `feedback-email.gif` (slide 31). Each has 1 frame per click, 1.8 s
+per step and 3 s on the last. The 4 path GIFs show only the part of the diagram that their steps use, with the
+caption wrapped to that width. Reason: the docs column is about 580 px wide.
+There the whole diagram has labels of about 11 px; the crops give 13 to 18 px. When one of these slides changes, make its GIF again. Open
+each step at `http://localhost:3030/#/<slide>?clicks=<n>`.
 
 The static site uses hash URLs (`/#/7`), so any static web server can host `dist/`. To check it
 locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0.0.1:8848/`.
@@ -95,6 +99,11 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   ArchDiagram style: 4 clicks walk the thumbs-down from `POST /feedback` to `FeedbackTable`, the stream to
   `FeedbackNotifyFn`, the daily cap in `CostTable`, and 1 email to `OpsAlerts`. Step 0 shows it whole. The same
   viewBox and sizes as ArchDiagram (1600 at 900 px). The failure path (queue and alarm) is red and dashed.
+- 3 small diagrams fill the lower third of 3 slides, in the same style: `components/AccessRoutes.vue` (slide 12,
+  the intended route through Backstage and the direct route that mode `none` leaves open and mode `secret-header`
+  refuses; ADR-0019, ADR-0020), `components/CapTimeline.vue` (slide 17, the cap acts at once, Budgets data comes
+  8 to 12 h later; ADR-0007) and `components/PassVsLoop.vue` (backup slide 32, 1 pass beside an agent loop; D-142,
+  D-148). Each is a viewBox 1600 wide shown at 900 px, so 30-unit text projects at 24.8 pt.
 - `components/MiniFlow.vue` draws the small left-to-right flows (slide 11 and backup slide 27). At 900 px it takes at
   most 4 boxes; with 5 the labels fall under 24 pt. `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.

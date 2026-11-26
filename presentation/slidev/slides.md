@@ -385,6 +385,8 @@ The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, a
 
 <div class="audit"><img src="/icons/logs.svg" alt="" /><p>The audit log keeps each question and IP for 1 month. <b>No audit record, no answer.</b></p></div>
 
+<div class="mini-gap tight"><AccessRoutes /></div>
+
 <!--
 [min 13.5]
 Say:
@@ -551,6 +553,8 @@ clicks: 4
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Alerts</b><span>Daily budget, cost anomaly; email only</span><em>$20 · $10</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active in dev since 25 Nov. The budget stop can fire.</span><em>Active</em></div>
 </div>
+
+<div class="mini-gap"><CapTimeline /></div>
 
 <!--
 [min 19.25] 4 clicks.
@@ -1038,6 +1042,8 @@ Why the counter is in CostTable: the FeedbackTable key is the traceId, which any
 </div>
 
 <p class="refusal">It reopens with evidence and a new ADR. It keeps the cap and the grounding check.</p>
+
+<div class="mini-gap"><PassVsLoop /></div>
 
 <!--
 [backup] Show only on request.

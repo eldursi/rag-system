@@ -245,3 +245,7 @@ table.tried td:last-child { color: var(--deck-amber); font-weight: 700; white-sp
 .opts.tight.pair { margin-top: 0.3rem; }
 .opts.pair .opt { grid-template-columns: 12rem 1fr 9.5rem; }
 .opts.pair .opt em { font-size: 21px; white-space: nowrap; }
+
+/* Slides 12, 17 and 32: 1 small diagram in the lower third */
+.mini-gap { margin-top: 1rem; }
+.mini-gap.tight { margin-top: 0.6rem; }

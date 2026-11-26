@@ -10,9 +10,13 @@
 - **Schedule.** 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`, step 2).
 - **Emails.** The content owner gets no message from the system. The operator gets the alert emails.
 
-[![Animation of the sync path: each click outlines the next step from Scheduler to the watermark](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+[![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
 
-*Animation, 9 steps (talk slides 13 and 14): A to C copy the changed pages to S3; D to F index them and record the watermark.*
+*Animation, part 1 of 2, 4 steps (talk slide 13): A to C copy the changed pages to S3.*
+
+[![Animation of the sync path, part 2: steps D to F, from IngestAll to the watermark in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+
+*Animation, part 2 of 2, 5 steps (talk slide 14): D to F index the pages and record the watermark; the last step shows where both paths meet.*
 
 **Part 1 of 7 - from the save to the next sync.**
 

@@ -578,9 +578,13 @@ the engine sets `deprecated: true` in its stored sidecar. A sidecar is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
-[![Animation of the sync path: each click outlines the next step from Scheduler to the watermark](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+[![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
 
-*Animation, 9 steps (talk slides 13 and 14): A to C copy the changed pages to S3; D to F index them and record the watermark.*
+*Animation, part 1 of 2, 4 steps (talk slide 13): A to C copy the changed pages to S3.*
+
+[![Animation of the sync path, part 2: steps D to F, from IngestAll to the watermark in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+
+*Animation, part 2 of 2, 5 steps (talk slide 14): D to F index the pages and record the watermark; the last step shows where both paths meet.*
 
 **Part 1 of 6 - ExportAll takes the lock and plans the batches.**
 
@@ -757,9 +761,13 @@ Key behaviours:
   `secret-header` the `sessionId` is a token sealed for the signed-in user (`x-rag-user`); a token
   for anyone else starts a new session. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
-[![Animation of the question path: each click outlines the next step from Backstage to the answer](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+[![Animation of the question path, part 1: steps 1 to 3 and 7, from Backstage to the Query Lambda and back](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
 
-*Animation, 9 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 4 to 7 the Bedrock call, the checks and the reply.*
+*Animation, part 1 of 2, 5 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 7 the reply and the audit record.*
+
+[![Animation of the question path, part 2: steps 4 to 6, the Bedrock call, the search and the grounding check](../assets/animations/question-path-2.gif)](../assets/animations/question-path-2.gif)
+
+*Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the judge.*
 
 **Part 1 of 4 - the request is checked.**
 

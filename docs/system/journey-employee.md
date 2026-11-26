@@ -7,9 +7,13 @@
 **Entry.** The chat "Ask the docs" in Backstage. Every outcome below is a screen the employee can see. A
 second, smaller picture below the table shows the follow-up question and the feedback.
 
-[![Animation of the question path: each click outlines the next step from Backstage to the answer](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+[![Animation of the question path, part 1: steps 1 to 3 and 7, from Backstage to the Query Lambda and back](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
 
-*Animation, 9 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 4 to 7 the Bedrock call, the checks and the reply.*
+*Animation, part 1 of 2, 5 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 7 the reply and the audit record.*
+
+[![Animation of the question path, part 2: steps 4 to 6, the Bedrock call, the search and the grounding check](../assets/animations/question-path-2.gif)](../assets/animations/question-path-2.gif)
+
+*Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the judge.*
 
 **The request path.** The browser calls the Backstage backend plugin. The plugin calls `POST /query` on API
 Gateway, and API Gateway starts the query Lambda.
