@@ -41,6 +41,5 @@ const head = (x: number, y: number) => `${x - 16},${y - 9} ${x},${y} ${x - 16},$
 </template>
 
 <style scoped>
-.mini-vis { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid #d5dbdb; }
-html.dark .mini-vis { border-color: #34404d; }
+.mini-vis { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
 </style>

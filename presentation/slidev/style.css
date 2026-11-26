@@ -7,7 +7,7 @@
   /* Secondary text is navy, not grey (owner, 2026-11-25: no grey). 11:1 on white. */
   --deck-muted: #1e3a5f;
   --deck-card: #ffffff;
-  --deck-line: #d5dbe2;
+  --deck-line: #1e3a5f;
   --deck-accent: #1d4ed8;
   --deck-good: #047857;
   --deck-amber: #b45309;
@@ -16,7 +16,7 @@ html.dark {
   --deck-text: #e6edf3;
   --deck-muted: #a9c7ec;
   --deck-card: #18212c;
-  --deck-line: #34404d;
+  --deck-line: #a9c7ec;
   --deck-accent: #7aa7ff;
   --deck-good: #4fd1a5;
   --deck-amber: #f5b14c;

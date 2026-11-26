@@ -48,7 +48,7 @@ const chunks = [
 ]
 
 const op = (i: number) => (props.step === 0 || props.step >= 8 || props.step === i + 1 ? 1 : 0.4)
-const stroke = (i: number) => (props.step === i + 1 ? '#0972D3' : boxes[i].base ?? '#879196')
+const stroke = (i: number) => (props.step === i + 1 ? '#0972D3' : boxes[i].base ?? '#1E3A5F')
 const say = computed(() => [
   'The live question of 2026-11-18, on the seed pages',
   'The question, as an employee typed it',
@@ -107,7 +107,7 @@ const arrows = computed(() => {
       <!-- the chunks inside box 3 -->
       <g :opacity="op(2)" class="fade">
         <g v-for="(c, k) in chunks" :key="`c${k}`">
-          <rect :x="boxes[2].x + 20" :y="c.y" :width="boxes[2].w - 40" :height="c.h" rx="6" fill="#ffffff" :stroke="c.drop ? AMBER : '#879196'" :stroke-width="c.drop ? 2.5 : 2" :stroke-dasharray="c.drop ? '9 6' : undefined" />
+          <rect :x="boxes[2].x + 20" :y="c.y" :width="boxes[2].w - 40" :height="c.h" rx="6" fill="#ffffff" :stroke="c.drop ? AMBER : '#1E3A5F'" :stroke-width="c.drop ? 2.5 : 2" :stroke-dasharray="c.drop ? '9 6' : undefined" />
           <text v-for="(t, j) in c.lines" :key="j" :x="boxes[2].x + 40" :y="c.y + 40 + j * 44" style="font-size: 34px" :font-weight="c.drop && j === 0 ? 700 : 400" :fill="c.drop ? AMBER : '#16191F'">{{ t }}</text>
         </g>
       </g>

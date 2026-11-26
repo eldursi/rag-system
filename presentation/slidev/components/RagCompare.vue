@@ -4,7 +4,7 @@
 // Left: a chat model on its own guesses. Middle: a search box returns links and no answer.
 // Right: with RAG, the system searches our docs first, then the model answers and links to the page.
 // It separates RAG from plain search as well as from a bare model. No analogy (owner, 2026-11-19).
-// Style: the AWS style of ArchDiagram and MiniFlow (white background, thin grey boxes, open
+// Style: the AWS style of ArchDiagram and MiniFlow (white background, thin navy boxes, open
 // arrowheads, blue outline on the part in focus, the rest at 40%).
 // Steps: 0 = all 3, 1 = left, 2 = middle, 3 = right in focus, 4 = all 3 again (the PDF shows the
 // last step).
@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
 const sides = ['guess', 'links', 'rag']
 const focus = computed(() => (props.step >= 1 && props.step <= 3 ? sides[props.step - 1] : ''))
 const op = (side: string) => (focus.value === '' || focus.value === side ? 1 : 0.4)
-const frame = (side: string) => (focus.value === side ? '#0972D3' : '#879196')
+const frame = (side: string) => (focus.value === side ? '#0972D3' : '#1E3A5F')
 const PW = 580
 const px = [10, 610, 1210]
 const cx = (i: number) => px[i] + PW / 2
@@ -39,7 +39,7 @@ function head(x: number, y: number, dx: number, dy: number) {
     <g v-for="(s, i) in sides" :key="s" :opacity="op(s)" class="fade">
       <rect :x="px[i]" y="10" :width="PW" height="680" rx="10" fill="#ffffff" :stroke="frame(s)" stroke-width="2.5" />
       <text :x="cx(i)" y="64" text-anchor="middle" style="font-size: 35px" font-weight="700" fill="#16191F">{{ ['A chat model alone', 'A search box', 'With RAG'][i] }}</text>
-      <rect :x="px[i] + 24" y="92" :width="PW - 48" height="80" rx="40" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
+      <rect :x="px[i] + 24" y="92" :width="PW - 48" height="80" rx="40" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" stroke-dasharray="9 6" />
       <text :x="cx(i)" y="144" text-anchor="middle" style="font-size: 33px" fill="#16191F">"Who owns incident response?"</text>
       <text :x="cx(i)" y="660" text-anchor="middle" style="font-size: 33px" :fill="NAVY">{{ ['It has never read our docs', 'You read the pages yourself', 'It answers and links the page'][i] }}</text>
     </g>
@@ -48,7 +48,7 @@ function head(x: number, y: number, dx: number, dy: number) {
     <g :opacity="op('guess')" class="fade">
       <line :x1="cx(0)" y1="178" :x2="cx(0)" y2="232" :stroke="NAVY" stroke-width="3" />
       <polyline :points="head(cx(0), 232, 0, 1)" fill="none" :stroke="NAVY" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-      <rect :x="cx(0) - 180" y="240" width="360" height="110" rx="8" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
+      <rect :x="cx(0) - 180" y="240" width="360" height="110" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
       <text :x="cx(0)" y="288" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Language model</text>
       <text :x="cx(0)" y="330" text-anchor="middle" style="font-size: 33px" :fill="NAVY">from memory</text>
       <line :x1="cx(0)" y1="356" :x2="cx(0)" y2="412" :stroke="NAVY" stroke-width="3" />
@@ -62,7 +62,7 @@ function head(x: number, y: number, dx: number, dy: number) {
     <g :opacity="op('links')" class="fade">
       <line :x1="cx(1)" y1="178" :x2="cx(1)" y2="232" :stroke="NAVY" stroke-width="3" />
       <polyline :points="head(cx(1), 232, 0, 1)" fill="none" :stroke="NAVY" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-      <rect :x="cx(1) - 180" y="240" width="360" height="110" rx="8" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
+      <rect :x="cx(1) - 180" y="240" width="360" height="110" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
       <text :x="cx(1)" y="288" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Search</text>
       <text :x="cx(1)" y="330" text-anchor="middle" style="font-size: 33px" :fill="NAVY">matching pages</text>
       <line :x1="cx(1)" y1="356" :x2="cx(1)" y2="412" :stroke="NAVY" stroke-width="3" />
@@ -77,12 +77,12 @@ function head(x: number, y: number, dx: number, dy: number) {
     <g :opacity="op('rag')" class="fade">
       <path :d="`M${px[2] + 160},178 L${px[2] + 160},232`" fill="none" :stroke="NAVY" stroke-width="3" />
       <polyline :points="head(px[2] + 160, 232, 0, 1)" fill="none" :stroke="NAVY" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-      <rect :x="px[2] + 24" y="240" width="250" height="110" rx="8" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
+      <rect :x="px[2] + 24" y="240" width="250" height="110" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
       <text :x="px[2] + 149" y="288" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Our docs</text>
       <text :x="px[2] + 149" y="330" text-anchor="middle" style="font-size: 33px" :fill="NAVY">search first</text>
       <line :x1="px[2] + 280" y1="295" :x2="px[2] + 300" y2="295" :stroke="NAVY" stroke-width="3" />
       <polyline :points="head(px[2] + 300, 295, 1, 0)" fill="none" :stroke="NAVY" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-      <rect :x="px[2] + 306" y="240" width="250" height="110" rx="8" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
+      <rect :x="px[2] + 306" y="240" width="250" height="110" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
       <text :x="px[2] + 431" y="288" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">Model</text>
       <text :x="px[2] + 431" y="330" text-anchor="middle" style="font-size: 33px" :fill="NAVY">answers</text>
       <path :d="`M${px[2] + 431},356 L${px[2] + 431},384 L${cx(2)},384 L${cx(2)},412`" fill="none" :stroke="NAVY" stroke-width="3" stroke-linejoin="round" />

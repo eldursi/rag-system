@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A small left-to-right flow in the same AWS style as ArchDiagram: thin grey boxes, an optional
+// A small left-to-right flow in the same AWS style as ArchDiagram: thin navy boxes, an optional
 // official icon on top, the name under it, open arrowheads and black numbered circles on the
 // arrows. Used for the GitLab and Confluence connections (2 rows on 1 slide) and the guardrails.
 // `focus` (0-based box index list) outlines those boxes and drops the rest to 40% opacity.
@@ -25,7 +25,7 @@ const x = (i: number) => 10 + i * (BW + GAP)
 const focused = computed(() => new Set(props.focus))
 const op = (i: number) => (focused.value.size === 0 || focused.value.has(i) ? 1 : 0.4)
 const focusColour = computed(() => (props.colour === '#1D8102' ? '#1D8102' : '#0972D3'))
-const stroke = (i: number, it: Item) => (focused.value.has(i) ? focusColour.value : it.tone === 'red' ? '#D13212' : it.tone === 'green' ? '#1D8102' : '#879196')
+const stroke = (i: number, it: Item) => (focused.value.has(i) ? focusColour.value : it.tone === 'red' ? '#D13212' : it.tone === 'green' ? '#1D8102' : '#1E3A5F')
 </script>
 
 <template>
@@ -35,8 +35,8 @@ const stroke = (i: number, it: Item) => (focused.value.has(i) ? focusColour.valu
       <rect :x="x(i)" y="10" :width="BW" :height="BH" rx="8" fill="#ffffff" :stroke="stroke(i, it)" stroke-width="2.5" :stroke-dasharray="it.ext ? '9 6' : undefined" />
       <image v-if="it.icon" :href="`/icons/${it.icon}.svg`" :x="x(i) + BW / 2 - 40" y="34" width="80" height="80" />
       <g v-else-if="hasIcon">
-        <rect :x="x(i) + BW / 2 - 30" y="38" width="60" height="72" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
-        <line v-for="k in 4" :key="k" :x1="x(i) + BW / 2 - 18" :x2="x(i) + BW / 2 + 18" :y1="48 + k * 12" :y2="48 + k * 12" stroke="#545B64" stroke-width="3" />
+        <rect :x="x(i) + BW / 2 - 30" y="38" width="60" height="72" rx="4" fill="#ffffff" stroke="#1E3A5F" stroke-width="3" />
+        <line v-for="k in 4" :key="k" :x1="x(i) + BW / 2 - 18" :x2="x(i) + BW / 2 + 18" :y1="48 + k * 12" :y2="48 + k * 12" stroke="#1E3A5F" stroke-width="3" />
       </g>
       <text :x="x(i) + BW / 2" :y="(hasIcon ? 120 : 30) + 50" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#16191F">{{ it.name }}</text>
       <text v-for="(l, k) in it.lines ?? []" :key="k" :x="x(i) + BW / 2" :y="(hasIcon ? 120 : 30) + 50 + 38 * (k + 1)" text-anchor="middle" style="font-size: 30px" fill="#1E3A5F">{{ l }}</text>

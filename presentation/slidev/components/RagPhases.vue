@@ -43,7 +43,7 @@ const rows: { y: number, colour: string, title: string, boxes: Box[] }[] = [
 ]
 const BH = 190
 const op = (r: number) => (props.step === 0 || props.step >= 3 || props.step === r + 1 ? 1 : 0.4)
-const stroke = (r: number, b: Box) => (props.step === r + 1 ? rows[r].colour : '#879196')
+const stroke = (r: number, b: Box) => (props.step === r + 1 ? rows[r].colour : '#1E3A5F')
 
 function head(xt: number, yt: number, dx: number, dy: number) {
   const L = 16
@@ -73,8 +73,8 @@ function head(xt: number, yt: number, dx: number, dy: number) {
         <!-- glyphs: icon area is 64 high, centred, above the name -->
         <image v-if="b.glyph === 'icon'" :href="`/icons/${b.icon}.svg`" :x="bx(r, i) + bw(r) / 2 - 32" :y="row.y + 16" width="64" height="64" />
         <g v-else-if="b.glyph === 'doc' || b.glyph === 'answer'">
-          <rect :x="bx(r, i) + bw(r) / 2 - 26" :y="row.y + 14" width="52" height="66" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
-          <line v-for="j in 3" :key="j" :x1="bx(r, i) + bw(r) / 2 - 16" :x2="bx(r, i) + bw(r) / 2 + 16" :y1="row.y + 24 + j * 12" :y2="row.y + 24 + j * 12" stroke="#545B64" stroke-width="3" />
+          <rect :x="bx(r, i) + bw(r) / 2 - 26" :y="row.y + 14" width="52" height="66" rx="4" fill="#ffffff" stroke="#1E3A5F" stroke-width="3" />
+          <line v-for="j in 3" :key="j" :x1="bx(r, i) + bw(r) / 2 - 16" :x2="bx(r, i) + bw(r) / 2 + 16" :y1="row.y + 24 + j * 12" :y2="row.y + 24 + j * 12" stroke="#1E3A5F" stroke-width="3" />
           <g v-if="b.glyph === 'answer'">
             <circle :cx="bx(r, i) + bw(r) / 2 + 28" :cy="row.y + 70" r="16" fill="#1D8102" />
             <text :x="bx(r, i) + bw(r) / 2 + 28" :y="row.y + 79" text-anchor="middle" style="font-size: 24px" font-weight="700" fill="#ffffff">1</text>
@@ -82,18 +82,18 @@ function head(xt: number, yt: number, dx: number, dy: number) {
         </g>
         <g v-else-if="b.glyph === 'chunks'">
           <!-- semantic chunks (D-128): cut between sentences, so their sizes differ -->
-          <rect v-for="j in 3" :key="j" :x="bx(r, i) + bw(r) / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" :height="[50, 34, 42][j - 1]" rx="3" fill="#ffffff" stroke="#545B64" stroke-width="3" />
+          <rect v-for="j in 3" :key="j" :x="bx(r, i) + bw(r) / 2 - 50 + (j - 1) * 36" :y="row.y + 22" width="28" :height="[50, 34, 42][j - 1]" rx="3" fill="#ffffff" stroke="#1E3A5F" stroke-width="3" />
         </g>
         <g v-else-if="b.glyph === 'numbers'">
           <text :x="bx(r, i) + bw(r) / 2" :y="row.y + 60" text-anchor="middle" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F">{{ b.nums }}</text>
         </g>
         <g v-else-if="b.glyph === 'user'">
-          <circle :cx="bx(r, i) + bw(r) / 2" :cy="row.y + 34" r="14" fill="none" stroke="#545B64" stroke-width="3" />
-          <path :d="`M${bx(r, i) + bw(r) / 2 - 26},${row.y + 78} Q${bx(r, i) + bw(r) / 2},${row.y + 40} ${bx(r, i) + bw(r) / 2 + 26},${row.y + 78} Z`" fill="none" stroke="#545B64" stroke-width="3" stroke-linejoin="round" />
+          <circle :cx="bx(r, i) + bw(r) / 2" :cy="row.y + 34" r="14" fill="none" stroke="#1E3A5F" stroke-width="3" />
+          <path :d="`M${bx(r, i) + bw(r) / 2 - 26},${row.y + 78} Q${bx(r, i) + bw(r) / 2},${row.y + 40} ${bx(r, i) + bw(r) / 2 + 26},${row.y + 78} Z`" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-linejoin="round" />
         </g>
         <g v-else-if="b.glyph === 'search'">
-          <circle :cx="bx(r, i) + bw(r) / 2 - 6" :cy="row.y + 42" r="20" fill="none" stroke="#545B64" stroke-width="4" />
-          <line :x1="bx(r, i) + bw(r) / 2 + 8" :y1="row.y + 56" :x2="bx(r, i) + bw(r) / 2 + 26" :y2="row.y + 74" stroke="#545B64" stroke-width="5" stroke-linecap="round" />
+          <circle :cx="bx(r, i) + bw(r) / 2 - 6" :cy="row.y + 42" r="20" fill="none" stroke="#1E3A5F" stroke-width="4" />
+          <line :x1="bx(r, i) + bw(r) / 2 + 8" :y1="row.y + 56" :x2="bx(r, i) + bw(r) / 2 + 26" :y2="row.y + 74" stroke="#1E3A5F" stroke-width="5" stroke-linecap="round" />
         </g>
         <text :x="bx(r, i) + bw(r) / 2" :y="row.y + 128" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">{{ b.name }}</text>
         <text :x="bx(r, i) + bw(r) / 2" :y="row.y + 170" text-anchor="middle" style="font-size: 33px" fill="#1E3A5F">{{ b.sub }}</text>

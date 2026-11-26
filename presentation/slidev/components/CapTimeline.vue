@@ -37,6 +37,5 @@ const hx = (h: number) => X0 + h * PER_H
 </template>
 
 <style scoped>
-.mini-vis { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid #d5dbdb; }
-html.dark .mini-vis { border-color: #34404d; }
+.mini-vis { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
 </style>

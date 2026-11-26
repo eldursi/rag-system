@@ -51,7 +51,7 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
 
       <!-- left: 1 real chunk and its numbers -->
       <text x="270" y="58" text-anchor="middle" style="font-size: 34px" font-weight="700" fill="#16191F">1 chunk of the runbook</text>
-      <rect x="30" y="84" width="480" height="352" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
+      <rect x="30" y="84" width="480" height="352" rx="6" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" stroke-dasharray="9 6" />
       <text x="54" y="130" style="font-size: 33px" font-weight="700" fill="#16191F">Escalation path</text>
       <text v-for="(l, k) in chunk" :key="k" x="54" :y="172 + k * 40" style="font-size: 33px" fill="#16191F">{{ l }}</text>
       <text x="54" y="372" style="font-size: 33px" fill="#16191F"><tspan :fill="step >= 4 ? '#B45309' : '#16191F'" :font-weight="step >= 4 ? 700 : 400">comms</tspan>; engineers own</text>
@@ -59,7 +59,7 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
       <line x1="270" y1="442" x2="270" y2="482" stroke="#1E3A5F" stroke-width="3" />
       <polyline points="260,466 270,482 280,466" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
       <text x="292" y="472" style="font-size: 33px" fill="#1E3A5F">Titan V2</text>
-      <rect x="30" y="490" width="480" height="170" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
+      <rect x="30" y="490" width="480" height="170" rx="6" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
       <text x="54" y="538" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F">[-0.021, 0.047,</text>
       <text x="54" y="580" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F"> 0.030, 0.003, …]</text>
       <text x="54" y="630" style="font-size: 33px" fill="#16191F">of 1024 · <tspan font-weight="700" fill="#1E3A5F">Titan V2</tspan></text>
@@ -72,8 +72,8 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
 
       <!-- right: the map -->
       <g :opacity="mapOp" class="fade">
-      <rect x="660" y="20" width="1130" height="660" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
-      <g stroke="#EAEDED" stroke-width="2">
+      <rect x="660" y="20" width="1130" height="660" rx="6" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
+      <g stroke="#DCE8F5" stroke-width="2">
         <line v-for="k in 5" :key="`v${k}`" :x1="660 + k * 188" :x2="660 + k * 188" y1="22" y2="678" />
         <line v-for="k in 3" :key="`h${k}`" x1="662" x2="1788" :y1="20 + k * 165" :y2="20 + k * 165" />
       </g>

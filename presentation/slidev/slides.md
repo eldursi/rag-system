@@ -554,7 +554,7 @@ clicks: 4
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active in dev since 25 Nov. The budget stop can fire.</span><em>Active</em></div>
 </div>
 
-<div class="mini-gap"><CapTimeline /></div>
+<div v-click="4" class="mini-gap"><CapTimeline /></div>
 
 <!--
 [min 19.25] 4 clicks.

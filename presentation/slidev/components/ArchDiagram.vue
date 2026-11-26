@@ -162,8 +162,8 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
       <g v-for="n in nodes.filter(x => !x.small)" :key="n.id" class="node" :class="nodeClass(n.id)">
         <image v-if="n.icon" :href="`/icons/${n.icon}.svg`" :x="n.x - 36" :y="n.y - 36" width="72" height="72" />
         <g v-else>
-          <rect :x="n.x - 30" :y="n.y - 36" width="60" height="72" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
-          <line v-for="k in 4" :key="k" :x1="n.x - 18" :x2="n.x + 18" :y1="n.y - 26 + k * 12" :y2="n.y - 26 + k * 12" stroke="#545B64" stroke-width="3" />
+          <rect :x="n.x - 30" :y="n.y - 36" width="60" height="72" rx="4" fill="#ffffff" stroke="#1E3A5F" stroke-width="3" />
+          <line v-for="k in 4" :key="k" :x1="n.x - 18" :x2="n.x + 18" :y1="n.y - 26 + k * 12" :y2="n.y - 26 + k * 12" stroke="#1E3A5F" stroke-width="3" />
         </g>
         <text :x="n.x" :y="n.y + 72" text-anchor="middle" style="font-size: 31px" font-weight="600" fill="#16191F">{{ n.name }}</text>
         <text v-if="n.name2" :x="n.x" :y="n.y + 106" text-anchor="middle" style="font-size: 31px" font-weight="600" fill="#16191F">{{ n.name2 }}</text>
@@ -211,7 +211,7 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
   width: 900px;
   height: auto;
   margin: 0 auto;
-  border: 1px solid #d5dbdb;
+  border: 1px solid var(--deck-muted);
 }
 .node, .edge { transition: opacity .3s ease; }
 .dim { opacity: .4; }
@@ -222,7 +222,6 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
   width: 1.6rem; height: 1.6rem; margin-right: 0.55rem; border-radius: 999px;
   background: #232F3E; color: #fff; font-size: 17px;
 }
-html.dark .arch { border-color: #34404d; }
 @media (prefers-reduced-motion: reduce) {
   .node, .edge { transition: none; }
 }

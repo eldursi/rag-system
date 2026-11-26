@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The sync of design 69 Shape C (built in slice 69e, D-133; in dev since 2026-11-25, not run yet), redrawn in the deck style: white
-// background, thin grey boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
+// background, thin navy boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
 // path, a red dashed arrow for the failure path.
 // Source: .scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (sections 3 to 6)
 // and docs/diagrams/sync-design-69-v5-2026-11-19.svg. Owner wording of 2026-11-19: "Add DynamoDB
@@ -127,7 +127,7 @@ const caption = computed(() => say[props.part][s.value])
 
 function stroke(b: Box) {
   if (focus.value && b.part === focus.value && b.kind !== 'red') return GREEN
-  return b.kind === 'red' ? RED : b.kind === 'green' ? GREEN : b.kind === 'choice' ? '#B7791F' : '#879196'
+  return b.kind === 'red' ? RED : b.kind === 'green' ? GREEN : b.kind === 'choice' ? '#B7791F' : '#1E3A5F'
 }
 function fill(b: Box) {
   return b.kind === 'red' ? '#FDECEA' : b.kind === 'green' ? '#EEF7EC' : b.kind === 'wait' ? '#FFFFFF' : b.kind === 'choice' ? '#FDF3E1' : '#FFFFFF'
@@ -148,7 +148,7 @@ function head(d: string) {
   const p = (x: number, y: number) => `${x.toFixed(1)},${y.toFixed(1)}`
   return [p(bx + 8 * Math.sin(a), by - 8 * Math.cos(a)), p(x2, y2), p(bx - 8 * Math.sin(a), by + 8 * Math.cos(a))].join(' ')
 }
-const edgeColour = (e: Edge) => (e.kind === 'fail' ? RED : e.kind === 'data' ? '#545B64' : GREEN)
+const edgeColour = (e: Edge) => (e.kind === 'fail' ? RED : e.kind === 'data' ? '#1E3A5F' : GREEN)
 const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b.x + b.w},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y + b.h}`
 </script>
 
@@ -159,7 +159,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
 
       <!-- groups: the workflow (solid, Step Functions icon) and the branches or the data (dashed) -->
       <g v-for="(g, i) in groups" :key="`g${i}`" :opacity="g.dashed && part === 'ingest' ? op('data') : 1" class="fade">
-        <rect :x="g.x" :y="g.y" :width="g.w" :height="g.h" rx="8" fill="none" :stroke="g.dashed ? '#879196' : '#232F3E'" stroke-width="2" :stroke-dasharray="g.dashed ? '10 7' : undefined" />
+        <rect :x="g.x" :y="g.y" :width="g.w" :height="g.h" rx="8" fill="none" :stroke="g.dashed ? '#1E3A5F' : '#232F3E'" stroke-width="2" :stroke-dasharray="g.dashed ? '10 7' : undefined" />
         <image v-if="g.icon" :href="`/icons/${g.icon}.svg`" :x="g.x + 12" :y="g.y + 12" width="40" height="40" />
         <text :x="g.x + (g.icon ? 64 : 20)" :y="g.y + 42" style="font-size: 26px" font-weight="700" :fill="g.dashed ? '#1E3A5F' : '#232F3E'">{{ g.label }}</text>
       </g>
@@ -173,7 +173,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
           <text x="90" y="502" text-anchor="middle" style="font-size: 24px" fill="#1E3A5F">12:00 UTC</text>
         </g>
         <g v-for="y in maps" :key="`m${y}`" :opacity="op('batch')" class="fade">
-          <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#879196'" stroke-width="2.5" stroke-dasharray="9 6" />
+          <rect x="800" :y="y + 56" width="420" height="160" rx="8" fill="#ffffff" :stroke="focus === 'batch' ? GREEN : '#1E3A5F'" stroke-width="2.5" stroke-dasharray="9 6" />
           <image href="/icons/lambda.svg" x="814" :y="y + 66" width="36" height="36" />
           <text x="862" :y="y + 93" style="font-size: 25px" font-weight="700" fill="#16191F">1 batch at a time</text>
           <g v-for="(t, k) in ['batch 1', 'batch 2', 'batch n']" :key="k">
@@ -218,9 +218,8 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
 </template>
 
 <style scoped>
-.sv { display: block; width: 900px; height: auto; margin: 0 auto; max-width: 100%; border: 1px solid #d5dbdb; }
+.sv { display: block; width: 900px; height: auto; margin: 0 auto; max-width: 100%; border: 1px solid var(--deck-muted); }
 .sv-cap { text-align: center; font-size: 20px; margin: 0.45rem 0 0; min-height: 1.6em; }
 .fade { transition: opacity .3s ease; }
-html.dark .sv { border-color: #34404d; }
 @media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
 </style>

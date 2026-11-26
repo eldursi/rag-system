@@ -58,13 +58,14 @@ pnpm run build         # static site in dist/ (open it through a web server)
 The PDF export needs the `playwright-chromium` package. It is a dev dependency here, so
 `pnpm install` brings it. Each PDF page shows the last step of its slide.
 
-The docs embed 6 animated GIFs made from these slides, in the light theme, in `docs/assets/animations/`:
+The docs embed 7 animated GIFs made from these slides, in the light theme, in `docs/assets/animations/`:
 `architecture-full.gif` (slide 8, the whole diagram), `question-path.gif` (slide 9 and the last step of slide 10:
 steps 1 to 3 and 7), `question-path-2.gif` (slide 10, steps 4 to 6), `sync-path.gif` (slide 13, steps A to C),
-`sync-path-2.gif` (slide 14, steps D to F) and `feedback-email.gif` (slide 31). Each has 1 frame per click, 1.8 s
-per step and 3 s on the last. The 4 path GIFs show only the part of the diagram that their steps use, with the
+`sync-path-2.gif` (slide 14, steps D to F), `feedback-email.gif` (slide 31, step 1) and `feedback-email-2.gif` (slide 31,
+steps 2 to 4). Each has 1 frame per click, 1.8 s
+per step and 3 s on the last. The 6 GIFs of the paths and the feedback email show only the part of the diagram that their steps use, with the
 caption wrapped to that width. Reason: the docs column is about 580 px wide.
-There the whole diagram has labels of about 11 px; the crops give 13 to 18 px. When one of these slides changes, make its GIF again. Open
+There the whole diagram has labels of about 11 px; the crops give 13 to 18 px (the feedback crops about 14 px). When one of these slides changes, make its GIF again. Open
 each step at `http://localhost:3030/#/<slide>?clicks=<n>`.
 
 The static site uses hash URLs (`/#/7`), so any static web server can host `dist/`. To check it
@@ -107,7 +108,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 - `components/MiniFlow.vue` draws the small left-to-right flows (slide 11 and backup slide 27). At 900 px it takes at
   most 4 boxes; with 5 the labels fall under 24 pt. `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
-- The opening and the RAG introduction have 5 components in the same style (white background, thin grey boxes,
+- The opening and the RAG introduction have 5 components in the same style (white background, thin navy boxes,
   open arrowheads, black numbered circles, the blue focus outline, 40% dimming):
   `DocsToday.vue` (slide 2, our docs in Backstage TechDocs, GitLab and Confluence, each with its own
   search, and links added by hand; why: `docs/research/rag-internal-docs-talks-2026-11-19.md`),

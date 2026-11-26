@@ -138,7 +138,7 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
 
 <style scoped>
 .fb-wrap { position: absolute; top: 76px; left: 0; right: 0; }
-.fb { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid #d5dbdb; }
+.fb { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
 .node, .edge { transition: opacity .3s ease; }
 .dim { opacity: .4; }
 .fb-cap { text-align: center; font-size: 20px; margin: 0.45rem 0 0; min-height: 1.5em; }
@@ -147,7 +147,6 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
   width: 1.6rem; height: 1.6rem; margin-right: 0.55rem; border-radius: 999px;
   background: #232F3E; color: #fff; font-size: 17px;
 }
-html.dark .fb { border-color: #34404d; }
 @media (prefers-reduced-motion: reduce) {
   .node, .edge { transition: none; }
 }

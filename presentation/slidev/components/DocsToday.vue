@@ -5,7 +5,7 @@
 // dotted line joins the 2 panels.
 // Why this opening: internal-docs RAG talks open with the scattered-docs problem before RAG
 // (docs/research/rag-internal-docs-talks-2026-11-19.md).
-// Style: the AWS style of the other diagrams (white background, thin grey boxes, dashed boxes for
+// Style: the AWS style of the other diagrams (white background, thin navy boxes, dashed boxes for
 // systems outside AWS, open arrowheads, blue outline on the part in focus, the rest at 40%).
 // Steps: 0 = the 3 tools and 1 person; 1 = finding (each search in focus); 2 = linking (the links
 // by hand appear, in focus); 3 = the whole picture again (the PDF shows the last step).
@@ -29,7 +29,7 @@ const U = { x: 560, y: 560 }
 
 const findOp = computed(() => (props.step === 2 ? 0.4 : 1))
 const linkOp = computed(() => (props.step === 1 ? 0.4 : 1))
-const searchStroke = computed(() => (props.step === 1 ? '#0972D3' : '#545B64'))
+const searchStroke = computed(() => (props.step === 1 ? '#0972D3' : '#1E3A5F'))
 const say = computed(() => [
   'Our docs sit in 3 tools, and we ask questions in Backstage',
   'To find a page, you search each tool and must know where to look',
@@ -64,12 +64,12 @@ const arrows = px.map((p) => {
 
       <!-- the 3 tools -->
       <g v-for="(t, p) in tools" :key="p">
-        <rect :x="px[p]" :y="PY" :width="PW" :height="PH" rx="10" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
+        <rect :x="px[p]" :y="PY" :width="PW" :height="PH" rx="10" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" stroke-dasharray="9 6" />
         <text :x="px[p] + 24" :y="PY + 50" style="font-size: 36px" font-weight="700" fill="#16191F">{{ t.name }}</text>
         <text :x="px[p] + 24" :y="PY + 92" style="font-size: 33px" fill="#1E3A5F">{{ t.sub }}</text>
         <g v-for="k in 3" :key="k">
-          <rect :x="doc(p, k - 1).x" :y="doc(p, k - 1).y" width="62" height="80" rx="4" fill="#ffffff" stroke="#545B64" stroke-width="3" />
-          <line v-for="j in 3" :key="j" :x1="doc(p, k - 1).x + 12" :x2="doc(p, k - 1).x + 50" :y1="doc(p, k - 1).y + 14 + j * 14" :y2="doc(p, k - 1).y + 14 + j * 14" stroke="#545B64" stroke-width="3" />
+          <rect :x="doc(p, k - 1).x" :y="doc(p, k - 1).y" width="62" height="80" rx="4" fill="#ffffff" stroke="#1E3A5F" stroke-width="3" />
+          <line v-for="j in 3" :key="j" :x1="doc(p, k - 1).x + 12" :x2="doc(p, k - 1).x + 50" :y1="doc(p, k - 1).y + 14 + j * 14" :y2="doc(p, k - 1).y + 14 + j * 14" stroke="#1E3A5F" stroke-width="3" />
         </g>
         <!-- each tool has its own search -->
         <g :opacity="findOp" class="fade">
@@ -82,7 +82,7 @@ const arrows = px.map((p) => {
 
       <!-- TechDocs pages are built from Markdown in GitLab repos -->
       <g>
-        <line :x1="px[0] + PW + 6" :x2="px[1] - 6" :y1="PY + 70" :y2="PY + 70" stroke="#545B64" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round" />
+        <line :x1="px[0] + PW + 6" :x2="px[1] - 6" :y1="PY + 70" :y2="PY + 70" stroke="#1E3A5F" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round" />
       </g>
 
       <!-- links between the tools, added by hand -->
@@ -97,10 +97,10 @@ const arrows = px.map((p) => {
         <line v-for="(a, k) in arrows" :key="k" :x1="a.sx" :y1="a.sy" :x2="a.tx" :y2="a.ty" :stroke="step === 1 ? '#0972D3' : '#1E3A5F'" stroke-width="3" />
         <polyline v-for="(a, k) in arrows" :key="`h${k}`" :points="a.h" fill="none" :stroke="step === 1 ? '#0972D3' : '#1E3A5F'" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
       </g>
-      <circle :cx="U.x" :cy="U.y - 30" r="18" fill="none" stroke="#545B64" stroke-width="3" />
-      <path :d="`M${U.x - 34},${U.y + 30} Q${U.x},${U.y - 20} ${U.x + 34},${U.y + 30} Z`" fill="none" stroke="#545B64" stroke-width="3" stroke-linejoin="round" />
+      <circle :cx="U.x" :cy="U.y - 30" r="18" fill="none" stroke="#1E3A5F" stroke-width="3" />
+      <path :d="`M${U.x - 34},${U.y + 30} Q${U.x},${U.y - 20} ${U.x + 34},${U.y + 30} Z`" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-linejoin="round" />
       <text :x="U.x" :y="U.y + 74" text-anchor="middle" style="font-size: 33px" fill="#1E3A5F">an engineer, in Backstage</text>
-      <rect x="820" y="512" width="640" height="84" rx="42" fill="#ffffff" stroke="#879196" stroke-width="2.5" stroke-dasharray="9 6" />
+      <rect x="820" y="512" width="640" height="84" rx="42" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" stroke-dasharray="9 6" />
       <text x="1140" y="566" text-anchor="middle" style="font-size: 34px" fill="#16191F">"Who owns incident response?"</text>
     </svg>
     <p class="dt-cap">{{ say }}</p>
