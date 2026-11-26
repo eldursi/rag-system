@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (the stacks in eu-west-1).
   A 28-minute talk for engineers who may not know RAG yet: about 25 minutes of slides and a live demo, then questions on the summary slide.
-  Updated 2026-11-25. Each fact carries its date in the notes: the live checks of 2026-11-18 and the dev deploys of 2026-11-25. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 3 backup slides follow the summary.
+  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 3 backup slides follow the summary.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -121,7 +121,7 @@ The model reads the question and those chunks, and writes an answer with links.
 Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
 
 Sources:
-Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev since deploy 12 (data sources gitlab-sem and confluence-sem); not yet run on real pages, the dev corpus has 0 objects. It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
+Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev since deploy 12 (data sources gitlab-sem and confluence-sem); live, 2026-11-26: it ran on the 11 sample pages (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed); it has not run on real company pages. It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
 The letters and numbers on the architecture slide count other steps; only the colours carry over (Claude review 2026-11-19, finding 2).
 The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
 -->
@@ -139,7 +139,7 @@ clicks: 4
 Say:
 This is the part that people find hardest, so here is a real example.
 On the left is 1 chunk of our runbook, the escalation path. An embedding model turns it into 1024 numbers.
-These 4 numbers are only an example.
+These are its first 4 numbers, from Titan V2.
 Click 1: each chunk becomes a point on a map. Chunks about incidents sit together, even when nobody linked their pages.
 Click 2: the question "Who owns the communications?" becomes a point too. It lands among the incident chunks.
 Click 3: the nearest points are the passages the model gets. We take the 12 nearest.
@@ -149,9 +149,9 @@ For the experts: an exact code can miss the other way. We come back to that.
 
 Sources:
 The positions are drawn by hand to teach the idea. A real vector has 1024 numbers, not 2 (D-106). Distance: cosine (D-106).
-The chunk text on the left is quoted from sample-corpus/runbooks/incident-response.md, section "Escalation path" (line 16-17; "The IC owns comms"). Where Bedrock puts the chunk boundary is not measured. The real runbook has 217 words, about 300 tokens by my estimate, under the 512-token cap. Semantic chunking cuts where the meaning changes (D-128, ADR-0021). How Bedrock cuts this page is not measured yet [VERIFY at the first semantic ingestion].
+The chunk text on the left is quoted from sample-corpus/runbooks/incident-response.md, section "Escalation path" (line 16-17; "The IC owns comms"). Where Bedrock puts the chunk boundary is not measured. The real runbook has 217 words, about 300 tokens by my estimate, under the 512-token cap. Semantic chunking cuts where the meaning changes (D-128, ADR-0021). Semantic chunking ran on the 11 sample pages (live, 2026-11-26); the exact chunk boundaries of this page were not read out.
 The 4 numbers are the first 4 of the real Titan V2 output for this chunk (InvokeModel amazon.titan-embed-text-v2:0, dimensions 1024, normalize true, eu-west-1, 2026-11-26). The input was the Escalation path section of sample-corpus/runbooks/incident-response.md; the KB's semantic chunker may cut it differently.
-Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". That vector search ranks the escalation chunk near this question is the design claim, not a measured result [VERIFY at the first ingest]. Idea: Pamela Fox's "vocabulary gap" slide (rag-talk-visuals note, section 1.1). The real chunk next to its numbers: Willison and Tsou (sections 1.6, 1.3).
+Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". Checked live, 2026-11-26: "Who owns the communications during an incident?" found the incident runbook first (score 0.670). Idea: Pamela Fox's "vocabulary gap" slide (rag-talk-visuals note, section 1.1). The real chunk next to its numbers: Willison and Tsou (sections 1.6, 1.3).
 The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-explainers-2026-11-19.md, section 1.8).
 -->
 
@@ -196,30 +196,6 @@ On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The bu
 
 ---
 
-# Why not fine-tune?
-
-<div class="opts">
-  <div class="opt lose decided"><b>Fine-tune the model</b><span>Retrain for each change; no page to cite</span><em>Rejected</em></div>
-  <div class="opt lose decided"><b>Paste in every page</b><span>Too big for 1 call; each question pays for all</span><em>Rejected</em></div>
-  <div class="opt win decided"><b>Retrieve 12 chunks</b><span>Fresh after each sync; cites its pages</span><em>Chosen</em></div>
-</div>
-
-<!--
-[min 8]
-Say:
-1 line each, for those who know RAG already.
-Fine-tuning trains the model on our pages. Every change needs a new training run, and a trained fact has no page to cite.
-Pasting every page into the prompt does not fit 1 call, and every question would pay for all of it.
-Retrieval reads only 12 chunks and can cite each page.
-
-Sources:
-Fine-tuning: Pinecone, IBM and MongoDB (docs/research/rag-intro-explainers-2026-11-19.md, sections 1.3, 1.6, 1.7); "No fine-tuning" (docs/aws-best-practices-2026-11-18.md, GENOPS05).
-Size: 960 GitLab projects and 127 Confluence spaces (D-121); "does not fit" is my estimate. The cost model assumes about 6,000 input tokens per question (docs/system/alternatives-and-cost.md).
-Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9).
--->
-
----
-
 # Every answer links to its pages
 
 <div class="cite">
@@ -232,7 +208,7 @@ Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9)
 </div>
 
 <!--
-[min 8.5]
+[min 8]
 Say:
 This is the part that solves the linking problem.
 Every answer links to the pages it used, so you can open a page and check.
@@ -260,7 +236,7 @@ clicks: 1
 </ArchDiagram>
 
 <!--
-[min 9.75] 1 click.
+[min 9.25] 1 click.
 Say:
 Here is the whole system, in 2 steps.
 First the question path, the blue arrows 1 to 7. It answers in a few seconds.
@@ -294,7 +270,7 @@ clicks: 3
 <ArchDiagram scene="ask1" :step="$clicks" />
 
 <!--
-[min 10.75] 3 clicks.
+[min 10.25] 3 clicks.
 Say:
 The same diagram. The outlined part is what I talk about.
 Click 1: an employee asks in Backstage. The Backstage backend sends the question to our API.
@@ -323,7 +299,7 @@ clicks: 4
 <ArchDiagram scene="ask2" :step="$clicks" />
 
 <!--
-[min 12.25] 4 clicks.
+[min 11.75] 4 clicks.
 Say:
 Only now does the request cost money. This is the blue row of slide 4, on real services.
 Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It searches and writes in 1 managed call.
@@ -359,7 +335,7 @@ Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of 
 <p class="refusal">We run 3 of these checks, in 2 guardrails.</p>
 
 <!--
-[min 12.75]
+[min 12.25]
 Say:
 Bedrock Guardrails is a managed set of safety checks that you configure.
 It checks the question first. If a check stops the question, the model is never called, so there is no model charge.
@@ -393,7 +369,7 @@ clicks: 4
 <p class="def tight">A golden set is a list of test questions with approved answers.</p>
 
 <!--
-[min 14] 4 clicks.
+[min 13.5] 4 clicks.
 Say:
 This is the question path again, with the 2 guardrails in place.
 Click 1: guardrail 1 checks the question. It runs 5 content filters and a prompt-attack filter.
@@ -425,7 +401,7 @@ clicks: 3
 <ArchDiagram scene="sync1" :step="$clicks" />
 
 <!--
-[min 14.75] 3 clicks.
+[min 14.25] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
 Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
@@ -449,12 +425,12 @@ clicks: 4
 <ArchDiagram scene="sync2" :step="$clicks" />
 
 <!--
-[min 16] 4 clicks.
+[min 15.5] 4 clicks.
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
 These 2 settings are one-way doors. To change them, we must rebuild the index.
-Click 2, step E: the vectors go into S3 Vectors. Before the chunking change, the seed pages indexed 11 of 11.
+Click 2, step E: the vectors go into S3 Vectors. In dev the 11 sample pages are indexed with semantic chunks, 0 failed.
 Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
@@ -463,47 +439,8 @@ The 2 workflows, ExportAll and IngestAll, have backup slides after the summary.
 
 Sources:
 If asked: In 1 line: they run in batches with checkpoints, and a first import of 960 projects takes about 6 hours, an assumption.
-Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; not yet run on real pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22); the dev corpus has 0 objects today.
+Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; ran on the 11 sample pages (live, 2026-11-26: job of 2026-11-25 17:35 UTC, 11 scanned, 11 new, 0 failed); not run on real company pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22). The dev watermark is still 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401; live, 2026-11-26). An upload test (live, 2026-11-26): a new page in S3 was indexed (1 new, 0 failed), found at score 0.835 and answered with its citation; after delete and reindex it was gone (1 deleted).
 Only a complete export with a finished KB job records the watermark; a source can still be recorded as partial (ingestion/common/lease.py). Stale after 48 hours: D-75.
--->
-
----
-
-# Read-only tokens, listed sources only
-
-<span class="target">In dev, not run yet</span>
-
-<div class="flows">
-<MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
-  { name: 'GitLab', ext: true, lines: ['listed projects', '.md files only'] },
-  { name: 'Exporter', icon: 'lambda', lines: ['read_api token', 'changed commits'] },
-  { name: 'S3 bucket', icon: 's3', lines: ['changed pages', '+ 1 metadata file'] },
-]" />
-<MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
-  { name: 'Confluence', ext: true, lines: ['listed spaces', 'changed pages'] },
-  { name: 'Exporter', icon: 'lambda', lines: ['scoped token', 'changed versions'] },
-  { name: 'S3 bucket', icon: 's3', lines: ['rendered HTML', '+ 1 metadata file'] },
-]" />
-</div>
-
-<!--
-[min 16.75]
-Say:
-2 rows, 1 for each source. Both exporters are Python Lambdas on 1 shared engine.
-Top row, GitLab: a token that can only read. It reads only the projects we list, and only Markdown files.
-If the newest commit has not changed, the project costs nothing more.
-Bottom row, Confluence: a scoped token that can only read spaces and pages.
-It reads only the listed spaces, and only pages with a new version number.
-A page labelled deprecated is still exported, and the search filter drops it.
-
-Sources:
-If asked: We store each Confluence page as rendered HTML. Bedrock parses the HTML. Our own converter is gone. It has never run against real Confluence.
-If asked: At company size the lists hold 960 projects and 127 spaces.
-Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list files), token in Secrets Manager; listed projects only, closed by default (ADR-0010); .md up to 1 MB (D-11). ingestion/gitlab_export/gitlab_client.py.
-Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
-Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, deployed to dev, never run on real Confluence (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
-Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
-Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b).
 -->
 
 ---
@@ -523,7 +460,7 @@ clicks: 4
 </div>
 
 <!--
-[min 17.75] 4 clicks.
+[min 16.75] 4 clicks.
 Say:
 A knowledge base, in Bedrock, is the managed part that indexes and searches for you.
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
@@ -566,7 +503,7 @@ clicks: 4
 <p class="small center">We have vector search only. For a code like SRE-204, a lookup table adds pages tagged with it as related links.</p>
 
 <!--
-[min 19] 4 clicks.
+[min 18] 4 clicks.
 Say:
 The 3 boxes at the bottom say what each kind of search is good at. Hybrid search runs both together.
 Click 1: S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month at our size. It is semantic only.
@@ -581,38 +518,6 @@ Title: option (b) of the phrasing review. Option (a), "cents a month", is only t
 S3 Vectors: ADR-0017; index: Titan V2, 1024 dimensions, cosine, top 12, mode ENHANCED (live, D-106). OpenSearch: architecture.md section 6, decision 1. Aurora: ADR-0015. Atlas: about 60 USD a month and up, not yet confirmed.
 Bedrock supports hybrid search only on RDS, OpenSearch Serverless and MongoDB Atlas. The exact-lookup table in DynamoDB is filled from GitLab front matter and only fills related links (router.ts; alternatives-and-cost.md).
 What the code does with SRE-204: the classifier detects it as a jira-key (src/modules/router/classifier.ts, /\b[A-Z][A-Z0-9]+-\d+\b/); the router looks it up in the exact table and lists every matching page that the answer does not already cite as a related link (src/modules/router/router.ts, relatedLinks). It changes neither the search nor the answer (D-53, D-98). In the seed corpus SRE-204 tags incident-response.md. The 3-line contrast: Pamela Fox (rag-talk-visuals note, section 1.1).
--->
-
----
-clicks: 3
----
-
-# Sonnet 4.5 was Legacy, so Haiku 4.5
-
-<p class="chose">RetrieveAndGenerate searches and writes in 1 call; the model is configuration.</p>
-
-<div class="opts tight">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 call; our prompt file, Bedrock's citations</span><em>Chosen</em></div>
-  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>Retrieve + Converse</b><span>Our own prompt and citation parser; built, off</span><em>Open</em></div>
-  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Claude Haiku 4.5</b><span>Fast, low cost; Sonnet 4.5 was marked Legacy</span><em>Chosen</em></div>
-</div>
-
-<!--
-[min 20] 3 clicks.
-Say:
-Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
-Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
-Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
-It is built and switched off. The golden set decides it, or we delete it.
-Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
-We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
-
-Sources:
-If asked: The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
-Title: option (b) of the phrasing review. Option (a), "1 call to Bedrock", is not true per question: the grounding check and the judge are 2 more calls (worked example).
-GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; [VERIFY whether dev runs it]). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
-Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
-Sonnet 4.5: "This Model is marked by provider as Legacy" (D-86). Regions: the profile keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. The owner decides separately whether to tighten the list. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
 
 ---
@@ -631,7 +536,7 @@ clicks: 4
 </div>
 
 <!--
-[min 21.25] 4 clicks.
+[min 19.25] 4 clicks.
 Say:
 2 numbers. Today the cap allows 40 questions a day for the whole company. That costs at most about 10 USD a month. With no traffic it is near 0.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
@@ -649,36 +554,74 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 
 ---
 
+# Ruled out, and why
+
+<table class="tried">
+  <thead><tr><th>Tried or weighed</th><th>What happened</th><th>Decision</th></tr></thead>
+  <tbody>
+    <tr><td>Managed Knowledge Base</td><td>Worked in June; cannot use our own vector bucket</td><td>Closed (D-149)</td></tr>
+    <tr><td>Denied topics</td><td>Still blocked 4 of 18 fair questions after tuning</td><td>Removed (D-155)</td></tr>
+    <tr><td>Our own LLM judge</td><td>Caught no fault the AWS judges missed</td><td>Dropped (D-155)</td></tr>
+    <tr><td>Fine-tuning</td><td>No page to cite; retrain for each change</td><td>Retrieve instead</td></tr>
+    <tr><td>Fixed-size chunks</td><td>Cut at 512 tokens, not where meaning changes</td><td>Semantic (D-128)</td></tr>
+    <tr><td>Sonnet 4.5</td><td>Bedrock: "marked by provider as Legacy"</td><td>Haiku 4.5 (D-86)</td></tr>
+    <tr><td>Our Confluence converter</td><td>Could not render macros</td><td>Rendered HTML (D-126)</td></tr>
+  </tbody>
+</table>
+
+<!--
+[min 20]
+Say:
+7 things we tried or weighed, and dropped. Each one taught us something.
+The Managed Knowledge Base worked in June. But it cannot use our own vector bucket.
+Denied topics blocked fair questions. After 5 rounds of tuning, 4 of 18 fair questions were still blocked.
+Our own judge found no fault that the AWS built-in judges missed.
+Fine-tuning gives no page to cite.
+Fixed-size chunks became semantic chunks. They ran on the 11 sample pages with 0 failures.
+Sonnet 4.5 was marked Legacy at our first deploy.
+Our Confluence converter could not render macros, so Confluence now sends rendered HTML.
+
+Sources:
+Managed KB: live on 2026-06-23 (ADR-0011 update); closed by the owner, the vector store must be our own S3 vector bucket (D-149). Amazon Q Business: also closed (D-149; owner "I don't want Q Business"; closed to new customers).
+Denied topics: D-155, docs/research/denied-topics-trial-2026-11-25.md: 5 rounds, 39 questions plus a held-out set of 8, and a Standard-tier test; the best setup still blocked 4 of 18 fair questions plus 1 of 4 held-out ones. Removed; not tried: topics on the answer side only.
+Custom judge: D-155, fault test A1, 90 Evaluate calls, about 0.34 USD (estimate): built-in Faithfulness and Correctness scored every fault 0.75 or lower and every correct answer 1.0.
+Fine-tuning: backup slide "Why not fine-tune?". Chunks: D-128, ADR-0021; ran on the 11 sample pages, 0 failed (live, 2026-11-26). Sonnet 4.5: D-86; backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5". Converter: D-126 (supersedes D-62).
+If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atlas (the slide "We gave up keyword search"); Jira as a source (D-47); an agentic loop (D-142, the next-areas slide). Not ruled out: RAG frameworks. D-151 removed the LangChain ban; a library must remove more code than it adds.
+-->
+
+---
+
 # Live: 3 questions to dev
 
-<span class="target">Needs the next dev ingest</span>
+<span class="target">11 sample pages in dev</span>
 
 <div class="demo">
   <p><span class="pi">1</span>"What is the incident response process and who owns it?"<span class="tag">link</span></p>
-  <p><span class="pi">2</span>"What does PAY-5009 mean for finance/ledger-service?"<span class="tag">related pages</span></p>
+  <p><span class="pi">2</span>"Who owns the communications during an incident?"<span class="tag">by meaning</span></p>
   <p><span class="pi">3</span>"What is the capital of France?"<span class="tag">refusal</span></p>
 </div>
 
-<p class="small center">The dev account, the 11 seed pages, the chat page on a laptop</p>
+<p class="small center">The dev account, the 11 sample pages, the chat page on a laptop</p>
 
 <!--
-[min 22.75] Live part under 60 seconds.
+[min 21.5] Live part under 60 seconds.
 Say:
 Now the real thing, on the dev account. 3 questions, in under 1 minute.
 Question 1 is the worked example. Watch for the link to the runbook.
-Question 2 names a service repo. The answer can also list related pages.
+Question 2 says "communications". The page says "comms". Watch it find the runbook anyway.
 Question 3 is not in our docs. The service must refuse.
 If anything fails, I press the right arrow. The next slide shows the same 3 questions.
 
 Before the talk (the day before and 30 minutes before):
-1. Dev must have indexed pages. Today it has 0 (the dev corpus is empty since deploy 12). Run the next dev ingest first.
+1. Dev has the 11 sample pages indexed (live, 2026-11-26). Check that no ingestion job has failed since.
 2. Check the daily cap is not spent (40 a day in dev) and the kill switch is off.
 3. Start the chat page: cd frontend/apps/standalone, then VITE_RAG_API_BASE_URL=<QueryApiEndpoint> pnpm run dev. The endpoint: aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text.
 4. Ask the 3 questions once, so you know the answers.
 
 Sources:
 Question 1 and 3: docs/verification-2026-11-18.md, checks 2.2 and 2.3 (a grounded answer with 1 citation; "What is the capital of France?" refused). Refusal text: REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
-Question 2: finance/ledger-service is the service-repo identifier in the front matter of sample-corpus/services/ledger-service.md; PAY-5009 is explained in incident-response.md. Related pages list only identifier pages that the answer does not cite (router.ts, relatedLinks), so SRE-204 would show none: its only page is the runbook the answer cites. [VERIFY before the talk that question 2 shows Related pages; if the answer cites ledger-service.md, pick another question.] Related pages come from the exact-lookup table (D-53, D-160; src/modules/router/router.ts, relatedLinks); the UI title is "Related pages" (frontend/packages/rag-chat-ui/src/AnswerView.tsx). [VERIFY that the next dev ingest fills the exact-lookup table for the seed pages.]
+Question 2: live, 2026-11-26, it found the incident runbook first (score 0.670); the word "communications" is in no sample page. 3 questions were answered with citations in 3 to 5 s, and the legacy runbook was filtered (live, 2026-11-26).
+Related pages: not in the demo. The exact-lookup table has 0 rows in dev, because the real sync has never run (live, 2026-11-26). A PAY-5009 question would show none anyway: its answer cites both tagged pages, and related links list only pages the answer does not cite (router.ts, relatedLinks). Show related pages after the first real sync.
 The chat page is the local dev harness (frontend/apps/standalone, D-51), not Backstage: no Backstage host exists yet.
 Demo practice: a live part under 60 s, the fallback 1 click away (docs/research/presentation-practices-2026-11-25.md).
 -->
@@ -694,21 +637,21 @@ Demo practice: a live part under 60 s, the fallback 1 click away (docs/research/
     <p class="small">Real chat page, stub API, 19 Nov</p>
   </div>
   <div class="shot">
-    <h3>2 · Related pages</h3>
-    <div class="ph"><b>Placeholder</b><span>Screenshot after the next dev ingest: "What does PAY-5009 mean for finance/ledger-service?"</span></div>
+    <h3>2 · Found by meaning</h3>
+    <div class="ph"><b>Placeholder</b><span>Screenshot to come: "Who owns the communications during an incident?"</span></div>
   </div>
   <div class="shot">
     <h3>3 · A refusal</h3>
-    <div class="ph"><b>Placeholder</b><span>Screenshot after the next dev ingest: "What is the capital of France?"</span></div>
+    <div class="ph"><b>Placeholder</b><span>Screenshot to come: "What is the capital of France?"</span></div>
   </div>
 </div>
 
 <!--
-[min 22.75] The fallback for the live demo. Skip it when the demo worked.
+[min 21.5] The fallback for the live demo. Skip it when the demo worked.
 Say:
 The demo did not work, so here are the same 3 questions.
 1: an answer with 1 link to the runbook. This one is the real chat page against a stub API, from 19 November.
-2: a question that names a service repo. Under the answer, "Related pages" lists the page tagged with it.
+2: the question says "communications", the page says "comms". It still finds the runbook.
 3: a question that is not in our docs. The answer is "I couldn't find a grounded answer in the docs."
 
 How to retake the 3 screenshots after the next dev ingest:
@@ -721,77 +664,114 @@ How to retake the 3 screenshots after the next dev ingest:
 7. Change the line under picture 1 to "Dev, live answer, <date>".
 
 Sources:
-public/ui-answer.png: the real chat component against a stub API, made on 2026-11-19; not a live answer, and its question is not question 1. Placeholders 2 and 3: no real screenshot exists, because dev has 0 indexed pages (2026-11-25).
+public/ui-answer.png: the real chat component against a stub API, made on 2026-11-19; not a live answer, and its question is not question 1. Placeholders 2 and 3: real UI screenshots are being taken (2026-11-26); swap them in when they arrive.
 Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 -->
 
 ---
 
-# Proven in dev, and not yet
+# Proven live in dev
 
 <div class="stats compact">
   <div class="stat"><strong>946</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
   <div class="stat"><strong>111</strong><span>failure modes listed</span><small>each with a probe</small></div>
   <div class="stat"><strong>10</strong><span>live checks passed</span><small>18 Nov, 0 failed, 4 not run</small></div>
-  <div class="stat"><strong>11/11</strong><span>seed pages indexed</span><small>before the chunking change</small></div>
+  <div class="stat"><strong>11/11</strong><span>sample pages indexed</span><small>semantic chunks, 0 failed</small></div>
 </div>
 
-<div class="now compact">
-  <div class="col yes"><h3>Proven live</h3><p>Cited answers and refusals</p><p>Daily cap, pause, audit log</p><p>Failed sync cleans up</p></div>
-  <div class="col no"><h3>Not proven yet</h3><p>A real GitLab or Confluence sync</p><p>A real Backstage host</p><p>The budget stop</p><p>Sync time at company size</p></div>
+<div class="now compact single">
+  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p></div>
 </div>
 
 <p class="quality">Answer quality: not measured yet. The golden set needs approved answers.</p>
-<p class="def agentcore">Offline, the AgentCore Evaluations built-in judges grade the answers; they are not in the answer path.</p>
+<p class="def agentcore">Today we use AgentCore only for Evaluations: its built-in judges grade answers offline, on a laptop.</p>
 
 <!--
-[min 23.75]
+[min 22.5]
 Say:
 4 numbers, each with its date and source.
 946 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
-Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run. All 11 seed pages were indexed, before the chunking change. Dev is empty today.
-This is a dev account. The corpus is 11 seed pages. The API has no authentication yet, which the owner accepted.
-The 2 columns split what we proved live from what we have not proved yet.
+Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run.
+Today all 11 sample pages are indexed with semantic chunks.
+Yesterday we uploaded a new page, found it, and deleted it again. The index followed each step.
+This is a dev account with sample pages, not company pages. The next slide lists what is missing.
 And 1 honest line: we have not measured answer quality yet. The golden set needs approved answers first.
-When it runs, AgentCore Evaluations grades the answers offline, with its built-in judges. No judge of that kind sits in the answer path.
+Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 
 Sources:
-If asked: proven live are cited answers, refusals, the cap, the pause, the audit log, and a failed sync that cleans up. Not proven yet: a real GitLab or Confluence sync, how long it takes at company size, a real Backstage host, and the budget stop.
-946: pnpm run check at 3205b1b, "Tests 946 passed (946)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: docs/live-proof-2026-11-18.md, old fixed-size chunks; after deploy 12 the dev corpus has 0 objects.
+Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
+If asked: also not proven: how long the sync takes at company size, and the budget stop.
+946: pnpm run check at 3205b1b, "Tests 946 passed (946)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
 AgentCore: eval/score.py --judge agentcore calls the 4 AgentCore built-in judges per answered case; Faithfulness gates, the others are reported (D-154, D-155). It runs offline, never in the query Lambda.
-Title: option (b) of the phrasing review. Option (a), "946 tests pass", is stale: a vitest run at 166d239 on 2026-11-25 (late) gave "Tests 1005 passed (1005)", 96 files. [OWNER: update the card to 1005, or keep 946 with its date]
+Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26. Option (a), "946 tests pass", is stale: a vitest run at 166d239 on 2026-11-25 (late) gave "Tests 1005 passed (1005)", 96 files. [OWNER: update the card to 1005, or keep 946 with its date]
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
 Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2, 8.3). Also not proven: the Bedrock session lifetime, the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend.
 -->
 
 ---
 
-# Next: a real sync on real pages
+# 8 gaps, and what unblocks each
 
-<div class="road">
-  <div class="ritem"><span class="n">1</span><span>Run the new sync on GitLab and Confluence</span><span class="tag">needs a token</span></div>
-  <div class="ritem"><span class="n">2</span><span>Secure the endpoint</span><span class="tag">built, off</span></div>
-  <div class="ritem"><span class="n">3</span><span>Measure answer quality on a golden set</span><span class="tag">needs answers</span></div>
-  <div class="ritem"><span class="n">4</span><span>Service accounts for GitLab and Confluence</span><span class="tag">platform team</span></div>
-  <div class="ritem"><span class="n">5</span><span>A company AWS account, then the first real sync</span><span class="tag">platform team</span></div>
+<div class="road tight">
+  <div class="ritem"><span class="n">1</span><span>A real GitLab sync</span><span class="tag">token 401</span></div>
+  <div class="ritem"><span class="n">2</span><span>Confluence</span><span class="tag">no spaces set</span></div>
+  <div class="ritem"><span class="n">3</span><span>Exact-lookup rows, a fresh index watermark</span><span class="tag">need a real sync</span></div>
+  <div class="ritem"><span class="n">4</span><span>API authentication: mode none today</span><span class="tag">built, off</span></div>
+  <div class="ritem"><span class="n">5</span><span>A real Backstage host</span><span class="tag">needs a host</span></div>
+  <div class="ritem"><span class="n">6</span><span>A golden set of approved answers</span><span class="tag">needs answers</span></div>
+  <div class="ritem"><span class="n">7</span><span>A production account</span><span class="tag">platform team</span></div>
+  <div class="ritem"><span class="n">8</span><span>Images and diagrams</span><span class="tag">not built</span></div>
 </div>
 
 <!--
-[min 24.75]
+[min 23.25]
 Say:
-1: the new sync, the green path you saw, is in dev. Its 2 workflows are in the backup slides. It has not run, because the GitLab token is missing. The first run also gives the real timing.
-2: secure the endpoint. Today anyone with the URL can ask.
-A shared-secret mode is built, and the company deploy turns it on.
-3: an evaluation measures answer quality on a fixed list of questions with approved answers. We call it the golden set.
-It sets the 0.7 threshold and decides the Converse path. The tool exists. The approved answers do not.
-4 and 5: I leave at the end of the year, and today the tokens and the AWS account are personal.
-With the platform team: service accounts, so no token belongs to a person, and a company AWS account.
-Then the first sync of real company pages.
+Here is what is missing, with what unblocks each item.
+1 to 3: the real sync has never run. The GitLab token gets 401, and no Confluence space is set.
+So the lookup table for ticket codes is empty, and the index age still says 18 November.
+4: today anyone with the URL can ask. A shared-secret mode is built, and the company deploy turns it on.
+5: no Backstage host runs our plugins yet.
+6: the golden set, test questions with approved answers. The tool exists. The approved answers do not.
+7: today the tokens and the AWS account are personal, and I leave at the end of the year.
+8: the index is text only.
 
 Sources:
+Live, 2026-11-26: the exact-lookup table has 0 rows and the index watermark is 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401). No Confluence space is set in dev (verification 6b). API mode none: ADR-0019. Images: D-71, ticket 62.
+If asked: the old "Next" items. 1: run the new sync on GitLab and Confluence; the first run also gives the real timing. 3: the golden set sets the 0.7 threshold and decides the Converse path. 4 and 5: with the platform team, service accounts, so no token belongs to a person, and a company AWS account, then the first sync of real company pages.
 If asked: in the shared-secret mode the Backstage backend adds a secret, and the API refuses any other caller. Real per-user sign-in needs a new design.
 The sync on screen is design 69 Shape C.
 Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret header: ADR-0020, apiProtection in deployment/production.json (default none, infra/api-protection.ts). Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
+-->
+
+---
+
+# 3 areas to explore next
+
+<div class="areas">
+  <div class="area"><h3>An MCP server, chosen</h3><p>AgentCore Gateway calls our POST /query. Cursor and Kiro ask the docs as a tool.</p><p class="need">Not built, not MVP. Every answer keeps the cap, masking, grounding and audit.</p></div>
+  <div class="area"><h3>Images and diagrams</h3><p>Index the pictures on a page, not only its text.</p><p class="need">Needs a spike on 10 real diagrams. A new embedding model is a one-way door.</p></div>
+  <div class="area"><h3>Rewrite and judge the question</h3><p>Split a compound question; it is built and off. An agent loop is closed today.</p><p class="need">Needs the golden set. A loop needs evidence and a new ADR.</p></div>
+</div>
+
+<p class="small center">Area 1 is the chosen next step. Areas 2 and 3 are ideas. No dates or costs yet.</p>
+
+<!--
+[min 24.25]
+Say:
+3 areas. The first is decided; the other 2 are ideas.
+1: an MCP server, so coding agents such as Cursor and Kiro can ask the docs as a tool.
+AgentCore Gateway runs it and calls our same API. So every agent answer keeps the grounding check, the masking, the cap and the audit record.
+It is not built yet, and it is not part of the MVP.
+2: images and diagrams. Today we index text only. A spike comes first: quality and cost on 10 real diagrams.
+3: rewrite and judge the question. Splitting a compound question is built and switched off.
+AWS judges already grade answers offline, on a laptop. A full agent loop is closed today, by an owner decision on cost and control.
+The golden set decides all 3.
+
+Sources:
+MCP: D-162 (2026-11-26, owner): built on Amazon Bedrock AgentCore Gateway, an API Gateway stage target pointing at POST /query; we write the tool definition, AWS runs the MCP endpoint. It supersedes "Gateway or our own SDK code: undecided" in D-154. Not built, not MVP (D-154); first clients Cursor and Kiro. Because the Gateway calls /query, every agent answer keeps the grounding check, PII masking, the daily cap and the audit record. [VERIFY] the company counts a Gateway-hosted MCP as our own (D-152). Today AgentCore is used only as AgentCore Evaluations, offline on a laptop (D-154, D-155). AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
+Images: D-71 (attachment capture deleted; re-adding starts from a new ticket), ticket 62 (a new embedding model is a one-way door: it replaces the index and re-embeds every page).
+Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142, closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
+If asked (the old "Later" slide): more sources, each 1 adapter on the shared engine; Lucid and SharePoint not researched; Jira comes back only with a service account and per-user access (D-47: an unauthenticated read would bypass ADR-0010). Teams add their own GitLab group with 1 line in catalog-info.yaml: a proposal (design 57 v3, ticket 57, annotation rag.internal/rag-index: "true").
 -->
 
 ---
@@ -824,7 +804,7 @@ Thank you. Which of these decisions would you challenge?
 
 Sources:
 Point 1 and 2: "Proven live" on the slide "Proven in dev, and not yet" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the overview slide); about 10 USD at the dev cap of 40 a day (the cost slide). The ask: "Next" slide, items 4 and 5 (DEPLOYER.md).
-Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (ExportAll, IngestAll, Later) follow; show 1 only on request.
+Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (fine-tuning, exporters, Sonnet to Haiku, ExportAll, IngestAll) follow; show 1 only on request.
 -->
 
 ---
@@ -837,7 +817,102 @@ layout: center
 
 <!--
 [backup] Not part of the 28 minutes.
-The 3 slides after this one: ExportAll, IngestAll, Later. They moved here on 2026-11-25 (best-practices review, fix 1).
+The 5 slides after this one: Why not fine-tune?, Read-only tokens (the exporters), Sonnet 4.5 was Legacy, ExportAll, IngestAll. ExportAll and IngestAll moved here on 2026-11-25 (best-practices review, fix 1); the other 3 on 2026-11-26, to pay for the slides on what we ruled out, the gaps and the next areas. The old "Later" slide merged into "3 areas to explore next".
+-->
+
+---
+
+# Why not fine-tune?
+
+<div class="opts">
+  <div class="opt lose decided"><b>Fine-tune the model</b><span>Retrain for each change; no page to cite</span><em>Rejected</em></div>
+  <div class="opt lose decided"><b>Paste in every page</b><span>Too big for 1 call; each question pays for all</span><em>Rejected</em></div>
+  <div class="opt win decided"><b>Retrieve 12 chunks</b><span>Fresh after each sync; cites its pages</span><em>Chosen</em></div>
+</div>
+
+<!--
+[backup] Show only on request.
+Say:
+1 line each, for those who know RAG already.
+Fine-tuning trains the model on our pages. Every change needs a new training run, and a trained fact has no page to cite.
+Pasting every page into the prompt does not fit 1 call, and every question would pay for all of it.
+Retrieval reads only 12 chunks and can cite each page.
+
+Sources:
+Fine-tuning: Pinecone, IBM and MongoDB (docs/research/rag-intro-explainers-2026-11-19.md, sections 1.3, 1.6, 1.7); "No fine-tuning" (docs/aws-best-practices-2026-11-18.md, GENOPS05).
+Size: 960 GitLab projects and 127 Confluence spaces (D-121); "does not fit" is my estimate. The cost model assumes about 6,000 input tokens per question (docs/system/alternatives-and-cost.md).
+Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9).
+-->
+
+---
+
+# Read-only tokens, listed sources only
+
+<span class="target">In dev, not run yet</span>
+
+<div class="flows">
+<MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
+  { name: 'GitLab', ext: true, lines: ['listed projects', '.md files only'] },
+  { name: 'Exporter', icon: 'lambda', lines: ['read_api token', 'changed commits'] },
+  { name: 'S3 bucket', icon: 's3', lines: ['changed pages', '+ 1 metadata file'] },
+]" />
+<MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
+  { name: 'Confluence', ext: true, lines: ['listed spaces', 'changed pages'] },
+  { name: 'Exporter', icon: 'lambda', lines: ['scoped token', 'changed versions'] },
+  { name: 'S3 bucket', icon: 's3', lines: ['rendered HTML', '+ 1 metadata file'] },
+]" />
+</div>
+
+<!--
+[backup] Show only on request.
+Say:
+2 rows, 1 for each source. Both exporters are Python Lambdas on 1 shared engine.
+Top row, GitLab: a token that can only read. It reads only the projects we list, and only Markdown files.
+If the newest commit has not changed, the project costs nothing more.
+Bottom row, Confluence: a scoped token that can only read spaces and pages.
+It reads only the listed spaces, and only pages with a new version number.
+A page labelled deprecated is still exported, and the search filter drops it.
+
+Sources:
+If asked: We store each Confluence page as rendered HTML. Bedrock parses the HTML. Our own converter is gone. It has never run against real Confluence.
+If asked: At company size the lists hold 960 projects and 127 spaces.
+Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list files), token in Secrets Manager; listed projects only, closed by default (ADR-0010); .md up to 1 MB (D-11). ingestion/gitlab_export/gitlab_client.py.
+Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
+Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, deployed to dev, never run on real Confluence (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
+Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
+Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b).
+-->
+
+---
+clicks: 3
+---
+
+# Sonnet 4.5 was Legacy, so Haiku 4.5
+
+<p class="chose">RetrieveAndGenerate searches and writes in 1 call; the model is configuration.</p>
+
+<div class="opts tight">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 call; our prompt file, Bedrock's citations</span><em>Chosen</em></div>
+  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>Retrieve + Converse</b><span>Our own prompt and citation parser; built, off</span><em>Open</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Claude Haiku 4.5</b><span>Fast, low cost; Sonnet 4.5 was marked Legacy</span><em>Chosen</em></div>
+</div>
+
+<!--
+[backup] 3 clicks. Show only on request.
+Say:
+Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
+Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
+Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
+It is built and switched off. The golden set decides it, or we delete it.
+Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
+We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
+
+Sources:
+If asked: The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
+Title: option (b) of the phrasing review. Option (a), "1 call to Bedrock", is not true per question: the grounding check and the judge are 2 more calls (worked example).
+GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; [VERIFY whether dev runs it]). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
+Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
+Sonnet 4.5: "This Model is marked by provider as Legacy" (D-86). Regions: the profile keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. The owner decides separately whether to tighten the list. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
 
 ---
@@ -894,32 +969,4 @@ Click 4: the lock lasts 24 hours 30 minutes, longer than the 24 hour timeout.
 Sources:
 Design 69 v5, section 3.3, D-134 and D-136: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18). GetIngestionJob: 30 s timeout, 4 retries (States.Timeout, BedrockAgent.InternalServerException, BedrockAgent.ServiceUnavailableException), 5 s backoff 2 with full jitter, at most 75 s of wait; past that it goes to NotifyHold. The Step Functions name of a 503 is [VERIFY]. Unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
 Freshness alarm: 22 h (D-137). Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12, D-126. Not run live yet.
--->
-
----
-
-# Later
-
-<div class="road">
-  <div class="ritem"><span class="n">1</span><span>Lucid, SharePoint, and Jira with per-user access</span><span class="tag">not researched</span></div>
-  <div class="ritem"><span class="n">2</span><span>Images and architecture diagrams</span><span class="tag">spike first</span></div>
-  <div class="ritem"><span class="n">3</span><span>Teams add their own GitLab group</span><span class="tag">proposal</span></div>
-  <div class="ritem"><span class="n">4</span><span>Agentic RAG: plan, search, check</span><span class="tag">needs evidence</span></div>
-</div>
-
-<!--
-[backup] Show only on request.
-Say:
-Later, in the owner's order.
-1: more sources. Each new source is 1 adapter on the shared engine. Lucid and SharePoint are not researched yet.
-Jira comes back only with a service account and per-user access.
-2: images. Today the index is text only. A spike comes first: quality on 10 real diagrams, and cost.
-3: a team adds its repo with 1 line in its catalog-info.yaml file. This is a proposal.
-4: agentic RAG. The model plans several steps and calls tools, for example 1 search per source.
-Every step is another paid call and another way to fail.
-It starts only if the golden set shows that multi-part questions fail, and then through a new ADR (D-142).
-It would stay inside the same cap and the same grounding check.
-
-Sources:
-Sources: D-50, AGENTS.md "Ingestion". Agentic RAG: D-142, ADR-0017 risk 3. Jira removed on 2026-11-18 (D-47): an unauthenticated read would bypass ADR-0010. Images: D-71, ticket 62 (a new embedding model is a one-way door). Group discovery: design 57 v3, ticket 57, annotation rag.internal/rag-index: "true". AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
 -->

@@ -43,7 +43,7 @@ Read the page before the talk; quote its numbers, not these.
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
    and an alarm pages the on-call. Nothing is deleted on a failure.
-   In the new sync (design 69 Shape C, deck slides 15 and 16; deployed to dev on 2026-11-25, no run yet), a batch that
+   In the new sync (design 69 Shape C, deck backup slides ExportAll and IngestAll; deployed to dev on 2026-11-25, no run on real pages yet), a batch that
    times out is marked incomplete and the later batches still run (D-136). Any other failure stops only
    its own source. The next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
    Knowledge Base job did, it alerts and keeps the lock until it expires (D-134).
@@ -65,7 +65,7 @@ Read the page before the talk; quote its numbers, not these.
    this size, while OpenSearch Serverless bills by the hour even when idle and Aurora pgvector adds a
    cost floor and a database to run. The price we accept is semantic-only search and our own
    exporters; the index mode is ENHANCED, verified live.
-   Backing: deck slides 19 and 20; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
+   Backing: deck slides 15 and 16; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
    `docs/research/why-not-native-aws-2026-11-25.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
@@ -84,12 +84,15 @@ Read the page before the talk; quote its numbers, not these.
 
 10. **What is not proven yet?**
     A full sync against a real company GitLab project and Confluence space (the dev GitLab token
-    gets HTTP 401, so the dev corpus is empty), the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
+    gets HTTP 401, and no Confluence space is set; so the exact-lookup table has 0 rows and the index
+    watermark is still 2026-11-18, `stale: true`; live, 2026-11-26). Dev does hold the 11 sample pages,
+    indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed),
+    and an upload test indexed, found (score 0.835) and deleted a new page (live, 2026-11-26). Also not proven: the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
     and the 48-hour stale warning. Follow-up questions are built and tested but not run on a deployed
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slide 23.
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slides 21 and 22 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
@@ -97,8 +100,8 @@ Read the page before the talk; quote its numbers, not these.
     first month of real cost under the active cost tag (dev since 2026-11-25; the company account is still to do). Later: images and architecture diagrams (a research
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
     removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
-    (design 57 v3, a proposal) and the Converse A/B (ticket 21).
-    Backing: deck slides 24 and 25; tickets 57, 62, 63, 21; D-47, D-95.
+    (design 57 v3, a proposal) and the Converse A/B (ticket 21). The MCP server is decided: AgentCore Gateway with an API Gateway stage target on `POST /query`, first clients Cursor and Kiro; not built, not MVP (D-162, 2026-11-26).
+    Backing: deck slides 22 and 23 ("8 gaps", "3 areas to explore next"); tickets 57, 62, 63, 21; D-47, D-95, D-162.
 
 12. **How does my team get its docs in?**
     Today: the source owner attests the repo or space is readable by every employee, and the
@@ -130,7 +133,7 @@ Read the page before the talk; quote its numbers, not these.
     and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
     own example, 10 chunks already covered all 6 parts of a comparison question.
     Backing: D-142; ADR-0017 risk 3; https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/agentic-ai.html; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
-    Knowledge Bases" (read 2026-11-25); deck slide 25; Amazon Bedrock Agents user guide, "Augment response generation for your
+    Knowledge Bases" (read 2026-11-25); deck slide 23; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
 
@@ -141,7 +144,7 @@ Read the page before the talk; quote its numbers, not these.
     training run for each change, and a trained fact has no page to cite. Pasting every page into
     the prompt does not fit 960 projects and 127 spaces in 1 call (my estimate), and every question
     would pay for all of it.
-    Backing: deck slides 3 to 7; `docs/research/rag-intro-explainers-2026-11-19.md`, sections 3 and 4;
+    Backing: deck slides 3 to 6 and the backup slide "Why not fine-tune?"; `docs/research/rag-intro-explainers-2026-11-19.md`, sections 3 and 4;
     `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`, section 1.
 
 16. **What exactly does a guardrail block, and what does the user see?**
@@ -153,7 +156,7 @@ Read the page before the talk; quote its numbers, not these.
     names: team names are also first names (D-118). Guardrail 2 scores whether the passages support the answer; below 0.7 it blocks. A
     blocked question or answer reaches the user as "I couldn't find a grounded answer in the docs."
     with no citations.
-    Backing: deck slides 17 and 18; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
+    Backing: deck slides 11 and 12; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
     D-118, D-125 (`docs/decision-log.md`). The deck shows the D-125 settings as the live settings
     (owner decision, 2026-11-19).
 
@@ -162,12 +165,12 @@ Read the page before the talk; quote its numbers, not these.
     same file (D-129). Dev has run it since the deploys of 2026-11-25; before that the live system used
     Bedrock's built-in knowledge-base prompt. The template must contain `$search_results$` and
     `$output_format_instructions$`, or Bedrock returns no citations.
-    Backing: deck slide 21 (consideration 3, note); `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129.
+    Backing: backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5"; `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129.
 
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence so no token
     belongs to a person (Jira later, with per-user access), and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
-    Backing: deck slide 24; `DEPLOYER.md`.
+    Backing: deck slide 22; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
     Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
@@ -177,7 +180,7 @@ Read the page before the talk; quote its numbers, not these.
     deploy (AWS re:Post says 24 hours); a short follow-up may be refused more often, because the
     grounding check sees it as typed. It costs 1 question of the daily cap per turn, plus the extra
     tokens of the rewrite.
-    Backing: deck slide 8; D-120; `docs/research/bedrock-rag-sessions-2026-11-18.md`.
+    Backing: deck slide 7; D-120; `docs/research/bedrock-rag-sessions-2026-11-18.md`.
 
 20. **Are our Backstage TechDocs in the index?**
     Only through GitLab. Backstage itself is not a source: it is where you ask, through the chat widget
@@ -199,7 +202,8 @@ Read the page before the talk; quote its numbers, not these.
     "1 question in flight per user". Memory and Identity solve problems we do not have. A Managed
     Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner
     requires our own S3 vector bucket (D-149). We do adopt AgentCore Evaluations to judge answer
-    quality (ticket 73). AgentCore Gateway is a later option for our own MCP server (question 23).
+    quality (ticket 73); today it is the only AgentCore part we use, offline on a laptop (D-154, D-155).
+    AgentCore Gateway is the chosen base for our own MCP server, not built yet (D-162; question 23).
     Backing: `docs/research/why-not-native-aws-2026-11-25.md`; D-148; D-149; D-142; ADR-0017 (amendments of 2026-11-25).
 
 22. **Why not Strands Agents or LangChain?**
@@ -213,25 +217,27 @@ Read the page before the talk; quote its numbers, not these.
 
 23. **Why not AgentCore Gateway?**
     Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces. Our
-    users ask through Backstage, not through an agent, so for the launch nothing would call it. It is a
-    later option: our own MCP server is allowed (D-152), so engineers' coding agents could ask the docs
-    through it. Every call would still pass our grounding check, PII masking, cap and audit, for under
+    users ask through Backstage, not through an agent, so for the launch nothing would call it. It is the
+    chosen next step for agents: the owner decided on 2026-11-26 (D-162) that our MCP server runs on
+    AgentCore Gateway, an API Gateway stage target pointing at `POST /query`; we write the tool
+    definition, AWS runs the MCP endpoint. First clients: Cursor and Kiro. Not built, not MVP.
+    `[VERIFY]` the company counts a Gateway-hosted MCP as our own (D-152). Every call would still pass our grounding check, PII masking, cap and audit, for under
     0.10 USD a month, with the company's Entra ID as the identity provider. As a front door for Backstage
     alone it does not beat what we have: its limits are approximate and fail open.
-    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-151; D-152.
+    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-151; D-152; D-162.
 
 ## Rehearsal plan
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
    press the presenter key named in its README): read every note aloud, note the time at slides
-   9, 15 and 21 against the marks in the notes (min 7.5, 13.75 and 20). Read only the "Say" part.
+   8, 15 and 21 against the [min X] marks in the notes. Read only the "Say" part.
 2. Run-through 2, standing, with a timer: cut what pushed you past the marks. If behind, say
-   slides 15 and 16 in 1 sentence each, and slide 23 in 1 sentence. The last content slide must end
+   slides 13 and 14 in 1 sentence each, and slide 22 in 1 sentence. The summary slide must start
    by minute 25.
 3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
    build.
 4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what
-   would you have done differently?" before the "what we considered" slides (19 to 22).
-5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop; the 45-second
-   demo is a recording made with `scripts/try-it.sh` while deploy 9 is live, never a live call.
+   would you have done differently?" before the choice slides (15 to 18).
+5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop. The demo is live
+   (deck slide 19, under 60 seconds); if it fails, the next slide shows the same 3 questions as screenshots.
 6. After the talk: write the questions you did not expect into this file.
