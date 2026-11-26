@@ -5,7 +5,12 @@ This page answers 2 questions:
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
 2. What does it cost, what stops a runaway bill, and how do the documents stay fresh?
 
-Code facts were first checked at commit `03bb0f5` on 2026-11-18. Later changes (to 2026-11-25) are included, but their rows carry no separate stamp. Prices are the pricing research of **2026-11-18**.
+Dates:
+
+- Code facts were first checked at commit `03bb0f5` on 2026-11-18.
+- Later changes up to 2026-11-26 are included. Those rows carry no separate stamp.
+- Prices are the pricing research of **2026-11-18**.
+
 Each claim carries a label:
 
 - **VERIFIED**: read on an AWS or Anthropic page on 2026-11-18.
@@ -15,8 +20,8 @@ Each claim carries a label:
 
 Some words used below:
 
-- A **Knowledge Base (KB)** is the Bedrock service that cuts documents into chunks, turns them into
-  vectors, stores them and searches them.
+- A **Knowledge Base (KB)** is the Bedrock service that cuts documents into chunks and turns them into
+  vectors. It also stores and searches them.
 - **S3 Vectors** is the AWS store for vectors. Ours is a customer-managed KB on S3 Vectors in eu-west-1.
 - A **Managed KB** is a newer Bedrock KB type. Bedrock picks and runs its vector store, so it cannot
   use our S3 Vectors bucket.
@@ -25,98 +30,144 @@ Some words used below:
 
 ## The decision
 
-**Owner decision (2026-11-18): stay on Knowledge Base plus S3 Vectors, for cost.** The
-[managed-services review](../research/managed-services-review-2026-11-18.md) confirms it: a Managed
-KB cannot use our S3 Vectors bucket, and since 2026-09-30 no new Confluence connector can feed a
-customer-managed KB. Data stays in the EU: storage, vectors, embeddings and guardrails run in
-eu-west-1, and generation uses an `eu.` profile. The deploy refuses any model whose destination
-Regions leave the EU (D-45, D-56). REPO
+**Owner decision (2026-11-18): stay on Knowledge Base plus S3 Vectors, for cost.** REPO
 
-**Update 2026-11-25.** The owner closed 2 options and set the load:
+| Topic | Decision | Source |
+|---|---|---|
+| Engine | KB plus S3 Vectors, chosen for cost. | Owner 2026-11-18; [managed-services review](../research/managed-services-review-2026-11-18.md) |
+| Managed KB | Closed. The store must be our own S3 vector bucket. The reason is owning the store, not cost. | [D-149](../decision-log.md#d-149), [D-148](../decision-log.md#d-148), ADR-0017 amendment |
+| Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | [managed-services review](../research/managed-services-review-2026-11-18.md) |
+| Amazon Q Business | Closed. | [D-149](../decision-log.md#d-149) |
+| MCP | Only our own MCP server, later, not MVP (ticket 76). | [D-152](../decision-log.md#d-152) |
+| Frameworks | None is banned by name. The code test of AGENTS.md rule 11 decides. | [D-151](../decision-log.md#d-151) |
+| Load | About 25 daily users. Production cap 125 questions a day. | [D-147](../decision-log.md#d-147) |
+| EU data | Storage, vectors, embeddings and guardrails run in eu-west-1. Generation uses an `eu.` profile. | D-45, D-56 |
+| Non-EU models | The deploy refuses a model whose destination Regions leave the EU. | D-45, D-56 |
 
-- **Managed KB: closed.** The store must be our own S3 vector bucket ([D-149](../decision-log.md#d-149)). The reason
-  is owning the store, not cost ([D-148](../decision-log.md#d-148), ADR-0017 amendment).
-- **Amazon Q Business: closed** ([D-149](../decision-log.md#d-149)).
-- **MCP:** only our own MCP server, later, not MVP ([D-152](../decision-log.md#d-152), ticket 76).
-- **Frameworks:** none is banned by name; AGENTS.md rule 11's code test decides ([D-151](../decision-log.md#d-151)).
-- **Load:** about 25 daily users, production cap 125 questions a day ([D-147](../decision-log.md#d-147)).
+Reviews of 2026-11-25:
 
-The independent reviews of that day: [why not native AWS](../research/why-not-native-aws-2026-11-25.md) and
-[why not X](../research/why-not-x-and-aws-samples-2026-11-25.md). The measured cost of 1 question:
-[cost of 1 request](../research/cost-per-request-2026-11-25.md).
+- [Why not native AWS](../research/why-not-native-aws-2026-11-25.md).
+- [Why not X](../research/why-not-x-and-aws-samples-2026-11-25.md).
+- The measured cost of 1 question: [cost of 1 request](../research/cost-per-request-2026-11-25.md).
 
-Our policy layer is stronger than any AWS reference design: cite or refuse, the index age on every
-answer, a hard cost cap, an audit record. Our retrieval layer is weaker than the managed option: no
-hybrid search, and the reranker is only on the Converse path, which is off. INFERRED
+How we compare (INFERRED):
 
-AWS's own decision guide says to try Amazon Q Business first, then Bedrock Knowledge Bases, then a
-custom build. VERIFIED We sit between the second and third options. The table gives the reason for
-each step away from Q Business.
+- **Policy layer: stronger** than any AWS reference design. We have cite or refuse, the index age on every
+  answer, a hard cost cap and an audit record.
+- **Retrieval layer: weaker** than the managed option. We have no hybrid search. The reranker is only on the
+  Converse path, which is off.
+
+AWS's decision guide says: try Amazon Q Business first, then Bedrock Knowledge Bases, then a custom build.
+VERIFIED We sit between the second and third options. The table gives the reason for each step away from Q
+Business.
 
 ## Ours against the options
 
 | Option | What it gives that we lack | Why we did not choose it | Decision |
 |---|---|---|---|
 | **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is semantic only. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
-| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
-| **KB on OpenSearch Serverless** | Hybrid search through the KB (AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors). The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost whether or not anyone asks a question, which does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30 anyway. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
-| **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users; AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); D-45 (models are configuration) |
-| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | It has no cite-or-refuse gate, no freshness gate and no hard query cap. Its default lets anyone with the URL sign up. It defaults Bedrock to us-east-1. AWS support for the Application Builder ends 2027-02-28, and AWS points to native Bedrock KB instead. `aws-genai-llm-chatbot` is archived. VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds ([D-151](../decision-log.md#d-151) removed the LangChain ban of ADR-0014) |
+| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run. So the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
+| **KB on OpenSearch Serverless** | Hybrid search through the KB. AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
+| **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users. AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); D-45 (models are configuration) |
+| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no freshness gate and no hard query cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. [D-151](../decision-log.md#d-151) removed the LangChain ban of ADR-0014 |
 
 Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
-**What would change the decision.** Only the owner reopens a closed option. The Managed KB reopens only if
-the owner drops the requirement that the store is our own S3 vector bucket ([D-149](../decision-log.md#d-149)).
-An agent loop reopens only with golden-set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
+**What would change the decision.** Only the owner reopens a closed option.
+
+- The Managed KB reopens only if the owner drops the "own S3 vector bucket" rule ([D-149](../decision-log.md#d-149)).
+- An agent loop reopens only with golden-set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
 
 ### Accuracy evidence
 
-- Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search,
-  and 67 % with reranking added. VERIFIED Their datasets, 2024, not ours.
+- Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search.
+  With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
 - Our exact-ID lookup covers their example failure ("Error code TS-999") for known ID formats. REPO
 - We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The golden
   set (ticket 13) and the comparison tickets (14, 21) close it. REPO
 
 ## The cost model
 
-Monthly cost at 9,000 questions (100 users, 3 questions a day each). Generation plus listed service
-fees, from the pricing research of 2026-11-18. INFERRED
+### Cost by volume
 
-*Update 2026-11-25:* the owner now expects about 25 daily users ([D-147](../decision-log.md#d-147)): about 31 USD a
-month at 2,750 questions, grounding check included (estimate,
-[why not native AWS](../research/why-not-native-aws-2026-11-25.md)). On the sample corpus, 1 question measured about
-0.007 USD ([cost of 1 request](../research/cost-per-request-2026-11-25.md)). The table below keeps the 100-user model
-of 2026-11-18.
+The chart shows the monthly cost in equal steps of 50 questions a day. The table is its data. INFERRED
+
+**Colour key:** blue = ours, generation only; orange = ours, all-in; green = Managed KB.
+
+USD a month, by questions a day (30 days a month):
+
+| Line | 0 | 50 | 100 | 125 (production cap) | 150 | 200 | 250 | 300 (old 100-user model) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Blue:** ours, generation only (0.0085 USD a question) | 0 | 12.8 | 25.5 | 31.9 | 38.3 | 51.0 | 63.8 | 76.5 |
+| **Orange:** ours, all-in (0.0114 USD a question) | 0 | 17.1 | 34.2 | 42.8 | 51.3 | 68.4 | 85.5 | 102.6 |
+| **Green:** Managed KB (0.006 USD a question + 5 USD storage) | 5.0 | 14.0 | 23.0 | 27.5 | 32.0 | 41.0 | 50.0 | 59.0 |
+
+The 125 column is the production cap (D-147). It is in the table, not on the chart, so the chart keeps equal steps.
+
+```mermaid
+%%{init: {"xyChart": {"width": 640, "height": 400}, "themeVariables": {"xyChart": {"backgroundColor": "transparent", "titleColor": "var(--md-mermaid-label-fg-color)", "xAxisLabelColor": "var(--md-mermaid-label-fg-color)", "xAxisTitleColor": "var(--md-mermaid-label-fg-color)", "xAxisTickColor": "var(--md-mermaid-label-fg-color)", "xAxisLineColor": "var(--md-mermaid-label-fg-color)", "yAxisLabelColor": "var(--md-mermaid-label-fg-color)", "yAxisTitleColor": "var(--md-mermaid-label-fg-color)", "yAxisTickColor": "var(--md-mermaid-label-fg-color)", "yAxisLineColor": "var(--md-mermaid-label-fg-color)", "plotColorPalette": "#2563eb, #ea580c, #059669"}}}}%%
+xychart-beta
+  title "Monthly cost by questions a day (USD)"
+  x-axis "Questions a day" ["none", "50", "100", "150", "200", "250", "300"]
+  y-axis "USD a month" 0 --> 110
+  line [0, 12.8, 25.5, 38.3, 51.0, 63.8, 76.5]
+  line [0, 17.1, 34.2, 51.3, 68.4, 85.5, 102.6]
+  line [5.0, 14.0, 23.0, 32.0, 41.0, 50.0, 59.0]
+```
+
+How each line is built (30 days a month):
+
+| Line | Per question | Source |
+|---|---|---|
+| Blue | Claude Haiku 4.5: 6,000 input tokens at 1 USD and 500 output tokens at 5 USD per million | Pricing research 2026-11-18 |
+| Orange | Model, grounding check, Lambda and storage | [Why not native AWS](../research/why-not-native-aws-2026-11-25.md), "Today, `RetrieveAndGenerate`" row; D-147 |
+| Green | 4 USD per 1,000 agentic calls; 2 retrievals at 1 USD per 1,000; 5 USD storage (1 GB corpus) | Pricing research 2026-11-18 |
+
+Not in the chart, because they flatten the lines:
+
+- **Q Business Lite:** 402 USD a month, flat.
+- **Production monthly budget:** 263 USD ([D-147](../decision-log.md#d-147)). At 0.0114 USD a question it trips
+  at about 770 questions a day. INFERRED
+- The 2,000 a day plan (60,000 a month) is gone ([D-147](../decision-log.md#d-147)).
+
+Other estimates:
+
+- The 2026-11-25 review puts a Managed KB with `Retrieve` + Converse at 0.0124 USD a question.
+  That is 46.61 USD a month at the cap ([why not native AWS](../research/why-not-native-aws-2026-11-25.md)).
+- At the expected 2,750 questions a month (D-147), ours costs about 31 USD.
+- On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../research/cost-per-request-2026-11-25.md)).
+
+### Cost by model
+
+Generation plus listed service fees, from the pricing research of 2026-11-18. INFERRED
 
 | Questions per month | Ours, Claude Haiku 5.5 | Ours, Claude Haiku 4.5 (the dev model) | Managed KB | Q Business Lite |
 |---|---|---|---|---|
-| 300 (the 10 per day cap) | 0.26 USD | 2.55 USD | 7 USD | 402 USD |
-| 9,000 | 8 USD | 77 USD | 59 USD | 402 USD |
-| 60,000 (a planned cap) | 51 USD | 510 USD | 365 USD | 402 USD |
+| 300 (code default cap, 10 a day) | 0.26 USD | 2.55 USD | 7 USD | 402 USD |
+| 3,750 (production cap, 125 a day, D-147) | 3.19 USD | 31.88 USD | 27.50 USD | 402 USD |
+| 9,000 (old model: 100 users, 3 questions a day) | 8 USD | 77 USD | 59 USD | 402 USD |
 
 Assumptions:
 
-- Ours: 6,000 input and 500 output tokens per question at the Anthropic list price. Haiku 5.5 costs
-  0.10 USD / 0.50 USD per million tokens; Haiku 4.5 costs 1 USD / 5 USD, so 10 times more. The Bedrock
-  EU price is unconfirmed `[VERIFY]`. Cutting top-k from 12 to 6 roughly halves the input tokens.
-- The 5.x models answer "not available for this account" in the dev account (live probe,
-  2026-11-18), so dev runs Haiku 4.5.
-- Managed KB: 4 USD per 1,000 agentic calls, 2 retrievals at 1 USD per 1,000, and 5 USD storage
-  (1 GB corpus).
-- Q Business: 3 USD per user plus 1 starter index unit (0.14 USD per hour).
-- Left out because they are small and similar across options: guardrails, S3 Vectors storage and
-  queries, embeddings at ingestion, Lambda.
+| Item | Assumption | Status |
+|---|---|---|
+| Our tokens | 6,000 input and 500 output tokens a question, at the Anthropic list price. Cutting top-k from 12 to 6 roughly halves the input tokens. | INFERRED |
+| Model prices | Haiku 5.5: 0.10 / 0.50 USD per million tokens. Haiku 4.5: 1 / 5 USD, so 10 times more. | VERIFIED (Anthropic); Bedrock EU price `[VERIFY]` |
+| Dev model | The 5.x models answer "not available for this account" in dev (live probe, 2026-11-18). So dev runs Haiku 4.5. | REPO |
+| Managed KB | 4 USD per 1,000 agentic calls; 2 retrievals at 1 USD per 1,000; 5 USD storage (1 GB corpus). | VERIFIED |
+| Q Business | 3 USD per user plus 1 starter index unit (0.14 USD per hour). | VERIFIED |
+| Left out | Guardrails, S3 Vectors storage and queries, embeddings at ingestion, Lambda. They are small and similar across options. | INFERRED |
 
-At Haiku 4.5 prices our generation costs more than the Managed KB line at 9,000 questions. The Managed
-KB stays out of scope because it cannot use S3 Vectors (owner rule). The owner checks this trade.
+At Haiku 4.5 prices, our generation costs more than the Managed KB at 3,750 and 9,000 questions. The Managed KB
+stays out because it cannot use S3 Vectors (owner rule). The owner checks this trade.
 
 ## 3 cost brakes
 
-| Brake | How it works | Where |
-|---|---|---|
-| **Daily question cap** | 10 questions per UTC day by default; then 429 and `CapReachedAlarm` emails OpsAlerts. 1 strongly consistent kill-switch read and 1 conditional counter update count each question, with no transaction; only a throttled update is retried, at most 2 times (D-138). It works from minute 1. Dev runs 40 (dev only). | `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/adapters/dynamo/dynamo-cost-guard.ts`) |
-| **Kill switch** | 1 DynamoDB item closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAgenticCall` |
-| **Monthly budget that trips the kill switch** | 50 USD per month, filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast; 100 % actual trips the circuit breaker, which engages the kill switch. A daily 20 USD budget and a Cost Anomaly alert at 10 USD only email (D-84). The `project` cost tag is active since 2026-11-25. | `infra/constructs/cost-control-construct.ts` |
+| Brake | Values | How it works | Where |
+|---|---|---|---|
+| **Daily question cap** | Production: 125 a UTC day ([D-147](../decision-log.md#d-147)). Dev: 40, from `--context dailyCap=40` on `./scripts/deploy-dev.sh`; live `DAILY_CAP` 40 (read 2026-11-26). Code default: 10. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent kill-switch read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times (D-138). It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/adapters/dynamo/dynamo-cost-guard.ts`) |
+| **Kill switch** | 1 DynamoDB item | It closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAgenticCall` |
+| **Monthly budget that trips the kill switch** | Production: 263 USD a month ([D-147](../decision-log.md#d-147): 125 × 30 × 0.07). Code default: 50 USD. Daily budget: 20 USD (code default), email only. | Filtered on the `project` tag (active since 2026-11-25). Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual trips the circuit breaker, which engages the kill switch. The daily budget and a Cost Anomaly alert at 10 USD only email (D-84). | `deployment/production.json` (`monthlyBudgetUsd`); `infra/constructs/cost-control-construct.ts` (`?? 50`, `?? 20`) |
 
 Other guards:
 
@@ -124,57 +175,45 @@ Other guards:
 - The query Lambda runs at most 20 at once.
 - The Backstage backend allows each user 1 question in flight and 10 per minute.
 - A question has at most 4,000 characters.
-- Generation uses temperature 0.2 and at most 800
-  output tokens (D-57).
-
-Model spend is tagged. CDK copies the `eu.` profile into a tagged application
-inference profile (D-107).
+- Generation uses temperature 0.2 and at most 800 output tokens (D-57).
+- Model spend is tagged. CDK copies the `eu.` profile into a tagged application inference profile (D-107).
 
 What is still missing:
 
-- **Anonymous callers can spend the cap.** In mode `none`, anyone with the URL can use the org-wide
-  cap (review B1). Mode `secret-header` is the control (D-95); dev runs `none` until the owner decides.
-  Caller fairness is ticket 55.
-- **Rejected requests still cost a little.** They read the freshness record and write an audit event
-  (review H4). Ticket 55.
-- **Tagged spend not yet proven.** The `project` cost tag is active since 2026-11-25. Tagged spend
-  appears in Cost Explorer only for usage after activation (ticket 02). [VERIFY] that it shows.
-- **Budget data lags.** Billing data arrives hours late, so a budget trips after the money is spent.
-  The query cap is the real-time brake. INFERRED
-- **Ingestion is not capped.** A large first sync is limited only by the budget.
+| Gap | Detail | Next step |
+|---|---|---|
+| **Anonymous callers can spend the cap** | In mode `none`, anyone with the URL can use the org-wide cap (review B1). Mode `secret-header` is the control (D-95). Dev runs `none` until the owner decides. | Ticket 55 (caller fairness) |
+| **Rejected requests still cost a little** | They read the freshness record and write an audit event (review H4). | Ticket 55 |
+| **Tagged spend not yet proven** | The `project` cost tag is active since 2026-11-25. Cost Explorer shows tagged spend only for usage after activation. | Ticket 02; [VERIFY] that it shows |
+| **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The query cap is the real-time brake. | INFERRED |
+| **Ingestion is not capped** | Only the budget limits a large first sync. | none |
 
 ## Sync resilience
 
 The sync runs twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
-machines own it (ExportAll, then IngestAll; D-133); each takes its own hold on the source's lock, the 1 item per source. These
-properties keep it going when something fails:
+machines own it: ExportAll, then IngestAll (D-133). Each takes its own hold on the source's lock (1 item per
+source). The limits at company size are in the picture
+[sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
 
-1. **Only changes are fetched.** GitLab compares the stored commit with the new HEAD; Confluence
-   compares page versions. An unchanged GitLab project costs 2 API calls (D-77).
-2. **1 bad file does not stop a source.** Transient errors are retried (4 attempts, 180 s wait budget
-   per run). A permanently bad file is quarantined until its content changes (D-61).
-3. **1 bad project does not stop the others.** A project the token cannot read goes stale, keeps its
-   documents, and the answer carries `index.partial: true` (D-74).
-4. **A large first sync ends in 1 run.** ExportAll splits each list into batches that fit half of 1
-   15-minute exporter call and exports them 1 after the other (design 69, D-133). A batch saves its
-   state every 200 documents, so a timeout loses little and the next run goes on. A first GitLab
-   import of about 960 projects is 48 batches, about 6 hours (`failure-modes.md` D3.10).
-5. **An over-cap sidecar fails 1 document, not the job.** A sidecar (the small JSON metadata file
-   next to each document) over 921 bytes or 30 keys is quarantined as `sidecar-over-cap`
-   (`SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`, D-61 amendment).
-6. **1 failed source hands on to the next.** A GitLab failure does not stop the Confluence branch
-   (D-98). The GitLab failure path is proven live; the Confluence hand-on is proven by a fitness test
-   only, because dev has no Confluence space.
-7. **The source record is committed once.** Only after a complete job does the engine write the
-   watermark and `partial` and remove the lock, in 1 DynamoDB transaction (D-70, proven live).
-8. **Withdrawn content stops being cited.** A label-only deprecation, a confirmed deletion and a
-   quarantined newer version are handled (D-101). A project the token can no longer list stays an
-   operator step (`docs/RUNBOOK.md`, "Withdrawn content").
-9. **A stale index answers and warns.** Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`) every answer
-   shows a warning; only the operator pause blocks answers (D-75, D-78).
+What keeps the sync going when something fails:
 
-No webhook is used: with a twice-daily batch it would add a public route and a GitLab Premium
-dependency, and no speed. No AWS service has a GitLab connector, so the GitLab exporter stays.
+| # | Failure | What happens | Source |
+|---|---|---|---|
+| 1 | Nothing changed | Only changes are fetched. GitLab compares the stored commit with the new HEAD; Confluence compares page versions. An unchanged GitLab project costs 2 API calls. | D-77 |
+| 2 | 1 bad file | Transient errors are retried: 4 attempts, 180 s wait budget per run. A permanently bad file is quarantined until its content changes. The source goes on. | D-61 |
+| 3 | 1 project the token cannot read | The project goes stale and keeps its documents. The answer carries `index.partial: true`. The other projects go on. | D-74 |
+| 4 | A large first sync | ExportAll splits each list into batches that fit half of 1 15-minute exporter call. It exports them 1 after the other. A batch saves its state every 200 documents, so a timeout loses little. A first GitLab import of about 960 projects is 48 batches: about 6 hours, at most 12 hours. | Design 69, D-133; `failure-modes.md` D3.10; `exportBoundSeconds` (`infra/constructs/sync-timing.ts`) |
+| 5 | 1 batch times out | Only that batch is incomplete. The later batches and the ingest still run. | D-136 |
+| 6 | An over-cap sidecar | A sidecar is the small JSON metadata file next to each document. Over 921 bytes or 30 keys, it is quarantined as `sidecar-over-cap`. Only that document fails, not the job. | `SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`; D-61 amendment |
+| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by a fitness test only: dev has no Confluence space. | D-98 |
+| 8 | A job ends half-way | The engine writes the watermark and `partial` and removes the lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | D-70 |
+| 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a quarantined newer version stop being cited. A project the token can no longer list stays an operator step (`docs/RUNBOOK.md`, "Withdrawn content"). | D-101 |
+| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | D-75, D-78 |
+
+No webhook is used:
+
+- With a twice-daily batch, a webhook adds a public route and a GitLab Premium dependency, and no speed.
+- No AWS service has a GitLab connector, so the GitLab exporter stays.
 
 ## Sources (read 2026-11-18)
 

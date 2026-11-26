@@ -1,8 +1,13 @@
 # Languages and dependencies
 
-This page says which languages the repository uses, why, and what each dependency is for. Facts
-were first checked against the repository at commit `03bb0f5` on 2026-11-18. Later changes (to 2026-11-25) are included, but their rows carry no separate stamp. For the path a question takes
-through the code, read the [code tour](code-tour.md).
+**Short version here.** The full package list, with resolved versions and risk notes, is
+[Dependencies](dependencies.md).
+
+This page says which languages the repository uses, why, and what each dependency is for.
+
+- Facts were first checked at commit `03bb0f5` on 2026-11-18.
+- Later changes (to 2026-11-25) are included. Their rows carry no separate stamp.
+- For the path a question takes through the code, read the [code tour](code-tour.md).
 
 ## 2 languages
 
@@ -11,55 +16,39 @@ through the code, read the [code tour](code-tour.md).
 | TypeScript | The query Lambda (`src/`), the CDK stacks (`infra/`), the scripts (`scripts/`), the chat UIs and the 2 Backstage plugins (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts`) |
 | Python | The 2 exporter Lambdas that copy GitLab and Confluence pages into S3 (`ingestion/`), and the offline evaluation suite (`eval/`) | Python 3.14 (`.python-version`; `Runtime.PYTHON_3_14` in `infra/constructs/python-export-lambda.ts`) |
 
-### Why TypeScript for the query path, the stacks and the plugins
+### Why these 2 languages
 
-- **Typed contracts.** The API reply, the errors and the ports are TypeScript types. An error is a
-  value of a closed union (`src/core/errors/errors.ts`, AGENTS.md rule 4), so the compiler finds
-  every place that must handle a new error kind (`statusForError` in `src/modules/serving/handler.ts`
-  ends with `assertNever`).
-- **The env contract.** The infrastructure and the Lambda are in the same language, so both read 1
-  file, `contracts/query-lambda-env.contract.json`. CDK writes the variables through
-  `queryLambdaEnvironment`, and the Lambda reads them through `readConfig` (D-104).
-- **Layering is enforced.** The lint rule `no-restricted-imports` in `eslint.config.mjs` blocks AWS
-  SDK imports in `src/core` and `src/modules`. `tests/fitness/no-aws-in-core.fitness.test.ts` blocks
-  the modules from importing adapters (AGENTS.md rule 3). Both checks need the code and the rule in
-  1 language.
-- **CDK is TypeScript first.** AWS CDK is written in TypeScript. Other languages reach it through a
-  translation layer (jsii). The CDK tests (`tests/fitness/`) synthesize the stacks in the same test
-  run as the Lambda tests.
-- **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform, so its plugins
-  must be too.
+| Language | Reason | Evidence |
+|---|---|---|
+| TypeScript | **Typed contracts.** The API reply, the errors and the ports are TypeScript types. An error is a value of a closed union (AGENTS.md rule 4). So the compiler finds every place that must handle a new error kind. | `src/core/errors/errors.ts`; `statusForError` ends with `assertNever` (`src/modules/serving/handler.ts`) |
+| TypeScript | **1 env contract.** The infrastructure and the Lambda share 1 language, so both read 1 file. CDK writes the variables; the Lambda reads them (D-104). | `contracts/query-lambda-env.contract.json`; `queryLambdaEnvironment`; `readConfig` |
+| TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. A fitness test blocks the modules from importing adapters (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/fitness/no-aws-in-core.fitness.test.ts` |
+| TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/fitness/` |
+| TypeScript | **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform, so its plugins must be too. | `frontend/packages/backstage-plugin-rag*` |
+| Python | **No packaging step.** The exporters only read web APIs and write to S3 and DynamoDB. They need only the standard library (`urllib` for HTTP) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-export-lambda.ts`; `ingestion/requirements.txt` (quote below) |
+| Python | **Only standard imports.** A scan of every `import` in `ingestion/` on 2026-11-18 found only standard-library modules, the repo's own packages and `boto3`. `boto3` is imported lazily, so the unit tests run without it. | `ingestion/common/handler.py` |
 
-### Why Python for the 2 exporters
+`ingestion/requirements.txt` says:
 
-- **No packaging step.** The exporters only read web APIs and write to S3 and DynamoDB. They need
-  the Python standard library (`urllib` for HTTP) plus `boto3`, which the Lambda runtime already
-  includes. `infra/constructs/python-export-lambda.ts` zips the source as it is
-  (`Code.fromAsset`), with no pip and no Docker. `ingestion/requirements.txt` says so:
-
-  > The Lambda itself needs NO third-party packages: it uses the Python stdlib (urllib) for GitLab
-  > and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
-  > (no Docker)
-
-- **Imports.** A scan of every `import` in `ingestion/` on 2026-11-18 found only standard-library
-  modules, the repo's own packages and `boto3`. `boto3` is imported lazily in
-  `ingestion/common/handler.py`, so the unit tests run without it.
+> The Lambda itself needs NO third-party packages: it uses the Python stdlib (urllib) for GitLab
+> and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
+> (no Docker)
 
 ### The cost of 2 languages
 
-- 2 toolchains to install: Node.js with pnpm, and Python. `./scripts/doctor.sh` checks both (it
-  reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`)
-  and prints the fix for each failure.
-- 2 test runners: vitest for TypeScript, `unittest` for Python. The green checkpoint in `AGENTS.md`
-  runs both, one at a time.
-- 1 contract crosses the language line: the source record that the Python engine writes and the
-  TypeScript freshness gate reads. `contracts/source-record.contract.json` pins it for both sides (D-70).
+| Cost | What handles it |
+|---|---|
+| 2 toolchains: Node.js with pnpm, and Python | `./scripts/doctor.sh` checks both and prints the fix for each failure. It reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`. |
+| 2 test runners: vitest for TypeScript, `unittest` for Python | The green checkpoint in `AGENTS.md` runs both, 1 at a time. |
+| 1 contract crosses the language line: the source record | The Python engine writes it; the TypeScript freshness gate reads it. `contracts/source-record.contract.json` pins it for both sides (D-70). |
 
 ## Dependencies
 
-The rule for every dependency is AGENTS.md rule 11: a library or framework earns its place when it
-removes more code than it adds (ADR-0014; no framework is banned by name since D-151). A new
-dependency needs the owner's approval.
+The rule for every dependency is AGENTS.md rule 11 (ADR-0014):
+
+- A library or framework earns its place when it removes more code than it adds.
+- No framework is banned by name (D-151).
+- A new dependency needs the owner's approval.
 
 ### Runtime dependencies (`package.json`, `dependencies`)
 

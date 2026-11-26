@@ -1,11 +1,14 @@
 # Non-functional requirements
 
-How well the RAG system is required to behave. Same ID scheme and status vocabulary as
+**Full list here.** The short version is [Requirements](../requirements.md). What the system must do is in
+[functional requirements](functional-requirements.md).
+
+How well the RAG system is required to behave. The ID scheme and status vocabulary match
 [`functional-requirements.md`](functional-requirements.md).
 
-**Every concrete number below comes from a file in this repository, and the row cites that file.** Where no target
-exists anywhere in the code or docs, the row says **"No stated target"**. No number is
-invented, inferred or borrowed from industry practice.
+**Every concrete number below comes from a file in this repository, and the row cites that file.**
+Where the code and docs give no target, the row says **"No stated target"**. No number is invented,
+inferred or borrowed from industry practice.
 
 | Status | Meaning |
 |---|---|
@@ -21,7 +24,7 @@ invented, inferred or borrowed from industry practice.
 | ID | Requirement | Stated target | Status | Source |
 |---|---|---|---|---|
 | NFR-QUAL-01 | Per-category retrieval/refusal accuracy must meet its bar or the gate fails. | `factual: 0.8`, `exact-identifier: 0.9`, `multi-hop: 0.6`, `refusal: 1.0` | Partial | `eval/bars.json` - the file itself says these are "**PLACEHOLDER** per-category accuracy bars … MUST be calibrated against the real golden set + measured baselines before they gate launch" |
-| NFR-QUAL-02 | End-to-end pass rate against a deployed `/query` must meet an overall floor. | Not built. No `EVAL_BAR` and no overall floor exist. The live runner gates per category on `eval/bars.json` (placeholders) and exits 2 on an inconclusive run | Not built (see NFR-QUAL-01) | `eval/live-runner.mjs` (`runLiveEval` exit codes 0, 1, 2), `eval/run_live_eval.mjs` |
+| NFR-QUAL-02 | End-to-end pass rate against a deployed `/query` must meet an overall floor. | Not built. No `EVAL_BAR` and no overall floor exist. The live runner gates per category on `eval/bars.json` (placeholders) and exits 2 on an inconclusive run | Planned (not built; see NFR-QUAL-01) | `eval/live-runner.mjs` (`runLiveEval` exit codes 0, 1, 2), `eval/run_live_eval.mjs` |
 | NFR-QUAL-03 | Contextual grounding must block answers below a grounding threshold. | **0.7** (`GROUNDING` filter, `action: BLOCK`) | Partial | `infra/constructs/query-api-construct.ts`; explicitly **uncalibrated** - "Guardrail threshold (0.7) uncalibrated; refusal is non-deterministic on borderline queries" (ADR-0008) |
 | NFR-QUAL-04 | Refusal of out-of-corpus questions must be **deterministic** across repeated runs. | `eval:live` **9/9 = 100 %**, refusal category **2/2 across runs**; revenue case refuses **3/3** | Implemented | `docs/14_rag_quality_roadmap.md` R1, ADR-0008 amendment (2026-07-28) |
 | NFR-QUAL-05 | Retrieval breadth (top-k) must be tunable without a redeploy. | Default **12**; roadmap target **20–40** | Partial | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`--context numberOfResults=…`); the 20–40 move is roadmap R3, not shipped (`docs/14_rag_quality_roadmap.md`) |
@@ -41,7 +44,7 @@ invented, inferred or borrowed from industry practice.
 
 | ID | Requirement | Stated target | Status | Source |
 |---|---|---|---|---|
-| NFR-LAT-01 | A `/query` request must complete within the serving timeout; beyond it the caller gets a timeout status. | Query Lambda timeout **25 s**, deliberately below API Gateway's integration timeout so the application returns its own typed error with a `traceId` and an audit record rather than an uncorrelatable gateway 504 ([D-33](../decision-log.md#d-33)) | Implemented | `infra/constructs/query-api-construct.ts` (`const queryTimeout = Duration.seconds(25)`) |
+| NFR-LAT-01 | A `/query` request must complete within the serving timeout; beyond it the caller gets a timeout status. | Query Lambda timeout **25 s**, deliberately below the API Gateway integration timeout. So the application returns its own typed error, with a `traceId` and an audit record. A gateway 504 has neither ([D-33](../decision-log.md#d-33)) | Implemented | `infra/constructs/query-api-construct.ts` (`const queryTimeout = Duration.seconds(25)`) |
 | NFR-LAT-02 | p95 query latency approaching the timeout must alarm before users see 504s. | Alarm at **80 % of the query timeout = 20 000 ms**, p95 over a 5-minute period. The threshold is derived from the timeout constant, so it tracks automatically | Implemented | `infra/constructs/query-api-construct.ts` (`threshold: queryTimeout.toMilliseconds() * 0.8`), `tests/fitness/observability.fitness.test.ts` |
 | NFR-LAT-04 | The query console UI Lambda must respond promptly. | **10 s** timeout, 128 MB | Implemented | `infra/constructs/query-api-construct.ts` (`UiFn`) |
 | NFR-LAT-05 | A user-facing end-to-end latency budget for `/query`. | **No stated target** - `latencyMs` is measured and returned on every response, but no budget/SLO exists anywhere in the repo | Unverified | `src/modules/serving/handler.ts` (measures), `scripts/smoke.mjs` (asserts presence, not a bound) |
@@ -53,7 +56,7 @@ invented, inferred or borrowed from industry practice.
 
 | ID | Requirement | Stated target | Status | Source |
 |---|---|---|---|---|
-| NFR-FRESH-01 | Source content must be re-synced at least twice a day, so one missed run cannot push the index past the 48-hour stale warning (`indexWarnAfterHours`, D-75). | 1 EventBridge Scheduler schedule starts ExportAll at **03:00 and 12:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC = [3, 12]`); ExportAll and IngestAll are the single sync owner, and the exporters have no schedule of their own (design 69, D-133). The freshness alarm pages after **22 h** without a new watermark (D-137) | Implemented | `infra/constructs/sync-timing.ts`, `infra/constructs/export-all-construct.ts` |
+| NFR-FRESH-01 | Source content must be re-synced at least twice a day. Then 1 missed run cannot push the index past the 48-hour stale warning (`indexWarnAfterHours`, D-75). | 1 EventBridge Scheduler schedule starts ExportAll at **03:00 and 12:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC = [3, 12]`); ExportAll and IngestAll are the single sync owner, and the exporters have no schedule of their own (design 69, D-133). The freshness alarm pages after **22 h** without a new watermark (D-137) | Implemented | `infra/constructs/sync-timing.ts`, `infra/constructs/export-all-construct.ts` |
 | NFR-FRESH-02 | Two sync runs must not write the same source concurrently. | Per-source lock (`lock#<source>`), held in turn by `export#<run>` and `ingest#<run>`; machine timeouts **24 h**, lock expiry **24 h 30 min** (`SOURCE_LOCK`); ingestion-job poll every **60 s**; on an unknown job outcome IngestAll alerts and keeps the hold (D-134); `GetIngestionJob` has a 30 s timeout and 4 retries, and a batch timeout makes the batch incomplete (D-136) | Implemented | `infra/constructs/sync-timing.ts`, `infra/constructs/ingest-all-construct.ts`, `ingestion/common/lease.py`, [D-28](../decision-log.md#d-28) |
 | NFR-FRESH-04 | A source watermark may only be recorded from a run that read its source completely. | Exporter reports `exportComplete`; the branch withholds the watermark, alerts, and lets the source age out otherwise | Implemented | `ingestion/gitlab_export/handler.py`, `infra/constructs/ingest-all-construct.ts`, [D-27](../decision-log.md#d-27) |
 | NFR-FRESH-05 | A stale or partial index must answer and say so; it must not refuse. Only the operator pause blocks. | `index: { updatedAt, stale, partial }` on every answer and Refusal; `stale` when the oldest Source Watermark is `null` or older than `indexWarnAfterHours` (default **48**). | Implemented | [D-75](../decision-log.md#d-75), `contracts/query-response.contract.json` (`indexFields`), `tests/fitness/sync-cadence.fitness.test.ts`, `frontend/packages/rag-chat-core/src/answer-view.ts` (the UI shows the index age) |
@@ -69,11 +72,69 @@ invented, inferred or borrowed from industry practice.
 |---|---|---|---|---|
 | NFR-SCALE-01 | The API must throttle abusive/runaway traffic before it reaches a paid path. | **3 req/s** steady, **10** burst (API Gateway stage throttle, below the 20 Lambda slots, D-139, D-141). Best effort: a sudden parallel burst still reaches the Lambda and throttles there (D-141 live check) | Implemented | `infra/constructs/query-api-construct.ts` (`STAGE_THROTTLE_RATE = 3`, `STAGE_THROTTLE_BURST = 10`); the Backstage backend total of 18 (`router.ts`) |
 | NFR-SCALE-02 | Query-Lambda concurrency must be bounded to cap blast radius and downstream load. | **20** reserved concurrent executions | Implemented | `infra/constructs/query-api-construct.ts` (`QUERY_RESERVED_CONCURRENCY = 20`) |
-| NFR-SCALE-03 | Total org-wide question volume must be capped daily. | Production cap **125/UTC day** (`deployment/production.json`, D-147, about 25 users); the code default is 10 and the dev deploy sets 40. The default is deliberately conservative while token cost is measured, and is a shared hard ceiling rather than per-caller fairness. | Implemented | `infra/config.ts` (`DEFAULT_DAILY_CAP = 10`), ADR-0007 |
-| NFR-SCALE-04 | Request inputs must be bounded. | query `text` **≤ 4000 chars** at the edge (the contextual-grounding check sees at most the first **1 000**, clamped in the adapter - [D-32](../decision-log.md#d-32)); idempotency key **≤ 256 chars**; feedback `comment` **≤ 2000 chars**; feedback `traceId` **≤ 256 chars** | Implemented | `src/adapters/serving/lambda-handler.ts` (`MAX_QUERY_CHARS`), `src/modules/serving/feedback-handler.ts` (`MAX_COMMENT_CHARS`, `MAX_TRACE_ID_CHARS`) |
-| NFR-SCALE-05 | Per-vector metadata must fit the store's caps. | Binding cap for this architecture is the **Bedrock-KB-on-S3-Vectors** limit: **1 KB custom metadata (filterable + non-filterable) / 35 keys** per vector. The raw S3 Vectors service caps (2 KB filterable / 40 KB total / 50 keys / ≤10 non-filterable) are looser and do NOT bind here - see the D-25 amendment | Unverified - not measured against a real corpus | `docs/decision-log.md` D-25, `infra/constructs/s3-vectors-kb-construct.ts` (KB-native keys made `nonFilterable`), `ingestion/common/engine.py` (`check_sidecar_cap`), `AGENTS.md` |
+| NFR-SCALE-03 | Total org-wide question volume must be capped daily. | Production cap **125/UTC day** (`deployment/production.json`, D-147, about 25 users). Dev: **40**, because `./scripts/deploy-dev.sh` runs with `--context dailyCap=40`; the live query Lambda shows `DAILY_CAP` 40 (read 2026-11-26). Code default: **10**, deliberately low while token cost is measured. The cap is a shared hard ceiling, not per-caller fairness. | Implemented | `deployment/production.json` (`dailyCap`), `infra/config.ts` (`DEFAULT_DAILY_CAP = 10`), ADR-0007 |
+| NFR-SCALE-04 | Request inputs must be bounded. | query `text` **≤ 4000 chars** at the edge. The contextual-grounding check sees at most the first **1 000**, clamped in the adapter ([D-32](../decision-log.md#d-32)); idempotency key **≤ 256 chars**; feedback `comment` **≤ 2000 chars**; feedback `traceId` **≤ 256 chars** | Implemented | `src/adapters/serving/lambda-handler.ts` (`MAX_QUERY_CHARS`), `src/modules/serving/feedback-handler.ts` (`MAX_COMMENT_CHARS`, `MAX_TRACE_ID_CHARS`) |
+| NFR-SCALE-05 | Per-vector metadata must fit the store's caps. | Binding cap for this architecture is the **Bedrock-KB-on-S3-Vectors** limit: **1 KB custom metadata (filterable + non-filterable) / 35 keys** per vector. The raw S3 Vectors service caps are looser and do NOT bind here (D-25 amendment). They are 2 KB filterable, 40 KB total, 50 keys, ≤10 non-filterable | Unverified - not measured against a real corpus | `docs/decision-log.md` D-25, `infra/constructs/s3-vectors-kb-construct.ts` (KB-native keys made `nonFilterable`), `ingestion/common/engine.py` (`check_sidecar_cap`), `AGENTS.md` |
 | NFR-SCALE-06 | Target corpus size / document count / QPS the system must sustain. | **No stated target** for corpus size or QPS. The company corpus is about 960 GitLab projects and 127 Confluence spaces (D-121). A first GitLab import of about 960 projects is 48 batches in 1 run, about 6 hours; the 24 h machine timeout holds about 1,820 projects (D-133, [failure-modes.md](failure-modes.md) D3.10). | Unverified | `ingestion/common/protocol.py` (`plan_batches`), `ingestion/common/engine.py` (`export_batch`), `infra/constructs/sync-timing.ts` |
 | NFR-SCALE-07 | The chosen vector store is positioned for this traffic profile, not high-QPS. | S3 Vectors for a low-QPS internal knowledge base of about 100 users, chosen for the lowest running cost | Implemented (as a design constraint) | ADR-0017, [alternatives-and-cost.md](alternatives-and-cost.md) |
+
+### Question path limits
+
+Each hop of 1 question, with the limit that hop sets. The daily cap bites first.
+
+```mermaid
+flowchart TD
+  U["Employee in Backstage"] --> B["Backstage backend<br/>1 question in flight per user<br/>10 a minute, burst 5<br/>18 in flight in total<br/>35 s deadline"]
+  B --> G["API Gateway stage<br/>3 requests/s, burst 10<br/>29 s integration timeout"]
+  G --> L["Query Lambda<br/>20 reserved slots<br/>25 s timeout<br/>text up to 4,000 characters"]
+  L --> C["Cost guard (DynamoDB)<br/>125 questions a UTC day (production)<br/>kill switch<br/>263 USD monthly budget"]
+  C --> R["Bedrock RetrieveAndGenerate<br/>20 calls/s per Region, fixed"]
+  R --> M["Claude Haiku 4.5 (eu. profile)<br/>5,000,000 tokens/min<br/>10,000 calls/min"]
+  M --> Q["Grounding check (ApplyGuardrail)<br/>106 text units/s"]
+  Q --> A["Answer or refusal"]
+```
+
+| Hop | Limit | Source |
+|---|---|---|
+| Backstage backend | 1 in flight per user, 10 a minute, burst 5, 18 in total, 35 s | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`MAX_IN_FLIGHT_PER_USER`, `MAX_IN_FLIGHT_TOTAL`, `DEFAULT_TIMEOUT_MS`); D-139, D-141 |
+| API Gateway stage | 3 requests/s, burst 10 | `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` (`infra/constructs/query-api-construct.ts`) |
+| API Gateway integration | 29 s | API Gateway default; D-89, [failure-modes.md](failure-modes.md) Q1.1 |
+| Query Lambda | 20 slots, 25 s, 4,000 characters | `QUERY_RESERVED_CONCURRENCY`, `queryTimeout` (`query-api-construct.ts`); `MAX_QUERY_CHARS` (`src/adapters/serving/lambda-handler.ts`) |
+| Cost guard | 125 a day, 263 USD a month (production) | `deployment/production.json`, D-147 |
+| RetrieveAndGenerate, Haiku 4.5, grounding | 20/s; 5,000,000 TPM and 10,000 RPM; 106 text units/s | Quotas read live 2026-11-25 ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-2, KB-4, KB-11) |
+
+At 20 slots and about 5 s an answer, the Lambda serves about 3 to 4 questions/s. INFERRED; no load test yet (KB-2).
+
+### Sync path at company size
+
+1 sync run for the company lists: about 960 GitLab projects and 127 Confluence spaces (D-121).
+The batch sizes come from assumed weights: the owner has no corpus numbers yet.
+
+```mermaid
+flowchart TD
+  S["Schedule<br/>03:00 and 12:00 UTC"] --> E["ExportAll<br/>24 h backstop"]
+  E --> GL["GitLab branch<br/>80 calls/min, 600 calls a batch<br/>20 new or 200 known projects a batch"]
+  E --> CF["Confluence branch<br/>300 calls/min, 2,250 calls a batch<br/>5 new or 375 known spaces a batch"]
+  GL --> GB["First import: 960 projects<br/>48 batches, about 6 h, at most 12 h<br/>24 h holds about 1,820 projects"]
+  CF --> CB["First import: 127 spaces<br/>26 batches, about 3 h 15 min<br/>at most 6 h 30 min"]
+  GB --> I["IngestAll<br/>1 ingestion job per source<br/>poll every 60 s<br/>Titan V2: 300,000 tokens/min, fixed"]
+  CB --> I
+  I --> W["Watermark written<br/>lock released"]
+```
+
+| Number | How it is built | Source |
+|---|---|---|
+| 600 and 2,250 calls a batch | 450 s budget × 80/min and × 300/min | `contracts/sync-protocol.contract.json` (`plan`) |
+| 20 new, 200 known projects | 600 / 30 and 600 / 3 | Same file (`newScopeCalls`, `knownScopeCalls`) |
+| 5 new, 375 known spaces | 2,250 / 450 and 2,250 / 6 | Same file |
+| About 6 h, at most 12 h | 48 × 450 s budget; 48 × 900 s Lambda timeout | `exportBoundSeconds` (`infra/constructs/sync-timing.ts`); [failure-modes.md](failure-modes.md) D3.10 |
+| About 3 h 15 min, at most 6 h 30 min | 26 × 450 s; 26 × 900 s | INFERRED, same rule |
+| 1,820 projects in 24 h | The 24 h machine timeout | `exportBoundSeconds`, D-133 |
+| 60 s poll; 24 h backstops | `pollInterval`, `exportAllTimeout`, `ingestAllTimeout` | `infra/constructs/sync-timing.ts` |
+| 300,000 tokens/min | Titan V2 quota L-DE641971, not adjustable | Read live 2026-11-25 (review row KB-8) |
+
+The sources run in parallel; the batches of 1 source run 1 at a time (`maxConcurrency: 1`).
+At steady state, 960 known projects need 5 batches.
 
 ---
 
@@ -81,7 +142,7 @@ invented, inferred or borrowed from industry practice.
 
 | ID | Requirement | Stated target | Status | Source |
 |---|---|---|---|---|
-| NFR-COST-04 | A spend ceiling must trip the kill-switch automatically. | Monthly budget, code default **50 USD/month**, trips it; the daily budget (default **20 USD/day**) only alerts (D-84) | Partial | `infra/constructs/cost-control-construct.ts` (`props.monthlyBudgetUsd ?? 50`, `props.dailyBudgetUsd ?? 20`), ADR-0007 D-84 amendment - **neither default is calibrated against a real bill** (see gaps) |
+| NFR-COST-04 | A spend ceiling must trip the kill-switch automatically. | The monthly budget trips it: production **263 USD/month** (D-147: 125 × 30 × 0.07), code default **50 USD/month**. The daily budget (code default **20 USD/day**) only alerts (D-84) | Partial | `deployment/production.json` (`monthlyBudgetUsd`), `infra/constructs/cost-control-construct.ts` (`props.monthlyBudgetUsd ?? 50`, `props.dailyBudgetUsd ?? 20`), ADR-0007 D-84 amendment. **No value is checked against a real bill yet** (see gaps) |
 | NFR-COST-05 | Cost accounting must be **org-wide only** - no per-team attribution, tagging, or counters. | Hard constraint | Implemented | ADR-0005, ADR-0007, `src/adapters/dynamo/dynamo-cost-guard.ts` (no team dimension), `AGENTS.md` rule 6 |
 | NFR-COST-06 | Unchanged documents must never be re-embedded (embedding cost control). | Invariant I1 - write only on real content change | Implemented | `ingestion/gitlab_export/manifest.py`, `ingestion/tests/test_manifest.py` |
 | NFR-COST-09 | Cost per ingested document / per GB indexed. | **No stated target** | Unverified | - |
@@ -99,7 +160,7 @@ invented, inferred or borrowed from industry practice.
 | NFR-REL-04 | Generation must survive a single-region model outage. | `eu.` cross-region inference profile (routes across EU regions) | Implemented | `src/compose.ts` / `infra/retrieval-stack.ts` (`modelArn` = `eu.` profile ARN) |
 | NFR-REL-05 | Errors must never be thrown across module boundaries; every failure is a typed `Result`. | Hard invariant | Implemented | `src/core/result/result.ts`, `AGENTS.md` rule 4, `tests/fitness/no-aws-in-core.fitness.test.ts`, `src/modules/serving/handler.ts` (`assertNever` on the error union) |
 | NFR-REL-06 | Degradations must be **observable, never silent**. | `degraded` is always `false` (D-53). A stale or partial index shows in `index.stale` / `index.partial` (D-75). An exact-lookup fault shows in `lookupFault` on the audit record (D-98). Every other failure is a typed error with a `kind`, a status and an audit record. | Implemented | `src/modules/router/router.ts`, `src/modules/serving/handler.ts`, `src/modules/router/router.test.ts` |
-| NFR-REL-07 | Fail soft only where the answer does not depend on the step; every other failure must surface. | Only the exact lookup fails soft (D-98). Every retrieval, cost, freshness, grounding or audit failure is a typed error: 504 on timeout, 503 on the operator pause or when the freshness state cannot be read (`freshness/backend-unavailable`), 502 otherwise | Implemented | `src/modules/router/router.ts`, `src/modules/router/router.test.ts` |
+| NFR-REL-07 | Fail soft only where the answer does not depend on the step; every other failure must surface. | Only the exact lookup fails soft (D-98). Every retrieval, cost, freshness, grounding or audit failure is a typed error. Status: 504 on timeout; 503 on the operator pause or an unreadable freshness state (`freshness/backend-unavailable`); 502 otherwise | Implemented | `src/modules/router/router.ts`, `src/modules/router/router.test.ts` |
 | NFR-REL-08 | The answerability judge must **fail open** so a judge outage never refuses good answers. | Fail-open by design | Implemented | `src/modules/answering/answer-policy.ts`, ADR-0008 amendment |
 | NFR-REL-09 | Audit writes must fail **closed** on the answered path and **best-effort** on edge-rejected requests. | Asymmetric by design ("a flood of malformed requests must not amplify into an outage") | Implemented | `src/modules/serving/handler.ts`, `src/adapters/serving/lambda-handler.ts` + tests |
 | NFR-REL-10 | Ingestion must be crash-safe and at-least-once: mutations precede the manifest write, so a mid-run failure re-attempts next run. | Idempotent puts/deletes | Implemented | `ingestion/common/engine.py`, `ingestion/tests/` |
@@ -124,11 +185,11 @@ invented, inferred or borrowed from industry practice.
 | NFR-SEC-08 | Corpus storage must be private, encrypted, and TLS-enforced. | `BLOCK_ALL` public access, `S3_MANAGED` encryption, `enforceSSL: true`; static sites via CloudFront OAC | Implemented | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts`, `tests/fitness/wiring.fitness.test.ts` ("creates a private, encrypted corpus bucket") |
 | NFR-SEC-09 | Customer-managed KMS keys for corpus and KB. | Recommended by the AWS SRA; **not adopted** | Planned | `docs/aws-best-practices-2026-11-18.md` (SEC08), ticket 66 (a KMS key for `/rag/audit-retrieval`) |
 | NFR-SEC-10 | Private network path (VPC endpoints / PrivateLink) to Bedrock and the KB. | **Not implemented** - the public API has no network boundary (ADR-0019) | Planned | ADR-0019 (public API, owner-accepted risk); no ticket |
-| NFR-SEC-11 | IAM grants must be least-privilege and scoped to named resources. | KB service role and query-Lambda grants scoped to the KB ARN, guardrail ARN, and model/profile ARNs | Partial | `infra/constructs/query-api-construct.ts`, `tests/fitness/query-api-iam.fitness.test.ts`; two documented exceptions - `bedrock:Rerank` must be granted on `*` (no resource type, Converse path only, D-100), and the **deploy role is still admin-broad** [VERIFY] |
+| NFR-SEC-11 | IAM grants must be least-privilege and scoped to named resources. | KB service role and query-Lambda grants scoped to the KB ARN, guardrail ARN, and model/profile ARNs | Partial | `infra/constructs/query-api-construct.ts`, `tests/fitness/query-api-iam.fitness.test.ts`; 2 documented exceptions. `bedrock:Rerank` must be granted on `*` (no resource type, Converse path only, D-100). The **deploy role is still admin-broad** [VERIFY] |
 | NFR-SEC-12 | Input must be validated and bounded at the edge; the console must be injection-safe. | Bounded input (NFR-SCALE-04); the console escapes output and sets a CSP | Implemented | `src/adapters/serving/lambda-handler.ts`, `infra/ui/handler.mjs` (escaping + CSP), `tests/query-console.test.ts` |
 | NFR-SEC-13 | Browser origins are an explicit list (`allowedOrigins`); CORS is a read control, not access control. | Documented justification | Implemented | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | NFR-SEC-14 | Audit records must be retained long enough to serve as the ADR-0019 no-SSO substitute. | Audit log group retention **1 month**; operational log groups **1 month** | Implemented | `infra/retrieval-stack.ts` (`RetentionDays.ONE_MONTH`), `infra/constructs/log-retention.ts` (`ONE_MONTH` default), `tests/fitness/observability.fitness.test.ts` |
-| NFR-SEC-15 | PII handling - detection, redaction, minimisation, or retention policy for personal data in the corpus, in query text, or in feedback comments. | **No stated policy target.** Built: the input-output guardrail masks 6 types of personal data in answers, and not names, emails, phones or usernames (D-99, D-118, D-125; D-125 deployed to dev 2026-11-25); the audit record keeps only a SHA-256 of a conversation session id (D-122). Not covered: the full query text is written verbatim to the 1-month audit log, and feedback comments are stored for 30 days | Partial | `infra/constructs/query-api-construct.ts` (`OUTPUT_PII_ENTITIES`), `tests/fitness/guardrail-version.fitness.test.ts` (D-118 block, D-125 tests), `src/modules/serving/session-binding.ts` (`sessionHash`), `src/modules/serving/handler.ts` (`queryText` in the audit record), `docs/system/data-flow-inventory.md` |
+| NFR-SEC-15 | PII handling: detection, redaction, minimisation or retention of personal data. Scope: the corpus, query text and feedback comments. | **No stated policy target.**<br>Built: the input-output guardrail masks 6 types of personal data in answers.<br>It does not mask names, emails, phones or usernames (D-99, D-118, D-125; D-125 in dev since 2026-11-25).<br>The audit record keeps only a SHA-256 of a conversation session id (D-122).<br>Not covered: the full query text goes verbatim to the 1-month audit log.<br>Feedback comments are stored for 30 days | Partial | `infra/constructs/query-api-construct.ts` (`OUTPUT_PII_ENTITIES`), `tests/fitness/guardrail-version.fitness.test.ts` (D-118 block, D-125 tests), `src/modules/serving/session-binding.ts` (`sessionHash`), `src/modules/serving/handler.ts` (`queryText` in the audit record), `docs/system/data-flow-inventory.md` |
 | NFR-SEC-16 | Data residency. | Storage stays in eu-west-1. Model calls may use `eu.` cross-region inference profiles, which keep prompts inside the EU geography; any other prefix is refused at synth and in the reviewed production config (`assertEuModelArn`). Settled by the owner. | Implemented | [D-45](../decision-log.md#d-45), `infra/config.ts` (`assertEuModelArn`), ADR-0015 amendment |
 | NFR-SEC-17 | Guardrails scope: the grounding guardrail does contextual grounding only, block/allow; prompt-attack, content and PII policies live in the separate in-call input-output guardrail (D-99). | Explicit constraint | Implemented | D-49, D-99, D-118, ADR-0008, `infra/constructs/query-api-construct.ts` (the grounding guardrail sets only `contextualGroundingPolicyConfig`; `InputOutputGuardrail` sets the content and PII policies, with no grounding filter) |
 
@@ -156,13 +217,13 @@ invented, inferred or borrowed from industry practice.
 |---|---|---|---|---|
 | NFR-MAINT-01 | No AWS SDK may be imported in `src/core/**` or `src/modules/**`; AWS lives only in `src/adapters/**` and `infra/**`. | Hard invariant, enforced by ESLint **and** a fitness test | Implemented | `AGENTS.md` rule 3, `eslint.config.mjs` (`no-restricted-imports`), `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | NFR-MAINT-02 | Every external-boundary port must have one production adapter **and** one fake; a port counts as a real seam only with ≥2 production adapters. | Hard invariant (ADR-0012) | Implemented | `tests/fitness/adapters.fitness.test.ts` ("every port has a fake test double", "AnswerGenerationPort is a real seam: 2 production adapters"), `src/adapters/fake/` |
-| NFR-MAINT-03 | Architecture rules must be executable, not prose. | **18 fitness suites** in `tests/fitness/` (region, stack ownership, wiring, adapters, observability, alarm names, query-API shape and IAM, no-AWS-in-core, sync alarms, cadence and machines, env and response contracts, and others) | Implemented | `tests/fitness/*.fitness.test.ts`; "Treat `*.fitness.test.ts` as architecture guardrails … do not weaken tests to pass" (`AGENTS.md` rule 9) |
+| NFR-MAINT-03 | Architecture rules must be executable, not prose. | **18 fitness suites** in `tests/fitness/`. Topics: region, stack ownership, wiring, adapters, observability, alarm names, query-API shape and IAM, no-AWS-in-core, sync alarms, cadence and machines, env and response contracts, and others | Implemented | `tests/fitness/*.fitness.test.ts`; "Treat `*.fitness.test.ts` as architecture guardrails … do not weaken tests to pass" (`AGENTS.md` rule 9) |
 | NFR-MAINT-04 | A single green checkpoint must gate every change. | `pnpm run check` = `typecheck` → `lint` → `lint:mermaid` → `test` → `eval:gate:test` → `synth`; plus `cd ingestion && python3 -m unittest discover -s tests -t .` | Implemented | `package.json`, `AGENTS.md` |
 | NFR-MAINT-05 | The application layer must be runnable end to end with **zero AWS** (fakes only). | `createFakeRouter()` wires the whole query path on fakes | Implemented | `src/compose.ts`, `src/compose.test.ts` |
 | NFR-MAINT-06 | Python ingestion tests must run with **no AWS calls and no third-party test dependencies**. | stdlib `unittest` + in-memory fakes | Implemented | `ingestion/tests/fakes.py`, `ingestion/README.md`, `eval/tests/test_scoring.py` |
 | NFR-MAINT-07 | Dependencies are added only when they remove more code than they add or do platform work; no framework is banned by name (D-151). | ADR-0014 library strategy | Implemented | ADR-0014, `package.json` (CDK, vitest, tsx, AWS SDK only) |
 | NFR-MAINT-08 | Continuous integration must run the green checkpoint on every change. | `.gitlab-ci.yml` runs the checks in 7 `validate` jobs. The pipeline has not run in GitLab yet, and GitHub does not run it | Partial | `README.md` §CI, `.gitlab-ci.yml`, `docs/ci-pipeline.md` |
-| NFR-MAINT-09 | Decisions must be recorded as ADRs (or numbered `D-#` log entries) and kept in sync with the prose docs and glossary. | 17 ADRs + a numbered decision log; ADRs override prose on conflict | Implemented | `docs/adr/` (17 files), `docs/decision-log.md`, `AGENTS.md` |
+| NFR-MAINT-09 | Decisions must be recorded as ADRs or numbered `D-#` log entries. They must stay in sync with the prose docs and glossary. | 17 ADRs + a numbered decision log; ADRs override prose on conflict | Implemented | `docs/adr/` (17 files), `docs/decision-log.md`, `AGENTS.md` |
 
 ---
 
@@ -186,7 +247,7 @@ invented, inferred or borrowed from industry practice.
 
 | Area | Implemented | Partial | Planned | Unverified | Total |
 |---|---:|---:|---:|---:|---:|
-| Quality (`NFR-QUAL`) | 3 | 4 | 2 | 0 | 9 |
+| Quality (`NFR-QUAL`) | 2 | 4 | 3 | 0 | 9 |
 | Latency (`NFR-LAT`) | 3 | 0 | 1 | 1 | 5 |
 | Freshness (`NFR-FRESH`) | 5 | 1 | 1 | 0 | 7 |
 | Scale (`NFR-SCALE`) | 5 | 0 | 0 | 2 | 7 |
@@ -196,15 +257,17 @@ invented, inferred or borrowed from industry practice.
 | Observability (`NFR-OBS`) | 8 | 1 | 0 | 0 | 9 |
 | Maintainability (`NFR-MAINT`) | 8 | 1 | 0 | 0 | 9 |
 | Operations (`NFR-OPS`) | 7 | 2 | 0 | 0 | 9 |
-| **Total** | **65** | **13** | **8** | **5** | **91** |
+| **Total** | **64** | **13** | **9** | **5** | **91** |
 
 ---
 
 ## 12. Where non-functional targets are missing or contradictory
 
-1. **Latency and availability have no targets at all.** The system measures `latencyMs` on every response. It alarms at 80 % of the query Lambda's **25 s** timeout (threshold 20 000 ms, derived rather than pinned). But the repo has no p50/p95 latency budget, no uptime SLO and no RPO/RTO (`NFR-LAT-05`, `NFR-REL-01`, `NFR-REL-02`).
-2. **The cost ceiling is not calibrated.** The monthly budget (`infra/constructs/cost-control-construct.ts`, default **50 USD/month**) trips the kill-switch. The daily budget (default **20 USD/day**) only alerts (D-84). Both defaults wait on a real bill (`NFR-COST-04`, `NFR-COST-10`).
-3. **Every quality bar in the repo is self-declared provisional.** `eval/bars.json` labels itself PLACEHOLDER; the 0.7 grounding threshold is labelled uncalibrated in ADR-0008. No overall live-eval floor exists: `eval/live-runner.mjs` gates per category on those placeholder bars, over 9 sample-corpus cases (`NFR-QUAL-01`, `NFR-QUAL-02`, `NFR-QUAL-03`).
-4. **No PII or data-classification requirement exists.** The system writes full query text verbatim to the audit log (`/rag/audit-retrieval`, 1-month retention, `infra/retrieval-stack.ts`). It stores feedback comments with a 30-day `ttl`. Nothing states what the retention ought to be, so 30 days is a default rather than a decision. The input-output guardrail masks 6 types of personal data in answers (D-99, D-118, D-125). The audit keeps only a hash of a session id (D-122). No requirement governs query text or feedback (`NFR-SEC-15`).
-5. **Observability is built; whether it reaches a human depends on one unset value.** The code implements alarms, metric filters, bounded retention and OK-actions, and fitness tests cover them. The shared `OpsAlerts` topic (`infra/ingestion-stack.ts`) **does** get an email subscription, but only when `opsAlertEmail` is supplied. `infra/deployment-config.ts` makes it a **required** key, so no sanctioned production deploy can omit it. The value checked in is the non-routable placeholder `replace-me@example.invalid`. Until you replace it and accept AWS's subscription-confirmation email, every reliability guarantee above degrades to "discovered later" (`NFR-OBS-05`).
-6. **No CI has run yet.** `.gitlab-ci.yml` defines the validate jobs and the manual production deploy, but the pipeline has not run in GitLab. `eval:live` is not wired to a blocking job (`NFR-MAINT-08`, `FR-EVAL-07`).
+| # | Gap | Rows | What closes it | Owner |
+|---|---|---|---|---|
+| 1 | **No latency or availability target.** `latencyMs` is on every response. An alarm fires at 80 % of the 25 s timeout (20,000 ms, derived). No p50/p95 budget, uptime SLO or RPO/RTO exists. | `NFR-LAT-05`, `NFR-REL-01`, `NFR-REL-02` | A stated latency budget and SLO | Owner |
+| 2 | **Cost ceiling not checked against a bill.**<br>The monthly budget trips the kill switch.<br>Production: 263 USD (D-147).<br>Code default: 50 USD.<br>The daily budget (code default 20 USD) only alerts (D-84).<br>D-147 sizes the budget from an estimate, 0.07 USD a question. | `NFR-COST-04`, `NFR-COST-10` | The first real bill | Owner |
+| 3 | **Every quality bar is provisional.**<br>`eval/bars.json` labels itself PLACEHOLDER.<br>ADR-0008 calls the 0.7 grounding threshold uncalibrated.<br>No overall live-eval floor exists.<br>`eval/live-runner.mjs` gates per category on those bars, over 9 sample-corpus cases. | `NFR-QUAL-01`, `NFR-QUAL-02`, `NFR-QUAL-03` | A golden set and measured baselines (ticket 13) | Owner |
+| 4 | **No PII or data-classification requirement.**<br>Full query text goes verbatim to the audit log (`/rag/audit-retrieval`, 1 month, `infra/retrieval-stack.ts`).<br>Feedback comments keep a 30-day `ttl`.<br>So 30 days is a default, not a decision.<br>Built: the guardrail masks 6 types of personal data in answers (D-99, D-118, D-125).<br>The audit keeps only a hash of a session id (D-122). | `NFR-SEC-15` | A retention and PII rule for query text and feedback | Owner |
+| 5 | **Alarms reach a human only with 1 value set.**<br>Alarms, metric filters, bounded retention and OK-actions exist, with fitness tests.<br>`OpsAlerts` (`infra/ingestion-stack.ts`) gets an email subscription only when `opsAlertEmail` is set.<br>`infra/deployment-config.ts` makes the key required for production.<br>The checked-in value is the placeholder `replace-me@example.invalid`.<br>Until a real address confirms the AWS email, a failure is found later. | `NFR-OBS-05` | A real `opsAlertEmail` and a confirmed subscription | Deployer |
+| 6 | **No CI has run.** `.gitlab-ci.yml` defines the validate jobs and the manual production deploy. The pipeline has not run in GitLab. `eval:live` is not a blocking job. | `NFR-MAINT-08`, `FR-EVAL-07` | A first GitLab pipeline run | Owner |
