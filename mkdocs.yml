@@ -132,6 +132,8 @@ nav:
       - Deploy 8 verification 2026-11-18: verification-2026-11-18.md
       - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
       - AWS diagram files for slides: diagrams/README.md
+      - Research 2026-11-26:
+          - Agentic RAG uses: research/agentic-rag-uses-2026-11-26.md
       - Research 2026-11-25:
           - Modern frontend stack: research/frontend-modern-stack-2026-11-25.md
           - AWS blogs sweep: research/aws-blogs-sweep-2026-11-25.md
